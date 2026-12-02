@@ -1,6 +1,6 @@
 -- Sentinela: falha o CI se qualquer tabela/função nova violar as regras globais de segurança (AGENTS.md §6).
 begin;
-select plan(8);
+select plan(9);
 
 select is(
   (select coalesce(string_agg(tablename, ', '), '') from pg_tables
@@ -57,6 +57,20 @@ select is(
      and c.relname not in ('legal_documents')),
   '',
   'anon não tem SELECT em tabelas de negócio'
+);
+
+-- G-03 #7: anon nunca escreve em tabela pública (nem legal_documents)
+select is(
+  (select coalesce(string_agg(c.relname, ', '), '') from pg_class c
+   join pg_namespace n on n.oid = c.relnamespace
+   where n.nspname = 'public' and c.relkind in ('r', 'v', 'm', 'p')
+     and (has_table_privilege('anon', c.oid, 'insert') or has_table_privilege('anon', c.oid, 'update')
+          or has_table_privilege('anon', c.oid, 'delete') or has_table_privilege('anon', c.oid, 'truncate')
+          or exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
+                     and (has_column_privilege('anon', c.oid, a.attnum, 'insert')
+                          or has_column_privilege('anon', c.oid, a.attnum, 'update'))))),
+  '',
+  'anon não tem INSERT/UPDATE/DELETE/TRUNCATE em tabelas públicas'
 );
 
 select is(

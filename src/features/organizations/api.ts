@@ -11,15 +11,18 @@ export async function latestLegalDocuments(kinds: Array<LegalDocument['kind']>):
     .select('id, kind, version, content, is_draft, published_at')
     .in('kind', kinds)
     .order('published_at', { ascending: false })
+    .order('id', { ascending: false }) // mesmo desempate de app.latest_document_ids
   if (error) throw error
   const seen = new Set<string>()
   return (data ?? []).filter((d) => (seen.has(d.kind) ? false : (seen.add(d.kind), true)))
 }
 
-export async function myMemberships() {
+/** Vínculos ativos do PRÓPRIO usuário (a RLS deixa a equipe ver todos os membros da org). */
+export async function myMemberships(profileId: string) {
   const { data, error } = await supabase
     .from('organization_members')
     .select('id, role, status, organization_id, organizations(name)')
+    .eq('profile_id', profileId)
     .eq('status', 'active')
   if (error) throw error
   return data ?? []
@@ -45,6 +48,31 @@ export async function listMembers(orgId: string) {
     .order('created_at')
   if (error) throw error
   return data ?? []
+}
+
+export type MyPermissions = { memberId: string; role: MemberRole; canManageUsers: boolean }
+
+/** Permissões do usuário na organização (a autorização real é da RLS; isto só ajusta a interface). */
+export async function myPermissions(orgId: string, profileId: string): Promise<MyPermissions | null> {
+  const { data, error } = await supabase
+    .from('organization_members')
+    .select('id, role, can_manage_users')
+    .eq('organization_id', orgId)
+    .eq('profile_id', profileId)
+    .eq('status', 'active')
+    .maybeSingle()
+  if (error) throw error
+  if (!data) return null
+  return { memberId: data.id, role: data.role, canManageUsers: canManageUsers(data.role, data.can_manage_users) }
+}
+
+export function canManageUsers(role: MemberRole, flag: boolean): boolean {
+  return role === 'admin' || (role === 'engineer' && flag)
+}
+
+export async function setCanValidate(memberId: string, value: boolean) {
+  const { error } = await supabase.from('organization_members').update({ can_validate: value }).eq('id', memberId)
+  if (error) throw error
 }
 
 export async function listInvitations(orgId: string) {
@@ -86,7 +114,7 @@ export async function acceptInvitation(token: string, documentIds: string[]) {
 export function validationWarning(profile: { professional_council: string | null; council_number: string | null } | null, canValidate: boolean): string | null {
   if (!canValidate) return null
   if (!profile?.professional_council || !profile.council_number) {
-    return 'Atenção: esta pessoa pode validar serviços, mas não tem registro profissional (CREA/CAU/CFT) informado no perfil.'
+    return 'Atenção: esta pessoa pode validar serviços, mas não tem registro profissional (CREA/CAU/CFT/CRT) informado no perfil.'
   }
   return null
 }

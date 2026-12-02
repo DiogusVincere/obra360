@@ -2,14 +2,17 @@
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { myMemberships } from '@/features/organizations/api'
+import { useSessionStore } from '@/features/auth/session'
 import { ROLE_LABELS } from '@/shared/lib/format'
 
 const router = useRouter()
+const session = useSessionStore()
 const orgs = ref<Awaited<ReturnType<typeof myMemberships>>>([])
 const loading = ref(true)
 
 onMounted(async () => {
-  orgs.value = await myMemberships()
+  const uid = session.user?.id
+  orgs.value = uid ? await myMemberships(uid) : []
   loading.value = false
   const only = orgs.value[0]
   if (orgs.value.length === 1 && only) await router.replace(`/org/${only.organization_id}`)

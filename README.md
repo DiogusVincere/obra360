@@ -39,8 +39,10 @@ E-mails locais (link mágico): abra o Inbucket/Mailpit indicado por `npx supabas
 - Envio automático do convite por e-mail (hoje o link é exibido uma vez para envio manual/WhatsApp) — Edge Function a criar.
 - Textos finais de termos, privacidade e DPA (revisão por advogado; publicar nova versão em `legal_documents`).
 - MFA opcional para admins (Supabase Auth) — configurar antes de produção.
+- Revisão cruzada G-03 (Gemini) aplicada: migração `20261202000100_m01_fix_revisao_g03.sql`, testes em `supabase/tests/05_matriz_completa.sql`.
 - Revisão de segurança do módulo 1 aplicada (B1, B2, I1–I7 com testes em `supabase/tests/04_achados_revisao.sql`). Itens adiados:
   - ADR de anonimização/retenção de dados pessoais (LGPD art. 18) — `profiles` com FK `restrict` e registros imutáveis impedem apagar `auth.users`.
+    Inclui `audit_logs` (append-only): guarda o e-mail de `invitations` e IP/user-agent de `terms_acceptances` em `new_data`.
   - Exceção a `FORCE ROW LEVEL SECURITY` (funções SECURITY DEFINER do dono gravam auditoria/ledger) — registrar em ADR.
   - Equipe interna lê telefone e registro profissional de todos os membros: avaliar view que expõe só o nome a colaboradores.
   - Rate limit de `get_invitation` na borda (token de 256 bits torna força bruta inviável, mas evita abuso).

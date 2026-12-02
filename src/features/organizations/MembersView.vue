@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import { createInvitation, listInvitations, listMembers, revokeInvitation, validationWarning, type MemberRole } from './api'
-import { supabase } from '@/services/supabase'
+import { computed, onMounted, ref } from 'vue'
+import {
+  createInvitation, listInvitations, listMembers, myPermissions, revokeInvitation, setCanValidate,
+  validationWarning, type MemberRole, type MyPermissions,
+} from './api'
+import { useSessionStore } from '@/features/auth/session'
 import { errorMessage } from '@/shared/lib/errors'
 import { formatDateTime, ROLE_LABELS } from '@/shared/lib/format'
 
@@ -12,14 +15,16 @@ const email = ref('')
 const role = ref<MemberRole>('collaborator')
 const lastLink = ref('')
 const error = ref('')
+const session = useSessionStore()
+const me = ref<MyPermissions | null>(null)
+// Só controla a interface; quem decide é o banco (RLS + guard_member_change).
+const canManage = computed(() => me.value?.canManageUsers === true)
 
 async function load() {
+  const uid = session.user?.id
+  me.value = uid ? await myPermissions(props.orgId, uid) : null
   members.value = await listMembers(props.orgId)
-  try {
-    invitations.value = await listInvitations(props.orgId)
-  } catch {
-    invitations.value = []
-  }
+  invitations.value = canManage.value ? await listInvitations(props.orgId).catch(() => []) : []
 }
 onMounted(() => load().catch((e) => (error.value = errorMessage(e))))
 
@@ -46,8 +51,12 @@ async function revoke(id: string) {
 
 async function toggleValidate(id: string, event: Event) {
   const value = (event.target as HTMLInputElement).checked
-  const { error: e } = await supabase.from('organization_members').update({ can_validate: value }).eq('id', id)
-  if (e) error.value = errorMessage(e)
+  error.value = ''
+  try {
+    await setCanValidate(id, value)
+  } catch (e) {
+    error.value = errorMessage(e)
+  }
   await load()
 }
 
@@ -83,7 +92,7 @@ function selectAll(event: Event) {
         >
           <strong>{{ m.profiles?.full_name || '(sem nome)' }}</strong> — {{ ROLE_LABELS[m.role] }}
           <span v-if="m.status !== 'active'">({{ m.status }})</span>
-          <label v-if="m.role === 'engineer' || m.role === 'admin'">
+          <label v-if="canManage && m.id !== me?.memberId && (m.role === 'engineer' || m.role === 'admin')">
             <input
               type="checkbox"
               :checked="m.can_validate"
@@ -101,7 +110,7 @@ function selectAll(event: Event) {
       </ul>
     </section>
 
-    <section>
+    <section v-if="canManage">
       <h2>Convidar</h2>
       <form @submit.prevent="invite">
         <label for="inv-email">E-mail</label>

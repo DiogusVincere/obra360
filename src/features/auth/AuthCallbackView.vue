@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRouter } from 'vue-router'
 import { supabase } from '@/services/supabase'
+import { consumeNext } from './next'
 
-const route = useRoute()
 const router = useRouter()
 const error = ref('')
 
@@ -14,8 +14,7 @@ onMounted(async () => {
     error.value = 'Link inválido ou expirado. Solicite um novo.'
     return
   }
-  const raw = route.query.next
-  const next = typeof raw === 'string' && raw.startsWith('/') && !raw.startsWith('//') ? raw : '/'
+  const next = consumeNext()
   await router.replace(next)
 })
 </script>
