@@ -1,6 +1,6 @@
 # Revisão do brief G-02, fase A (design do portal do cliente)
 
-**Revisor:** Claude · **Data:** 01/12/2026 · **Veredito:** APROVAR COM AJUSTES (nada bloqueante).
+**Data:** 01/12/2026 · **Veredito:** APROVAR COM AJUSTES (nada bloqueante).
 
 Pontos fortes: os 5 itens da fase A foram entregues. Os textos separam bem execução, validação técnica, ciência e aceite, e o RDO aparece como "Diário de obra".
 O protótipo não usa recursos externos, não tem scripts suspeitos e não contém dados pessoais reais. Também não implementa a ciência, que é do C-03. Dos 20 contrastes declarados, 19 conferem.

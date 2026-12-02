@@ -1,6 +1,6 @@
 # Revisão do brief G-01 (ADR-0007, ADR-0008, custos 3/10/30 obras)
 
-**Revisor:** Claude · **Data:** 01/12/2026 · **Veredito:** APROVAR COM AJUSTES. Os ADRs continuam como **Proposto** até os ajustes serem feitos.
+**Data:** 01/12/2026 · **Veredito:** APROVAR COM AJUSTES. Os ADRs continuam como **Proposto** até os ajustes serem feitos.
 
 Aritmética interna confere; ADRs aceitos (0001–0005) não foram alterados; a recomendação de custo (~US$ 25,60/mês para 3 obras) se mantém.
 O que precisa mudar são premissas sem fonte, dois preços errados e a plataforma recomendada.

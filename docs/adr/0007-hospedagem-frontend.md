@@ -101,7 +101,7 @@ Aprovação deste ADR pelo dono do projeto e revisão conjunta com o [ADR-0008 (
 
 ## Revisão 01/12/2026
 
-Ajustes da [revisão G-01](../delegacao/revisoes/G-01-revisao-claude.md):
+Ajustes da [revisão G-01](../delegacao/revisoes/G-01-revisao.md):
 - **Item 2:** plano pago da Cloudflare corrigido de US$ 20 para **mínimo US$ 5/mês** (Workers Paid); gatilho de revisão reescrito.
 - **Item 3:** recomendação trocada de Pages para **Workers Static Assets**, com justificativa oficial; limites de Pages (500 builds, 20.000 arquivos, 100 regras) mantidos só como referência do Pages; limites de Workers com link específico (20.000 arquivos/25 MiB; `_headers` 100 regras/2.000 chars).
 - **Item 7:** fonte da restrição do Vercel Hobby trocada para vercel.com/docs/plans/hobby e vercel.com/legal/terms (§4).

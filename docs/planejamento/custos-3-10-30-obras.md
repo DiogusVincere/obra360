@@ -190,7 +190,7 @@ Aprovação de [ADR-0007](../adr/0007-hospedagem-frontend.md) e [ADR-0008](../ad
 
 ## Revisão 01/12/2026
 
-Ajustes da [revisão G-01](../delegacao/revisoes/G-01-revisao-claude.md):
+Ajustes da [revisão G-01](../delegacao/revisoes/G-01-revisao.md):
 - **Item 1:** tabelas refeitas com o caso base do ADR-0004 (0,6 MB/foto; 10 obras = 10,8 GB/ano; 54 GB em 5 anos); original de 3 MB mantido só como sensibilidade [HIPÓTESE] (§2.4); rótulo "[FATO matemático]" removido; somas, R$/US$, custo por obra, excedentes e break-even recalculados (ex.: 30 obras Ano 5 realista US$ 42,21 e pessimista US$ 45,66).
 - **Item 2:** frontend: plano pago da Cloudflare é US$ 5/mês; plataforma agora Workers Static Assets (ver ADR-0007).
 - **Item 4:** Sentry Team US$ 29 mensal / US$ 26 anual; 5k erros do Developer confirmado.

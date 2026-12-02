@@ -120,7 +120,7 @@ Revisão e aprovação dos ADRs 0007 e 0008 pelo dono do projeto; após o piloto
 
 ## Revisão 01/12/2026
 
-Ajustes da [revisão G-01](../delegacao/revisoes/G-01-revisao-claude.md):
+Ajustes da [revisão G-01](../delegacao/revisoes/G-01-revisao.md):
 - **Item 1:** volumes e custos refeitos com o caso base do ADR-0004 (0,6 MB/foto; 10 obras = 10,8 GB/ano, 54 GB em 5 anos); original de 3 MB virou sensibilidade [HIPÓTESE]; rótulo "[FATO matemático]" removido; todas as somas, R$/US$ e custo por obra recalculados.
 - **Item 2:** (frontend) custo pago da Cloudflare é US$ 5/mês, não US$ 20; ver ADR-0007.
 - **Item 4:** Sentry Team US$ 29 mensal / US$ 26 anual; 5k erros do Developer confirmado na página de preços; comportamento acima do limite [HIPÓTESE].
