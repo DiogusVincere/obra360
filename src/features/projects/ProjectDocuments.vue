@@ -1,0 +1,213 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { supabase } from '@/services/supabase'
+import { errorMessage } from '@/shared/lib/errors'
+import { documentCategories } from './labels'
+import { documentStorage } from './storage'
+import type { Tables } from '@/shared/types/database'
+
+const props = defineProps<{ orgId: string; projectId: string; canEdit: boolean }>()
+type Document = Tables<'documents'> & { document_versions: Pick<Tables<'document_versions'>, 'id' | 'version' | 'attachment_id' | 'notes'>[] }
+const documents = ref<Document[]>([])
+const category = ref<Tables<'documents'>['category']>('other')
+const title = ref('')
+const notes = ref('')
+const visible = ref(false)
+const archive = ref(false)
+const documentId = ref('')
+const fileInput = ref<HTMLInputElement>()
+const busy = ref(false)
+const error = ref('')
+const displayed = computed(() => documents.value.filter((doc) => !!doc.archived_at === archive.value))
+
+async function load() {
+  const { data, error } = await supabase.from('documents').select('*, document_versions!document_versions_document_fk(id, version, attachment_id, notes)')
+    .eq('organization_id', props.orgId).eq('project_id', props.projectId).order('title')
+  if (error) throw error
+  documents.value = data
+}
+
+async function action(run: () => Promise<void>) {
+  busy.value = true
+  error.value = ''
+  try { await run() }
+  catch (err) { error.value = errorMessage(err) }
+  finally { busy.value = false }
+}
+
+function upload() {
+  return action(async () => {
+    const file = fileInput.value?.files?.[0]
+    if (!file) throw new Error('Selecione um PDF.')
+    const target = documentId.value ? { documentId: documentId.value } : { title: title.value, category: category.value, visible: visible.value }
+    await documentStorage.put({ ...target, file, orgId: props.orgId, projectId: props.projectId, notes: notes.value })
+    if (fileInput.value) fileInput.value.value = ''
+    title.value = ''
+    notes.value = ''
+    documentId.value = ''
+    visible.value = false
+    await load()
+  })
+}
+
+function update(doc: Document, changes: { archived_at: string | null }) {
+  return action(async () => {
+    const { error } = await supabase.from('documents').update(changes).eq('organization_id', props.orgId)
+      .eq('project_id', props.projectId).eq('id', doc.id).select('id').single()
+    if (error) throw error
+    await load()
+  })
+}
+
+function publish(doc: Document, versionId?: string) {
+  return action(async () => {
+    const { error } = await supabase.rpc('set_project_document_publication', {
+      p_document: doc.id, p_version: versionId,
+    })
+    if (error) throw error
+    await load()
+  })
+}
+
+function download(id: string) {
+  return action(async () => { window.location.assign(await documentStorage.getSignedUrl(id)) })
+}
+
+watch([() => props.orgId, () => props.projectId], () => action(load), { immediate: true })
+</script>
+
+<template>
+  <section>
+    <h2>Documentos</h2>
+    <p
+      v-if="error"
+      class="error"
+      role="alert"
+    >
+      {{ error }}
+    </p>
+    <label><input
+      v-model="archive"
+      type="checkbox"
+    > Mostrar arquivados</label>
+    <p v-if="!displayed.length && !busy">
+      Nenhum documento encontrado.
+    </p>
+    <article
+      v-for="doc in displayed"
+      :key="doc.id"
+    >
+      <h3>{{ doc.title }}</h3>
+      <p class="row-meta">
+        {{ documentCategories[doc.category] }}
+        <span
+          class="tag"
+          :class="{ 'tag-ok': doc.visible_to_client && !doc.archived_at }"
+        >{{ doc.archived_at ? 'Arquivado' : doc.visible_to_client ? 'Visível ao cliente' : 'Interno' }}</span>
+      </p>
+      <ul class="list">
+        <li
+          v-for="version in [...doc.document_versions].sort((a, b) => b.version - a.version)"
+          :key="version.id"
+        >
+          <div class="row-main">
+            <strong>Versão {{ version.version }}</strong>
+            <span
+              v-if="version.notes"
+              class="row-meta"
+            >{{ version.notes }}</span>
+            <span
+              v-if="doc.published_version_id === version.id && !doc.archived_at"
+              class="tag tag-ok"
+            >Publicada</span>
+          </div>
+          <button
+            v-if="canEdit && !doc.archived_at && doc.published_version_id !== version.id"
+            class="button-secondary"
+            type="button"
+            :disabled="busy"
+            @click="publish(doc, version.id)"
+          >
+            Publicar versão {{ version.version }}
+          </button>
+          <button
+            class="button-secondary"
+            type="button"
+            :disabled="busy"
+            @click="download(version.attachment_id)"
+          >
+            Baixar versão {{ version.version }}
+          </button>
+        </li>
+      </ul>
+      <div
+        v-if="canEdit"
+        class="actions"
+      >
+        <button
+          v-if="!doc.archived_at && doc.visible_to_client"
+          class="button-secondary"
+          type="button"
+          :disabled="busy"
+          @click="publish(doc)"
+        >
+          Despublicar documento
+        </button>
+        <button
+          class="button-secondary"
+          type="button"
+          :disabled="busy"
+          @click="update(doc, { archived_at: doc.archived_at ? null : new Date().toISOString() })"
+        >
+          {{ doc.archived_at ? 'Restaurar documento' : 'Arquivar documento' }}
+        </button>
+      </div>
+    </article>
+    <form
+      v-if="canEdit"
+      @submit.prevent="upload"
+    >
+      <h3>Enviar PDF</h3>
+      <label>Documento
+        <select v-model="documentId">
+          <option value="">Criar documento</option>
+          <option
+            v-for="doc in documents.filter((item) => !item.archived_at)"
+            :key="doc.id"
+            :value="doc.id"
+          >Nova versão de {{ doc.title }}</option>
+        </select>
+      </label>
+      <template v-if="!documentId">
+        <label>Título <input
+          v-model="title"
+          required
+          maxlength="240"
+        ></label>
+        <label>Categoria <select v-model="category"><option
+          v-for="(label, value) in documentCategories"
+          :key="value"
+          :value="value"
+        >{{ label }}</option></select></label>
+        <label><input
+          v-model="visible"
+          type="checkbox"
+        > Publicar a primeira versão ao enviar</label>
+      </template>
+      <label>Observações internas <textarea
+        v-model="notes"
+        maxlength="2000"
+      /></label>
+      <p>O cliente acessa somente a versão publicada.</p>
+      <label>Arquivo PDF <input
+        ref="fileInput"
+        type="file"
+        accept="application/pdf,.pdf"
+        required
+      ></label>
+      <button :disabled="busy">
+        Enviar PDF
+      </button>
+    </form>
+  </section>
+</template>

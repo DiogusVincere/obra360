@@ -5,6 +5,7 @@ import { useSessionStore } from '@/features/auth/session'
 import { errorMessage } from '@/shared/lib/errors'
 import { formatDate, ROLE_LABELS } from '@/shared/lib/format'
 import PageStamp from '@/shared/ui/PageStamp.vue'
+import ProjectsList from '@/features/projects/ProjectsList.vue'
 
 const props = defineProps<{ orgId: string }>()
 const session = useSessionStore()
@@ -64,12 +65,10 @@ onMounted(async () => {
           <span>Convide pessoas e defina quem pode validar serviços.</span>
         </RouterLink>
       </li>
-      <li class="soon">
-        <a aria-disabled="true">
-          <strong>Obras</strong>
-          <span>Cadastro de obras, EAP e registros de campo chegam no próximo módulo.</span>
-        </a>
-      </li>
     </ul>
+    <ProjectsList
+      v-if="org"
+      :org-id="orgId"
+    />
   </main>
 </template>

@@ -1,0 +1,158 @@
+<script setup lang="ts">
+import { ref, shallowRef, watch } from 'vue'
+import { supabase } from '@/services/supabase'
+import { errorMessage } from '@/shared/lib/errors'
+import type { Tables } from '@/shared/types/database'
+import { workspaceAccess } from './access'
+import { projectStatuses } from './labels'
+import ProjectAlerts from './ProjectAlerts.vue'
+
+const props = defineProps<{ orgId: string }>()
+const pageSize = 20
+const projects = shallowRef<Tables<'projects'>[]>([])
+const indicators = ref<Tables<'project_indicators'>[]>([])
+const page = ref(0)
+const count = ref(0)
+const name = ref('')
+const query = ref('')
+const archived = ref(false)
+const loading = ref(false)
+const staff = ref(false)
+const canEdit = ref(false)
+const error = ref('')
+let loadRequest = 0
+
+watch(() => props.orgId, () => { projects.value = []; indicators.value = []; page.value = 0 })
+watch([() => props.orgId, page, query, archived], async () => {
+  const request = ++loadRequest
+  loading.value = true
+  error.value = ''
+  try {
+    const access = await workspaceAccess(props.orgId)
+    if (request !== loadRequest) return
+    staff.value = access.staff
+    canEdit.value = access.edit
+    if (!access.staff) return
+
+    let list = supabase.from('projects').select('*', { count: 'exact' }).eq('organization_id', props.orgId)
+    list = archived.value
+      ? list.or('archived_at.not.is.null,status.eq.archived')
+      : list.is('archived_at', null).neq('status', 'archived')
+    if (query.value) list = list.ilike('name', `%${query.value}%`)
+    const result = await list.order('name').order('id').range(page.value * pageSize, (page.value + 1) * pageSize - 1)
+    if (request !== loadRequest) return
+    if (result.error) throw result.error
+    projects.value = result.data
+    count.value = result.count ?? 0
+    indicators.value = []
+    if (result.data.length) {
+      const alerts = await supabase.from('project_indicators').select('*').eq('organization_id', props.orgId)
+        .in('project_id', result.data.map(({ id }) => id))
+      if (request !== loadRequest) return
+      if (alerts.error) throw alerts.error
+      indicators.value = alerts.data
+    }
+  } catch (err) {
+    if (request === loadRequest) error.value = errorMessage(err)
+  } finally {
+    if (request === loadRequest) loading.value = false
+  }
+}, { immediate: true })
+</script>
+
+<template>
+  <section
+    v-if="staff"
+    aria-labelledby="projects-title"
+  >
+    <h2 id="projects-title">
+      Obras
+    </h2>
+    <nav
+      class="actions"
+      aria-label="Cadastros"
+    >
+      <RouterLink
+        v-if="canEdit"
+        class="button"
+        :to="`/org/${orgId}/obras/nova`"
+      >Nova obra</RouterLink>
+      <RouterLink
+        class="button button-secondary"
+        :to="`/org/${orgId}/clientes`"
+      >Clientes</RouterLink>
+    </nav>
+    <form @submit.prevent="page = 0; query = name.trim()">
+      <label>Buscar obra por nome <input
+        v-model="name"
+        type="search"
+      ></label>
+      <button>Buscar</button>
+      <label><input
+        v-model="archived"
+        type="checkbox"
+        @change="page = 0"
+      > Mostrar arquivadas</label>
+    </form>
+    <p
+      v-if="loading"
+      role="status"
+    >
+      Carregando obras…
+    </p>
+    <p v-else-if="!projects.length">
+      Nenhuma obra encontrada.
+    </p>
+    <ul
+      v-else
+      class="list list-spaced"
+    >
+      <li
+        v-for="project in projects"
+        :key="project.id"
+      >
+        <div class="row-main">
+          <RouterLink :to="`/org/${orgId}/obras/${project.id}`">
+            <strong>{{ project.name }}</strong>
+          </RouterLink>
+          <span class="row-meta">{{ project.code }}</span>
+          <ProjectAlerts :indicators="indicators.find((alert) => alert.project_id === project.id)" />
+        </div>
+        <div class="row-aside">
+          <span
+            class="tag"
+            :class="{ 'tag-ok': !project.archived_at && project.status === 'completed', 'tag-alerta': !project.archived_at && project.status === 'suspended' }"
+          >{{ project.archived_at ? 'Arquivada' : projectStatuses[project.status] }}</span>
+        </div>
+      </li>
+    </ul>
+    <nav
+      v-if="page || count > pageSize"
+      class="actions"
+      aria-label="Páginas de obras"
+    >
+      <button
+        class="button-secondary"
+        :disabled="page === 0 || loading"
+        @click="page--"
+      >
+        Anterior
+      </button>
+      <span> Página {{ page + 1 }} </span>
+      <button
+        class="button-secondary"
+        :disabled="(page + 1) * pageSize >= count || loading"
+        @click="page++"
+      >
+        Próxima
+      </button>
+    </nav>
+  </section>
+  <p
+    v-if="error"
+    class="error"
+    role="alert"
+  >
+    {{ error }}
+  </p>
+</template>
