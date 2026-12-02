@@ -113,12 +113,13 @@ organizations 1─N data_exports
 1. Só folhas (`kind=service`) recebem execução; pais são agregados (ADR-0002).
 2. Progresso físico do nó = Σ(peso_i × prog_i) / Σ(peso_i) sobre filhos ativos, excluindo `cancelled`/`not_applicable`.
    Pesos são **relativos entre irmãos** — elimina duplicidade pai/filho e dispensa somar 100.
-3. Percentual validado = mesma fórmula usando 100% para serviço concluído-aprovado e 0% caso contrário (ou percent só se aprovado — **decidir com Renan**).
+3. Percentual validado = mesma fórmula usando 100% para serviço concluído (item 4) e 0% caso contrário — **[FATO] decidido em 02/12/2026: tudo ou nada**.
+   Todos os irmãos que contam com peso 0 → média simples, sinalizada como "pesos não definidos" (**[FATO] decidido em 02/12/2026**).
 4. Concluído (derivado) = `op_status=finished` ∧ (¬requires_inspection ∨ quality_status=approved).
 5. Cliente só vê: obras vinculadas; nós/fotos/NC com `visible_to_client`; `project_updates` publicados; progresso do último snapshot publicado.
 
 ## Pendências
-- Regra exata do "percentual validado" (item 3).
+- ~~Regra exata do "percentual validado" (item 3).~~ Decidida em 02/12/2026.
 - Confirmar se colaboradores têm perfis próprios (pergunta 6) — afeta `project_members`.
 
 ## Próximo passo
