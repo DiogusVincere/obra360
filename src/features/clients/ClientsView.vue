@@ -4,6 +4,7 @@ import { supabase } from '@/services/supabase'
 import { errorMessage } from '@/shared/lib/errors'
 import type { Tables } from '@/shared/types/database'
 import { workspaceAccess } from '@/features/projects/access'
+import PageStamp from '@/shared/ui/PageStamp.vue'
 
 const props = defineProps<{ orgId: string }>()
 const pageSize = 20
@@ -131,9 +132,14 @@ watch([() => props.orgId, page, query, archived], load, { immediate: true })
 </script>
 
 <template>
-  <main class="page">
+  <nav
+    class="crumbs"
+    aria-label="Localização"
+  >
     <RouterLink :to="`/org/${orgId}`">Painel</RouterLink>
-    <h1>Clientes</h1>
+  </nav>
+  <main class="page page-after-crumbs">
+    <PageStamp title="Clientes" />
     <p
       v-if="error"
       class="error"
@@ -228,14 +234,31 @@ watch([() => props.orgId, page, query, archived], load, { immediate: true })
     <p v-else-if="!rows.length">
       Nenhum cliente encontrado.
     </p>
-    <ul v-else>
+    <ul
+      v-else
+      class="list list-spaced"
+    >
       <li
         v-for="row in rows"
         :key="row.id"
       >
-        <strong>{{ row.name }}</strong> <span v-if="row.document_number_masked">{{ row.document_number_masked }}</span>
-        <div v-if="canEdit">
+        <div class="row-main">
+          <strong>{{ row.name }}</strong>
+          <span
+            v-if="row.document_number_masked"
+            class="row-meta"
+          >{{ row.document_number_masked }}</span>
+          <span
+            v-if="row.archived_at"
+            class="tag"
+          >Arquivado</span>
+        </div>
+        <div
+          v-if="canEdit"
+          class="row-aside"
+        >
           <button
+            class="button-secondary"
             type="button"
             :disabled="saving"
             @click="open(row)"
@@ -243,6 +266,7 @@ watch([() => props.orgId, page, query, archived], load, { immediate: true })
             Editar
           </button>
           <button
+            class="button-secondary"
             type="button"
             :disabled="saving"
             @click="archive(row)"
@@ -251,6 +275,7 @@ watch([() => props.orgId, page, query, archived], load, { immediate: true })
           </button>
           <button
             v-if="canInvite && row.email && !row.profile_id && !row.archived_at"
+            class="button-secondary"
             type="button"
             :disabled="saving"
             @click="invite(row)"
@@ -259,6 +284,7 @@ watch([() => props.orgId, page, query, archived], load, { immediate: true })
           </button>
           <button
             v-if="canInvite"
+            class="button-secondary"
             type="button"
             :disabled="saving"
             @click="revoke(row)"
@@ -270,9 +296,11 @@ watch([() => props.orgId, page, query, archived], load, { immediate: true })
     </ul>
     <nav
       v-if="page || count > pageSize"
+      class="actions"
       aria-label="Páginas de clientes"
     >
       <button
+        class="button-secondary"
         :disabled="page === 0 || loading"
         @click="page--"
       >
@@ -280,6 +308,7 @@ watch([() => props.orgId, page, query, archived], load, { immediate: true })
       </button>
       <span> Página {{ page + 1 }} </span>
       <button
+        class="button-secondary"
         :disabled="(page + 1) * pageSize >= count || loading"
         @click="page++"
       >

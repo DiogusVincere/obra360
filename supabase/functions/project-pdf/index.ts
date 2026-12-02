@@ -68,6 +68,7 @@ Deno.serve(async (request) => {
   if (request.headers.get('Content-Type')?.startsWith('application/json')) {
     const input = await request.json().catch(() => null)
     if (typeof input?.attachmentId !== 'string' || !uuid.test(input.attachmentId)) return fail('Anexo inválido', 400)
+    // O JWT do usuário aplica a RLS da organização antes de assinar com a credencial do servidor.
     const { data: attachment } = await caller.from('attachments').select('storage_key')
       .eq('id', input.attachmentId).eq('upload_status', 'complete').maybeSingle()
     if (!attachment) return fail('Anexo indisponível', 404)
@@ -82,6 +83,7 @@ Deno.serve(async (request) => {
   const orgId = request.headers.get('X-Org-Id')?.toLowerCase() ?? ''
   const projectId = request.headers.get('X-Project-Id')?.toLowerCase() ?? ''
   if (!uuid.test(orgId) || !uuid.test(projectId)) return fail('Obra inválida', 400)
+  // A reserva e a confirmação validam app.has_role com a identidade verificada acima.
   const { data: id, error: reservationError } = await server.rpc('reserve_project_pdf', {
     p_actor: user.id, p_org: orgId, p_project: projectId,
   })

@@ -638,6 +638,9 @@ begin
   end if;
   perform pg_advisory_xact_lock(hashtextextended('project-pdf:org:' || p_org, 0));
   perform pg_advisory_xact_lock(hashtextextended('project-pdf:actor:' || p_actor, 0));
+  -- Serializa a reserva com a suspensão da empresa.
+  perform 1 from public.organizations where id = p_org and suspended_at is null for share;
+  if not found then raise exception 'Obra indisponível para envio' using errcode = '42501'; end if;
   if (select count(*) from app.project_pdf_uploads where created_by = p_actor and created_at > now() - interval '1 hour') >= 60
     or (select count(*) from app.project_pdf_uploads where organization_id = p_org and created_at > now() - interval '1 hour') >= 180 then
     raise exception 'Limite de envios atingido. Tente mais tarde.' using errcode = 'P0429';
@@ -700,6 +703,8 @@ begin
   if not app.can_manage_projects(p_org) then
     raise exception 'Sem permissão para enviar documentos' using errcode = '42501';
   end if;
+  perform 1 from public.organizations where id = p_org and suspended_at is null for share;
+  if not found then raise exception 'Sem permissão para enviar documentos' using errcode = '42501'; end if;
   perform 1 from app.project_pdf_uploads where id = p_attachment and organization_id = p_org
     and project_id = p_project and created_by = p_actor
     and cleanup_claimed_at is null and created_at >= clock_timestamp() - interval '7 days' for update;

@@ -68,11 +68,19 @@ watch([() => props.orgId, page, query, archived], async () => {
     <h2 id="projects-title">
       Obras
     </h2>
-    <nav aria-label="Cadastros">
-      <RouterLink :to="`/org/${orgId}/clientes`">Clientes</RouterLink>
-      <template v-if="canEdit">
-        · <RouterLink :to="`/org/${orgId}/obras/nova`">Nova obra</RouterLink>
-      </template>
+    <nav
+      class="actions"
+      aria-label="Cadastros"
+    >
+      <RouterLink
+        v-if="canEdit"
+        class="button"
+        :to="`/org/${orgId}/obras/nova`"
+      >Nova obra</RouterLink>
+      <RouterLink
+        class="button button-secondary"
+        :to="`/org/${orgId}/clientes`"
+      >Clientes</RouterLink>
     </nav>
     <form @submit.prevent="page = 0; query = name.trim()">
       <label>Buscar obra por nome <input
@@ -95,21 +103,36 @@ watch([() => props.orgId, page, query, archived], async () => {
     <p v-else-if="!projects.length">
       Nenhuma obra encontrada.
     </p>
-    <ul v-else>
+    <ul
+      v-else
+      class="list list-spaced"
+    >
       <li
         v-for="project in projects"
         :key="project.id"
       >
-        <RouterLink :to="`/org/${orgId}/obras/${project.id}`">{{ project.name }}</RouterLink>
-        · {{ project.code }} · {{ projectStatuses[project.status] }}
-        <ProjectAlerts :indicators="indicators.find((alert) => alert.project_id === project.id)" />
+        <div class="row-main">
+          <RouterLink :to="`/org/${orgId}/obras/${project.id}`">
+            <strong>{{ project.name }}</strong>
+          </RouterLink>
+          <span class="row-meta">{{ project.code }}</span>
+          <ProjectAlerts :indicators="indicators.find((alert) => alert.project_id === project.id)" />
+        </div>
+        <div class="row-aside">
+          <span
+            class="tag"
+            :class="{ 'tag-ok': !project.archived_at && project.status === 'completed', 'tag-alerta': !project.archived_at && project.status === 'suspended' }"
+          >{{ project.archived_at ? 'Arquivada' : projectStatuses[project.status] }}</span>
+        </div>
       </li>
     </ul>
     <nav
       v-if="page || count > pageSize"
+      class="actions"
       aria-label="Páginas de obras"
     >
       <button
+        class="button-secondary"
         :disabled="page === 0 || loading"
         @click="page--"
       >
@@ -117,6 +140,7 @@ watch([() => props.orgId, page, query, archived], async () => {
       </button>
       <span> Página {{ page + 1 }} </span>
       <button
+        class="button-secondary"
         :disabled="(page + 1) * pageSize >= count || loading"
         @click="page++"
       >

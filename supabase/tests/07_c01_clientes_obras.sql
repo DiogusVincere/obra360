@@ -164,6 +164,21 @@ select is(tests.c01_visible('attachments', tests.c01_id(51)), 1, 'Cliente vincul
 select tests.login('outsider');
 select is(tests.c01_visible('documents', tests.c01_id(41)), 0, 'Cliente de outra obra não lê documento publicado');
 
+select tests.logout();
+insert into storage.objects (bucket_id, name)
+select 'org-files', storage_key from public.attachments where id = tests.c01_id(51);
+update public.organizations set suspended_at = now() where id = tests.org('A');
+select tests.login('admin_a');
+select tests.c01_matrix('Admin de empresa suspensa');
+select is((select count(*)::int from storage.objects where bucket_id = 'org-files'), 0, 'Admin suspenso não lê diretamente do bucket');
+select tests.login('cli_a');
+select tests.c01_matrix('Cliente vinculado de empresa suspensa');
+select is((select count(*)::int from storage.objects where bucket_id = 'org-files'), 0, 'Cliente suspenso não lê diretamente do bucket');
+select tests.logout();
+select throws_ok($$ select public.reserve_project_pdf(tests.uid('admin_a'), tests.org('A'), tests.c01_id(1)) $$,
+  '42501', 'Obra indisponível para envio', 'A reserva de upload recusa admin de empresa suspensa');
+update public.organizations set suspended_at = null where id = tests.org('A');
+
 select tests.login('admin_a');
 update public.clients set archived_at = now() where id = tests.c01_id(11);
 select is(tests.c01_visible('project_clients', tests.c01_id(21)), 1, 'Arquivar cliente preserva o histórico de vínculos');
@@ -220,6 +235,12 @@ create temp table c01_upload as
   select public.reserve_project_pdf(tests.uid('admin_a'), tests.org('A'), tests.c01_id(1)) as id;
 insert into storage.objects (bucket_id, name)
 select 'org-files', 'org/' || tests.org('A') || '/project/' || tests.c01_id(1) || '/' || id || '/display' from c01_upload;
+update public.organizations set suspended_at = now() where id = tests.org('A');
+select throws_ok($$
+  select public.record_project_pdf(tests.uid('admin_a'), tests.org('A'), tests.c01_id(1),
+    (select id from c01_upload), 10, repeat('b',64), tests.c01_id(41), null, null, false, null)
+$$, '42501', 'Sem permissão para enviar documentos', 'A suspensão entre reserva e confirmação impede o registro');
+update public.organizations set suspended_at = null where id = tests.org('A');
 select throws_ok($$
   select public.record_project_pdf(tests.uid('admin_a'), tests.org('A'), tests.c01_id(1),
     (select id from c01_upload), 10, repeat('b',64), tests.c01_id(41), null, null, false, null, true)

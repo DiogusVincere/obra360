@@ -90,14 +90,18 @@ watch([() => props.orgId, () => props.projectId, () => props.canEdit], load, { i
     <p v-if="!activeClients.length">
       Nenhum cliente vinculado.
     </p>
-    <ul v-else>
+    <ul
+      v-else
+      class="list"
+    >
       <li
         v-for="link in activeClients"
         :key="link.id"
       >
-        {{ link.clients?.name ?? 'Cliente' }}
+        <strong class="row-main">{{ link.clients?.name ?? 'Cliente' }}</strong>
         <button
           v-if="canEdit"
+          class="button-secondary"
           type="button"
           :disabled="busy"
           @click="setClient(link.client_id, true)"
@@ -131,14 +135,18 @@ watch([() => props.orgId, () => props.projectId, () => props.canEdit], load, { i
     <p v-if="!activeMembers.length">
       Nenhum colaborador atribuído.
     </p>
-    <ul v-else>
+    <ul
+      v-else
+      class="list"
+    >
       <li
         v-for="link in activeMembers"
         :key="link.id"
       >
-        {{ members.find((member) => member.id === link.profile_id)?.name ?? 'Colaborador' }}
+        <strong class="row-main">{{ members.find((member) => member.id === link.profile_id)?.name ?? 'Colaborador' }}</strong>
         <button
           v-if="canEdit"
+          class="button-secondary"
           type="button"
           :disabled="busy"
           @click="setMember(link.profile_id, true)"

@@ -4,6 +4,8 @@
 
 ## Execução local
 
+Use a migração `20261204000100_c01_clientes_obras.sql` após as migrações da Fundação e do painel da plataforma. A suíte específica do C-01 é `07_c01_clientes_obras.sql`.
+
 ```sh
 npm ci
 npm run db:start
@@ -14,13 +16,15 @@ npm run dev
 
 Use a configuração local do README. No painel, cadastre cliente e obra, vincule o cliente e abra **Documentos** ou **ART, RRT e TRT**.
 
-Rode `npm run lint`, `npm run typecheck`, `npm test` e `npm run db:test`.
+Rode `npm run lint`, `npm run typecheck`, `npm test`, `npm run build` e `npm run db:test`.
 
-[FATO] A revisão passou em lint, typecheck, 5 testes Vitest e 289 verificações pgTAP. Em um Supabase descartável, o navegador cadastrou uma obra, enviou duas versões, publicou o documento e baixou o PDF com os mesmos bytes do arquivo enviado.
+[FATO] Antes do rebase, o teste no navegador enviou duas versões, publicou o documento e baixou o PDF com os mesmos bytes do arquivo enviado.
 
 ## Operação e reversão
 
 Em produção, publique a Edge Function `project-pdf` e agende um POST diário para `/functions/v1/project-pdf?action=cleanup` com `service_role` obtida do cofre do ambiente. A função processa até 200 reservas expiradas por chamada e preserva qualquer objeto com anexo registrado. [HIPÓTESE] O limite inicial é de 60 tentativas de envio por usuário e 180 por organização a cada hora.
+
+[FATO] A suspensão impede novas URLs de PDF, reservas e confirmações de envio. Uma URL assinada emitida antes da suspensão expira no prazo original de até cinco minutos, conforme o ADR-0004.
 
 Para reverter o aplicativo, retire as rotas e desative a função e o agendamento. Preserve a base e o bucket quando houver registros ou PDFs. Este SQL desfaz a instalação em uma base vazia ou em uma cópia descartável da base.
 
@@ -55,6 +59,18 @@ drop type public.person_type, public.project_type, public.contract_mode, public.
 
 - Revisão cruzada G-03 no PR.
 - Publicação da função e agendamento da limpeza no ambiente de produção.
+
+## Integração com a main
+
+- Painel da empresa e roteador preservam o layout, o aviso de suspensão e a proteção de `/dev`. As rotas e listas do C-01 foram integradas a essa base.
+- Tipos compartilhados regenerados após aplicar todas as migrações. A sentinela mantém o teste de escrita anônima da Fundação e a lista de helpers dos dois módulos.
+
+### Verificações após o rebase
+
+- `supabase migration up` e `supabase db reset` passaram em uma instância descartável. A migração foi aplicada primeiro sobre a base da `main` já migrada.
+- `supabase test db` passou em 7 arquivos e 426 verificações, incluindo suspensão para admin e cliente e bloqueio entre a reserva e a confirmação de envio.
+- `npm run lint`, `npm run typecheck`, `npm run build` e `npm test -- --maxWorkers=1` passaram. O Vitest executou 21 testes.
+- No Edge, o login por link de e-mail abriu o painel com Clientes e Obras. A obra foi criada e, após suspender a empresa, o painel mostrou o aviso e bloqueou a leitura e o cadastro também por link direto.
 
 ## Próximo passo
 

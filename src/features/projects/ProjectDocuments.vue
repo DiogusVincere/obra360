@@ -88,27 +88,36 @@ watch([() => props.orgId, () => props.projectId], () => action(load), { immediat
       :key="doc.id"
     >
       <h3>{{ doc.title }}</h3>
-      <p>{{ documentCategories[doc.category] }} · {{ doc.visible_to_client ? 'Visível ao cliente' : 'Interno' }}</p>
-      <ul>
+      <p class="row-meta">
+        {{ documentCategories[doc.category] }}
+        <span
+          class="tag"
+          :class="{ 'tag-ok': doc.visible_to_client && !doc.archived_at }"
+        >{{ doc.archived_at ? 'Arquivado' : doc.visible_to_client ? 'Visível ao cliente' : 'Interno' }}</span>
+      </p>
+      <ul class="list">
         <li
           v-for="version in [...doc.document_versions].sort((a, b) => b.version - a.version)"
           :key="version.id"
         >
+          <span class="row-main">{{ version.notes || `Versão ${version.version}` }}</span>
           <button
+            class="button-secondary"
             type="button"
             :disabled="busy"
             @click="download(version.attachment_id)"
           >
             Baixar versão {{ version.version }}
           </button>
-          <p v-if="version.notes">
-            {{ version.notes }}
-          </p>
         </li>
       </ul>
-      <template v-if="canEdit">
+      <div
+        v-if="canEdit"
+        class="actions"
+      >
         <button
           v-if="!doc.archived_at"
+          class="button-secondary"
           type="button"
           :disabled="busy"
           @click="update(doc, { visible_to_client: !doc.visible_to_client })"
@@ -116,13 +125,14 @@ watch([() => props.orgId, () => props.projectId], () => action(load), { immediat
           {{ doc.visible_to_client ? 'Ocultar do cliente' : 'Publicar para o cliente' }}
         </button>
         <button
+          class="button-secondary"
           type="button"
           :disabled="busy"
           @click="update(doc, { archived_at: doc.archived_at ? null : new Date().toISOString() })"
         >
           {{ doc.archived_at ? 'Restaurar documento' : 'Arquivar documento' }}
         </button>
-      </template>
+      </div>
     </article>
     <form
       v-if="canEdit"

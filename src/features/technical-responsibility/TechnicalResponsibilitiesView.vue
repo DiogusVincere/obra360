@@ -5,6 +5,7 @@ import { errorMessage } from '@/shared/lib/errors'
 import type { Tables } from '@/shared/types/database'
 import { workspaceAccess } from '@/features/projects/access'
 import { documentStorage } from '@/features/projects/storage'
+import PageStamp from '@/shared/ui/PageStamp.vue'
 
 const props = defineProps<{ orgId: string; projectId: string }>()
 type Responsibility = Tables<'technical_responsibilities'>
@@ -136,9 +137,17 @@ async function download(versionId: string) {
 </script>
 
 <template>
-  <main class="page">
+  <nav
+    class="crumbs"
+    aria-label="Localização"
+  >
     <RouterLink :to="`/org/${orgId}/obras/${projectId}`">Voltar à obra</RouterLink>
-    <h1>ART, RRT e TRT</h1>
+  </nav>
+  <main class="page page-after-crumbs">
+    <PageStamp
+      title="ART, RRT e TRT"
+      :cells="project ? [{ label: 'Obra', value: project }] : []"
+    />
     <p>O sistema registra; a emissão e a baixa são feitas no conselho profissional.</p>
     <p
       v-if="error"
@@ -157,33 +166,45 @@ async function download(versionId: string) {
       Obra indisponível.
     </p>
     <template v-if="project && !loading">
-      <h2>{{ project }}</h2>
       <p v-if="!rows.length">
         Nenhum registro de responsabilidade técnica.
       </p>
-      <ul v-else>
+      <ul
+        v-else
+        class="list list-spaced"
+      >
         <li
           v-for="row in rows"
           :key="row.id"
         >
-          <strong>{{ row.type }} {{ row.number }}</strong> · {{ statuses[row.status] }}
-          <p>{{ row.professional_name }} · {{ row.council }}/{{ row.uf }} · {{ row.registered_on.split('-').reverse().join('/') }}</p>
-          <button
-            v-if="row.document_version_id"
-            type="button"
-            :disabled="busy"
-            @click="download(row.document_version_id)"
-          >
-            Baixar PDF
-          </button>
-          <button
-            v-if="edit"
-            type="button"
-            :disabled="busy"
-            @click="open(row)"
-          >
-            Editar registro
-          </button>
+          <div class="row-main">
+            <strong>{{ row.type }} {{ row.number }}</strong>
+            <span class="row-meta">{{ row.professional_name }} · {{ row.council }}/{{ row.uf }} · {{ row.registered_on.split('-').reverse().join('/') }}</span>
+          </div>
+          <div class="row-aside">
+            <span
+              class="tag"
+              :class="{ 'tag-ok': row.status === 'active' }"
+            >{{ statuses[row.status] }}</span>
+            <button
+              v-if="row.document_version_id"
+              class="button-secondary"
+              type="button"
+              :disabled="busy"
+              @click="download(row.document_version_id)"
+            >
+              Baixar PDF
+            </button>
+            <button
+              v-if="edit"
+              class="button-secondary"
+              type="button"
+              :disabled="busy"
+              @click="open(row)"
+            >
+              Editar registro
+            </button>
+          </div>
         </li>
       </ul>
       <button

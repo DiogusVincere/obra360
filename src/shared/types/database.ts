@@ -23,7 +23,39 @@ export type Database = {
           }
         },"public": {
           Tables: {
-            "audit_logs": {
+            "attachments": {
+                  Row: {
+                    "author_id": string,"created_at": string,"created_by": string,"id": string,"kind": Database["public"]['Enums']["attachment_kind"],"mime": string,"organization_id": string,"project_id": string,"sha256_original": string,"sha256_stored": string,"size_bytes": number,"storage_key": string | null,"updated_at": string,"upload_status": Database["public"]['Enums']["attachment_upload_status"],"uploaded_at": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "author_id"?: string,"created_at"?: string,"created_by"?: string,"id"?: string,"kind"?: Database["public"]['Enums']["attachment_kind"],"mime"?: string,"organization_id": string,"project_id": string,"sha256_original": string,"sha256_stored": string,"size_bytes": number,"storage_key"?: never,"updated_at"?: string,"upload_status"?: Database["public"]['Enums']["attachment_upload_status"],"uploaded_at"?: string | null
+                  }
+                  Update: {
+                    "author_id"?: string,"created_at"?: string,"created_by"?: string,"id"?: string,"kind"?: Database["public"]['Enums']["attachment_kind"],"mime"?: string,"organization_id"?: string,"project_id"?: string,"sha256_original"?: string,"sha256_stored"?: string,"size_bytes"?: number,"storage_key"?: never,"updated_at"?: string,"upload_status"?: Database["public"]['Enums']["attachment_upload_status"],"uploaded_at"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "attachments_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "attachments_organization_id_project_id_fkey"
+      columns: ["organization_id","project_id"]
+isOneToOne: false
+      referencedRelation: "project_indicators"
+      referencedColumns: ["organization_id","project_id"]
+    },{
+      foreignKeyName: "attachments_organization_id_project_id_fkey"
+      columns: ["organization_id","project_id"]
+isOneToOne: false
+      referencedRelation: "projects"
+      referencedColumns: ["organization_id","id"]
+    }
+                  ]
+                },"audit_logs": {
                   Row: {
                     "action": string,"actor_id": string | null,"at": string,"id": number,"new_data": Json | null,"old_data": Json | null,"organization_id": string | null,"row_id": string | null,"table_name": string
                   }
@@ -41,6 +73,96 @@ export type Database = {
 isOneToOne: false
       referencedRelation: "organizations"
       referencedColumns: ["id"]
+    }
+                  ]
+                },"clients": {
+                  Row: {
+                    "address": Json | null,"archived_at": string | null,"created_at": string,"created_by": string,"document_number_masked": string | null,"email": string | null,"id": string,"name": string,"notes": string | null,"organization_id": string,"person_type": Database["public"]['Enums']["person_type"],"phone": string | null,"profile_id": string | null,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "address"?: Json | null,"archived_at"?: string | null,"created_at"?: string,"created_by"?: string,"document_number_masked"?: string | null,"email"?: string | null,"id"?: string,"name": string,"notes"?: string | null,"organization_id": string,"person_type": Database["public"]['Enums']["person_type"],"phone"?: string | null,"profile_id"?: string | null,"updated_at"?: string
+                  }
+                  Update: {
+                    "address"?: Json | null,"archived_at"?: string | null,"created_at"?: string,"created_by"?: string,"document_number_masked"?: string | null,"email"?: string | null,"id"?: string,"name"?: string,"notes"?: string | null,"organization_id"?: string,"person_type"?: Database["public"]['Enums']["person_type"],"phone"?: string | null,"profile_id"?: string | null,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "clients_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "clients_organization_id_profile_id_fkey"
+      columns: ["organization_id","profile_id"]
+isOneToOne: true
+      referencedRelation: "organization_members"
+      referencedColumns: ["organization_id","profile_id"]
+    }
+                  ]
+                },"document_versions": {
+                  Row: {
+                    "attachment_id": string,"created_at": string,"created_by": string,"document_id": string,"id": string,"notes": string | null,"organization_id": string,"project_id": string,"updated_at": string,"version": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "attachment_id": string,"created_at"?: string,"created_by"?: string,"document_id": string,"id"?: string,"notes"?: string | null,"organization_id": string,"project_id": string,"updated_at"?: string,"version": number
+                  }
+                  Update: {
+                    "attachment_id"?: string,"created_at"?: string,"created_by"?: string,"document_id"?: string,"id"?: string,"notes"?: string | null,"organization_id"?: string,"project_id"?: string,"updated_at"?: string,"version"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "document_versions_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "document_versions_organization_id_project_id_attachment_id_fkey"
+      columns: ["organization_id","project_id","attachment_id"]
+isOneToOne: false
+      referencedRelation: "attachments"
+      referencedColumns: ["organization_id","project_id","id"]
+    },{
+      foreignKeyName: "document_versions_organization_id_project_id_document_id_fkey"
+      columns: ["organization_id","project_id","document_id"]
+isOneToOne: false
+      referencedRelation: "documents"
+      referencedColumns: ["organization_id","project_id","id"]
+    }
+                  ]
+                },"documents": {
+                  Row: {
+                    "archived_at": string | null,"category": Database["public"]['Enums']["document_category"],"created_at": string,"created_by": string,"id": string,"organization_id": string,"project_id": string,"title": string,"updated_at": string,"visible_to_client": boolean
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "archived_at"?: string | null,"category": Database["public"]['Enums']["document_category"],"created_at"?: string,"created_by"?: string,"id"?: string,"organization_id": string,"project_id": string,"title": string,"updated_at"?: string,"visible_to_client"?: boolean
+                  }
+                  Update: {
+                    "archived_at"?: string | null,"category"?: Database["public"]['Enums']["document_category"],"created_at"?: string,"created_by"?: string,"id"?: string,"organization_id"?: string,"project_id"?: string,"title"?: string,"updated_at"?: string,"visible_to_client"?: boolean
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "documents_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "documents_organization_id_project_id_fkey"
+      columns: ["organization_id","project_id"]
+isOneToOne: false
+      referencedRelation: "project_indicators"
+      referencedColumns: ["organization_id","project_id"]
+    },{
+      foreignKeyName: "documents_organization_id_project_id_fkey"
+      columns: ["organization_id","project_id"]
+isOneToOne: false
+      referencedRelation: "projects"
+      referencedColumns: ["organization_id","id"]
     }
                   ]
                 },"integrity_ledger": {
@@ -76,6 +198,12 @@ isOneToOne: false
                   }
                   Relationships: [
                     {
+      foreignKeyName: "invitations_c01_client_fk"
+      columns: ["organization_id","client_id"]
+isOneToOne: false
+      referencedRelation: "clients"
+      referencedColumns: ["organization_id","id"]
+    },{
       foreignKeyName: "invitations_organization_id_fkey"
       columns: ["organization_id"]
 isOneToOne: false
@@ -165,6 +293,152 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"project_clients": {
+                  Row: {
+                    "archived_at": string | null,"can_acknowledge": boolean,"client_id": string,"created_at": string,"created_by": string,"id": string,"organization_id": string,"project_id": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "archived_at"?: string | null,"can_acknowledge"?: boolean,"client_id": string,"created_at"?: string,"created_by"?: string,"id"?: string,"organization_id": string,"project_id": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "archived_at"?: string | null,"can_acknowledge"?: boolean,"client_id"?: string,"created_at"?: string,"created_by"?: string,"id"?: string,"organization_id"?: string,"project_id"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "project_clients_organization_id_client_id_fkey"
+      columns: ["organization_id","client_id"]
+isOneToOne: false
+      referencedRelation: "clients"
+      referencedColumns: ["organization_id","id"]
+    },{
+      foreignKeyName: "project_clients_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "project_clients_organization_id_project_id_fkey"
+      columns: ["organization_id","project_id"]
+isOneToOne: false
+      referencedRelation: "project_indicators"
+      referencedColumns: ["organization_id","project_id"]
+    },{
+      foreignKeyName: "project_clients_organization_id_project_id_fkey"
+      columns: ["organization_id","project_id"]
+isOneToOne: false
+      referencedRelation: "projects"
+      referencedColumns: ["organization_id","id"]
+    }
+                  ]
+                },"project_members": {
+                  Row: {
+                    "archived_at": string | null,"can_publish": boolean,"can_update_services": boolean,"created_at": string,"created_by": string,"id": string,"organization_id": string,"profile_id": string,"project_id": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "archived_at"?: string | null,"can_publish"?: boolean,"can_update_services"?: boolean,"created_at"?: string,"created_by"?: string,"id"?: string,"organization_id": string,"profile_id": string,"project_id": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "archived_at"?: string | null,"can_publish"?: boolean,"can_update_services"?: boolean,"created_at"?: string,"created_by"?: string,"id"?: string,"organization_id"?: string,"profile_id"?: string,"project_id"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "project_members_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "project_members_organization_id_profile_id_fkey"
+      columns: ["organization_id","profile_id"]
+isOneToOne: false
+      referencedRelation: "organization_members"
+      referencedColumns: ["organization_id","profile_id"]
+    },{
+      foreignKeyName: "project_members_organization_id_project_id_fkey"
+      columns: ["organization_id","project_id"]
+isOneToOne: false
+      referencedRelation: "project_indicators"
+      referencedColumns: ["organization_id","project_id"]
+    },{
+      foreignKeyName: "project_members_organization_id_project_id_fkey"
+      columns: ["organization_id","project_id"]
+isOneToOne: false
+      referencedRelation: "projects"
+      referencedColumns: ["organization_id","id"]
+    }
+                  ]
+                },"projects": {
+                  Row: {
+                    "actual_end": string | null,"actual_start": string | null,"address": NonNullable<Json>,"approved_on": string | null,"approved_project": boolean,"archived_at": string | null,"built_area": number | null,"client_visibility": NonNullable<Json>,"cno": string | null,"code": string,"contract_mode": Database["public"]['Enums']["contract_mode"],"created_at": string,"created_by": string,"description": string | null,"financed": boolean,"financing_agent": string | null,"handover_on": string | null,"id": string,"name": string,"organization_id": string,"permit_expires_on": string | null,"permit_number": string | null,"planned_end": string | null,"planned_start": string | null,"property_registration": string | null,"status": Database["public"]['Enums']["project_status"],"type": Database["public"]['Enums']["project_type"],"updated_at": string,"warranty_until": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "actual_end"?: string | null,"actual_start"?: string | null,"address"?: NonNullable<Json>,"approved_on"?: string | null,"approved_project"?: boolean,"archived_at"?: string | null,"built_area"?: number | null,"client_visibility"?: NonNullable<Json>,"cno"?: string | null,"code": string,"contract_mode": Database["public"]['Enums']["contract_mode"],"created_at"?: string,"created_by"?: string,"description"?: string | null,"financed"?: boolean,"financing_agent"?: string | null,"handover_on"?: string | null,"id"?: string,"name": string,"organization_id": string,"permit_expires_on"?: string | null,"permit_number"?: string | null,"planned_end"?: string | null,"planned_start"?: string | null,"property_registration"?: string | null,"status"?: Database["public"]['Enums']["project_status"],"type": Database["public"]['Enums']["project_type"],"updated_at"?: string,"warranty_until"?: string | null
+                  }
+                  Update: {
+                    "actual_end"?: string | null,"actual_start"?: string | null,"address"?: NonNullable<Json>,"approved_on"?: string | null,"approved_project"?: boolean,"archived_at"?: string | null,"built_area"?: number | null,"client_visibility"?: NonNullable<Json>,"cno"?: string | null,"code"?: string,"contract_mode"?: Database["public"]['Enums']["contract_mode"],"created_at"?: string,"created_by"?: string,"description"?: string | null,"financed"?: boolean,"financing_agent"?: string | null,"handover_on"?: string | null,"id"?: string,"name"?: string,"organization_id"?: string,"permit_expires_on"?: string | null,"permit_number"?: string | null,"planned_end"?: string | null,"planned_start"?: string | null,"property_registration"?: string | null,"status"?: Database["public"]['Enums']["project_status"],"type"?: Database["public"]['Enums']["project_type"],"updated_at"?: string,"warranty_until"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "projects_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"technical_responsibilities": {
+                  Row: {
+                    "activities": (Database["public"]['Enums']["technical_activity"])[],"closed_on": string | null,"council": Database["public"]['Enums']["professional_council"],"created_at": string,"created_by": string,"document_version_id": string | null,"id": string,"number": string,"organization_id": string,"parent_id": string | null,"professional_name": string,"profile_id": string | null,"project_id": string,"registered_on": string,"status": Database["public"]['Enums']["technical_responsibility_status"],"type": Database["public"]['Enums']["technical_responsibility_type"],"uf": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "activities": (Database["public"]['Enums']["technical_activity"])[],"closed_on"?: string | null,"council": Database["public"]['Enums']["professional_council"],"created_at"?: string,"created_by"?: string,"document_version_id"?: string | null,"id"?: string,"number": string,"organization_id": string,"parent_id"?: string | null,"professional_name": string,"profile_id"?: string | null,"project_id": string,"registered_on": string,"status"?: Database["public"]['Enums']["technical_responsibility_status"],"type": Database["public"]['Enums']["technical_responsibility_type"],"uf": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "activities"?: (Database["public"]['Enums']["technical_activity"])[],"closed_on"?: string | null,"council"?: Database["public"]['Enums']["professional_council"],"created_at"?: string,"created_by"?: string,"document_version_id"?: string | null,"id"?: string,"number"?: string,"organization_id"?: string,"parent_id"?: string | null,"professional_name"?: string,"profile_id"?: string | null,"project_id"?: string,"registered_on"?: string,"status"?: Database["public"]['Enums']["technical_responsibility_status"],"type"?: Database["public"]['Enums']["technical_responsibility_type"],"uf"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "technical_responsibilities_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "technical_responsibilities_organization_id_profile_id_fkey"
+      columns: ["organization_id","profile_id"]
+isOneToOne: false
+      referencedRelation: "organization_members"
+      referencedColumns: ["organization_id","profile_id"]
+    },{
+      foreignKeyName: "technical_responsibilities_organization_id_project_id_docu_fkey"
+      columns: ["organization_id","project_id","document_version_id"]
+isOneToOne: false
+      referencedRelation: "document_versions"
+      referencedColumns: ["organization_id","project_id","id"]
+    },{
+      foreignKeyName: "technical_responsibilities_organization_id_project_id_fkey"
+      columns: ["organization_id","project_id"]
+isOneToOne: false
+      referencedRelation: "project_indicators"
+      referencedColumns: ["organization_id","project_id"]
+    },{
+      foreignKeyName: "technical_responsibilities_organization_id_project_id_fkey"
+      columns: ["organization_id","project_id"]
+isOneToOne: false
+      referencedRelation: "projects"
+      referencedColumns: ["organization_id","id"]
+    },{
+      foreignKeyName: "technical_responsibilities_organization_id_project_id_pare_fkey"
+      columns: ["organization_id","project_id","parent_id"]
+isOneToOne: false
+      referencedRelation: "technical_responsibilities"
+      referencedColumns: ["organization_id","project_id","id"]
+    }
+                  ]
                 },"terms_acceptances": {
                   Row: {
                     "accepted_at": string,"chain_hash": string,"content_hash": string,"created_at": string,"created_by": string,"id": string,"ip": unknown,"legal_document_id": string,"organization_id": string,"profile_id": string,"updated_at": string,"user_agent": string | null
@@ -200,11 +474,33 @@ isOneToOne: false
                 }
           }
           Views: {
-            [_ in never]: never
+            "project_indicators": {
+                  Row: {
+                    "closure_reminder": boolean | null,"missing_execution_responsibility": boolean | null,"organization_id": string,"permit_expired": boolean | null,"permit_expiring": boolean | null,"project_id": string
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    {
+      foreignKeyName: "projects_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
+                }
           }
           Functions: {
             "accept_invitation":
 { Args: { "p_document_ids": (string)[],"p_token": string }; Returns: string
+                           },
+"clear_expired_project_pdf_upload":
+{ Args: { "p_id": string }; Returns: undefined
+                           },
+"create_client_invitation":
+{ Args: { "p_client": string,"p_org": string }; Returns: {
+              "expires_at": string,"invitation_id": string,"token": string
+            }[]
                            },
 "create_invitation":
 { Args: { "p_email": string,"p_org": string,"p_role": Database["public"]['Enums']["member_role"],"p_ttl_hours"?: number }; Returns: {
@@ -213,6 +509,11 @@ isOneToOne: false
                            },
 "create_organization":
 { Args: { "p_cnpj"?: string,"p_document_ids": (string)[],"p_full_name"?: string,"p_legal_name"?: string,"p_name": string }; Returns: string
+                           },
+"expired_project_pdf_uploads":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "has_attachment": boolean,"id": string,"object_key": string
+            }[]
                            },
 "get_invitation":
 { Args: { "p_token": string }; Returns: {
@@ -242,12 +543,27 @@ isOneToOne: false
 "platform_set_suspension":
 { Args: { "p_org": string,"p_reason"?: string,"p_suspend": boolean }; Returns: undefined
                            },
+"record_project_pdf":
+{ Args: { "p_actor": string,"p_attachment": string,"p_category": Database["public"]['Enums']["document_category"],"p_document": string,"p_hash": string,"p_notes": string,"p_org": string,"p_project": string,"p_require_internal"?: boolean,"p_size": number,"p_title": string,"p_visible": boolean }; Returns: string
+                           },
+"reserve_project_pdf":
+{ Args: { "p_actor": string,"p_org": string,"p_project": string }; Returns: string
+                           },
+"revoke_client_access":
+{ Args: { "p_client": string,"p_org": string }; Returns: undefined
+                           },
 "revoke_invitation":
 { Args: { "p_invitation_id": string }; Returns: undefined
+                           },
+"save_client":
+{ Args: { "p_client"?: string,"p_document"?: string,"p_email"?: string,"p_name": string,"p_notes"?: string,"p_org": string,"p_phone"?: string,"p_type": Database["public"]['Enums']["person_type"] }; Returns: string
+                           },
+"set_client_document":
+{ Args: { "p_client": string,"p_document": string,"p_org": string }; Returns: undefined
                            }
           }
           Enums: {
-            "legal_document_kind": "terms"|"privacy"|"dpa","member_role": "admin"|"engineer"|"collaborator"|"client","member_status": "active"|"suspended"|"revoked","professional_council": "CREA"|"CAU"|"CFT"|"CRT"
+            "attachment_kind": "document","attachment_upload_status": "pending"|"complete"|"failed","contract_mode": "administration"|"lump_sum"|"unit_price"|"labor_only"|"consulting","document_category": "design"|"technical_responsibility"|"legal"|"contract"|"memorial"|"report_test"|"safety"|"manual"|"other","legal_document_kind": "terms"|"privacy"|"dpa","member_role": "admin"|"engineer"|"collaborator"|"client","member_status": "active"|"suspended"|"revoked","person_type": "PF"|"PJ","professional_council": "CREA"|"CAU"|"CFT"|"CRT","project_status": "planning"|"awaiting_start"|"in_progress"|"suspended"|"completed"|"in_warranty"|"archived"|"cancelled","project_type": "residential_new"|"renovation"|"extension"|"commercial"|"condominium"|"other","technical_activity": "design_architecture"|"design_structure"|"design_installations"|"execution"|"supervision"|"report"|"consulting","technical_responsibility_status": "active"|"closed"|"replaced"|"cancelled","technical_responsibility_type": "ART"|"RRT"|"TRT"
           }
           CompositeTypes: {
             [_ in never]: never
@@ -367,7 +683,7 @@ export const Constants = {
           }
         },"public": {
           Enums: {
-            "legal_document_kind": ["terms", "privacy", "dpa"],"member_role": ["admin", "engineer", "collaborator", "client"],"member_status": ["active", "suspended", "revoked"],"professional_council": ["CREA", "CAU", "CFT", "CRT"]
+            "attachment_kind": ["document"],"attachment_upload_status": ["pending", "complete", "failed"],"contract_mode": ["administration", "lump_sum", "unit_price", "labor_only", "consulting"],"document_category": ["design", "technical_responsibility", "legal", "contract", "memorial", "report_test", "safety", "manual", "other"],"legal_document_kind": ["terms", "privacy", "dpa"],"member_role": ["admin", "engineer", "collaborator", "client"],"member_status": ["active", "suspended", "revoked"],"person_type": ["PF", "PJ"],"professional_council": ["CREA", "CAU", "CFT", "CRT"],"project_status": ["planning", "awaiting_start", "in_progress", "suspended", "completed", "in_warranty", "archived", "cancelled"],"project_type": ["residential_new", "renovation", "extension", "commercial", "condominium", "other"],"technical_activity": ["design_architecture", "design_structure", "design_installations", "execution", "supervision", "report", "consulting"],"technical_responsibility_status": ["active", "closed", "replaced", "cancelled"],"technical_responsibility_type": ["ART", "RRT", "TRT"]
           }
         }
 } as const

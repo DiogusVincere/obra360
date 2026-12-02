@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { supabase } from '@/services/supabase'
 import { errorMessage } from '@/shared/lib/errors'
 import type { Tables, TablesInsert } from '@/shared/types/database'
+import PageStamp from '@/shared/ui/PageStamp.vue'
 import { workspaceAccess } from './access'
 import { contractModes, projectStatuses, projectTypes } from './labels'
 import ProjectAlerts from './ProjectAlerts.vue'
@@ -133,9 +134,17 @@ async function save(archive?: boolean) {
 </script>
 
 <template>
-  <main class="page">
+  <nav
+    class="crumbs"
+    aria-label="Localização"
+  >
     <RouterLink :to="`/org/${orgId}`">Painel</RouterLink>
-    <h1>{{ project?.name ?? (projectId ? 'Obra' : 'Nova obra') }}</h1>
+  </nav>
+  <main class="page page-after-crumbs">
+    <PageStamp
+      :title="project?.name ?? (projectId ? 'Obra' : 'Nova obra')"
+      :cells="project ? [{ label: 'Código', value: project.code }, { label: 'Situação', value: project.archived_at ? 'Arquivada' : projectStatuses[project.status] }] : []"
+    />
     <p
       v-if="loading"
       role="status"
@@ -236,24 +245,32 @@ async function save(archive?: boolean) {
             lang="pt-BR"
           ></label>
         </fieldset>
-        <button
+        <div
           v-if="edit"
-          :disabled="saving"
+          class="actions"
         >
-          Salvar obra
-        </button>
-        <button
-          v-if="edit && project"
-          type="button"
-          :disabled="saving"
-          @click="save(!project.archived_at && project.status !== 'archived')"
-        >
-          {{ project.archived_at || project.status === 'archived' ? 'Reativar obra' : 'Arquivar obra' }}
-        </button>
+          <button :disabled="saving">
+            Salvar obra
+          </button>
+          <button
+            v-if="project"
+            class="button-secondary"
+            type="button"
+            :disabled="saving"
+            @click="save(!project.archived_at && project.status !== 'archived')"
+          >
+            {{ project.archived_at || project.status === 'archived' ? 'Reativar obra' : 'Arquivar obra' }}
+          </button>
+        </div>
       </form>
 
       <template v-if="project">
-        <p><RouterLink :to="`/org/${orgId}/obras/${project.id}/responsabilidade-tecnica`">ART, RRT e TRT</RouterLink></p>
+        <div class="actions">
+          <RouterLink
+            class="button button-secondary"
+            :to="`/org/${orgId}/obras/${project.id}/responsabilidade-tecnica`"
+          >ART, RRT e TRT</RouterLink>
+        </div>
         <ProjectPeople
           :key="project.id"
           :org-id="orgId"
