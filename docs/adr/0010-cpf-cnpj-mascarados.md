@@ -1,6 +1,6 @@
 # ADR-0010 — CPF e CNPJ do cliente somente mascarados
 
-**Status:** Proposto
+**Status:** Aceito (02/12/2026)
 
 ## Contexto
 
