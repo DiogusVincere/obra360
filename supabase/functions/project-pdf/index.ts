@@ -44,11 +44,18 @@ async function readForm(request: Request) {
   return new Response(new Blob(chunks), { headers: request.headers }).formData()
 }
 
-Deno.serve(async (request) => {
+// Vale só para chamadas do navegador. A limpeza agendada usa a service key e não envia Origin.
+function browserOriginFailure(request: Request) {
   if (!allowedOrigin) return fail('Origem do serviço de PDF não configurada', 503)
   const origin = request.headers.get('Origin')
   if (origin && origin !== allowedOrigin) return fail('Origem não autorizada', 403)
-  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers })
+  return null
+}
+
+Deno.serve(async (request) => {
+  if (request.method === 'OPTIONS') {
+    return browserOriginFailure(request) ?? new Response(null, { status: 204, headers })
+  }
   if (request.method !== 'POST') return fail('Método inválido', 405)
 
   const url = Deno.env.get('SUPABASE_URL')!
@@ -77,6 +84,9 @@ Deno.serve(async (request) => {
     }
     return response({ cleared }, cleared === expired.length ? 200 : 502)
   }
+
+  const originFailure = browserOriginFailure(request)
+  if (originFailure) return originFailure
 
   const caller = createClient(url, Deno.env.get('SUPABASE_ANON_KEY')!, {
     global: { headers: { Authorization: `Bearer ${token}` } },

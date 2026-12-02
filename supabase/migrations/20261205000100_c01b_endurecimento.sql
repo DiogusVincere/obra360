@@ -31,6 +31,20 @@ where not (
 );
 alter table public.projects validate constraint projects_client_visibility_flags_check;
 
+-- Revogação de acesso em vínculo: só arquiva o vínculo e/ou desliga permissões. Nada mais muda.
+create function app.c01_is_access_revocation(p_old jsonb, p_new jsonb)
+returns boolean language sql immutable set search_path = '' as $$
+  select (p_old - array['archived_at', 'can_publish', 'can_update_services', 'can_acknowledge', 'updated_at'])
+       = (p_new - array['archived_at', 'can_publish', 'can_update_services', 'can_acknowledge', 'updated_at'])
+    and (p_new->'archived_at' = p_old->'archived_at'
+      or (p_old->>'archived_at' is null and p_new->>'archived_at' is not null))
+    and not exists (
+      select 1 from unnest(array['can_publish', 'can_update_services', 'can_acknowledge']) k
+      where p_new ? k and p_new->k is distinct from p_old->k and p_new->k <> 'false'::jsonb
+    );
+$$;
+revoke execute on function app.c01_is_access_revocation(jsonb, jsonb) from public, anon, authenticated;
+
 create function app.guard_c01_parent_archive()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
@@ -38,6 +52,11 @@ begin
   if auth.uid() is null then return new; end if;
   if not app.is_member(new.organization_id) then
     raise exception 'Organização indisponível' using errcode = '42501';
+  end if;
+  -- LGPD: revogar acesso funciona mesmo com empresa ou obra arquivada. A RLS do vínculo decide quem pode.
+  if tg_op = 'UPDATE' and tg_table_name in ('project_members', 'project_clients')
+    and app.c01_is_access_revocation(to_jsonb(old), to_jsonb(new)) then
+    return new;
   end if;
 
   perform 1 from public.organizations o where o.id = new.organization_id and o.archived_at is null for share;
@@ -94,6 +113,9 @@ grant execute on function public.restore_c01_project(uuid, uuid) to authenticate
 create function app.guard_c01_project_member()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
+  if tg_op = 'UPDATE' and app.c01_is_access_revocation(to_jsonb(old), to_jsonb(new)) then
+    return new;
+  end if;
   if tg_op = 'INSERT' or new.archived_at is null then
     perform 1 from public.organization_members m
     where m.organization_id = new.organization_id and m.profile_id = new.profile_id
@@ -117,7 +139,9 @@ returns table (id uuid, name text, email text, phone text)
 language sql stable security definer set search_path = '' as $$
   select c.id, c.name, c.email, c.phone from public.clients c
   where c.organization_id = p_org
-    and (p_project is not null or (c.archived_at is not null) = p_archived)
+    and (p_project is not null or (c.archived_at is not null) = (p_archived and app.can_manage_projects(p_org)))
+    -- Quem não gerencia obras só vê clientes ativos: mesmo com vínculo ativo, e p_archived é ignorado.
+    and (c.archived_at is null or app.can_manage_projects(p_org))
     and app.can_read_client_internal(p_org, c.id)
     and (p_project is null or (
       app.can_read_project_internal(p_org, p_project) and exists (

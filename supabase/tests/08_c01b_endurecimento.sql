@@ -169,5 +169,47 @@ select throws_ok($$ insert into storage.objects (bucket_id, name) values ('org-f
 select tests.login_anon();
 select is((select count(*)::int from storage.objects where bucket_id = 'org-files'), 0, 'Anônimo não lê o bucket diretamente');
 select tests.logout();
+
+-- Contatos: cliente arquivado com vínculo ativo some para quem não gerencia obras.
+select tests.login('admin_a');
+update public.clients set archived_at = now() where id = tests.c01b_id(11);
+select is((select count(*)::int from public.list_c01_client_contacts(tests.org('A'), null, true) where id = tests.c01b_id(11)), 1,
+  'Gestor consulta cliente arquivado');
+select tests.login('col_a');
+select is((select count(*)::int from public.list_c01_client_contacts(tests.org('A'), tests.c01b_id(1))), 0,
+  'Colaborador não vê cliente arquivado mesmo com vínculo ativo');
+select is((select count(*)::int from public.list_c01_client_contacts(tests.org('A'), null, true)), 0,
+  'Colaborador não consulta arquivados com p_archived');
+select is((select count(*)::int from public.list_c01_client_contacts(tests.org('A'), null, true) where id = tests.c01b_id(12)), 0,
+  'p_archived ignorado não devolve cliente fora das obras do colaborador');
+
+-- LGPD: revogar acesso funciona com obra ou empresa arquivada.
+select is((select count(*)::int from public.projects where id = tests.c01b_id(1)), 1, 'Colaborador vinculado lê a obra');
+select tests.login('admin_a');
+update public.project_members set can_publish = true, can_update_services = true where id = tests.c01b_id(31);
+update public.project_clients set can_acknowledge = true where id = tests.c01b_id(21);
+update public.projects set archived_at = now() where id = tests.c01b_id(1);
+select lives_ok($$ update public.project_members set can_publish = false where id = tests.c01b_id(31) $$,
+  'Obra arquivada: retira permissão de publicar do colaborador');
+select throws_ok($$ update public.project_members set can_publish = true where id = tests.c01b_id(31) $$,
+  '42501', 'Obra arquivada ou indisponível', 'Obra arquivada: não devolve permissão');
+select throws_ok($$ update public.project_members set can_update_services = false, profile_id = tests.uid('col_a') where id = tests.c01b_id(31) $$,
+  '42501', null, 'Revogação não aceita outras colunas');
+select lives_ok($$ update public.project_clients set can_acknowledge = false, archived_at = now() where id = tests.c01b_id(21) $$,
+  'Obra arquivada: arquiva o vínculo do cliente');
+update public.organizations set archived_at = now() where id = tests.org('A');
+select lives_ok($$ update public.project_members set can_update_services = false where id = tests.c01b_id(31) $$,
+  'Empresa arquivada: retira permissão de atualizar serviços');
+select lives_ok($$ update public.project_members set archived_at = now() where id = tests.c01b_id(31) $$,
+  'Empresa e obra arquivadas: arquiva o vínculo do colaborador');
+select throws_ok($$ update public.project_members set archived_at = null where id = tests.c01b_id(31) $$,
+  '42501', 'Organização arquivada ou indisponível', 'Arquivamento não reativa vínculo');
+update public.organizations set archived_at = null where id = tests.org('A');
+select public.restore_c01_project(tests.org('A'), tests.c01b_id(1));
+select tests.login('col_a');
+select is((select count(*)::int from public.projects where id = tests.c01b_id(1)), 0, 'Colaborador deixa de ler a obra, mesmo reativada, após a revogação');
+select is((select count(*)::int from public.project_members where id = tests.c01b_id(31)), 0, 'Colaborador deixa de ler o vínculo');
+
+select tests.logout();
 select * from finish();
 rollback;

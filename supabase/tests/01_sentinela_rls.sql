@@ -1,6 +1,6 @@
 -- Sentinela: falha o CI se qualquer tabela/função nova violar as regras globais de segurança (AGENTS.md §6).
 begin;
-select plan(12);
+select plan(13);
 
 select is(
   (select coalesce(string_agg(tablename, ', '), '') from pg_tables
@@ -122,6 +122,13 @@ select is(
        or concat_ws(' ', qual, with_check) not like '%bucket_id%')),
   '',
   'Storage não tem políticas diretas para org-files ou políticas sem escopo de bucket'
+);
+
+-- restore_c01_project atualiza projects (FORCE RLS) como dono da função: o dono precisa de BYPASSRLS.
+select ok(
+  (select r.rolbypassrls from pg_proc f join pg_roles r on r.oid = f.proowner
+   where f.oid = 'public.restore_c01_project(uuid, uuid)'::regprocedure),
+  'Dono de restore_c01_project tem BYPASSRLS'
 );
 
 select * from finish();
