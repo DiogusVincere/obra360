@@ -60,8 +60,15 @@ onMounted(async () => {
             :to="`/org/${m.organization_id}`"
             class="list-link row-main"
           >
-            <strong>{{ m.organizations?.name }}</strong>
-            <span class="tag">{{ ROLE_LABELS[m.role] }}</span>
+            <strong>{{ m.organizations?.name ?? 'Empresa indisponível' }}</strong>
+            <span
+              v-if="!m.organizations"
+              class="tag tag-alerta"
+            >Acesso suspenso</span>
+            <span
+              v-else
+              class="tag"
+            >{{ ROLE_LABELS[m.role] }}</span>
           </RouterLink>
         </li>
       </ul>

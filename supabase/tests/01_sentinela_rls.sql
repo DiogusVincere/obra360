@@ -88,7 +88,7 @@ select is(
    join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'app' and has_function_privilege('authenticated', p.oid, 'execute')
      and p.proname not in ('uuid_v7', 'sha256_jsonb', 'request_ip', 'request_user_agent',
-                           'is_member', 'has_role', 'is_staff', 'can_manage_users')),
+                           'is_member', 'has_role', 'is_staff', 'can_manage_users', 'is_platform_admin')),
   '',
   'authenticated só executa os helpers de app da lista permitida'
 );

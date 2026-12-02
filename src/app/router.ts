@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useSessionStore } from '@/features/auth/session'
+import { isPlatformAdmin } from '@/features/platform/api'
 
 export const router = createRouter({
   history: createWebHistory(),
@@ -11,14 +12,17 @@ export const router = createRouter({
     { path: '/criar-empresa', component: () => import('@/features/organizations/CreateOrganizationView.vue') },
     { path: '/org/:orgId', component: () => import('./OrgHomeView.vue'), props: true },
     { path: '/org/:orgId/membros', component: () => import('@/features/organizations/MembersView.vue'), props: true },
+    // Só controla a navegação; o banco recusa as RPCs platform_* para quem não é admin da plataforma.
+    { path: '/dev', component: () => import('@/features/platform/PlatformView.vue'), meta: { platform: true } },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 })
 
-router.beforeEach((to) => {
+router.beforeEach(async (to) => {
   const session = useSessionStore()
   if (!to.meta.public && !session.user) {
     return { path: '/entrar', query: { next: to.fullPath } }
   }
+  if (to.meta.platform && !(await isPlatformAdmin())) return { path: '/' }
   return true
 })

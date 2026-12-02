@@ -125,14 +125,28 @@ isOneToOne: false
                   ]
                 },"organizations": {
                   Row: {
-                    "archived_at": string | null,"brand_color": string | null,"cnpj": string | null,"created_at": string,"created_by": string,"id": string,"legal_name": string | null,"logo_path": string | null,"name": string,"settings": NonNullable<Json>,"updated_at": string
+                    "archived_at": string | null,"brand_color": string | null,"cnpj": string | null,"created_at": string,"created_by": string,"id": string,"legal_name": string | null,"logo_path": string | null,"name": string,"settings": NonNullable<Json>,"suspended_at": string | null,"suspended_reason": string | null,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "archived_at"?: string | null,"brand_color"?: string | null,"cnpj"?: string | null,"created_at"?: string,"created_by"?: string,"id"?: string,"legal_name"?: string | null,"logo_path"?: string | null,"name": string,"settings"?: NonNullable<Json>,"updated_at"?: string
+                    "archived_at"?: string | null,"brand_color"?: string | null,"cnpj"?: string | null,"created_at"?: string,"created_by"?: string,"id"?: string,"legal_name"?: string | null,"logo_path"?: string | null,"name": string,"settings"?: NonNullable<Json>,"suspended_at"?: string | null,"suspended_reason"?: string | null,"updated_at"?: string
                   }
                   Update: {
-                    "archived_at"?: string | null,"brand_color"?: string | null,"cnpj"?: string | null,"created_at"?: string,"created_by"?: string,"id"?: string,"legal_name"?: string | null,"logo_path"?: string | null,"name"?: string,"settings"?: NonNullable<Json>,"updated_at"?: string
+                    "archived_at"?: string | null,"brand_color"?: string | null,"cnpj"?: string | null,"created_at"?: string,"created_by"?: string,"id"?: string,"legal_name"?: string | null,"logo_path"?: string | null,"name"?: string,"settings"?: NonNullable<Json>,"suspended_at"?: string | null,"suspended_reason"?: string | null,"updated_at"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"platform_announcements": {
+                  Row: {
+                    "archived_at": string | null,"body": string,"created_at": string,"created_by": string,"ends_at": string | null,"id": string,"level": string,"starts_at": string,"title": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "archived_at"?: string | null,"body": string,"created_at"?: string,"created_by"?: string,"ends_at"?: string | null,"id"?: string,"level"?: string,"starts_at"?: string,"title": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "archived_at"?: string | null,"body"?: string,"created_at"?: string,"created_by"?: string,"ends_at"?: string | null,"id"?: string,"level"?: string,"starts_at"?: string,"title"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     
@@ -204,6 +218,29 @@ isOneToOne: false
 { Args: { "p_token": string }; Returns: {
               "email_hint": string,"organization_name": string,"role": Database["public"]['Enums']["member_role"],"status": string
             }[]
+                           },
+"platform_archive_announcement":
+{ Args: { "p_id": string }; Returns: undefined
+                           },
+"platform_create_announcement":
+{ Args: { "p_body": string,"p_ends_at"?: string,"p_level"?: string,"p_title": string }; Returns: string
+                           },
+"platform_is_admin":
+{ Args: Record<PropertyKey, never>; Returns: boolean
+                           },
+"platform_organizations":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "admins": number,"clients": number,"collaborators": number,"created_at": string,"engineers": number,"id": string,"invitations_open": number,"last_activity_at": string,"last_sign_in_at": string,"members_suspended": number,"name": string,"suspended_at": string,"suspended_reason": string
+            }[]
+                           },
+"platform_overview":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
+"platform_publish_legal_document":
+{ Args: { "p_content": string,"p_is_draft"?: boolean,"p_kind": Database["public"]['Enums']["legal_document_kind"],"p_version": string }; Returns: string
+                           },
+"platform_set_suspension":
+{ Args: { "p_org": string,"p_reason"?: string,"p_suspend": boolean }; Returns: undefined
                            },
 "revoke_invitation":
 { Args: { "p_invitation_id": string }; Returns: undefined

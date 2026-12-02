@@ -25,6 +25,21 @@ E-mails locais (link mágico): abra o Inbucket/Mailpit indicado por `npx supabas
 | `npm run db:test` | Testes pgTAP (`supabase/tests`): sentinela de RLS, isolamento entre empresas, RPCs, imutabilidade |
 | `npm run db:types` | Regenera `src/shared/types/database.ts` a partir do schema (commitar o resultado) |
 
+## Painel da plataforma (`/dev`)
+
+Área do desenvolvedor para acompanhar uso e agir em contas (ADR-0009). Mostra só números por empresa; não dá
+acesso a obras, fotos, documentos nem dados das pessoas. Ações: suspender/reativar empresa, avisos para todos os
+usuários e publicação de novas versões de termos, privacidade e DPA (tudo auditado).
+
+Para liberar seu usuário (depois de entrar uma vez pelo link de acesso), rode no SQL do banco, como dono:
+
+```sql
+insert into app.platform_admins (profile_id, note)
+select id, 'responsável pela plataforma' from auth.users where email = 'seu-email@exemplo.com';
+```
+
+Antes de produção: exigir MFA (AAL2) para administradores da plataforma.
+
 ## Módulo 1 — Fundação (entregue)
 - **Banco** (`supabase/migrations/20261201000*_m01_*.sql`): organizações, perfis, membros (papel fixo + flags), convites de uso único
   (token só como hash, 72 h, limite 10/h), documentos legais versionados (rascunhos para revisão jurídica), aceite de termos imutável

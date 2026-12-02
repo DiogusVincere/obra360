@@ -20,6 +20,7 @@ const STATUS: Record<string, string> = {
   used: 'Este convite já foi utilizado.',
   expired: 'Este convite expirou. Peça um novo a quem convidou você.',
   revoked: 'Este convite foi cancelado.',
+  unavailable: 'Este convite não está disponível no momento. Fale com quem convidou você.',
 }
 
 onMounted(async () => {

@@ -318,3 +318,39 @@ button:disabled, button:disabled:hover {
 .crumbs a { display: inline-flex; align-items: center; min-height: 2.75rem; font-weight: 600; }
 .page-after-crumbs { margin-top: 0.25rem; }
 .stamp + .nav-grid, .stamp + .list { border-top: 0; }
+
+/* ------------------------------------------------------------------ painel da plataforma e avisos */
+.page-wide { width: min(100% - 2rem, 80rem); }
+textarea { min-height: 6rem; resize: vertical; line-height: 1.5; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.topbar-link { font-weight: 600; color: var(--nanquim); display: inline-flex; align-items: center; min-height: 2.75rem; }
+.table-wrap { overflow-x: auto; border-top: 1px solid var(--linha); }
+table.data { width: 100%; border-collapse: collapse; font-size: 0.9375rem; }
+table.data th, table.data td { padding: 0.75rem 0.75rem 0.75rem 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--linha); }
+table.data thead th { font-size: 0.8125rem; font-weight: 500; color: var(--texto-2); white-space: nowrap; }
+table.data tbody th { font-weight: 600; min-width: 12rem; }
+table.data .cell-action { text-align: right; white-space: nowrap; }
+table.data .cell-action button { margin-top: 0; min-height: 2.75rem; }
+table.data .row-detail td { padding-top: 0; color: var(--texto-2); }
+.inline-form { max-width: 36rem; padding: 0.75rem 0 0.25rem; }
+.inline-form label { margin-top: 0; }
+.months { display: grid; grid-template-columns: repeat(6, minmax(3.5rem, 1fr)); max-width: 30rem; margin: 0; border: 1px solid var(--linha); }
+.months > div { padding: 0.5rem 0.75rem; border-right: 1px solid var(--linha); }
+.months > div:last-child { border-right: 0; }
+.months dt { font-size: 0.8125rem; color: var(--texto-2); }
+.months dd { margin: 0; font-family: var(--fonte-titulo); font-size: 1.5rem; font-weight: 600; }
+.list-spaced { margin-top: 1.5rem; }
+.announce {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  padding: 0.5rem clamp(1rem, 3vw, 2rem);
+  background: var(--nanquim-claro);
+  border-bottom: 1px solid var(--nanquim);
+}
+.announce p { margin: 0; }
+.announce-warning { background: var(--aviso-fundo); border-bottom-color: #b7791f; color: var(--aviso); }
+.h-spaced { margin-top: 1.75rem; }
+@media (min-width: 64rem) { .stamp { grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); } }

@@ -11,6 +11,7 @@ const session = useSessionStore()
 const org = ref<Awaited<ReturnType<typeof getOrganization>>>(null)
 const me = ref<MyPermissions | null>(null)
 const error = ref('')
+const loaded = ref(false)
 
 const cells = computed(() => [
   { label: 'Razão social', value: org.value?.legal_name || 'Não informada' },
@@ -27,6 +28,8 @@ onMounted(async () => {
     ])
   } catch (e) {
     error.value = errorMessage(e)
+  } finally {
+    loaded.value = true
   }
 })
 </script>
@@ -44,7 +47,17 @@ onMounted(async () => {
     >
       {{ error }}
     </p>
-    <ul class="nav-grid">
+    <p
+      v-if="loaded && !org && !error"
+      role="alert"
+      class="warning"
+    >
+      O acesso a esta empresa está suspenso ou foi encerrado. Fale com o administrador da empresa ou com o suporte da plataforma.
+    </p>
+    <ul
+      v-if="org"
+      class="nav-grid"
+    >
       <li>
         <RouterLink :to="`/org/${orgId}/membros`">
           <strong>Equipe e clientes</strong>
