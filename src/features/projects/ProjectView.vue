@@ -1,0 +1,272 @@
+<script setup lang="ts">
+import { computed, ref, shallowRef, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { supabase } from '@/services/supabase'
+import { errorMessage } from '@/shared/lib/errors'
+import type { Tables, TablesInsert } from '@/shared/types/database'
+import { workspaceAccess } from './access'
+import { contractModes, projectStatuses, projectTypes } from './labels'
+import ProjectAlerts from './ProjectAlerts.vue'
+import ProjectDocuments from './ProjectDocuments.vue'
+import ProjectPeople from './ProjectPeople.vue'
+
+const props = defineProps<{ orgId: string; projectId?: string }>()
+const router = useRouter()
+const defaults = () => ({
+  name: '', code: '', description: '', type: 'residential_new' as Tables<'projects'>['type'],
+  contract_mode: 'lump_sum' as Tables<'projects'>['contract_mode'], status: 'planning' as Tables<'projects'>['status'],
+  financed: false, financing_agent: '', address: '', property_registration: '', built_area: null as number | null,
+  permit_number: '', permit_expires_on: '', approved_project: false, approved_on: '', cno: '',
+  planned_start: '', planned_end: '', actual_start: '', actual_end: '', handover_on: '', warranty_until: '',
+})
+const form = ref(defaults())
+const project = shallowRef<Tables<'projects'> | null>(null)
+const indicators = ref<Tables<'project_indicators'> | null>(null)
+const edit = ref(false)
+const loading = ref(false)
+const saving = ref(false)
+const error = ref('')
+const notice = ref('')
+const formReady = computed(() => !!project.value || (!props.projectId && edit.value))
+const dateFields = {
+  planned_start: 'Início previsto', planned_end: 'Fim previsto', actual_start: 'Início real',
+  actual_end: 'Fim real', handover_on: 'Entrega', warranty_until: 'Garantia até',
+} as const
+let loadRequest = 0
+
+function populate(row: Tables<'projects'>) {
+  const address = row.address
+  form.value = {
+    name: row.name, code: row.code, description: row.description ?? '', type: row.type,
+    contract_mode: row.contract_mode, status: row.status, financed: row.financed, financing_agent: row.financing_agent ?? '',
+    address: typeof address === 'object' && address && !Array.isArray(address) && typeof address.text === 'string' ? address.text : '',
+    property_registration: row.property_registration ?? '', built_area: row.built_area,
+    permit_number: row.permit_number ?? '', permit_expires_on: row.permit_expires_on ?? '',
+    approved_project: row.approved_project, approved_on: row.approved_on ?? '', cno: row.cno ?? '',
+    planned_start: row.planned_start ?? '', planned_end: row.planned_end ?? '', actual_start: row.actual_start ?? '',
+    actual_end: row.actual_end ?? '', handover_on: row.handover_on ?? '', warranty_until: row.warranty_until ?? '',
+  }
+}
+
+watch([() => props.orgId, () => props.projectId], async () => {
+  const request = ++loadRequest
+  project.value = null
+  indicators.value = null
+  edit.value = false
+  form.value = defaults()
+  loading.value = true
+  error.value = ''
+  notice.value = ''
+  try {
+    const access = await workspaceAccess(props.orgId)
+    if (request !== loadRequest) return
+    edit.value = access.edit
+    if (!props.projectId) return
+    const result = await supabase.from('projects').select('*').eq('organization_id', props.orgId).eq('id', props.projectId).maybeSingle()
+    if (request !== loadRequest) return
+    if (result.error) throw result.error
+    if (result.data) {
+      project.value = result.data
+      populate(result.data)
+      await loadIndicators(result.data, request)
+    }
+  } catch (err) {
+    if (request === loadRequest) error.value = errorMessage(err)
+  } finally {
+    if (request === loadRequest) loading.value = false
+  }
+}, { immediate: true })
+
+async function loadIndicators(row: Tables<'projects'>, request = loadRequest) {
+  const { data, error } = await supabase.from('project_indicators').select('*')
+    .eq('organization_id', row.organization_id).eq('project_id', row.id).maybeSingle()
+  if (request !== loadRequest) return
+  if (error) throw error
+  indicators.value = data
+}
+
+async function save(archive?: boolean) {
+  saving.value = true
+  notice.value = ''
+  error.value = ''
+  const request = loadRequest
+  const orgId = props.orgId
+  const projectId = props.projectId
+  try {
+    const f = form.value
+    const base = project.value?.address
+    const address = typeof base === 'object' && base && !Array.isArray(base) ? { ...base, text: f.address.trim() } : { text: f.address.trim() }
+    const fields: Omit<TablesInsert<'projects'>, 'organization_id'> = {
+      ...f, name: f.name.trim(), code: f.code.trim(), description: f.description.trim() || null, address,
+      financing_agent: f.financed ? f.financing_agent.trim() || null : null,
+      property_registration: f.property_registration.trim() || null, built_area: typeof f.built_area === 'number' ? f.built_area : null,
+      permit_number: f.permit_number.trim() || null, permit_expires_on: f.permit_expires_on || null,
+      approved_on: f.approved_project ? f.approved_on || null : null, cno: f.cno.trim() || null,
+      planned_start: f.planned_start || null, planned_end: f.planned_end || null,
+      actual_start: f.actual_start || null, actual_end: f.actual_end || null,
+      handover_on: f.handover_on || null, warranty_until: f.warranty_until || null,
+    }
+    const changes = archive === undefined ? fields : {
+      archived_at: archive ? new Date().toISOString() : null,
+      ...(archive || project.value?.status !== 'archived' ? {} : { status: 'planning' as const }),
+    }
+    const query = projectId
+      ? supabase.from('projects').update(changes).eq('organization_id', orgId).eq('id', projectId)
+      : supabase.from('projects').insert({ ...fields, organization_id: orgId })
+    const { data, error } = await query.select('*').single()
+    if (request !== loadRequest) return
+    if (error) throw error
+    if (!projectId) {
+      await router.replace(`/org/${orgId}/obras/${data.id}`)
+      return
+    }
+    project.value = data
+    populate(data)
+    notice.value = 'Obra salva.'
+    await loadIndicators(data)
+  } catch (err) {
+    if (request === loadRequest) error.value = errorMessage(err)
+  } finally {
+    saving.value = false
+  }
+}
+</script>
+
+<template>
+  <main class="page">
+    <RouterLink :to="`/org/${orgId}`">Painel</RouterLink>
+    <h1>{{ project?.name ?? (projectId ? 'Obra' : 'Nova obra') }}</h1>
+    <p
+      v-if="loading"
+      role="status"
+    >
+      Carregando obra…
+    </p>
+    <p
+      v-if="error"
+      class="error"
+      role="alert"
+    >
+      {{ error }}
+    </p>
+    <p
+      v-if="notice"
+      role="status"
+    >
+      {{ notice }}
+    </p>
+    <p v-if="!loading && !formReady && !error">
+      Obra indisponível.
+    </p>
+
+    <template v-if="formReady && !loading">
+      <ProjectAlerts :indicators="indicators" />
+      <form @submit.prevent="save()">
+        <fieldset :disabled="!edit || saving">
+          <legend>Identificação</legend>
+          <label>Nome <input
+            v-model="form.name"
+            required
+          ></label>
+          <label>Código <input
+            v-model="form.code"
+            required
+          ></label>
+          <label>Descrição <textarea v-model="form.description" /></label>
+        </fieldset>
+        <fieldset :disabled="!edit || saving">
+          <legend>Classificação</legend>
+          <label>Tipo <select v-model="form.type"><option
+            v-for="(label, value) in projectTypes"
+            :key="value"
+            :value="value"
+          >{{ label }}</option></select></label>
+          <label>Modalidade contratual <select v-model="form.contract_mode"><option
+            v-for="(label, value) in contractModes"
+            :key="value"
+            :value="value"
+          >{{ label }}</option></select></label>
+          <label>Situação <select v-model="form.status"><option
+            v-for="(label, value) in projectStatuses"
+            :key="value"
+            :value="value"
+            :disabled="value === 'archived'"
+          >{{ label }}</option></select></label>
+          <label><input
+            v-model="form.financed"
+            type="checkbox"
+          > Obra financiada</label>
+          <label v-if="form.financed">Agente financeiro <input v-model="form.financing_agent"></label>
+        </fieldset>
+        <fieldset :disabled="!edit || saving">
+          <legend>Imóvel e legal</legend>
+          <label>Endereço <input v-model="form.address"></label>
+          <label>Matrícula do imóvel <input v-model="form.property_registration"></label>
+          <label>Área construída (m²) <input
+            v-model.number="form.built_area"
+            type="number"
+            min="0"
+            step="any"
+          ></label>
+          <label>Alvará <input v-model="form.permit_number"></label>
+          <label>Validade do alvará <input
+            v-model="form.permit_expires_on"
+            type="date"
+            lang="pt-BR"
+          ></label>
+          <label><input
+            v-model="form.approved_project"
+            type="checkbox"
+          > Projeto aprovado</label>
+          <label v-if="form.approved_project">Data da aprovação <input
+            v-model="form.approved_on"
+            type="date"
+            lang="pt-BR"
+          ></label>
+          <label>CNO <input v-model="form.cno"></label>
+        </fieldset>
+        <fieldset :disabled="!edit || saving">
+          <legend>Datas</legend>
+          <label
+            v-for="(label, field) in dateFields"
+            :key="field"
+          >{{ label }} <input
+            v-model="form[field]"
+            type="date"
+            lang="pt-BR"
+          ></label>
+        </fieldset>
+        <button
+          v-if="edit"
+          :disabled="saving"
+        >
+          Salvar obra
+        </button>
+        <button
+          v-if="edit && project"
+          type="button"
+          :disabled="saving"
+          @click="save(!project.archived_at && project.status !== 'archived')"
+        >
+          {{ project.archived_at || project.status === 'archived' ? 'Reativar obra' : 'Arquivar obra' }}
+        </button>
+      </form>
+
+      <template v-if="project">
+        <p><RouterLink :to="`/org/${orgId}/obras/${project.id}/responsabilidade-tecnica`">ART, RRT e TRT</RouterLink></p>
+        <ProjectPeople
+          :key="project.id"
+          :org-id="orgId"
+          :project-id="project.id"
+          :can-edit="edit"
+        />
+        <ProjectDocuments
+          :key="project.id"
+          :org-id="orgId"
+          :project-id="project.id"
+          :can-edit="edit"
+        />
+      </template>
+    </template>
+  </main>
+</template>

@@ -12,6 +12,10 @@ export const router = createRouter({
     { path: '/criar-empresa', component: () => import('@/features/organizations/CreateOrganizationView.vue') },
     { path: '/org/:orgId', component: () => import('./OrgHomeView.vue'), props: true },
     { path: '/org/:orgId/membros', component: () => import('@/features/organizations/MembersView.vue'), props: true },
+    { path: '/org/:orgId/clientes', component: () => import('@/features/clients/ClientsView.vue'), props: true },
+    { path: '/org/:orgId/obras/nova', component: () => import('@/features/projects/ProjectView.vue'), props: true },
+    { path: '/org/:orgId/obras/:projectId', component: () => import('@/features/projects/ProjectView.vue'), props: true },
+    { path: '/org/:orgId/obras/:projectId/responsabilidade-tecnica', component: () => import('@/features/technical-responsibility/TechnicalResponsibilitiesView.vue'), props: true },
     // Só controla a navegação; o banco recusa as RPCs platform_* para quem não é admin da plataforma.
     { path: '/dev', component: () => import('@/features/platform/PlatformView.vue'), meta: { platform: true } },
     { path: '/:pathMatch(.*)*', redirect: '/' },

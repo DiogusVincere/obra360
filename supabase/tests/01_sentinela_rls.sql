@@ -20,7 +20,9 @@ select is(
 
 select is(
   (select coalesce(string_agg(c.table_name, ', '), '') from information_schema.columns c
+   join information_schema.tables t on t.table_schema = c.table_schema and t.table_name = c.table_name
    where c.table_schema = 'public' and c.column_name = 'organization_id'
+     and t.table_type = 'BASE TABLE'
      and not exists (
        select 1 from pg_index i
        join pg_class t on t.oid = i.indrelid
@@ -88,7 +90,10 @@ select is(
    join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'app' and has_function_privilege('authenticated', p.oid, 'execute')
      and p.proname not in ('uuid_v7', 'sha256_jsonb', 'request_ip', 'request_user_agent',
-                           'is_member', 'has_role', 'is_staff', 'can_manage_users', 'is_platform_admin')),
+                           'is_member', 'has_role', 'is_staff', 'can_manage_users', 'is_platform_admin',
+                           'default_client_visibility', 'can_manage_projects', 'can_read_project_internal',
+                           'can_read_project_client', 'can_read_client_internal',
+                           'can_read_document_client', 'can_read_attachment_client')),
   '',
   'authenticated só executa os helpers de app da lista permitida'
 );

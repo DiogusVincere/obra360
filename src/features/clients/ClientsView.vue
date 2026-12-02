@@ -1,0 +1,290 @@
+<script setup lang="ts">
+import { computed, reactive, ref, shallowRef, watch } from 'vue'
+import { supabase } from '@/services/supabase'
+import { errorMessage } from '@/shared/lib/errors'
+import type { Tables } from '@/shared/types/database'
+import { workspaceAccess } from '@/features/projects/access'
+
+const props = defineProps<{ orgId: string }>()
+const pageSize = 20
+const rows = shallowRef<Tables<'clients'>[]>([])
+const search = ref('')
+const query = ref('')
+const archived = ref(false)
+const page = ref(0)
+const count = ref(0)
+const canEdit = ref(false)
+const canInvite = ref(false)
+const loading = ref(false)
+const saving = ref(false)
+const error = ref('')
+const link = ref('')
+const notice = ref('')
+const editing = ref<string | null>(null)
+const showForm = ref(false)
+const form = reactive({ name: '', person_type: 'PF' as 'PF' | 'PJ', email: '', phone: '', notes: '', registration: '' })
+const current = computed(() => rows.value.find((row) => row.id === editing.value))
+let loadRequest = 0
+
+async function load() {
+  const request = ++loadRequest
+  loading.value = true
+  try {
+    const access = await workspaceAccess(props.orgId)
+    let list = supabase.from('clients').select('*', { count: 'exact' }).eq('organization_id', props.orgId)
+    list = archived.value ? list.not('archived_at', 'is', null) : list.is('archived_at', null)
+    if (query.value) list = list.ilike('name', `%${query.value}%`)
+    const result = await list.order('name').order('id').range(page.value * pageSize, (page.value + 1) * pageSize - 1)
+    if (request !== loadRequest) return
+    if (result.error) throw result.error
+    canEdit.value = access.edit
+    canInvite.value = access.manageUsers
+    rows.value = result.data
+    count.value = result.count ?? 0
+  } catch (err) {
+    if (request === loadRequest) error.value = errorMessage(err)
+  } finally {
+    if (request === loadRequest) loading.value = false
+  }
+}
+
+function open(row?: Tables<'clients'>) {
+  editing.value = row?.id ?? null
+  showForm.value = true
+  link.value = ''
+  error.value = ''
+  Object.assign(form, {
+    name: row?.name ?? '', person_type: row?.person_type ?? 'PF', email: row?.email ?? '',
+    phone: row?.phone ?? '', notes: row?.notes ?? '', registration: '',
+  })
+}
+
+async function action(run: () => Promise<void>) {
+  saving.value = true
+  error.value = ''
+  try { await run() } catch (err) { error.value = errorMessage(err) }
+  finally { saving.value = false }
+}
+
+function save() {
+  return action(async () => {
+    const registration = form.registration.trim()
+    const fields = {
+      name: form.name.trim(), person_type: form.person_type, email: form.email.trim() || undefined,
+      phone: form.phone.trim() || undefined, notes: form.notes.trim() || undefined,
+    }
+    const { error } = await supabase.rpc('save_client', {
+      p_org: props.orgId, p_client: editing.value ?? undefined, p_name: fields.name, p_type: fields.person_type,
+      p_email: fields.email, p_phone: fields.phone, p_notes: fields.notes, p_document: registration || undefined,
+    })
+    if (error) throw error
+    showForm.value = false
+    await load()
+  })
+}
+
+function changeDocument(row: Tables<'clients'>) {
+  return action(async () => {
+    const { error } = await supabase.rpc('set_client_document', { p_org: props.orgId, p_client: row.id, p_document: '' })
+    if (error) throw error
+    await load()
+  })
+}
+
+function archive(row: Tables<'clients'>) {
+  return action(async () => {
+    const { error } = await supabase.from('clients').update({ archived_at: row.archived_at ? null : new Date().toISOString() })
+      .eq('organization_id', props.orgId).eq('id', row.id).select('id').single()
+    if (error) throw error
+    showForm.value = false
+    if (rows.value.length === 1 && page.value > 0) page.value -= 1
+    else await load()
+  })
+}
+
+function invite(row: Tables<'clients'>) {
+  return action(async () => {
+    link.value = ''
+    notice.value = ''
+    const { data, error } = await supabase.rpc('create_client_invitation', { p_org: props.orgId, p_client: row.id })
+    if (error) throw error
+    const token = data[0]?.token
+    if (token) link.value = new URL(`/convite/${token}`, window.location.origin).href
+    else {
+      notice.value = 'Conta existente vinculada ao cliente.'
+      await load()
+    }
+  })
+}
+
+function revoke(row: Tables<'clients'>) {
+  return action(async () => {
+    const { error } = await supabase.rpc('revoke_client_access', { p_org: props.orgId, p_client: row.id })
+    if (error) throw error
+    link.value = ''
+    await load()
+  })
+}
+
+watch(() => props.orgId, () => { rows.value = []; showForm.value = false; link.value = ''; page.value = 0 })
+watch([() => props.orgId, page, query, archived], load, { immediate: true })
+</script>
+
+<template>
+  <main class="page">
+    <RouterLink :to="`/org/${orgId}`">Painel</RouterLink>
+    <h1>Clientes</h1>
+    <p
+      v-if="error"
+      class="error"
+      role="alert"
+    >
+      {{ error }}
+    </p>
+    <p
+      v-if="notice"
+      role="status"
+    >
+      {{ notice }}
+    </p>
+    <form @submit.prevent="page = 0; query = search.trim()">
+      <label>Buscar por nome <input
+        v-model="search"
+        type="search"
+      ></label>
+      <button>Buscar</button>
+      <label><input
+        v-model="archived"
+        type="checkbox"
+        @change="page = 0"
+      > Mostrar arquivados</label>
+    </form>
+    <button
+      v-if="canEdit"
+      type="button"
+      :disabled="saving"
+      @click="open()"
+    >
+      Novo cliente
+    </button>
+    <section v-if="showForm && canEdit">
+      <h2>{{ editing ? 'Editar cliente' : 'Novo cliente' }}</h2>
+      <form @submit.prevent="save">
+        <label>Nome ou razão social <input
+          v-model="form.name"
+          required
+        ></label>
+        <label>Tipo de pessoa
+          <select v-model="form.person_type"><option value="PF">Pessoa física</option><option value="PJ">Pessoa jurídica</option></select>
+        </label>
+        <label>{{ form.person_type === 'PF' ? 'CPF' : 'CNPJ' }} (opcional)
+          <input
+            v-model="form.registration"
+            :placeholder="current?.document_number_masked ?? ''"
+            :inputmode="form.person_type === 'PF' ? 'numeric' : 'text'"
+            autocomplete="off"
+          >
+        </label>
+        <button
+          v-if="current?.document_number_masked"
+          type="button"
+          :disabled="saving"
+          @click="changeDocument(current)"
+        >
+          Remover documento
+        </button>
+        <label>E-mail <input
+          v-model="form.email"
+          type="email"
+        ></label>
+        <label>Telefone <input
+          v-model="form.phone"
+          type="tel"
+        ></label>
+        <label>Observações <textarea v-model="form.notes" /></label>
+        <button :disabled="saving">
+          Salvar cliente
+        </button>
+        <button
+          type="button"
+          :disabled="saving"
+          @click="showForm = false"
+        >
+          Cancelar
+        </button>
+      </form>
+    </section>
+    <label v-if="link">Link do convite <input
+      :value="link"
+      readonly
+      @focus="($event.target as HTMLInputElement).select()"
+    ></label>
+    <p
+      v-if="loading"
+      role="status"
+    >
+      Carregando clientes…
+    </p>
+    <p v-else-if="!rows.length">
+      Nenhum cliente encontrado.
+    </p>
+    <ul v-else>
+      <li
+        v-for="row in rows"
+        :key="row.id"
+      >
+        <strong>{{ row.name }}</strong> <span v-if="row.document_number_masked">{{ row.document_number_masked }}</span>
+        <div v-if="canEdit">
+          <button
+            type="button"
+            :disabled="saving"
+            @click="open(row)"
+          >
+            Editar
+          </button>
+          <button
+            type="button"
+            :disabled="saving"
+            @click="archive(row)"
+          >
+            {{ row.archived_at ? 'Reativar' : 'Arquivar' }}
+          </button>
+          <button
+            v-if="canInvite && row.email && !row.profile_id && !row.archived_at"
+            type="button"
+            :disabled="saving"
+            @click="invite(row)"
+          >
+            Conceder acesso ao portal
+          </button>
+          <button
+            v-if="canInvite"
+            type="button"
+            :disabled="saving"
+            @click="revoke(row)"
+          >
+            Revogar acesso e convites
+          </button>
+        </div>
+      </li>
+    </ul>
+    <nav
+      v-if="page || count > pageSize"
+      aria-label="Páginas de clientes"
+    >
+      <button
+        :disabled="page === 0 || loading"
+        @click="page--"
+      >
+        Anterior
+      </button>
+      <span> Página {{ page + 1 }} </span>
+      <button
+        :disabled="(page + 1) * pageSize >= count || loading"
+        @click="page++"
+      >
+        Próxima
+      </button>
+    </nav>
+  </main>
+</template>

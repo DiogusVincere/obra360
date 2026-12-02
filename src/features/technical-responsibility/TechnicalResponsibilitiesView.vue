@@ -1,0 +1,304 @@
+<script setup lang="ts">
+import { ref, watch } from 'vue'
+import { supabase } from '@/services/supabase'
+import { errorMessage } from '@/shared/lib/errors'
+import type { Tables } from '@/shared/types/database'
+import { workspaceAccess } from '@/features/projects/access'
+import { documentStorage } from '@/features/projects/storage'
+
+const props = defineProps<{ orgId: string; projectId: string }>()
+type Responsibility = Tables<'technical_responsibilities'>
+const activities: Record<Responsibility['activities'][number], string> = {
+  design_architecture: 'Projeto arquitetônico', design_structure: 'Projeto estrutural',
+  design_installations: 'Projeto de instalações', execution: 'Execução', supervision: 'Fiscalização',
+  report: 'Laudo', consulting: 'Consultoria',
+}
+const statuses: Record<Responsibility['status'], string> = { active: 'Ativa', closed: 'Baixada', replaced: 'Substituída', cancelled: 'Cancelada' }
+const councils: Record<Responsibility['type'], Responsibility['council'][]> = { ART: ['CREA'], RRT: ['CAU'], TRT: ['CRT', 'CFT'] }
+const federativeUnits = 'AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' ')
+const defaults = () => ({
+  type: 'ART' as Responsibility['type'], council: 'CREA' as Responsibility['council'],
+  number: '', professional_name: '', uf: '', registered_on: '', closed_on: '',
+  status: 'active' as Responsibility['status'], activities: [] as Responsibility['activities'], parent_id: '',
+})
+const form = ref(defaults())
+const project = ref<string | null>(null)
+const rows = ref<Responsibility[]>([])
+const editing = ref<Responsibility | null>(null)
+const showForm = ref(false)
+const edit = ref(false)
+const loading = ref(false)
+const busy = ref(false)
+const error = ref('')
+const fileInput = ref<HTMLInputElement>()
+const uploaded = ref<string | null>(null)
+const existingVersion = ref('')
+const availablePdfs = ref<{ id: string; label: string }[]>([])
+
+async function loadRows() {
+  const { data, error } = await supabase.from('technical_responsibilities').select('*')
+    .eq('organization_id', props.orgId).eq('project_id', props.projectId).order('registered_on', { ascending: false })
+  if (error) throw error
+  rows.value = data
+  if (edit.value) {
+    const pdfs = await supabase.from('documents').select('title, document_versions(id, version)')
+      .eq('organization_id', props.orgId).eq('project_id', props.projectId)
+      .eq('category', 'technical_responsibility').is('archived_at', null).order('title')
+    if (pdfs.error) throw pdfs.error
+    availablePdfs.value = pdfs.data.flatMap((doc) => doc.document_versions.map((v) => ({ id: v.id, label: `${doc.title} · versão ${v.version}` })))
+  }
+}
+
+watch([() => props.orgId, () => props.projectId], async () => {
+  project.value = null
+  rows.value = []
+  availablePdfs.value = []
+  showForm.value = false
+  error.value = ''
+  loading.value = true
+  try {
+    const { data, error } = await supabase.from('projects').select('name')
+      .eq('organization_id', props.orgId).eq('id', props.projectId).maybeSingle()
+    if (error) throw error
+    edit.value = (await workspaceAccess(props.orgId)).edit
+    project.value = data?.name ?? null
+    if (data) await loadRows()
+  } catch (err) { error.value = errorMessage(err) }
+  finally { loading.value = false }
+}, { immediate: true })
+
+function open(row?: Responsibility) {
+  form.value = row ? {
+    type: row.type, council: row.council, number: row.number, professional_name: row.professional_name, uf: row.uf,
+    registered_on: row.registered_on, closed_on: row.closed_on ?? '', status: row.status, activities: [...row.activities],
+    parent_id: row.parent_id ?? '',
+  } : defaults()
+  if (fileInput.value) fileInput.value.value = ''
+  editing.value = row ?? null
+  uploaded.value = null
+  existingVersion.value = ''
+  showForm.value = true
+  error.value = ''
+}
+
+async function save() {
+  busy.value = true
+  error.value = ''
+  try {
+    const f = form.value
+    const file = fileInput.value?.files?.[0]
+    if (!f.activities.length) throw new Error('Selecione ao menos uma atividade.')
+    const uf = f.uf.trim().toUpperCase()
+    if (!federativeUnits.includes(uf)) throw new Error('Selecione uma UF.')
+    if (f.status !== 'active' && f.closed_on && f.closed_on < f.registered_on) throw new Error('Confira a data de baixa.')
+    if (file && !uploaded.value) {
+      let documentId = ''
+      if (editing.value?.document_version_id) {
+        const { data, error } = await supabase.from('document_versions').select('document_id, documents(archived_at, visible_to_client)')
+          .eq('organization_id', props.orgId).eq('project_id', props.projectId).eq('id', editing.value.document_version_id).single()
+        if (error) throw error
+        if (data.documents && !data.documents.archived_at && !data.documents.visible_to_client) {
+          documentId = data.document_id
+        }
+      }
+      const target = documentId ? { documentId } : { title: `${f.type} ${f.number.trim()}`, category: 'technical_responsibility' as const, visible: false }
+      uploaded.value = await documentStorage.put({
+        ...target, file, orgId: props.orgId, projectId: props.projectId, notes: '', requireInternal: true,
+      })
+    }
+    const fields = {
+      ...f, number: f.number.trim(), professional_name: f.professional_name.trim(), uf,
+      parent_id: f.parent_id || null, closed_on: f.status === 'active' ? null : f.closed_on || null,
+      document_version_id: uploaded.value ?? (existingVersion.value || editing.value?.document_version_id || null),
+    }
+    const result = editing.value
+      ? await supabase.from('technical_responsibilities').update(fields)
+        .eq('organization_id', props.orgId).eq('project_id', props.projectId).eq('id', editing.value.id).select('id').single()
+      : await supabase.from('technical_responsibilities').insert({ ...fields, organization_id: props.orgId, project_id: props.projectId })
+    if (result.error) throw result.error
+    showForm.value = false
+    await loadRows()
+  } catch (err) { error.value = errorMessage(err) }
+  finally { busy.value = false }
+}
+
+async function download(versionId: string) {
+  busy.value = true
+  error.value = ''
+  try {
+    const { data, error } = await supabase.from('document_versions').select('attachment_id').eq('organization_id', props.orgId)
+      .eq('project_id', props.projectId).eq('id', versionId).single()
+    if (error) throw error
+    window.location.assign(await documentStorage.getSignedUrl(data.attachment_id))
+  } catch (err) { error.value = errorMessage(err) }
+  finally { busy.value = false }
+}
+</script>
+
+<template>
+  <main class="page">
+    <RouterLink :to="`/org/${orgId}/obras/${projectId}`">Voltar à obra</RouterLink>
+    <h1>ART, RRT e TRT</h1>
+    <p>O sistema registra; a emissão e a baixa são feitas no conselho profissional.</p>
+    <p
+      v-if="error"
+      class="error"
+      role="alert"
+    >
+      {{ error }}
+    </p>
+    <p
+      v-if="loading"
+      role="status"
+    >
+      Carregando registros…
+    </p>
+    <p v-else-if="!project && !error">
+      Obra indisponível.
+    </p>
+    <template v-if="project && !loading">
+      <h2>{{ project }}</h2>
+      <p v-if="!rows.length">
+        Nenhum registro de responsabilidade técnica.
+      </p>
+      <ul v-else>
+        <li
+          v-for="row in rows"
+          :key="row.id"
+        >
+          <strong>{{ row.type }} {{ row.number }}</strong> · {{ statuses[row.status] }}
+          <p>{{ row.professional_name }} · {{ row.council }}/{{ row.uf }} · {{ row.registered_on.split('-').reverse().join('/') }}</p>
+          <button
+            v-if="row.document_version_id"
+            type="button"
+            :disabled="busy"
+            @click="download(row.document_version_id)"
+          >
+            Baixar PDF
+          </button>
+          <button
+            v-if="edit"
+            type="button"
+            :disabled="busy"
+            @click="open(row)"
+          >
+            Editar registro
+          </button>
+        </li>
+      </ul>
+      <button
+        v-if="edit"
+        type="button"
+        :disabled="busy"
+        @click="open()"
+      >
+        Novo registro
+      </button>
+      <form
+        v-if="edit && showForm"
+        @submit.prevent="save"
+      >
+        <fieldset :disabled="busy">
+          <legend>{{ editing ? 'Editar registro' : 'Novo registro' }}</legend>
+          <label>Tipo <select
+            v-model="form.type"
+            @change="form.council = councils[form.type][0]!"
+          ><option
+            v-for="(_, type) in councils"
+            :key="type"
+            :value="type"
+          >{{ type }}</option></select></label>
+          <label>Número <input
+            v-model="form.number"
+            required
+          ></label>
+          <label>Profissional <input
+            v-model="form.professional_name"
+            required
+          ></label>
+          <label>Conselho <select v-model="form.council"><option
+            v-for="council in councils[form.type]"
+            :key="council"
+          >{{ council }}</option></select></label>
+          <label>UF <select
+            v-model="form.uf"
+            required
+          ><option value="">Selecione</option><option
+            v-for="uf in federativeUnits"
+            :key="uf"
+          >{{ uf }}</option></select></label>
+          <label>Registro principal (opcional)
+            <select v-model="form.parent_id">
+              <option value="">Selecione</option>
+              <option
+                v-for="row in rows.filter((item) => item.id !== editing?.id)"
+                :key="row.id"
+                :value="row.id"
+              >{{ row.type }} {{ row.number }}</option>
+            </select>
+          </label>
+          <fieldset>
+            <legend>Atividades</legend>
+            <label
+              v-for="(label, value) in activities"
+              :key="value"
+            ><input
+              v-model="form.activities"
+              :value="value"
+              type="checkbox"
+            > {{ label }}</label>
+          </fieldset>
+          <label>Registrada em <input
+            v-model="form.registered_on"
+            type="date"
+            lang="pt-BR"
+            required
+          ></label>
+          <label>Situação <select v-model="form.status"><option
+            v-for="(label, value) in statuses"
+            :key="value"
+            :value="value"
+          >{{ label }}</option></select></label>
+          <label v-if="form.status !== 'active'">Baixada em <input
+            v-model="form.closed_on"
+            type="date"
+            lang="pt-BR"
+          ></label>
+          <label v-if="availablePdfs.length && !uploaded">Usar PDF já enviado
+            <select
+              v-model="existingVersion"
+              @change="fileInput && (fileInput.value = '')"
+            >
+              <option value="">Selecionar arquivo do aparelho</option>
+              <option
+                v-for="pdf in availablePdfs"
+                :key="pdf.id"
+                :value="pdf.id"
+              >{{ pdf.label }}</option>
+            </select>
+          </label>
+          <label>PDF <input
+            ref="fileInput"
+            type="file"
+            accept="application/pdf,.pdf"
+            :required="!editing?.document_version_id && !uploaded && !existingVersion"
+            :disabled="!!uploaded || !!existingVersion"
+          ></label>
+          <p
+            v-if="uploaded"
+            role="status"
+          >
+            PDF enviado. Salve o registro para vinculá-lo.
+          </p>
+          <button>Salvar registro</button>
+          <button
+            type="button"
+            @click="showForm = false"
+          >
+            Cancelar
+          </button>
+        </fieldset>
+      </form>
+    </template>
+  </main>
+</template>
