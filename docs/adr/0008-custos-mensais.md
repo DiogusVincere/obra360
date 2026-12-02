@@ -2,9 +2,9 @@
 
 **Status:** Proposto (01/12/2026) · **Data:** 01/12/2026 · **Brief:** [G-01](../delegacao/G-01-adr-hospedagem-custos.md)
 
-> Legenda: **[FATO]** confirmado em fonte oficial · **[HIPÓTESE]** premissa de uso a medir em campo · **[RECOMENDAÇÃO]** decisão proposta.
+> Legenda: **[FATO]** confirmado em fonte oficial (link específico) · **[HIPÓTESE]** premissa de uso a medir ou dado não confirmado · **[RECOMENDAÇÃO]** decisão proposta.
 > **Aviso:** preços, cotas e câmbio foram consultados em **01/12/2026** e devem ser **conferidos na data** da contratação.
-> Detalhamento completo de volumes, fórmulas e tabelas: [docs/planejamento/custos-3-10-30-obras.md](../planejamento/custos-3-10-30-obras.md).
+> Detalhamento de volumes, fórmulas e tabelas: [docs/planejamento/custos-3-10-30-obras.md](../planejamento/custos-3-10-30-obras.md).
 
 ## Contexto
 
@@ -16,95 +16,119 @@ Um dos critérios de sucesso do MVP (§7.5) e preocupação explícita de Renan 
 
 ## Decisão [RECOMENDAÇÃO]
 
-Adotar a pilha de custo mínimo previsível abaixo para o MVP (3 obras) e sua evolução escalonada até 30 obras:
-
 | Componente | Escolha recomendada | Plano no MVP (3 obras) | Plano em 10–30 obras |
 |---|---|---|---|
-| **Backend / Banco / Auth / Storage** | Supabase (ADR-0001) | **Pro (US$ 25/mês)** com 1 projeto produção (Micro coberto pelo crédito de US$ 10) + Spend Cap ligado | Pro + 2º projeto Micro para homologação (+US$ 10/mês); em 30 obras, avaliar compute **Small** (+US$ 5/mês líquidos) |
-| **Homologação (staging)** | Supabase | Projeto em organização **Free** separada (US$ 0, aceitando pausa após 7 dias sem uso) | 2º projeto **Micro** na org Pro (+US$ 10/mês) para CI contínuo sem pausas |
-| **Hospedagem do frontend** | Cloudflare Pages (ADR-0007) | **Free (US$ 0/mês)** | **Free (US$ 0/mês)** |
-| **E-mail transacional** | **Resend** | **Free (US$ 0/mês)** — até 3.000/mês (100/dia), sem marca de terceiro | Free até 3.000/mês; acima disso, migrar para **Amazon SES** (US$ 0,10/1.000 e-mails) em vez de Resend Pro (US$ 20/mês) |
-| **Dump externo semanal (90 dias)** | **Cloudflare R2** | **Free (US$ 0/mês)** — 10 GB permanentes, US$ 0 de egress | **Free (US$ 0/mês)** — ~1,95 GB de dumps em 30 obras |
-| **Domínio `.com.br`** | Registro.br | **R$ 40,00/ano** (R$ 3,33/mês ≈ US$ 0,60/mês) | R$ 40,00/ano (R$ 3,33/mês) |
-| **Monitoramento de erros** | **Sentry** | **Developer Free (US$ 0/mês)** — 1 dev, 5.000 erros/mês | Developer Free enquanto dev solo; **Team (US$ 26/mês)** apenas se entrar 2º dev ou > 5.000 erros/mês |
+| **Backend / Banco / Auth / Storage** | Supabase (ADR-0001) | **Pro (US$ 25/mês)** com 1 projeto produção (Micro coberto pelo crédito de US$ 10/org) + Spend Cap ligado só em testes (ver riscos) | Pro + 2º projeto Micro para homologação (+US$ 10/mês); em 30 obras, compute **Small** na produção (+US$ 5/mês líquidos) |
+| **Homologação (staging)** | Supabase | Projeto em organização **Free** separada (US$ 0; pausa após 1 semana sem atividade e sem backup automático) | 2º projeto **Micro** na org Pro (+US$ 10/mês) |
+| **Hospedagem do frontend** | Cloudflare Workers Static Assets (ADR-0007) | **Free (US$ 0/mês)** | **Free (US$ 0/mês)** |
+| **E-mail transacional** | **Resend** | **Free (US$ 0/mês)**: 3.000/mês, máx. 100/dia | Free; acima do limite, migrar para **Amazon SES** (US$ 0,10/1.000 e-mails) em vez de Resend Pro (US$ 20/mês) |
+| **Dump externo semanal (90 dias)** | **Cloudflare R2** | **Free** (≤ 10 GB-mês) | Free em 3 e 10 obras; em 30 obras no Ano 5 o dump passa de 10 GB (≈ 29 GB, ver planilha §2.2): +US$ 0,29/mês |
+| **Domínio `.com.br`** | Registro.br | **R$ 40,00/ano** [HIPÓTESE: valor não confirmado em fonte oficial] | idem |
+| **Monitoramento de erros** | **Sentry** | **Developer Free (US$ 0/mês)**: 1 usuário, 5k erros/mês, 30 dias | Developer enquanto dev solo; **Team (US$ 29/mês mensal; US$ 26/mês no anual)** se entrar 2º dev ou > 5k erros/mês |
 
 ### Política de Spend Cap e migração para Cloudflare R2
 
-1. **Manter o Spend Cap do Supabase Pro ativado no MVP** durante testes iniciais e definir alertas de consumo em 70% e 85% das cotas (Storage 100 GB, Egress 250 GB); ao entrar em produção com obras ativas reais, desligar o Spend Cap com monitoramento ativo para não interromper envios do canteiro.
-2. **Adiar a migração de fotos antigas para Cloudflare R2 até o ponto de gatilho real:**
-   - Por **armazenamento puro** (sem excedente de egress), a economia do R2 sobre o excedente do Supabase (US$ 0,0213/GB vs. US$ 0,015/GB Standard ou US$ 0,01/GB IA) é de apenas US$ 0,0063 a US$ 0,0113/GB/mês — só supera US$ 10/mês acima de **~1.000 a 1.700 GB** acumulados.
-   - Por **egress**, o gatilho é muito mais forte: acima de **250 GB/mês** de uncached egress, o Supabase cobra **US$ 0,09/GB** (US$ 9,00 a cada 100 GB extras), enquanto o R2 cobra **US$ 0,00/GB**.
-   - **Gatilho recomendado:** acionar a implementação do `StorageProvider` em R2 quando ocorrer primeiro: (a) **storage total > 500 GB** com tendência de crescimento contínuo, **ou** (b) **egress mensal > 200 GB** (80% da cota), **ou** (c) entrada de **vídeo** na fase futura.
+1. **Spend Cap do Supabase Pro:** com o cap ligado, ao exceder a cota de um item coberto (Storage Size, Disk Size, Egress, MAU etc.) o uso desse item é **bloqueado até o próximo ciclo**, sem cobrança de excedente; Compute não é coberto ([Cost Control](https://supabase.com/docs/guides/platform/cost-control)) **[FATO]**. Portanto, ligado em produção ele **interrompe uploads de fotos no canteiro** ao passar de 100 GB. Recomendação: ligar apenas em testes; em produção, **desligar** e usar alertas de consumo (70% e 85%).
+2. **Adiar a migração de fotos para R2.** Economia por armazenamento puro ([R2](https://developers.cloudflare.com/r2/pricing/) e [Supabase](https://supabase.com/pricing)) **[FATO]**: Supabase US$ 0,0213/GB vs. R2 Standard US$ 0,015/GB (economia US$ 0,0063/GB) ou R2 Infrequent Access US$ 0,010/GB (economia US$ 0,0113/GB; IA cobra US$ 0,01/GB de leitura e tem mínimo de 30 dias). Só a parte **acima de 100 GB** é substituível. Economia de **US$ 10/mês** exige **≈ 885 GB** excedentes com IA (US$ 10 ÷ 0,0113), ou seja ≈ 985 GB totais; com R2 Standard, ≈ 1.587 GB excedentes (≈ 1.687 GB totais). Com 500 GB totais a economia é de **US$ 2,52 (Standard) a US$ 4,52 (IA) por mês**, que **não paga** o desenvolvimento e a manutenção do adaptador (custo do adaptador não estimado) **[HIPÓTESE]**.
+3. **Gatilho recomendado (revisado):** implementar o `StorageProvider` em R2 quando ocorrer primeiro: (a) entrada de **vídeo** (storage e egress crescem em ordem de grandeza); (b) **egress mensal > 200 GB** (80% da cota de 250 GB; excedente custa US$ 0,09/GB no Supabase vs. US$ 0 no R2) **[FATO** para os preços**]**; (c) **storage total > ~1 TB**. O gatilho de 500 GB da versão anterior foi **removido**: a própria planilha mostra economia de apenas US$ 2–4/mês nesse volume.
 
 ## Alternativas (comparativo de serviços de apoio)
 
-### E-mail transacional (fontes oficiais consultadas em 01/12/2026 **[conferir na data]**)
+### E-mail transacional (consultado em 01/12/2026 **[conferir na data]**)
 
 | Provedor | Camada gratuita | Plano pago seguinte | Prós | Contras |
 |---|---|---|---|---|
-| **Resend** (recomendado no MVP) | **3.000 e-mails/mês** (limite 100/dia), 3 domínios, sem logo de terceiro [FATO] | Pro: US$ 20/mês (50.000/mês) [FATO] | API simples em Edge Functions; sem branding de terceiro no portal do cliente; cobre 3, 10 e 30 obras (36 a 1.080 e-mails/mês) no gratuito. | Salto caro do Free (US$ 0) para o Pro (US$ 20/mês); trava rígida de 100/dia no Free. |
-| **Brevo** | 300 e-mails/dia (~9.000/mês), sem prazo [FATO] | Starter: US$ 9/mês (5.000/mês) + taxa extra para remover logo [FATO] | Limite diário maior (300/dia). | **Rodapé "Sent with Brevo" obrigatório no Free** (prejudica imagem profissional do portal); mistura cota de marketing e transacional. |
-| **Amazon SES** (recomendado em escala) | Sem free tier permanente para contas novas (apenas créditos iniciais AWS) [FATO] | **US$ 0,10/1.000 e-mails** (à la carte) ou US$ 0,16/1.000 (Essentials) [FATO] | Custo quase zero mesmo em dezenas de milhares de e-mails/mês. | Exige saída de sandbox, configuração de SPF/DKIM/DMARC e tratamento manual de bounces/reclamações. |
+| **Resend** (recomendado no MVP) | **3.000 e-mails/mês, máx. 100/dia, 3 domínios** [FATO: [resend.com/pricing](https://resend.com/pricing)]; "sem logo de terceiro" [HIPÓTESE] | Pro: US$ 20/mês (50.000/mês, sem limite diário) [FATO: mesma fonte] | API simples em Edge Functions; cobre 3, 10 e 30 obras (36 a 360 e-mails/mês no realista; 108 a 1.080 no pessimista). | Salto de US$ 0 para US$ 20/mês; limite de 100/dia no Free. |
+| **Brevo** | 300 e-mails/dia [HIPÓTESE: não verificado nesta revisão] | Starter ~US$ 9/mês [HIPÓTESE] | Limite diário maior. | Rodapé "Sent with Brevo" no Free [HIPÓTESE]. |
+| **Amazon SES** (recomendado em escala) | Sem cota gratuita de e-mails; novos clientes recebem até US$ 200 em créditos AWS [FATO: [SES pricing](https://aws.amazon.com/ses/pricing/)] | **US$ 0,10/1.000 e-mails** (à la carte) ou US$ 0,16/1.000 (Essentials) [FATO: mesma fonte] | Custo quase zero em volume. | Saída de sandbox, SPF/DKIM/DMARC e tratamento de bounces manuais [HIPÓTESE]. |
 
 ### Dump externo semanal (retenção 90 dias)
 
-| Provedor | Custo mensal estimado (3–30 obras, < 2 GB) | Prós | Contras |
+| Provedor | Custo mensal | Prós | Contras |
 |---|---|---|---|
-| **Cloudflare R2** (recomendado) | **US$ 0,00/mês** (10 GB grátis permanentes + US$ 0 egress) [FATO] | Compatível com API S3 (`aws s3 cp` / `rclone`), sem custo de restauração/egress, mesma conta do Pages. | Exige cartão cadastrado na Cloudflare para ativar o R2 (mesmo no free tier). |
-| **AWS S3 (`sa-east-1`)** | ~US$ 0,01–0,10/mês (US$ 0,0405/GB + requests + egress US$ 0,15/GB na restauração) [FATO] | Padrão de mercado; opção de Object Lock (WORM). | Cobra egress nos testes trimestrais de restauração e adiciona mais um fornecedor/fatura. |
+| **Cloudflare R2** (recomendado) | US$ 0 até 10 GB-mês; excedente US$ 0,015/GB-mês; egress gratuito [FATO: [R2 pricing](https://developers.cloudflare.com/r2/pricing/)] | API S3-compatível; sem custo de restauração/egress; mesma conta do frontend. | Exige cartão na Cloudflare para ativar o R2 [HIPÓTESE]. |
+| **AWS S3 (`sa-east-1`)** | ~US$ 0,0405/GB-mês + egress [HIPÓTESE: não verificado] | Object Lock (WORM) [HIPÓTESE]. | Mais um fornecedor/fatura. |
+
+Tamanho do dump: derivado na planilha (§2.2) a partir de 50 MB de banco/obra/ano **[HIPÓTESE]**, 13 cópias retidas e fator de compressão 0,3 **[HIPÓTESE]**: 0,59 / 1,95 / 5,85 GB no Ano 1 e 2,93 / 9,75 / 29,25 GB no Ano 5 (3 / 10 / 30 obras). O gratuito de 10 GB **não é permanente para o dump**: 30 obras no Ano 5 excedem (≈ 19,25 GB × US$ 0,015 = US$ 0,29/mês).
 
 ### Monitoramento de erros
 
 | Provedor | Camada gratuita | Plano pago seguinte | Prós | Contras |
 |---|---|---|---|---|
-| **Sentry** (recomendado) | **Developer: US$ 0/mês** (1 usuário, 5.000 erros/mês, 30 dias retenção) [FATO] | Team: **US$ 26/mês** (usuários ilimitados, 50.000 erros/mês, 90 dias) [FATO] | SDK oficial Vue 3 + source maps no Vite; captura erros offline/sync com contexto; 1 usuário atende dev solo. | No Free, erros acima de 5.000/mês são descartados; 2º desenvolvedor exige plano Team. |
-| **GlitchTip** (alternativa futura) | 1.000 eventos/mês (SaaS) ou self-hosted [HIPÓTESE] | A partir de ~US$ 15/mês (SaaS) [HIPÓTESE] | Compatível com SDK do Sentry; mais barato se crescer a equipe sem precisar dos extras do Sentry. | Menos recursos de tracing/replay; self-hosted exige VPS própria (não compensa para dev solo). |
+| **Sentry** (recomendado) | **Developer: US$ 0**, 1 usuário, 5k erros/mês, 30 dias [FATO: [sentry.io/pricing](https://sentry.io/pricing/)] | **Team: US$ 29/mês (mensal) ou US$ 26/mês (anual)**, 50k erros [FATO: mesma fonte] | SDK Vue 3 + source maps. | 2º desenvolvedor exige Team; comportamento acima de 5k erros [HIPÓTESE]. |
+| **GlitchTip** | 1.000 eventos/mês [HIPÓTESE] | ~US$ 15/mês [HIPÓTESE] | Compatível com SDK Sentry. | Menos recursos. |
+
+## Riscos
+
+| Risco | Efeito | Mitigação |
+|---|---|---|
+| **Spend Cap ligado** ([Cost Control](https://supabase.com/docs/guides/platform/cost-control) **[FATO]**) | Ao passar de 100 GB de Storage, 8 GB de disco ou 250 GB de egress, o item é bloqueado até o próximo ciclo: uploads do canteiro podem falhar | Desligar em produção; alertas em 70% e 85%; fila offline do app absorve falhas temporárias |
+| **Backup off-site das fotos ausente** | O dump semanal cobre só o banco (`pg_dump`); fotos têm retenção de 5 anos (ADR-0004) e dependem só do Supabase Storage | Decidir antes do go-live: espelhar fotos no R2 (custo ≈ GB × US$ 0,015/mês; ex.: 10,8 GB = US$ 0,16; 162 GB = US$ 2,43) **[HIPÓTESE** sobre a necessidade**]** |
+| **Câmbio e IOF** | ~98% do custo em USD; IOF e spread ≈ 4–7% **[HIPÓTESE]** | Reserva de 6% no orçamento |
+| **Resend 100/dia** | 30 obras com 2 clientes e convites chegam perto do limite diário | Fila simples ou migrar para SES |
+| **Homologação Free pausa** | Staging pausado e sem backup | Ver Impacto em ADR-0001 |
 
 ## Consequências
 
-- **(+)** Custo do MVP (3 obras) previsível em **US$ 25,60/mês (R$ 142,55/mês)** na PTAX de 01/12/2026 — dominado pela mensalidade fixa do Supabase Pro, não pelo volume de fotos.
-- **(+)** Excelente alavancagem operacional: ao passar de 3 para 30 obras (10× mais obras), o custo por obra cai de **R$ 47,52/obra/mês** para **R$ 7,54/obra/mês** (Ano 1 realista) ou **R$ 9,57/obra/mês** (Ano 5 pessimista com dev solo).
-- **(−)** Exposição cambial ao dólar americano (~98% do custo é em USD); compras com cartão brasileiro incorrem em IOF e spread bancário adicionais (~4–7% **[HIPÓTESE]**), documentados na planilha.
-- **(−)** Resend Free tem trava rígida de 100 e-mails/dia: se 30 obras publicarem atualizações no mesmo dia para 2 clientes cada (60 e-mails) + convites, chega perto do limite diário — mitigado por fila simples ou troca antecipada para Amazon SES.
+- **(+)** Custo do MVP (3 obras) previsível em **US$ 25,60/mês (R$ 142,55/mês)** na PTAX de referência R$ 5,5686 **[HIPÓTESE: PTAX de 01/12/2026 não verificada]** — dominado pela assinatura fixa do Supabase Pro, não pelo volume de fotos.
+- **(+)** Alavancagem: de 3 para 30 obras o custo por obra cai de **R$ 47,52** para **R$ 7,54** (Ano 1) ou **R$ 8,48** (Ano 5 pessimista, dev solo).
+- **(−)** Exposição cambial (~98% em USD); IOF e spread de ~4–7% **[HIPÓTESE]**.
+- **(−)** Resend Free: trava de 100 e-mails/dia.
 
 ## Impacto em ADR-0001 e ADR-0004 (sem alterar os ADRs aceitos)
 
-1. **Refinamento de volume do ADR-0004 [FATO matemático]:** o ADR-0004 estimou para 10 obras/ano `~9–10 GB/ano (+~20% de originais) → ~60 GB em 5 anos`. No entanto, se **20% das fotos** mantiverem o arquivo `original` de câmera (~3,0 MB cada **[HIPÓTESE]**) em vez de somar +20% sobre o peso comprimido, o volume real de 10 obras/ano passa a ser **20,52 GB/ano** (`9,72 GB` de `display`+`thumb` + `10,80 GB` de originais), totalizando **~102,6 GB em 5 anos** (estourando marginalmente os 100 GB do Supabase Pro apenas no final do 5º ano — excedente de US$ 0,06/mês). **Recomendação ao dono do projeto:** manter a decisão do ADR-0004 intacta no MVP, mas **medir o tamanho médio real dos originais nas primeiras 8 semanas com Renan** (conforme já previsto no ADR-0004) e, se o original passar de 3 MB em média (ex.: câmeras de 48 MP), avaliar reencodar/limitar a resolução do original ou preservar o original estritamente em serviços ocultos críticos.
-2. **Impacto em ADR-0001 (homologação):** no plano Pro do Supabase, o crédito de US$ 10/mês de compute vale **uma vez por organização**, cobrindo 1 instância Micro. Criar um 2º projeto (homologação) dentro da **mesma organização Pro** soma **+US$ 10/mês** fixos. Para manter o MVP em US$ 25,60/mês, **recomendação:** manter homologação em uma **organização Free separada** durante o MVP (aceitando pausa após 7 dias de inatividade), promovendo-a para a organização Pro (+US$ 10/mês) a partir de ~10 obras ou início do SaaS.
+1. **Volume (ADR-0004):** esta revisão **adota o caso base do ADR-0004**: ~20% das fotos com original, **média ≈ 0,6 MB/foto** (display + thumb + originais), 150 fotos/obra/mês → 10 obras ≈ **10,8 GB/ano** (ADR-0004: ~9–10 GB/ano + ~20%) e **54 GB em 5 anos** (ADR-0004: ~60 GB). Dentro dos 100 GB do Supabase Pro sem excedente. A versão anterior usava original de 3,0 MB (1,14 MB/foto, 102,6 GB em 5 anos), que contradizia o ADR-0004; foi mantida **apenas como sensibilidade [HIPÓTESE]** na planilha (§2.4). Recomendação: medir o peso real nas 8 primeiras semanas (já previsto no ADR-0004).
+2. **Homologação (ADR-0001):** o ADR-0001 classifica o plano gratuito como **inadequado** (pausa por inatividade, sem backup) e ao mesmo tempo admite homologação gratuita "aceitando pausa". Esta proposta usa Free na homologação do MVP **apesar** dessa ressalva: o staging **pausa após 1 semana sem atividade e não tem backup automático** ([Supabase pricing](https://supabase.com/pricing) **[FATO]**). Aceitável só se o staging for descartável (recriado por migrações + seed). O crédito de US$ 10 de compute vale **uma vez por organização** ([compute](https://supabase.com/docs/guides/platform/manage-your-usage/compute) **[FATO]**): 2º projeto na org Pro = +US$ 10/mês. Promover a homologação para a org Pro a partir de ~10 obras ou do SaaS.
 
-## Custo resumido (câmbio PTAX venda BCB 01/12/2026: R$ 5,5686) [conferir na data]
+## Custo resumido (PTAX de referência R$ 5,5686 **[HIPÓTESE: não verificada]**) [conferir na data]
+
+Caso base do ADR-0004 (0,6 MB/foto). Detalhe e fórmulas na planilha.
 
 | Cenário | Storage acumulado | Egress/mês | Total mensal (US$) | Total mensal (R$) | Custo/obra (R$) |
 |---|---:|---:|---:|---:|---:|
-| **3 obras — MVP realista (Ano 1)** | 6,16 GB | 0,90 GB | **US$ 25,60** | **R$ 142,55** | R$ 47,52 |
-| **3 obras — MVP pessimista (Ano 5 acum.)** | 61,56 GB | 2,70 GB | **US$ 25,60** | **R$ 142,55** | R$ 47,52 |
-| **10 obras — Realista (Ano 1, c/ staging Pro)** | 20,52 GB | 3,00 GB | **US$ 35,60** | **R$ 198,23** | R$ 19,82 |
-| **10 obras — Realista (Ano 5 acum.)** | 102,60 GB | 3,00 GB | **US$ 35,65** | **R$ 198,54** | R$ 19,85 |
-| **10 obras — Pessimista (Ano 5 acum.)** | 205,20 GB | 9,00 GB | **US$ 37,84** | **R$ 210,71** | R$ 21,07 |
-| **30 obras — Realista (Ano 1, Small + staging)** | 61,56 GB | 9,00 GB | **US$ 40,60** | **R$ 226,08** | R$ 7,54 |
-| **30 obras — Realista (Ano 5 acum.)** | 307,80 GB | 9,00 GB | **US$ 45,02** | **R$ 250,72** | R$ 8,36 |
-| **30 obras — Pessimista (Ano 5, dev solo / Sentry Free)** | 615,60 GB | 27,00 GB | **US$ 51,58** | **R$ 287,23** | R$ 9,57 |
-| **30 obras — Pessimista (Ano 5, equipe / Sentry Team)** | 615,60 GB | 27,00 GB | **US$ 77,58** | **R$ 432,02** | R$ 14,40 |
+| **3 obras: Ano 1 realista** | 3,24 GB | 0,90 GB | **US$ 25,60** | **R$ 142,55** | R$ 47,52 |
+| **3 obras: Ano 5 pessimista** | 32,40 GB | 2,70 GB | **US$ 25,60** | **R$ 142,55** | R$ 47,52 |
+| **10 obras: Ano 1 realista (staging Pro)** | 10,80 GB | 3,00 GB | **US$ 35,60** | **R$ 198,23** | R$ 19,82 |
+| **10 obras: Ano 5 realista** | 54,00 GB | 3,00 GB | **US$ 35,60** | **R$ 198,23** | R$ 19,82 |
+| **10 obras: Ano 5 pessimista** | 108,00 GB | 9,00 GB | **US$ 35,77** | **R$ 199,18** | R$ 19,92 |
+| **30 obras: Ano 1 realista (Small + staging)** | 32,40 GB | 9,00 GB | **US$ 40,60** | **R$ 226,08** | R$ 7,54 |
+| **30 obras: Ano 5 realista** | 162,00 GB | 9,00 GB | **US$ 42,21** | **R$ 235,04** | R$ 7,83 |
+| **30 obras: Ano 5 pessimista (dev solo)** | 324,00 GB | 27,00 GB | **US$ 45,66** | **R$ 254,25** | R$ 8,48 |
+| **30 obras: Ano 5 pessimista (Sentry Team mensal)** | 324,00 GB | 27,00 GB | **US$ 74,66** | **R$ 415,74** | R$ 13,86 |
 
-*Planilha completa por item, cenários intermediários e tabela de break-even do R2 em [docs/planejamento/custos-3-10-30-obras.md](../planejamento/custos-3-10-30-obras.md).*
+O fator ×3 do pessimista foi aplicado a **todo** o egress (portal, equipe e PDFs); o brief fala só em acessos ao portal. Aplicando ×3 só ao portal o egress seria 0,534 GB/obra/mês (30 obras: 16,0 GB/mês); em qualquer leitura o egress fica ≪ 250 GB e o custo não muda.
+
+Sensibilidade [HIPÓTESE] com original de 3 MB (1,14 MB/foto): 10 obras Ano 5 realista 102,6 GB (US$ 35,65); 30 obras Ano 5 pessimista dev solo 615,6 GB (US$ 51,87 / R$ 288,84). Ver planilha §2.4.
 
 ## Fontes oficiais consultadas em 01/12/2026
 
-- Supabase Pricing, Compute e Overages: https://supabase.com/pricing e https://supabase.com/docs/guides/platform/billing-on-supabase
-- Cloudflare Pages & R2 Pricing: https://developers.cloudflare.com/pages/platform/limits/ e https://developers.cloudflare.com/r2/pricing/
-- Resend Pricing: https://resend.com/pricing
-- Brevo Pricing: https://www.brevo.com/pricing/
-- Amazon SES Pricing: https://aws.amazon.com/ses/pricing/
-- Registro.br Tabela de Valores: https://registro.br/dominio/preco/
-- Sentry Pricing: https://sentry.io/pricing/
-- Banco Central do Brasil — PTAX fechamento 01/12/2026 (venda R$ 5,5686): https://www.bcb.gov.br/estabilidadefinanceira/fechamentodolar
+- Supabase: https://supabase.com/pricing · https://supabase.com/docs/guides/platform/billing-on-supabase · https://supabase.com/docs/guides/platform/manage-your-usage/compute · https://supabase.com/docs/guides/platform/cost-control
+- Cloudflare R2: https://developers.cloudflare.com/r2/pricing/ · Workers: https://developers.cloudflare.com/workers/platform/pricing/
+- Resend: https://resend.com/pricing · Amazon SES: https://aws.amazon.com/ses/pricing/ · Sentry: https://sentry.io/pricing/
+
+**Não verificado nesta revisão:** Registro.br (valor anual), Brevo, GlitchTip, AWS S3/CloudFront, PTAX de 01/12/2026.
 
 ## Pendências
 
-- Medir tamanho real das fotos (`display`, `thumb` e `original`) e frequência real de acesso dos clientes durante o piloto de 8 semanas com Renan (§7.5) e recalibrar a planilha.
-- Confirmar se o backup externo semanal cobrirá apenas o banco (`pg_dump`, já incluído em §32) ou também espelhamento off-site dos anexos (impacto documentado na planilha).
-- Conferir IOF e spread do meio de pagamento escolhido (cartão corporativo/conta global) antes da contratação.
+- Medir tamanho real das fotos e acessos do portal no piloto de 8 semanas (§7.5) e recalibrar a planilha.
+- Decidir sobre backup off-site das **fotos** (hoje só o banco tem dump).
+- Confirmar valor do `.com.br` no Registro.br, PTAX e IOF/spread do meio de pagamento.
 
 ## Próximo passo
 
-Revisão e aprovação dos ADRs 0007 e 0008 pelo dono do projeto; após o piloto de 8 semanas, substituir as premissas marcadas como **[HIPÓTESE]** pelos dados medidos em produção.
+Revisão e aprovação dos ADRs 0007 e 0008 pelo dono do projeto; após o piloto, substituir as [HIPÓTESE] por dados medidos.
+
+## Revisão 01/12/2026
+
+Ajustes da [revisão G-01](../delegacao/revisoes/G-01-revisao-claude.md):
+- **Item 1:** volumes e custos refeitos com o caso base do ADR-0004 (0,6 MB/foto; 10 obras = 10,8 GB/ano, 54 GB em 5 anos); original de 3 MB virou sensibilidade [HIPÓTESE]; rótulo "[FATO matemático]" removido; todas as somas, R$/US$ e custo por obra recalculados.
+- **Item 2:** (frontend) custo pago da Cloudflare é US$ 5/mês, não US$ 20; ver ADR-0007.
+- **Item 4:** Sentry Team US$ 29 mensal / US$ 26 anual; 5k erros do Developer confirmado na página de preços; comportamento acima do limite [HIPÓTESE].
+- **Item 5:** dump derivado (50 MB/obra/ano, 13 cópias, compressão 0,3, tudo [HIPÓTESE]); passa de 10 GB em 30 obras no Ano 5 (+US$ 0,29/mês); free tier do R2 não é descontado duas vezes.
+- **Item 6:** gatilho de R2 reescrito (vídeo, egress > 200 GB/mês ou ~1 TB); break-even corrigido para ≈ 885 GB excedentes (≈ 985 GB totais com IA); custo do adaptador registrado como não estimado.
+- **Itens 8–10:** Resend "sem logo" e Brevo/GlitchTip/S3/Registro.br rebaixados para [HIPÓTESE]; SES: sem cota gratuita, créditos de até US$ 200.
+- **Item 11:** impacto em ADR-0001 registrado (Free pausa e não tem backup).
+- **Item 13:** fator ×3 do egress explicitado.
+- **Item 15:** Spend Cap incluído na tabela de riscos.
+- **Item 17:** backup off-site das fotos registrado como risco.
+- Itens 3, 7, 12, 14, 16: tratados em ADR-0007 e na planilha. Status mantido como **Proposto**.
