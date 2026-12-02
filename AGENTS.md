@@ -102,6 +102,8 @@ Regras:
 
 - Commits pequenos, mensagem em pt-BR no imperativo. Nunca commitar `.env`, chaves ou dumps.
 - Commit/push só quando o usuário pedir.
+- **Proibido** registrar coautoria ou assinatura de IA em commits, PRs ou arquivos (`Co-Authored-By`, "Generated with …",
+  emojis de robô, menções a Claude/Codex/Gemini como autor). Autor é sempre o usuário.
 
 ## 9. Subagentes do projeto
 
