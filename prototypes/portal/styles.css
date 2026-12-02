@@ -99,7 +99,7 @@ body {
 .demo-toolbar {
   background: #0f172a;
   color: #f8fafc;
-  font-size: 13px;
+  font-size: 14px;
   border-bottom: 1px solid #334155;
 }
 
@@ -156,10 +156,10 @@ body {
   border: 1px solid #475569;
   border-radius: 6px;
   padding: 6px 10px;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
   cursor: pointer;
-  min-height: 32px;
+  min-height: 44px;
 }
 
 .demo-btn:hover {
@@ -180,7 +180,7 @@ body {
   border: 1px solid #475569;
   border-radius: 6px;
   padding: 3px 8px;
-  font-size: 12px;
+  font-size: 14px;
   color: #f8fafc;
 }
 
@@ -194,9 +194,23 @@ body {
 }
 
 .demo-contrast-readout {
-  font-size: 12px;
+  font-size: 14px;
   color: #a7f3d0;
   font-variant-numeric: tabular-nums;
+}
+
+/* O atributo hidden deve vencer qualquer display definido nas classes */
+[hidden] {
+  display: none !important;
+}
+
+.contrast-chip {
+  display: inline-block;
+  margin-right: 12px;
+  white-space: nowrap;
+}
+.contrast-chip--fail {
+  color: #fecaca;
 }
 
 /* Cabeçalho do portal */
@@ -283,7 +297,7 @@ body {
 }
 
 .org-subtitle {
-  font-size: 12px;
+  font-size: 14px;
   color: var(--text-secondary);
 }
 
@@ -295,7 +309,7 @@ body {
 }
 
 .client-chip {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   color: var(--text-secondary);
   display: none;
@@ -370,7 +384,7 @@ body {
   min-height: 44px;
   padding: 10px 18px;
   border-radius: var(--radius-sm);
-  border: 1px solid rgba(15, 23, 42, 0.14);
+  border: 2px solid var(--brand-ink);
   background: var(--brand-primary);
   color: var(--brand-on-primary);
   font-weight: 700;
@@ -397,7 +411,7 @@ body {
 }
 
 .btn-ghost-sm {
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 12px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-strong);
@@ -603,7 +617,7 @@ body {
 }
 
 .kpi-label {
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   font-weight: 600;
   color: var(--text-secondary);
   margin: 0 0 6px;
@@ -623,7 +637,7 @@ body {
 
 .date-pill__label {
   display: block;
-  font-size: 0.78rem;
+  font-size: 0.875rem;
   color: var(--text-secondary);
 }
 
@@ -671,7 +685,7 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 40px;
+  min-height: 44px;
   padding: 6px 14px;
   border-radius: 999px;
   border: 1px solid var(--border-strong);
@@ -695,7 +709,7 @@ body {
 }
 
 .filter-select {
-  min-height: 40px;
+  min-height: 44px;
   padding: 6px 12px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-strong);
@@ -790,7 +804,7 @@ body {
   border: 0;
   padding: 4px 6px;
   color: var(--st-hidden-fg);
-  font-size: 0.82rem;
+  font-size: 0.875rem;
   font-weight: 700;
   text-decoration: underline;
   cursor: pointer;
@@ -879,7 +893,7 @@ body {
   margin-top: 12px;
   padding-top: 10px;
   border-top: 1px dashed var(--border-subtle);
-  font-size: 0.82rem;
+  font-size: 0.875rem;
   color: var(--text-secondary);
 }
 
@@ -914,7 +928,7 @@ body {
   border-radius: var(--radius-md);
   background: var(--surface-card);
   border: 1px solid var(--border-subtle);
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   color: var(--text-secondary);
 }
 
@@ -962,7 +976,7 @@ body {
   background: transparent;
   border: 0;
   color: var(--text-secondary);
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -1020,7 +1034,7 @@ body {
 
 .lightbox-meta {
   margin: 4px 0 0;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   color: var(--text-secondary);
 }
 
@@ -1086,7 +1100,7 @@ body {
 .lightbox-privacy,
 .muted-note {
   margin: 0;
-  font-size: 0.82rem;
+  font-size: 0.875rem;
   color: var(--text-secondary);
 }
 

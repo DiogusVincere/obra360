@@ -7,6 +7,9 @@
 ```mermaid
 flowchart TD
     A["E-mail de convite ou Link mágico"] --> B{"Token válido e acesso ativo?"}
+    L["Link compartilhado (token, §22.8)"] --> L1{"Token existe, não expirou e não foi revogado?"}
+    L1 -- "Sim" --> L2["Tela 0b: Conteúdo compartilhado (somente leitura, mínimo de dados)"]
+    L1 -- "Não (expirado, revogado ou inexistente)" --> L3["Tela 0b: Link indisponível (mensagem neutra única)"]
     B -- "Não (expirado, usado ou revogado)" --> B1["Tela: Link indisponível + pedir novo acesso"]
     B -- "Sim" --> C["Tela 1: Minhas Obras (Lista)"]
 
@@ -50,8 +53,18 @@ flowchart TD
   - **Fluxo de convite (1º acesso):** mensagem de boas-vindas ("Você foi convidado por **[Nome da Empresa]** para acompanhar sua obra"), botão único de confirmação/entrada (ou definição opcional de senha pelo próprio cliente). Link de uso único e com expiração.
   - **Fluxo de retorno (link mágico):** campo único de e-mail → botão "Enviar link de acesso" → confirmação neutra ("Se o seu e-mail estiver vinculado a uma obra, você receberá um link de acesso válido por alguns minutos. Verifique também a caixa de spam.") — **nunca** revelar se o e-mail existe no cadastro.
 - **Estados de erro (US-02, US-05):**
-  - Link expirado, já utilizado ou revogado → tela clara: **"Este link de acesso não está mais disponível."** + orientação para solicitar novo link ou contatar o responsável pela obra.
+  - Link expirado, já utilizado ou revogado → tela clara e **igual para os três casos** (e para token inexistente): **"Este link de acesso não está mais disponível."** + orientação para solicitar novo link ou contatar o responsável pela obra.
   - Acesso revogado pelo engenheiro enquanto havia sessão antiga → revogação imediata (US-05); nenhuma obra listada e sessão encerrada.
+
+---
+
+### Tela 0b — Link compartilhado (`portal/compartilhado/:token` — §22.8)
+
+- **Objetivo:** permitir enviar um relatório ou página da obra por WhatsApp sem exigir login, com **token, validade e revogação**. Nunca se usa link aberto e permanente para arquivo com dados pessoais.
+- **Estado válido:** faixa "Link compartilhado, somente leitura. Válido até dd/mm/aaaa. O responsável pela obra pode desativá-lo a qualquer momento.", seguida apenas do conteúdo escolhido pelo engenheiro (ex.: título e data do relatório, avanço físico publicado e o botão de abrir o PDF por URL assinada curta). **Sem** endereço, nome do cliente, fotos com localização nem lista de outras obras.
+- **Estados expirado, revogado e inexistente:** **uma única tela e um único texto**: **"Este link não está disponível. Ele pode ter expirado, ter sido desativado ou não existir. Se você precisa acessar este conteúdo, peça um novo link ao responsável pela obra."** Não revelar o motivo, a obra nem a empresa (mesma lógica da tela "Obra não encontrada", US-19). A resposta do servidor também deve ser indistinguível (mesmo status e corpo).
+- **Regras de implementação [RECOMENDAÇÃO]:** token opaco e aleatório, guardado apenas como hash; validade curta por padrão; revogação imediata pelo engenheiro; `noindex` e `Referrer-Policy: no-referrer`; limite de tentativas por IP; acesso registrado em `audit_logs` sem dado pessoal desnecessário.
+- **Protótipo:** botões "Link compartilhado (válido / expirado / revogado)" na faixa demonstrativa.
 
 ---
 
@@ -61,12 +74,12 @@ flowchart TD
 - **Cabeçalho:** saudação com primeiro nome do cliente ("Olá, **[Nome]**") e breve subtítulo ("Acompanhe o andamento publicado das suas obras").
 - **Card de cada obra:**
   - Foto de capa (`thumb`/`display` leve com `aspect-ratio: 16/9`, fallback visual limpo se sem capa).
-  - Selo de situação em linguagem simples (ex.: `Em andamento`, `Em garantia`, `Concluída`, `Aguardando início`, `Pausada`).
+  - Selo de situação em linguagem simples (ex.: `Em andamento`, `Obra entregue`, `Concluída`, `Aguardando início`, `Pausada`).
   - Nome da obra e endereço resumido (bairro/cidade — sem expor documentos pessoais).
   - **Barra de avanço físico publicado** (`progress_snapshots` com `published = true`), ex.: **44% concluído** + data da última publicação ("Atualizado em 28/11/2026").
   - Previsão de entrega (`dd/mm/aaaa`) quando informada.
   - Preview da última atualização publicada (título e data).
-- **Caso pós-entrega ("Em garantia"):** destaque discreto "Obra entregue — acesso somente leitura ao histórico e documentos durante a garantia" (§22.7).
+- **Caso pós-entrega ("Obra entregue"):** exibir **"Obra entregue em dd/mm/aaaa — histórico disponível para consulta"** (acesso somente leitura por no mínimo 5 anos após a entrega, §22.7). Esse acesso **não é prazo de garantia**. Somente quando a empresa informar o campo `warranty_until`, exibir em linha separada **"Prazo de garantia informado pela empresa: dd/mm/aaaa"**; sem o campo, nada sobre garantia aparece.
 - **Estado vazio:** ilustração simples + "Ainda não há obras disponíveis na sua conta. Caso acredite que isso é um engano, fale com o responsável pela obra."
 - **Regra de atalho [HIPÓTESE]:** mesmo quando o cliente tem apenas 1 obra, manter a lista acessível pelo botão "Minhas obras" no topo, mas permitir abrir diretamente o resumo da única obra se desejado na Fase B (a confirmar com o dono do projeto).
 
@@ -78,9 +91,9 @@ flowchart TD
 - **Blocos em ordem de prioridade:**
   1. **Hero da obra:** foto de capa, nome, situação, endereço resumido, responsável técnico (nome + registro profissional quando informado) e aviso sutil da data do último retrato publicado.
   2. **Cartão de progresso publicado:**
-     - **Avanço físico publicado** (ex.: `44%`), barra de progresso acessível (`role="progressbar"`, `aria-valuenow`, `aria-valuemin="0"`, `aria-valuemax="100"`), e **Serviços validados pelo engenheiro** exibido separadamente (ex.: `8 de 18 serviços validados` ou percentual validado quando definido na pendência da etapa 3 §3) — **nunca** misturar execução física com validação técnica.
+     - **Avanço físico publicado** (ex.: `44%`), barra de progresso acessível (`role="progressbar"`, `aria-valuenow`, `aria-valuemin="0"`, `aria-valuemax="100"`), e **Serviços conferidos pelo engenheiro** exibido separadamente (ex.: `8 de 18 serviços validados` ou percentual validado quando definido na pendência da etapa 3 §3) — **nunca** misturar execução física com validação técnica.
      - Legenda clara: *"Percentual referente à atualização publicada em dd/mm/aaaa."*
-  3. **Datas principais:** início (`dd/mm/aaaa`) e previsão de entrega (`dd/mm/aaaa`), ou data de entrega + fim da garantia quando concluída.
+  3. **Datas principais:** início (`dd/mm/aaaa`) e previsão de entrega (`dd/mm/aaaa`), ou data de entrega quando concluída. O prazo de garantia só aparece, em item separado, se a empresa o informou (`warranty_until`); ele nunca é derivado do prazo de acesso ao histórico.
   4. **Resumo rápido das grandes etapas:** 3 a 5 grupos principais com barra mini e link "Ver todas as etapas →".
   5. **Última atualização publicada:** card resumido da publicação mais recente + link "Ver linha do tempo →".
   6. **Fotos recentes:** faixa horizontal/grade de até 4 miniaturas (`thumb`) com selo quando for "Serviço oculto" + link "Abrir galeria →".
@@ -104,7 +117,7 @@ flowchart TD
       - `Concluído` (quando finalizado e não exige inspeção)
       - `Em execução` (com percentual publicado do serviço, ex.: `60%`)
       - `Aguardando conferência` (quando execução finalizada e aguardando inspeção do engenheiro)
-      - `Em ajuste` (quando reprovado/em correção e visível ao cliente)
+      - `Em correção` (quando reprovado/em correção e visível ao cliente)
       - `Não iniciado` · `Pausado`
     - Selo **`Serviço oculto`** (ícone de camadas/olho) quando `is_hidden_work = true`, com botão de ajuda rápida explicando o significado.
     - Atalho "Ver fotos (N)" quando houver fotos visíveis vinculadas àquele serviço.
@@ -127,17 +140,17 @@ flowchart TD
 - **Lightbox / Visualizador detalhado:**
   - Carrega variante **`display`** (1920 px, **sem GPS no EXIF**) sob demanda via URL assinada curta.
   - Exibe: descrição, etapa/serviço vinculado, **local na obra** (pavimento/cômodo/elemento), data de captura (`dd/mm/aaaa HH:mm` em `America/Sao_Paulo`), selo "Serviço oculto" (se aplicável) e botão **"Baixar foto"** (baixa apenas a variante `display` sem GPS).
-  - Navegação anterior/próxima por teclado (`ArrowLeft`, `ArrowRight`, `Escape` fecha, foco preso no modal e devolvido ao botão de origem ao fechar).
+  - Navegação anterior/próxima por teclado (`ArrowLeft`, `ArrowRight`, `Escape` fecha, foco preso no modal (Tab e Shift+Tab circulam só dentro dele; o restante da página fica inerte) e devolvido ao botão de origem ao fechar). O mesmo vale para o diálogo "O que é serviço oculto?".
 
 ---
 
 ### Tela 5 — Linha do tempo (`portal/obras/:id/atualizacoes` — US-18, US-19)
 
 - **Objetivo:** narrativa cronológica curada pelo engenheiro (`project_updates` com `published_at IS NOT NULL`), substituindo mensagens soltas no WhatsApp.
-- **Filtros por tipo (chips simples):** `Todas`, `Avanço`, `Fotos`, `Validação técnica`, `Documentos`, `Prazos`, `Atenção`.
+- **Filtros por tipo (chips simples):** `Todas`, `Avanço`, `Fotos`, `Conferências`, `Documentos`, `Prazos`, `Atenção`.
 - **Card de atualização:**
   - Badge de categoria (ex.: "Etapa validada", "Avanço da obra", "Novas fotos", "Documento disponível", "Aviso de prazo").
-  - Data de publicação (`dd/mm/aaaa`, fuso `America/Sao_Paulo`) e autor (ex.: "Publicado por Eng. Renan Silva").
+  - Data de publicação (`dd/mm/aaaa`, fuso `America/Sao_Paulo`) e autor (ex.: "Publicado por Eng. Responsável (DEMONSTRATIVO)"; no protótipo, dados fictícios sem nome de pessoa real).
   - Título claro e texto em linguagem acessível.
   - Vínculo clicável à etapa/serviço relacionado (quando existir).
   - Grade compacta de até 3 miniaturas (`thumb`) com "+N fotos" abrindo o lightbox.
@@ -166,7 +179,8 @@ flowchart TD
 | **Sem conexão / erro de rede** | Banner amigável: "Não foi possível carregar as informações agora. Verifique sua internet e tente novamente." + botão "Tentar novamente". |
 | **URL assinada expirada (> 5 min)** | Renovação silenciosa de URL ao abrir foto/documento ou botão "Recarregar imagem" se a sessão expirou. |
 | **Obra não encontrada / sem acesso** | Tela única e neutra **"Obra não encontrada"** (mesmo conteúdo para ID inválido e obra de outro cliente), com botão "Voltar para minhas obras". |
-| **Obra concluída / Em garantia** | Banner informativo no topo da obra indicando acesso somente leitura ao histórico e registros de serviços ocultos durante a garantia. |
+| **Obra entregue** | Banner no topo: "Obra entregue em dd/mm/aaaa — histórico disponível para consulta" (somente leitura). Se a empresa informou, linha separada: "Prazo de garantia informado pela empresa: dd/mm/aaaa". |
+| **Link compartilhado inválido** | Tela neutra única "Este link não está disponível", igual para expirado, revogado e inexistente (ver Tela 0b). |
 
 ## Pendências
 

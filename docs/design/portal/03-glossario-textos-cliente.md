@@ -17,15 +17,19 @@
 | `op_status = finished` (sem inspeção) | **Concluído** | Execução do serviço finalizada conforme registro da equipe técnica. |
 | `op_status = finished` + `quality_status = awaiting_inspection` | **Aguardando conferência** | Execução finalizada; aguardando vistoria técnica do engenheiro responsável. |
 | `op_status = finished` + `quality_status = approved` (FVS aprovada) | **Validado pelo engenheiro** | Serviço conferido e aprovado internamente pelo responsável técnico da obra. *(Não é laudo nem certificado normativo.)* |
-| `quality_status = rejected` / `in_correction` / `awaiting_reinspection` | **Em ajuste técnico** | A equipe identificou um ponto a corrigir antes da nova conferência pelo engenheiro. |
+| `quality_status = rejected` / `in_correction` / `awaiting_reinspection` | **Em correção** | A equipe identificou um ponto a corrigir antes da nova conferência pelo engenheiro. |
 | `op_status = suspended` | **Pausado** | Execução temporariamente interrompida (ex.: aguardando definição ou fornecedor). |
 | `is_hidden_work = true` | **Serviço oculto** | Etapa que ficará dentro das paredes, pisos ou estrutura (como ferragens, tubulações e impermeabilização). As fotos ficam guardadas para manutenção futura. |
 | `FVS` (Ficha de Verificação de Serviço) | **Conferência técnica** *(ou oculto se interno)* | Lista de verificação definida e preenchida pelo profissional responsável pela obra. |
-| `NC` (Não conformidade, quando visível) | **Pendência em correção** | Item identificado durante o acompanhamento que está em tratamento pela equipe técnica. |
+| `NC` (Não conformidade, quando visível) | **Em correção** *(termo único para serviço ou pendência; não usar "Em ajuste", "Em ajuste técnico" nem "Pendência em correção")* | Item identificado durante o acompanhamento que está em tratamento pela equipe técnica. |
 | `RDO` (Relatório Diário de Obra) | **Diário de obra** *(nunca "Livro de Ordem")* | Registro diário das atividades e condições da obra mantido pela equipe técnica. |
 | `ART / RRT / TRT` | **Registro de responsabilidade técnica (ART/RRT/TRT)** | Documento emitido pelo profissional no conselho de classe (CREA, CAU ou CFT). O portal exibe apenas a cópia para consulta. |
 | `customer_acknowledgments` *(entra no brief C-03)* | **Confirmação de leitura (ciência)** | Registra que você visualizou esta atualização ou relatório. **Não é aprovação técnica nem aceite da obra.** |
-| `status = in_warranty` | **Em garantia (obra entregue)** | Obra entregue. O histórico publicado e as fotos de serviços ocultos permanecem disponíveis para consulta. |
+| obra entregue (`handover_date`) | **Obra entregue em dd/mm/aaaa — histórico disponível para consulta** | Acesso somente leitura ao histórico e às fotos de serviços ocultos por no mínimo 5 anos após a entrega (prompt mestre §22.7). **Não é prazo de garantia.** |
+| `warranty_until` *(somente se existir)* | **Prazo de garantia informado pela empresa: dd/mm/aaaa** | Prazo definido pela empresa executora, em linha separada do histórico. Sem o campo, nenhuma menção a garantia. A garantia é da empresa, não da plataforma. |
+| link compartilhado inválido | **Este link não está disponível** | Mensagem única para expirado, revogado e inexistente; não revela obra, empresa nem motivo (§22.8). |
+| publicação do snapshot | **Publicado pelo engenheiro em dd/mm/aaaa** | Evitar "publicação oficial". |
+| contagem de serviços validados | **Serviços conferidos pelo engenheiro** | Evitar "Validação técnica (separada da execução)" como título de cartão. |
 
 ---
 
@@ -59,7 +63,7 @@ Texto obrigatório de transparência acessível no rodapé/seção "Sobre este p
 | Evitar (risco jurídico/técnico) | Usar no portal | Motivo |
 |---|---|---|
 | ❌ *"Serviço conforme NBR XXXX / 100% dentro das normas"* | ✅ *"Validado pelo engenheiro responsável em dd/mm/aaaa"* | O sistema não audita nem certifica conformidade com normas ABNT (AGENTS.md §4). |
-| ❌ *"Garantia certificada pelo Obra360"* | ✅ *"Obra em período de garantia — histórico preservado para consulta"* | A garantia é legal/contratual do executor/construtor, não da plataforma. |
+| ❌ *"Garantia certificada pelo Obra360"* | ✅ *"Obra entregue em dd/mm/aaaa — histórico disponível para consulta"* e, só se a empresa informar, *"Prazo de garantia informado pela empresa: dd/mm/aaaa"* | A garantia é legal/contratual do executor/construtor, não da plataforma. |
 | ❌ *"Livro de Ordem da obra"* | ✅ *"Diário de obra"* | Livro de Ordem do Confea foi revogado como exigência nacional (Res. Confea 1.140/2023; AGENTS.md §4). |
 | ❌ *"Assine para aprovar a etapa / dar aceite"* | ✅ *"Confirmar leitura (ciência) — indica que você viu este conteúdo; não é aprovação técnica nem aceite da obra."* | Separa ciência (assinatura simples) de aprovação técnica e aceite definitivo (US-31). |
 | ❌ *"Progresso em tempo real da obra"* | ✅ *"Avanço publicado em dd/mm/aaaa"* | O portal exibe apenas o último snapshot publicado (`published = true`), nunca dados ao vivo de campo. |
@@ -76,6 +80,7 @@ Texto obrigatório de transparência acessível no rodapé/seção "Sobre este p
 - **Aviso de foto no lightbox:** `Por privacidade, as fotos exibidas e baixadas neste portal não contêm dados de localização (GPS).`
 - **Aviso na seção de ART/RRT/TRT:** `O sistema apenas organiza a cópia do documento para sua consulta. A emissão e a baixa são feitas pelo profissional no respectivo conselho (CREA, CAU ou CFT).`
 - **Tela neutra de obra não vinculada / inexistente:** `Obra não encontrada. Ela pode ter sido removida ou não estar vinculada à sua conta.` + botão `Voltar para minhas obras`.
+- **Link compartilhado inválido (expirado, revogado ou inexistente):** `Este link não está disponível. Ele pode ter expirado, ter sido desativado ou não existir. Se você precisa acessar este conteúdo, peça um novo link ao responsável pela obra.`
 - **Link mágico / convite inválido:** `Este link de acesso expirou, já foi utilizado ou foi revogado. Solicite um novo link abaixo ou fale com o responsável pela obra.`
 
 ---
@@ -96,7 +101,7 @@ Texto obrigatório de transparência acessível no rodapé/seção "Sobre este p
 ## Pendências
 
 - Revisão formal pelo subagente `revisor-engenharia-civil` e aprovação pelo dono do projeto.
-- Validação dos termos com Renan (pergunta 8 da etapa 1: o que os clientes mais perguntam hoje no WhatsApp).
+- Validação dos termos com o dono do projeto (pergunta 8 da etapa 1: o que os clientes mais perguntam hoje no WhatsApp).
 
 ## Próximo passo
 

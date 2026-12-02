@@ -6,8 +6,8 @@ const APP_NAME = 'Obra360'
 const THEME_PRESETS = {
   dark: {
     key: 'dark',
-    orgName: 'Renan Engenharia (DEMONSTRATIVO)',
-    initials: 'RE',
+    orgName: 'Construtora Modelo (DEMONSTRATIVO)',
+    initials: 'CM',
     color: '#1B4332',
   },
   light: {
@@ -73,6 +73,8 @@ function mixWithWhite(hex, weight = 0.09) {
   return `rgb(${mix(r)}, ${mix(g)}, ${mix(b)})`
 }
 
+let readoutTimer = 0
+
 function applyBrandTheme(hex, orgName, initials, presetKey = null) {
   const root = document.documentElement
   const whiteContrast = contrastRatio('#FFFFFF', hex)
@@ -98,7 +100,24 @@ function applyBrandTheme(hex, orgName, initials, presetKey = null) {
   if (orgLogoEl && initials) orgLogoEl.textContent = initials
   if (pickerEl) pickerEl.value = hex.toLowerCase()
   if (readoutEl) {
-    readoutEl.textContent = `Contraste botão: ${onPrimaryRatio.toFixed(2)}:1 · Texto sobre branco (--brand-ink ${ink.toUpperCase()}): ${inkRatio.toFixed(2)}:1 (WCAG AA ✓)`
+    const checks = [
+      { label: 'Texto do botão', ratio: onPrimaryRatio, min: 4.5 },
+      { label: `Texto da marca s/ branco (${ink.toUpperCase()})`, ratio: inkRatio, min: 4.5 },
+      { label: 'Barra de progresso s/ trilha', ratio: contrastRatio(barColor, '#E2E8F0'), min: 3.0 },
+      { label: 'Borda do botão s/ branco', ratio: contrastRatio(ink, '#FFFFFF'), min: 3.0 },
+    ]
+    window.clearTimeout(readoutTimer)
+    readoutTimer = window.setTimeout(() => {
+      readoutEl.replaceChildren(
+        ...checks.map((c) => {
+          const ok = c.ratio >= c.min
+          const span = document.createElement('span')
+          span.className = ok ? 'contrast-chip' : 'contrast-chip contrast-chip--fail'
+          span.textContent = `${c.label}: ${c.ratio.toFixed(2).replace('.', ',')}:1 (mín. ${String(c.min).replace('.', ',')}) ${ok ? '✓' : '✗'}`
+          return span
+        }),
+      )
+    }, 150)
   }
 
   document.querySelectorAll('[data-theme-preset]').forEach((btn) => {
@@ -153,22 +172,20 @@ function makeDemoPhotoSvg({ title, subtitle, bgA, bgB, motif, variantLabel, isHi
 
 const DEMO_PROJECTS = [
   {
-    id: 'obra-costa-demo',
-    name: 'Residência Família Costa (DEMONSTRATIVO)',
+    id: 'obra-modelo-demo',
+    name: 'Residência Modelo (DEMONSTRATIVO)',
     address: 'Jardim Europa · Campinas/SP',
     status: 'Em andamento',
     statusVariant: 'progress',
     publishedPercent: 44,
-    validatedServicesCount: 6,
-    totalVisibleServicesCount: 14,
     publishedAt: '28/11/2026',
     startDate: '10/08/2026',
     forecastDate: '20/07/2027',
-    rtName: 'Eng. Renan Silva · CREA-SP 5060000000 (DEMONSTRATIVO)',
+    rtName: 'Eng. Responsável (DEMONSTRATIVO) · CREA-XX 000000',
     description:
       'Construção de residência unifamiliar térrea de 185 m². Acompanhe aqui o avanço publicado, etapas validadas, fotos e documentos autorizados.',
     cover: makeDemoPhotoSvg({
-      title: 'Residência Família Costa',
+      title: 'Residência Modelo',
       subtitle: 'Vista frontal — Supraestrutura em andamento',
       bgA: '#1e3a5f',
       bgB: '#2d6a4f',
@@ -219,7 +236,7 @@ const DEMO_PROJECTS = [
         services: [
           {
             id: 'srv-pilares',
-            name: 'Pilares do pavimento térreo',
+            name: 'Armação dos pilares do pavimento térreo',
             statusKey: 'validated',
             statusLabel: 'Validado pelo engenheiro',
             percent: 100,
@@ -228,7 +245,7 @@ const DEMO_PROJECTS = [
           },
           {
             id: 'srv-vigas',
-            name: 'Vigas superiores (formas e armação)',
+            name: 'Armação das vigas superiores',
             statusKey: 'progress',
             statusLabel: 'Em execução',
             percent: 60,
@@ -323,7 +340,7 @@ const DEMO_PROJECTS = [
             id: 'srv-agua-fria',
             name: 'Ramais de água fria — Banheiro social',
             statusKey: 'attention',
-            statusLabel: 'Em ajuste técnico',
+            statusLabel: 'Em correção',
             percent: 50,
             isHiddenWork: true,
             photoCount: 0,
@@ -352,7 +369,7 @@ const DEMO_PROJECTS = [
         id: 'ph-1',
         groupId: 'grp-supra',
         groupName: 'Supraestrutura',
-        serviceName: 'Pilares do pavimento térreo',
+        serviceName: 'Armação dos pilares do pavimento térreo',
         title: 'Armadura dos pilares P4 e P5 antes da concretagem',
         location: 'Térreo · Sala de estar · Eixo B',
         capturedAt: '27/11/2026 14:20',
@@ -380,7 +397,7 @@ const DEMO_PROJECTS = [
         id: 'ph-2',
         groupId: 'grp-supra',
         groupName: 'Supraestrutura',
-        serviceName: 'Vigas superiores (formas e armação)',
+        serviceName: 'Armação das vigas superiores',
         title: 'Montagem das formas das vigas da varanda',
         location: 'Térreo · Varanda gourmet · Viga V8',
         capturedAt: '28/11/2026 10:05',
@@ -524,10 +541,10 @@ const DEMO_PROJECTS = [
         typeLabel: 'Etapa validada',
         badgeVariant: 'validated',
         date: '28/11/2026',
-        author: 'Eng. Renan Silva',
-        title: 'Pilares do pavimento térreo validados',
-        body: 'Concluímos a conferência técnica dos pilares do térreo após a concretagem. As fotos das ferragens antes do fechamento foram arquivadas na galeria de Serviços Ocultos.',
-        serviceRef: 'Supraestrutura › Pilares do pavimento térreo',
+        author: 'Eng. Responsável (DEMONSTRATIVO)',
+        title: 'Armação dos pilares do térreo conferida pelo engenheiro',
+        body: 'Concluímos a conferência da armação dos pilares do térreo. As fotos das ferragens antes da concretagem foram arquivadas na galeria de Serviços Ocultos.',
+        serviceRef: 'Supraestrutura › Armação dos pilares do pavimento térreo',
         photoIds: ['ph-1', 'ph-2'],
       },
       {
@@ -536,7 +553,7 @@ const DEMO_PROJECTS = [
         typeLabel: 'Avanço da obra',
         badgeVariant: 'progress',
         date: '25/11/2026',
-        author: 'Eng. Renan Silva',
+        author: 'Eng. Responsável (DEMONSTRATIVO)',
         title: 'Avanço físico publicado atualizado para 44%',
         body: 'Avançamos com as paredes externas e iniciamos a passagem dos eletrodutos embutidos na cozinha. Próxima semana daremos sequência às vigas superiores.',
         serviceRef: 'Alvenaria e vedações › Paredes externas e vergas',
@@ -548,9 +565,9 @@ const DEMO_PROJECTS = [
         typeLabel: 'Atenção',
         badgeVariant: 'attention',
         date: '22/11/2026',
-        author: 'Eng. Renan Silva',
-        title: 'Ajuste em ponto de água fria do banheiro social',
-        body: 'Durante a conferência de campo, identificamos um desvio na altura do ponto do chuveiro em relação ao projeto. A equipe já está fazendo a correção antes do fechamento da parede, sem impacto na previsão de entrega.',
+        author: 'Eng. Responsável (DEMONSTRATIVO)',
+        title: 'Correção em ponto de água fria do banheiro social',
+        body: 'Durante a conferência de campo, identificamos um desvio na altura do ponto do chuveiro em relação ao projeto. A equipe já está fazendo a correção antes do fechamento da parede. Avaliaremos eventual impacto no prazo e informaremos aqui.',
         serviceRef: 'Instalações hidrossanitárias › Ramais de água fria',
         photoIds: [],
       },
@@ -560,7 +577,7 @@ const DEMO_PROJECTS = [
         typeLabel: 'Documento disponível',
         badgeVariant: 'done',
         date: '05/10/2026',
-        author: 'Eng. Renan Silva',
+        author: 'Eng. Responsável (DEMONSTRATIVO)',
         title: 'ART de execução e alvará disponibilizados para consulta',
         body: 'Os documentos legais iniciais da obra estão organizados na aba Documentos para sua consulta sempre que precisar.',
         serviceRef: null,
@@ -586,7 +603,7 @@ const DEMO_PROJECTS = [
         id: 'doc-1',
         category: 'Responsabilidade técnica (ART/RRT/TRT)',
         isArt: true,
-        title: 'ART de Execução nº 28027230260000001 (DEMONSTRATIVO)',
+        title: 'ART de Execução nº 000000 (DEMONSTRATIVO)',
         version: 'v1',
         date: '12/08/2026',
       },
@@ -612,22 +629,20 @@ const DEMO_PROJECTS = [
     id: 'obra-apt402-demo',
     name: 'Reforma Apt. 402 — Ed. Ipê (DEMONSTRATIVO)',
     address: 'Cambuí · Campinas/SP',
-    status: 'Em garantia',
+    status: 'Obra entregue',
     statusVariant: 'done',
     publishedPercent: 100,
-    validatedServicesCount: 8,
-    totalVisibleServicesCount: 8,
     publishedAt: '15/06/2026',
     startDate: '02/02/2026',
     forecastDate: '15/06/2026',
     handoverDate: '15/06/2026',
-    warrantyUntil: '15/06/2031',
-    rtName: 'Eng. Renan Silva · CREA-SP 5060000000 (DEMONSTRATIVO)',
+    warrantyUntil: '15/06/2028', // prazo informado pela empresa (opcional); NÃO é o prazo de acesso ao histórico (>= 5 anos, §22.7)
+    rtName: 'Eng. Responsável (DEMONSTRATIVO) · CREA-XX 000000',
     description:
-      'Reforma interna de cozinha, área de serviço e dois banheiros. Obra concluída e entregue — acesso somente leitura ao histórico e fotos de serviços ocultos durante a garantia.',
+      'Reforma interna de cozinha, área de serviço e dois banheiros. Obra concluída e entregue — histórico e fotos de serviços ocultos disponíveis para consulta, em modo somente leitura.',
     cover: makeDemoPhotoSvg({
       title: 'Reforma Apt. 402 — Entregue',
-      subtitle: 'Histórico preservado durante período de garantia',
+      subtitle: 'Histórico disponível para consulta',
       bgA: '#065f46',
       bgB: '#0f766e',
       motif: 'waterproof',
@@ -706,7 +721,7 @@ const DEMO_PROJECTS = [
         typeLabel: 'Obra entregue',
         badgeVariant: 'done',
         date: '15/06/2026',
-        author: 'Eng. Renan Silva',
+        author: 'Eng. Responsável (DEMONSTRATIVO)',
         title: 'Reforma concluída e histórico disponibilizado',
         body: 'Todos os serviços previstos foram finalizados. As fotos das tubulações e da impermeabilização permanecem disponíveis aqui para consulta em futuras manutenções.',
         serviceRef: null,
@@ -726,7 +741,15 @@ const DEMO_PROJECTS = [
         id: 'doc-ref-1',
         category: 'Responsabilidade técnica (ART/RRT/TRT)',
         isArt: true,
-        title: 'ART de Reforma (Plano NBR 16280 — entregue ao condomínio) (DEMONSTRATIVO)',
+        title: 'ART de Reforma nº 000000 (DEMONSTRATIVO)',
+        version: 'v1',
+        date: '01/02/2026',
+      },
+      {
+        id: 'doc-ref-2',
+        category: 'Projetos',
+        isArt: false,
+        title: 'Plano de reforma entregue ao condomínio (DEMONSTRATIVO)',
         version: 'v1',
         date: '01/02/2026',
       },
@@ -737,7 +760,8 @@ const DEMO_PROJECTS = [
 // --- Estado da navegação do protótipo ---
 
 const state = {
-  screen: 'obras', // 'login' | 'expired' | 'obras' | 'empty' | 'not-found' | 'project'
+  screen: 'obras', // 'login' | 'expired' | 'shared' | 'obras' | 'empty' | 'not-found' | 'project'
+  sharedState: 'valid', // 'valid' | 'expired' | 'revoked' | 'unknown' (os três últimos exibem a mesma tela neutra)
   projectId: DEMO_PROJECTS[0].id,
   tab: 'resumo', // 'resumo' | 'etapas' | 'fotos' | 'atualizacoes' | 'documentos'
   magicLinkSent: false,
@@ -764,6 +788,11 @@ function announce(msg) {
       announcer.textContent = msg
     }, 30)
   }
+}
+
+function countServices(project) {
+  const all = project.wbs.flatMap((g) => g.services)
+  return { total: all.length, validated: all.filter((s) => s.statusKey === 'validated').length }
 }
 
 function getCurrentProject() {
@@ -846,7 +875,7 @@ function renderLogin() {
             required
             autocomplete="email"
             placeholder="nome@exemplo.com.br"
-            value="mariana.costa@exemplo.com.br"
+            value="cliente@exemplo.com.br"
           />
         </div>
         <button type="submit" class="btn-primary" style="width: 100%">
@@ -896,10 +925,60 @@ function renderExpiredLink() {
   `
 }
 
+function renderSharedLink() {
+  if (state.sharedState !== 'valid') {
+    // Mesma tela e mesmo texto para expirado, revogado e inexistente: nada de dados da obra nem do motivo.
+    return `
+    <section class="auth-shell card" aria-labelledby="shared-off-title">
+      <div style="margin-bottom: 10px;">${renderBadge('Link indisponível', 'attention')}</div>
+      <h1 id="shared-off-title" class="page-title">Este link não está disponível</h1>
+      <p class="page-lead">
+        Ele pode ter expirado, ter sido desativado ou não existir. Se você precisa acessar este conteúdo, peça um novo link ao responsável pela obra.
+      </p>
+      <p class="muted-note">
+        Nota de design (§22.8): link expirado, revogado ou inexistente exibem exatamente esta tela, sem revelar a obra, a empresa nem o motivo.
+      </p>
+    </section>
+  `
+  }
+  const project = DEMO_PROJECTS[0]
+  const report = project.reports[0]
+  return `
+    <section aria-labelledby="shared-title">
+      <div class="alert-box alert-box--info" role="note" style="margin-top: 0;">
+        <strong>Link compartilhado, somente leitura.</strong> Válido até <span class="tabular">08/12/2026</span>. O responsável pela obra pode desativá-lo a qualquer momento.
+      </div>
+      <article class="card">
+        <div class="project-card__top">
+          ${renderBadge('Relatório compartilhado', 'done')}
+          <span class="meta-text tabular">Emitido em ${report.date}</span>
+        </div>
+        <h1 id="shared-title" class="page-title" style="margin-top: 10px;">${escapeXml(report.title)}</h1>
+        <p class="meta-text">${escapeXml(project.name)}</p>
+        <div class="progress-row" style="margin-top: 12px;">
+          <span class="meta-text">Avanço físico publicado</span>
+          <strong class="tabular" style="color: var(--brand-ink)">${project.publishedPercent}%</strong>
+        </div>
+        <div class="progress-track" role="progressbar" aria-label="Avanço físico publicado" aria-valuenow="${project.publishedPercent}" aria-valuemin="0" aria-valuemax="100">
+          <div class="progress-fill" style="width: ${project.publishedPercent}%"></div>
+        </div>
+        <p class="meta-text" style="margin-top: 8px;">Percentual publicado pelo engenheiro em ${project.publishedAt}.</p>
+        <div style="margin-top: 14px;">
+          <button type="button" class="btn-primary" data-demo-download="${escapeXml(report.title)}">Abrir PDF (demo)</button>
+        </div>
+        <p class="muted-note" style="margin-top: 12px;">
+          Esta página não mostra endereço, dados do cliente nem fotos com localização. Para ver a obra completa, entre com o seu acesso pessoal.
+        </p>
+      </article>
+      ${renderLegalFooter()}
+    </section>
+  `
+}
+
 function renderProjectsList() {
   return `
     <section aria-labelledby="obras-title">
-      <h1 id="obras-title" class="page-title">Olá, Mariana</h1>
+      <h1 id="obras-title" class="page-title">Olá, Cliente Exemplo</h1>
       <p class="page-lead">Acompanhe o andamento publicado, fotos e documentos das suas obras vinculadas.</p>
 
       <div class="projects-grid">
@@ -934,11 +1013,12 @@ function renderProjectsList() {
               </div>
               <p class="meta-text tabular">
                 ${
-                  p.warrantyUntil
-                    ? `Entregue em ${p.handoverDate} · Acesso em garantia até ${p.warrantyUntil}`
+                  p.handoverDate
+                    ? `Obra entregue em ${p.handoverDate} — histórico disponível para consulta`
                     : `Previsão de entrega: ${p.forecastDate}`
                 }
               </p>
+              ${p.warrantyUntil ? `<p class="meta-text tabular">Prazo de garantia informado pela empresa: ${p.warrantyUntil}</p>` : ''}
               <p class="meta-text"><strong>Última atualização:</strong> ${escapeXml(p.lastUpdateSummary)}</p>
               <button type="button" class="btn-primary" data-open-project="${p.id}">
                 Acompanhar obra
@@ -999,9 +1079,10 @@ function renderProjectResumo(project) {
         <p class="meta-text">${escapeXml(project.address)} · ${escapeXml(project.rtName)}</p>
         <p style="margin: 0;">${escapeXml(project.description)}</p>
         ${
-          project.warrantyUntil
+          project.handoverDate
             ? `<div class="alert-box alert-box--info" style="margin: 4px 0 0;">
-                 <strong>Obra entregue (período de garantia até ${project.warrantyUntil}):</strong> acesso somente leitura ao histórico, documentos e galeria de serviços ocultos.
+                 <strong>Obra entregue em ${project.handoverDate} — histórico disponível para consulta.</strong> Acesso somente leitura ao histórico, documentos e galeria de serviços ocultos.
+                 ${project.warrantyUntil ? `<br />Prazo de garantia informado pela empresa: <span class="tabular">${project.warrantyUntil}</span>.` : ''}
                </div>`
             : ''
         }
@@ -1013,7 +1094,7 @@ function renderProjectResumo(project) {
         <h2 id="kpi-progress-title" class="kpi-label">Avanço físico publicado</h2>
         <div class="progress-row">
           <span class="progress-big tabular">${project.publishedPercent}%</span>
-          <span class="meta-text tabular">Snapshot de ${project.publishedAt}</span>
+          <span class="meta-text tabular">Publicado em ${project.publishedAt}</span>
         </div>
         <div
           class="progress-track"
@@ -1026,15 +1107,15 @@ function renderProjectResumo(project) {
           <div class="progress-fill" style="width: ${project.publishedPercent}%"></div>
         </div>
         <p class="muted-note" style="margin-top: 8px;">
-          Percentual referente à última publicação oficial do engenheiro (não é cálculo provisório de campo).
+          Percentual publicado pelo engenheiro em ${project.publishedAt} (não é cálculo provisório de campo).
         </p>
       </section>
 
       <section class="kpi-card" aria-labelledby="kpi-validated-title">
-        <h2 id="kpi-validated-title" class="kpi-label">Validação técnica (separada da execução)</h2>
+        <h2 id="kpi-validated-title" class="kpi-label">Serviços conferidos pelo engenheiro</h2>
         <div style="display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px;">
           <strong class="tabular" style="font-size: 1.5rem; color: var(--st-validated-fg);">
-            ${project.validatedServicesCount} de ${project.totalVisibleServicesCount}
+            ${countServices(project).validated} de ${countServices(project).total}
           </strong>
           <span class="meta-text">serviços validados pelo engenheiro</span>
         </div>
@@ -1047,6 +1128,14 @@ function renderProjectResumo(project) {
             <span class="date-pill__label">${project.handoverDate ? 'Entrega realizada' : 'Previsão de entrega'}</span>
             <span class="date-pill__value tabular">${project.handoverDate || project.forecastDate}</span>
           </div>
+          ${
+            project.warrantyUntil
+              ? `<div class="date-pill">
+            <span class="date-pill__label">Prazo de garantia informado pela empresa</span>
+            <span class="date-pill__value tabular">${project.warrantyUntil}</span>
+          </div>`
+              : ''
+          }
         </div>
       </section>
     </div>
@@ -1242,7 +1331,7 @@ function renderProjectFotos(project) {
     <section aria-labelledby="fotos-title">
       <h1 id="fotos-title" class="page-title">Galeria de fotos</h1>
       <p class="page-lead">
-        A grade usa miniaturas leves (thumb) para carregar rápido no celular. Toque em qualquer foto para ampliar (sem dados de GPS).
+        A grade usa miniaturas leves para carregar rápido no celular. Toque em qualquer foto para ampliar (sem dados de GPS).
       </p>
 
       <div class="chips-row">
@@ -1312,7 +1401,7 @@ function renderProjectFotos(project) {
 function renderProjectAtualizacoes(project) {
   const filters = [
     { key: 'all', label: 'Todas' },
-    { key: 'validation', label: 'Validação técnica' },
+    { key: 'validation', label: 'Conferências' },
     { key: 'progress', label: 'Avanço' },
     { key: 'issue', label: 'Atenção' },
     { key: 'document', label: 'Documentos' },
@@ -1475,6 +1564,8 @@ function render() {
     html = renderLogin()
   } else if (state.screen === 'expired') {
     html = renderExpiredLink()
+  } else if (state.screen === 'shared') {
+    html = renderSharedLink()
   } else if (state.screen === 'obras') {
     html = renderProjectsList()
   } else if (state.screen === 'empty') {
@@ -1517,29 +1608,61 @@ function updateLightboxView() {
   lightboxDownload.href = ph.display
   lightboxDownload.download = `${ph.id}-display-sem-gps.svg`
   lightboxBadges.innerHTML = ph.isHiddenWork
-    ? `${renderBadge('Serviço oculto', 'hidden')} ${renderBadge('Variante display (sem GPS)', 'idle')}`
-    : renderBadge('Variante display (sem GPS)', 'idle')
+    ? `${renderBadge('Serviço oculto', 'hidden')} ${renderBadge('Sem dados de GPS', 'idle')}`
+    : renderBadge('Sem dados de GPS', 'idle')
   lightboxPrev.hidden = state.lightboxPhotos.length <= 1
   lightboxNext.hidden = state.lightboxPhotos.length <= 1
+}
+
+// --- Foco preso e fundo inerte nos diálogos ---
+
+const BACKGROUND_SELECTORS = ['.skip-link', '.demo-toolbar', '#portal-header', '#main-content', '#project-bottom-nav']
+let activeModal = null
+
+function setBackgroundInert(on) {
+  BACKGROUND_SELECTORS.forEach((sel) => {
+    const el = document.querySelector(sel)
+    if (!el) return
+    if (on) el.setAttribute('inert', '')
+    else el.removeAttribute('inert')
+  })
+}
+
+function getFocusable(container) {
+  return Array.from(
+    container.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'),
+  ).filter((el) => el.getClientRects().length > 0)
+}
+
+function openModal(modalEl, initialFocusEl) {
+  state.lastFocusedEl = document.activeElement
+  activeModal = modalEl
+  setBackgroundInert(true)
+  modalEl.hidden = false
+  initialFocusEl.focus()
+}
+
+function closeModal(modalEl) {
+  modalEl.hidden = true
+  if (activeModal === modalEl) activeModal = null
+  setBackgroundInert(false)
+  const back = state.lastFocusedEl
+  if (back && document.contains(back) && typeof back.focus === 'function') back.focus()
+  else mainEl.focus()
 }
 
 function openLightbox(photoId) {
   const project = getCurrentProject()
   const idx = project.photos.findIndex((p) => p.id === photoId)
   if (idx < 0) return
-  state.lastFocusedEl = document.activeElement
   state.lightboxPhotos = project.photos
   state.lightboxIndex = idx
   updateLightboxView()
-  lightboxEl.hidden = false
-  lightboxClose.focus()
+  openModal(lightboxEl, lightboxClose)
 }
 
 function closeLightbox() {
-  lightboxEl.hidden = true
-  if (state.lastFocusedEl && typeof state.lastFocusedEl.focus === 'function') {
-    state.lastFocusedEl.focus()
-  }
+  closeModal(lightboxEl)
 }
 
 // --- Modal de ajuda Serviço Oculto ---
@@ -1549,16 +1672,11 @@ const hiddenCloseBtn = document.getElementById('hidden-work-close')
 const hiddenOkBtn = document.getElementById('hidden-work-ok')
 
 function openHiddenHelp() {
-  state.lastFocusedEl = document.activeElement
-  hiddenModalEl.hidden = false
-  hiddenCloseBtn.focus()
+  openModal(hiddenModalEl, hiddenCloseBtn)
 }
 
 function closeHiddenHelp() {
-  hiddenModalEl.hidden = true
-  if (state.lastFocusedEl && typeof state.lastFocusedEl.focus === 'function') {
-    state.lastFocusedEl.focus()
-  }
+  closeModal(hiddenModalEl)
 }
 
 // --- Eventos dinâmicos ---
@@ -1708,6 +1826,7 @@ document.getElementById('custom-brand-color').addEventListener('input', (e) => {
 document.querySelectorAll('.demo-toolbar [data-jump]').forEach((btn) => {
   btn.addEventListener('click', () => {
     state.screen = btn.dataset.jump
+    if (btn.dataset.shared) state.sharedState = btn.dataset.shared
     state.magicLinkSent = false
     render()
     mainEl.focus()
@@ -1756,12 +1875,35 @@ hiddenModalEl.addEventListener('click', (e) => {
 })
 
 document.addEventListener('keydown', (e) => {
-  if (!lightboxEl.hidden) {
-    if (e.key === 'Escape') closeLightbox()
+  if (!activeModal) return
+  if (e.key === 'Escape') {
+    e.preventDefault()
+    closeModal(activeModal)
+    return
+  }
+  if (activeModal === lightboxEl) {
     if (e.key === 'ArrowLeft') lightboxPrev.click()
     if (e.key === 'ArrowRight') lightboxNext.click()
-  } else if (!hiddenModalEl.hidden && e.key === 'Escape') {
-    closeHiddenHelp()
+  }
+  if (e.key === 'Tab') {
+    const items = getFocusable(activeModal)
+    if (items.length === 0) {
+      e.preventDefault()
+      return
+    }
+    const first = items[0]
+    const last = items[items.length - 1]
+    const current = document.activeElement
+    if (!activeModal.contains(current)) {
+      e.preventDefault()
+      first.focus()
+    } else if (e.shiftKey && current === first) {
+      e.preventDefault()
+      last.focus()
+    } else if (!e.shiftKey && current === last) {
+      e.preventDefault()
+      first.focus()
+    }
   }
 })
 

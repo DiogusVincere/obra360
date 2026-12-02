@@ -56,7 +56,7 @@
 | **Em execução** | `#92400E` | `#FFFBEB` | **6,84:1** (AA+) | Relógio / atividade (`clock`) |
 | **Aguardando conferência** | `#5B21B6` | `#F5F3FF` | **8,19:1** (AAA) | Prancheta / lupa (`clipboard-check`) |
 | **Não iniciado** | `#374151` | `#F3F4F6` | **9,37:1** (AAA) | Círculo tracejado (`circle`) |
-| **Em ajuste técnico** | `#991B1B` | `#FEF2F2` | **7,60:1** (AAA) | Triângulo de atenção (`alert-triangle`) |
+| **Em correção** | `#991B1B` | `#FEF2F2` | **7,60:1** (AAA) | Triângulo de atenção (`alert-triangle`) |
 | **Pausado** | `#374151` | `#F3F4F6` | **9,37:1** (AAA) | Ícone pausa (`pause-circle`) |
 | **Serviço oculto** *(selo informativo)* | `#0F766E` | `#F0FDFA` | **5,25:1** (AA) | Camadas (`layers`) |
 
@@ -84,9 +84,17 @@ Dada qualquer cor hexadecimal `brand_color` (com fallback seguro `#1B4332` se au
 
 | Caso de teste | `brand_color` | `--brand-on-primary` (botão/badge) | `--brand-ink` (texto sobre `#FFFFFF`) | Resultado WCAG 2.1 AA |
 |---|---|---|---|---|
-| **Cor escura** *(ex.: Construtora Renan)* | `#1B4332` (Verde Engenharia) | `#FFFFFF` → **11,08:1** | `#1B4332` → **11,08:1** | **APROVADO (AAA)** |
+| **Cor escura** *(ex.: Construtora Modelo, fictícia)* | `#1B4332` (Verde Engenharia) | `#FFFFFF` → **11,08:1** | `#1B4332` → **11,08:1** | **APROVADO (AAA)** |
 | **Cor clara** *(ex.: Atelier Solar)* | `#F2C94C` (Amarelo Obra) | `#111827` → **11,18:1** *(texto branco falharia: 1,59:1!)* | `#87702A` (auto-escurecido) → **4,79:1** *(amarelo puro falharia: 1,59:1!)* | **APROVADO (AA/AAA)** |
-| **Cor clara fria** *(teste extra)* | `#7ED6DF` (Ciano Claro) | `#111827` → **11,90:1** | `#46777C` (auto-escurecido) → **5,01:1** | **APROVADO (AA/AAA)** |
+| **Cor clara fria** *(teste extra)* | `#7ED6DF` (Ciano Claro) | `#111827` → **10,62:1** | `#46777C` (auto-escurecido) → **5,01:1** | **APROVADO (AA/AAA)** |
+
+### 4.2.1. Botão primário com cor de marca clara
+
+Cor de marca clara (ex.: `#F2C94C` sobre fundo branco = 1,59:1) falha o contraste de componente (WCAG 1.4.11, mínimo 3:1). O botão primário tem **borda de 2 px em `--brand-ink`** (sempre ≥ 4,5:1 sobre branco), de modo que o limite do botão fique perceptível mesmo com preenchimento claro.
+
+### 4.2.2. Leitura de contraste do seletor de tema (protótipo)
+
+O texto de contraste da faixa demonstrativa é **calculado** com a fórmula de luminância relativa da WCAG 2.1 a cada troca de cor (texto do botão, texto da marca sobre branco, barra sobre a trilha, borda do botão) e mostra ✓ ou ✗ conforme o mínimo (4,5:1 texto, 3:1 componente). A região usa `aria-live="off"` e a atualização tem debounce de 150 ms, para não sobrecarregar leitores de tela ao arrastar o seletor de cor.
 
 ### 4.3. Regras para o logotipo (`organizations.logo_path`)
 
@@ -102,7 +110,10 @@ Dada qualquer cor hexadecimal `brand_color` (com fallback seguro `#1B4332` se au
 - **Skip link:** primeiro elemento focável da página (`Pular para o conteúdo principal`).
 - **Landmarks semânticos:** `<header>`, `<nav aria-label="...">`, `<main>`, `<footer>`, hierarquia única de `<h1>` → `<h2>` → `<h3>`.
 - **Acordeões da EAP:** implementados com `<button type="button" aria-expanded="..." aria-controls="...">`.
-- **Lightbox da galeria:** `role="dialog" aria-modal="true"`, foco inicial no botão "Fechar", `Escape` fecha, setas navegam, foco retorna ao botão que abriu o modal.
+- **Lightbox da galeria e demais diálogos:** `role="dialog" aria-modal="true"`, foco inicial no botão "Fechar", **foco preso** (Tab/Shift+Tab circulam dentro do diálogo e o fundo recebe `inert`), `Escape` fecha, setas navegam, foco retorna ao botão que abriu o modal (WCAG 2.4.3).
+- **Tamanhos mínimos:** texto de interface a partir de 14 px (selos de status 13 px, sempre com ícone) e alvos de toque a partir de 44 px, inclusive na faixa demonstrativa.
+- **Atributo `hidden`:** o CSS inclui `[hidden] { display: none !important; }` para que elementos ocultos nunca reapareçam por causa de `display` definido em classes.
+- **Fase B (Vue):** exibir texto sempre com interpolação `{{ }}`; nunca usar `v-html` com conteúdo vindo do banco.
 - **Movimento reduzido:** respeitar `@media (prefers-reduced-motion: reduce)` desativando transições.
 - **Testes automatizados na Fase B:** `@axe-core/playwright` em todas as telas + teste com cor clara e cor escura + navegação completa apenas por teclado.
 

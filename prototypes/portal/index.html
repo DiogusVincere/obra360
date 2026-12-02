@@ -4,6 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Portal do Cliente — Protótipo Navegável (DEMONSTRATIVO)</title>
+    <meta name="robots" content="noindex" />
+    <meta name="referrer" content="no-referrer" />
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
@@ -35,12 +37,15 @@
             </label>
           </fieldset>
 
-          <div class="demo-contrast-readout" id="contrast-readout" aria-live="polite"></div>
+          <div class="demo-contrast-readout" id="contrast-readout" aria-live="off"></div>
 
           <fieldset class="demo-fieldset">
             <legend class="sr-only">Simular fluxos especiais</legend>
             <button type="button" class="demo-btn" data-jump="login">Login / Convite</button>
             <button type="button" class="demo-btn" data-jump="expired">Link expirado</button>
+            <button type="button" class="demo-btn" data-jump="shared" data-shared="valid">Link compartilhado (válido)</button>
+            <button type="button" class="demo-btn" data-jump="shared" data-shared="expired">Link compartilhado (expirado)</button>
+            <button type="button" class="demo-btn" data-jump="shared" data-shared="revoked">Link compartilhado (revogado)</button>
             <button type="button" class="demo-btn" data-jump="obras">Minhas obras</button>
             <button type="button" class="demo-btn" data-jump="empty">Estado vazio</button>
             <button type="button" class="demo-btn" data-jump="not-found">URL obra A2 (404)</button>
@@ -68,16 +73,16 @@
           </button>
 
           <div class="org-brand" id="org-brand">
-            <div class="org-logo" id="org-logo" aria-hidden="true">RE</div>
+            <div class="org-logo" id="org-logo" aria-hidden="true">CM</div>
             <div class="org-brand__text">
-              <span class="org-name" id="org-name">Renan Engenharia (DEMONSTRATIVO)</span>
+              <span class="org-name" id="org-name">Construtora Modelo (DEMONSTRATIVO)</span>
               <span class="org-subtitle" id="org-subtitle">Portal do Cliente</span>
             </div>
           </div>
         </div>
 
         <div class="header-actions" id="header-actions">
-          <span class="client-chip" id="client-chip">Mariana Costa</span>
+          <span class="client-chip" id="client-chip">Cliente Exemplo (DEMONSTRATIVO)</span>
           <button type="button" class="btn-ghost-sm" id="logout-btn">Sair</button>
         </div>
       </div>
@@ -205,6 +210,6 @@
     <!-- Região de anúncios acessíveis -->
     <div id="sr-announcer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 
-    <script type="module" src="./app.js"></script>
+    <script defer src="./app.js"></script>
   </body>
 </html>

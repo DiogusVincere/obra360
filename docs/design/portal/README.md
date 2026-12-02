@@ -13,11 +13,11 @@ O Portal do Cliente é um ambiente **somente leitura**, pensado primeiro para **
 
 | Arquivo | Conteúdo |
 |---|---|
-| [01-fluxo-telas.md](01-fluxo-telas.md) | Mapa de telas, jornada completa (link mágico/convite → lista de obras → detalhes → etapas → galeria com filtro "serviços ocultos" → linha do tempo → documentos/relatórios) e estados vazios/erro/isolamento. |
+| [01-fluxo-telas.md](01-fluxo-telas.md) | Mapa de telas, jornada completa (link mágico/convite ou link compartilhado → lista de obras → detalhes → etapas → galeria com filtro "serviços ocultos" → linha do tempo → documentos/relatórios) e estados vazios/erro/isolamento. |
 | [02-guia-visual.md](02-guia-visual.md) | Tipografia, paleta neutra/semântica com contrastes WCAG 2.1 AA verificados, regra de tema dinâmico via `organizations.brand_color` + logotipo (testada com cor escura e cor clara) e componentes de status. |
 | [03-glossario-textos-cliente.md](03-glossario-textos-cliente.md) | Tradução de jargões de engenharia para linguagem simples, limites normativos/legais (AGENTS.md §4), separação entre execução/validação/ciência/aceite e microcopy pronta. |
 | [04-orcamento-desempenho.md](04-orcamento-desempenho.md) | Orçamento de carregamento (< 3 s em 4G com Android de entrada), política de imagens (`thumb` em listas, `display` sem GPS no detalhe), roteamento lazy e critérios de teste da Fase B. |
-| [Protótipo navegável](../../../prototypes/portal/index.html) | Protótipo HTML/CSS/JS estático navegável (fora de `src/`), com dados **DEMONSTRATIVOS**, alternador de tema (cor escura vs. cor clara) e todas as telas da Fase A. |
+| [Protótipo navegável](../../../prototypes/portal/index.html) | Protótipo HTML/CSS/JS estático navegável (fora de `src/`), com dados **DEMONSTRATIVOS**, alternador de tema (cor escura vs. cor clara), tela de link compartilhado (válido/expirado/revogado) e todas as telas da Fase A. **Como abrir:** dê duplo clique em `prototypes/portal/index.html` (funciona via `file://`, sem servidor nem build; o script é clássico com `defer`). |
 
 ## Regra central de visibilidade (Modelo de domínio §3, regra 5)
 
