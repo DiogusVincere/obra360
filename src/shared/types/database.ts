@@ -114,6 +114,12 @@ isOneToOne: true
                   }
                   Relationships: [
                     {
+      foreignKeyName: "document_versions_document_fk"
+      columns: ["organization_id","project_id","document_id"]
+isOneToOne: false
+      referencedRelation: "documents"
+      referencedColumns: ["organization_id","project_id","id"]
+    },{
       foreignKeyName: "document_versions_organization_id_fkey"
       columns: ["organization_id"]
 isOneToOne: false
@@ -125,24 +131,18 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "attachments"
       referencedColumns: ["organization_id","project_id","id"]
-    },{
-      foreignKeyName: "document_versions_organization_id_project_id_document_id_fkey"
-      columns: ["organization_id","project_id","document_id"]
-isOneToOne: false
-      referencedRelation: "documents"
-      referencedColumns: ["organization_id","project_id","id"]
     }
                   ]
                 },"documents": {
                   Row: {
-                    "archived_at": string | null,"category": Database["public"]['Enums']["document_category"],"created_at": string,"created_by": string,"id": string,"organization_id": string,"project_id": string,"title": string,"updated_at": string,"visible_to_client": boolean
+                    "archived_at": string | null,"category": Database["public"]['Enums']["document_category"],"created_at": string,"created_by": string,"id": string,"organization_id": string,"project_id": string,"published_at": string | null,"published_version_id": string | null,"title": string,"updated_at": string,"visible_to_client": boolean
                   }
                   ComputedFields: never
                   Insert: {
-                    "archived_at"?: string | null,"category": Database["public"]['Enums']["document_category"],"created_at"?: string,"created_by"?: string,"id"?: string,"organization_id": string,"project_id": string,"title": string,"updated_at"?: string,"visible_to_client"?: boolean
+                    "archived_at"?: string | null,"category": Database["public"]['Enums']["document_category"],"created_at"?: string,"created_by"?: string,"id"?: string,"organization_id": string,"project_id": string,"published_at"?: string | null,"published_version_id"?: string | null,"title": string,"updated_at"?: string,"visible_to_client"?: boolean
                   }
                   Update: {
-                    "archived_at"?: string | null,"category"?: Database["public"]['Enums']["document_category"],"created_at"?: string,"created_by"?: string,"id"?: string,"organization_id"?: string,"project_id"?: string,"title"?: string,"updated_at"?: string,"visible_to_client"?: boolean
+                    "archived_at"?: string | null,"category"?: Database["public"]['Enums']["document_category"],"created_at"?: string,"created_by"?: string,"id"?: string,"organization_id"?: string,"project_id"?: string,"published_at"?: string | null,"published_version_id"?: string | null,"title"?: string,"updated_at"?: string,"visible_to_client"?: boolean
                   }
                   Relationships: [
                     {
@@ -163,6 +163,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "projects"
       referencedColumns: ["organization_id","id"]
+    },{
+      foreignKeyName: "documents_published_version_fk"
+      columns: ["organization_id","project_id","id","published_version_id"]
+isOneToOne: false
+      referencedRelation: "document_versions"
+      referencedColumns: ["organization_id","project_id","document_id","id"]
     }
                   ]
                 },"integrity_ledger": {
@@ -494,6 +500,9 @@ isOneToOne: false
             "accept_invitation":
 { Args: { "p_document_ids": (string)[],"p_token": string }; Returns: string
                            },
+"can_download_project_pdf":
+{ Args: { "p_attachment": string,"p_staff_only"?: boolean }; Returns: boolean
+                           },
 "clear_expired_project_pdf_upload":
 { Args: { "p_id": string }; Returns: undefined
                            },
@@ -518,6 +527,11 @@ isOneToOne: false
 "get_invitation":
 { Args: { "p_token": string }; Returns: {
               "email_hint": string,"organization_name": string,"role": Database["public"]['Enums']["member_role"],"status": string
+            }[]
+                           },
+"list_published_project_documents":
+{ Args: { "p_org": string,"p_project": string }; Returns: {
+              "attachment_id": string,"category": Database["public"]['Enums']["document_category"],"document_id": string,"published_at": string,"title": string,"version": number,"version_id": string
             }[]
                            },
 "platform_archive_announcement":
@@ -560,10 +574,13 @@ isOneToOne: false
                            },
 "set_client_document":
 { Args: { "p_client": string,"p_document": string,"p_org": string }; Returns: undefined
+                           },
+"set_project_document_publication":
+{ Args: { "p_document": string,"p_version"?: string }; Returns: undefined
                            }
           }
           Enums: {
-            "attachment_kind": "document","attachment_upload_status": "pending"|"complete"|"failed","contract_mode": "administration"|"lump_sum"|"unit_price"|"labor_only"|"consulting","document_category": "design"|"technical_responsibility"|"legal"|"contract"|"memorial"|"report_test"|"safety"|"manual"|"other","legal_document_kind": "terms"|"privacy"|"dpa","member_role": "admin"|"engineer"|"collaborator"|"client","member_status": "active"|"suspended"|"revoked","person_type": "PF"|"PJ","professional_council": "CREA"|"CAU"|"CFT"|"CRT","project_status": "planning"|"awaiting_start"|"in_progress"|"suspended"|"completed"|"in_warranty"|"archived"|"cancelled","project_type": "residential_new"|"renovation"|"extension"|"commercial"|"condominium"|"other","technical_activity": "design_architecture"|"design_structure"|"design_installations"|"execution"|"supervision"|"report"|"consulting","technical_responsibility_status": "active"|"closed"|"replaced"|"cancelled","technical_responsibility_type": "ART"|"RRT"|"TRT"
+            "attachment_kind": "document","attachment_upload_status": "pending"|"complete"|"failed","contract_mode": "administration"|"lump_sum"|"unit_price"|"labor_only"|"consulting","document_category": "design"|"technical_responsibility"|"legal"|"contract"|"memorial"|"report_test"|"safety"|"manual"|"other","legal_document_kind": "terms"|"privacy"|"dpa","member_role": "admin"|"engineer"|"collaborator"|"client","member_status": "active"|"suspended"|"revoked","person_type": "PF"|"PJ","professional_council": "CREA"|"CAU"|"CFT"|"CRT","project_status": "planning"|"awaiting_start"|"in_progress"|"suspended"|"completed"|"in_warranty"|"archived"|"cancelled","project_type": "residential_new"|"renovation"|"extension"|"commercial"|"condominium"|"other","technical_activity": "design_architecture"|"design_structure"|"design_installations"|"execution"|"supervision"|"technical_direction"|"report"|"consulting","technical_responsibility_status": "active"|"closed"|"replaced"|"cancelled","technical_responsibility_type": "ART"|"RRT"|"TRT"
           }
           CompositeTypes: {
             [_ in never]: never
@@ -683,7 +700,7 @@ export const Constants = {
           }
         },"public": {
           Enums: {
-            "attachment_kind": ["document"],"attachment_upload_status": ["pending", "complete", "failed"],"contract_mode": ["administration", "lump_sum", "unit_price", "labor_only", "consulting"],"document_category": ["design", "technical_responsibility", "legal", "contract", "memorial", "report_test", "safety", "manual", "other"],"legal_document_kind": ["terms", "privacy", "dpa"],"member_role": ["admin", "engineer", "collaborator", "client"],"member_status": ["active", "suspended", "revoked"],"person_type": ["PF", "PJ"],"professional_council": ["CREA", "CAU", "CFT", "CRT"],"project_status": ["planning", "awaiting_start", "in_progress", "suspended", "completed", "in_warranty", "archived", "cancelled"],"project_type": ["residential_new", "renovation", "extension", "commercial", "condominium", "other"],"technical_activity": ["design_architecture", "design_structure", "design_installations", "execution", "supervision", "report", "consulting"],"technical_responsibility_status": ["active", "closed", "replaced", "cancelled"],"technical_responsibility_type": ["ART", "RRT", "TRT"]
+            "attachment_kind": ["document"],"attachment_upload_status": ["pending", "complete", "failed"],"contract_mode": ["administration", "lump_sum", "unit_price", "labor_only", "consulting"],"document_category": ["design", "technical_responsibility", "legal", "contract", "memorial", "report_test", "safety", "manual", "other"],"legal_document_kind": ["terms", "privacy", "dpa"],"member_role": ["admin", "engineer", "collaborator", "client"],"member_status": ["active", "suspended", "revoked"],"person_type": ["PF", "PJ"],"professional_council": ["CREA", "CAU", "CFT", "CRT"],"project_status": ["planning", "awaiting_start", "in_progress", "suspended", "completed", "in_warranty", "archived", "cancelled"],"project_type": ["residential_new", "renovation", "extension", "commercial", "condominium", "other"],"technical_activity": ["design_architecture", "design_structure", "design_installations", "execution", "supervision", "technical_direction", "report", "consulting"],"technical_responsibility_status": ["active", "closed", "replaced", "cancelled"],"technical_responsibility_type": ["ART", "RRT", "TRT"]
           }
         }
 } as const

@@ -10,10 +10,10 @@ defineProps<{ indicators?: Tables<'project_indicators'> | null }>()
     class="warning"
   >
     <li v-if="indicators.missing_execution_responsibility">
-      Sem ART/RRT/TRT de execução ativa.
+      Nenhuma ART/RRT/TRT de execução ativa registrada. Confirme com o responsável técnico se é exigida nesta obra.
     </li>
     <li v-if="indicators.permit_expired">
-      Alvará vencido.
+      Alvará: validade informada já passou. Confirme a renovação.
     </li>
     <li v-if="indicators.permit_expiring">
       Alvará vence em até 30 dias.

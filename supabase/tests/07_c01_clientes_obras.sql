@@ -1,6 +1,6 @@
 -- Matriz de isolamento e regras de negócio do C-01.
 begin;
-select no_plan();
+select plan(382);
 \ir _fixtures.inc
 
 insert into auth.users (id, email, aud, role, email_confirmed_at)
@@ -64,7 +64,7 @@ exception when insufficient_privilege then return 0;
 end;
 $$;
 
-create function tests.c01_matrix(p_actor text) returns setof text language plpgsql as $$
+create function tests.c01_matrix(p_actor text, p_can_read boolean default false) returns setof text language plpgsql as $$
 declare item record;
 begin
   for item in
@@ -79,14 +79,14 @@ begin
       ('technical_responsibilities', 71, 'number', 'organization_id, project_id, type, number, professional_name, council, uf, activities, registered_on', 'tests.org(''A''), tests.c01_id(1), ''ART'', ''DEMONSTRATIVO'', ''RT DEMONSTRATIVO'', ''CREA'', ''SP'', ''{execution}'', current_date')
     ) as targets(name, id, col, cols, vals)
   loop
-    return next is(tests.c01_visible(item.name, tests.c01_id(item.id)), 0, p_actor || ' SELECT ' || item.name);
+    return next is(tests.c01_visible(item.name, tests.c01_id(item.id)), p_can_read::int, p_actor || ' SELECT ' || item.name);
     return next throws_ok(format('insert into public.%I (%s) values (%s)', item.name, item.cols, item.vals), '42501', null, p_actor || ' INSERT ' || item.name);
     return next is(tests.c01_write_count(format('update public.%I set %I = %I where id = %L', item.name, item.col, item.col, tests.c01_id(item.id))), 0, p_actor || ' UPDATE ' || item.name);
     return next is(tests.c01_write_count(format('delete from public.%I where id = %L', item.name, tests.c01_id(item.id))), 0, p_actor || ' DELETE ' || item.name);
   end loop;
 end;
 $$;
-grant execute on function tests.c01_visible(text, uuid), tests.c01_write_count(text), tests.c01_matrix(text) to anon, authenticated;
+grant execute on function tests.c01_visible(text, uuid), tests.c01_write_count(text), tests.c01_matrix(text, boolean) to anon, authenticated;
 
 select tests.login('admin_b');
 select tests.c01_matrix('Org B em A1');
@@ -121,6 +121,16 @@ select is(
   (select document_number_masked from public.clients where id = tests.c01_id(12)), '**.B2C.3D4/****-**', 'CNPJ alfanumérico persistido com máscara');
 select is(
   (select count(*)::int from public.audit_logs where table_name = 'clients' and new_data::text like '%000.456.789-00%'), 0, 'Auditoria não guarda CPF completo');
+update public.clients set email = 'privado-demonstrativo@teste.local', phone = '+00000000000'
+where id = tests.c01_id(13);
+select is(
+  (select count(*)::int from public.audit_logs where table_name = 'clients' and row_id = tests.c01_id(13)::text
+    and action = 'UPDATE' and not (old_data ?| array['name', 'email', 'phone', 'address', 'notes'])
+    and not (new_data ?| array['name', 'email', 'phone', 'address', 'notes'])), 1, 'Auditoria registra a alteração sem campos privados');
+select is(
+  (select count(*)::int from public.audit_logs where table_name = 'clients' and row_id = tests.c01_id(13)::text
+    and (new_data::text like '%privado-demonstrativo@teste.local%' or new_data::text like '%+00000000000%')),
+  0, 'Novos e-mail e telefone não são persistidos na auditoria');
 
 select is(
   (select client_visibility->>'costs' from public.projects where id = tests.c01_id(1)), 'false', 'Empreitada global oculta custos');
@@ -189,15 +199,77 @@ select is(
   (select document_number_masked from public.clients where id = tests.c01_id(11)), '***.456.789-**', 'Colaborador atribuído só recebe CPF mascarado');
 select is(tests.c01_visible('projects', tests.c01_id(1)), 1, 'Colaborador atribuído lê a obra');
 select is(tests.c01_visible('projects', tests.c01_id(2)), 0, 'Colaborador atribuído não lê a outra obra');
+select tests.c01_matrix('Colaborador atribuído lê a obra e não escreve no C-01', true);
 
+select tests.logout();
+insert into public.documents (id, organization_id, project_id, title, category, created_by)
+values (tests.c01_id(42), tests.org('A'), tests.c01_id(1), 'Publicação DEMONSTRATIVA', 'legal', tests.uid('admin_a'));
+insert into public.attachments (
+  id, organization_id, project_id, size_bytes, sha256_original, sha256_stored, upload_status, uploaded_at, author_id, created_by
+)
+select tests.c01_id(n), tests.org('A'), tests.c01_id(1), 10, repeat('a',64), repeat('a',64),
+  case when n = 54 then 'pending' else 'complete' end::public.attachment_upload_status,
+  case when n <> 54 then now() end, tests.uid('admin_a'), tests.uid('admin_a')
+from generate_series(52,54) n;
+insert into public.document_versions (id, organization_id, project_id, document_id, attachment_id, version, notes, created_by)
+select tests.c01_id(n+10), tests.org('A'), tests.c01_id(1), tests.c01_id(42), tests.c01_id(n), n-51,
+  'Observação interna DEMONSTRATIVA', tests.uid('admin_a')
+from generate_series(52,54) n;
+
+insert into public.projects (id, organization_id, code, name, type, contract_mode, created_by)
+values (tests.c01_id(4), tests.org('B'), 'B1', 'Obra B DEMONSTRATIVA', 'other', 'lump_sum', tests.uid('admin_b'));
+select tests.login('eng_a');
+select is(tests.c01_visible('projects', tests.c01_id(1)), 1, 'Engenheiro lê a própria empresa');
+select is(tests.c01_write_count($$ update public.projects set name = name where id = tests.c01_id(1) $$), 1, 'Engenheiro escreve na própria empresa');
+select is(tests.c01_visible('projects', tests.c01_id(4)), 0, 'Engenheiro não lê outra empresa');
+select is(tests.c01_write_count($$ update public.projects set name = name where id = tests.c01_id(4) $$), 0, 'Engenheiro não atualiza outra empresa');
+select throws_ok($$ insert into public.clients (organization_id, name, person_type) values (tests.org('B'), 'DEMONSTRATIVO', 'PF') $$,
+  '42501', null, 'Engenheiro não insere em outra empresa');
 select tests.login('admin_a');
-update public.documents set visible_to_client = true where id = tests.c01_id(41);
+update public.project_members set archived_at = now() where id = tests.c01_id(31);
+select tests.login('col_a');
+select is(tests.c01_visible('projects', tests.c01_id(1)), 0, 'Vínculo arquivado retira acesso do colaborador');
+select tests.login('admin_a');
+update public.project_members set archived_at = null where id = tests.c01_id(31);
+select throws_ok($$ select public.set_project_document_publication(tests.c01_id(42), tests.c01_id(64)) $$,
+  '42501', null, 'Anexo pendente não pode ser publicado');
+select throws_ok($$ select public.set_project_document_publication(tests.c01_id(42), tests.c01_id(61)) $$,
+  '42501', null, 'Não se publica a versão de outro documento');
+select lives_ok($$ select public.set_project_document_publication(tests.c01_id(42), tests.c01_id(63)) $$, 'Admin publica explicitamente a versão 2');
 select tests.login('cli_a');
-select is(tests.c01_visible('documents', tests.c01_id(41)), 1, 'Cliente vinculado lê o documento publicado');
-select is(tests.c01_visible('document_versions', tests.c01_id(61)), 1, 'Cliente vinculado lê a versão publicada');
-select is(tests.c01_visible('attachments', tests.c01_id(51)), 1, 'Cliente vinculado lê metadados do arquivo publicado');
+select is((select array_agg(version_id) from public.list_published_project_documents(tests.org('A'), tests.c01_id(1))),
+  array[tests.c01_id(63)], 'Projeção do cliente mostra só a versão 2 publicada');
+select is((select count(*)::int from public.list_published_project_documents(tests.org('A'), tests.c01_id(1)) item
+  where to_jsonb(item) ?| array['notes', 'created_by', 'author_id', 'sha256_original', 'sha256_stored']),
+  0, 'Projeção não inclui observações, autor ou hashes');
+select is(tests.c01_visible('documents', tests.c01_id(42)), 0, 'Cliente não lê documento na tabela base');
+select is(tests.c01_visible('document_versions', tests.c01_id(63)), 0, 'Cliente não lê notes na tabela base');
+select is(tests.c01_visible('attachments', tests.c01_id(53)), 0, 'Cliente não lê hashes na tabela base');
+select is(public.can_download_project_pdf(tests.c01_id(53)), true, 'Cliente vinculado pode baixar a versão publicada via Edge');
+select is(public.can_download_project_pdf(tests.c01_id(53), true), false, 'Cliente não pode pedir URL assinada de equipe');
+select is(public.can_download_project_pdf(tests.c01_id(52)), false, 'Cliente não pode baixar versão interna');
+select is(public.can_download_project_pdf(tests.c01_id(54)), false, 'Cliente não pode baixar anexo pendente');
+select throws_ok($$ select public.set_project_document_publication(tests.c01_id(42), tests.c01_id(62)) $$,
+  '42501', null, 'Cliente não pode trocar a versão publicada');
 select tests.login('outsider');
-select is(tests.c01_visible('documents', tests.c01_id(41)), 0, 'Cliente de outra obra não lê documento publicado');
+select is((select count(*)::int from public.list_published_project_documents(tests.org('A'), tests.c01_id(1))), 0, 'Cliente de outra obra não lista versões publicadas');
+select is(public.can_download_project_pdf(tests.c01_id(53)), false, 'Cliente de outra obra não acessa anexo publicado');
+select tests.login('admin_b');
+select throws_ok($$ select public.set_project_document_publication(tests.c01_id(42), tests.c01_id(62)) $$,
+  '42501', null, 'Admin de outra empresa não troca publicação');
+select tests.login('admin_a');
+update public.project_clients set archived_at = now() where id = tests.c01_id(21);
+select tests.login('cli_a');
+select is((select count(*)::int from public.list_published_project_documents(tests.org('A'), tests.c01_id(1))), 0, 'Vínculo de cliente arquivado não lista versão publicada');
+select is(public.can_download_project_pdf(tests.c01_id(53)), false, 'Vínculo de cliente arquivado não acessa o anexo');
+select tests.login('admin_a');
+update public.project_clients set archived_at = null where id = tests.c01_id(21);
+select lives_ok($$ select public.set_project_document_publication(tests.c01_id(42)) $$, 'Admin despublica o documento');
+select tests.login('cli_a');
+select is((select count(*)::int from public.list_published_project_documents(tests.org('A'), tests.c01_id(1))), 0, 'Despublicar corta leitura imediatamente');
+select is(public.can_download_project_pdf(tests.c01_id(53)), false, 'Despublicar impede o download imediatamente');
+select tests.login('admin_a');
+select lives_ok($$ select public.set_project_document_publication(tests.c01_id(41), tests.c01_id(61)) $$, 'Publica o PDF da matriz de suspensão');
 
 select tests.logout();
 insert into storage.objects (bucket_id, name)
@@ -209,6 +281,9 @@ select is((select count(*)::int from storage.objects where bucket_id = 'org-file
 select tests.login('cli_a');
 select tests.c01_matrix('Cliente vinculado de empresa suspensa');
 select is((select count(*)::int from storage.objects where bucket_id = 'org-files'), 0, 'Cliente suspenso não lê diretamente do bucket');
+select is(public.can_download_project_pdf(tests.c01_id(51)), false, 'Cliente suspenso não pode baixar pelo servidor');
+select tests.login('col_a');
+select is(tests.c01_visible('projects', tests.c01_id(1)), 0, 'Colaborador de empresa suspensa não lê obra atribuída');
 select tests.logout();
 select throws_ok($$ select public.reserve_project_pdf(tests.uid('admin_a'), tests.org('A'), tests.c01_id(1)) $$,
   '42501', 'Obra indisponível para envio', 'A reserva de upload recusa admin de empresa suspensa');
@@ -218,12 +293,12 @@ select tests.login('admin_a');
 update public.clients set archived_at = now() where id = tests.c01_id(11);
 select is(tests.c01_visible('project_clients', tests.c01_id(21)), 1, 'Arquivar cliente preserva o histórico de vínculos');
 select tests.login('cli_a');
-select is(tests.c01_visible('attachments', tests.c01_id(51)), 0, 'Cliente arquivado perde acesso ao PDF publicado');
+select is(public.can_download_project_pdf(tests.c01_id(51)), false, 'Cliente arquivado perde acesso ao PDF publicado');
 select tests.login('admin_a');
 update public.clients set archived_at = null where id = tests.c01_id(11);
 select lives_ok($$ select public.revoke_client_access(tests.org('A'), tests.c01_id(11)) $$, 'Admin revoga acesso do cliente');
 select tests.login('cli_a');
-select is(tests.c01_visible('attachments', tests.c01_id(51)), 0, 'Cliente revogado perde acesso imediatamente');
+select is(public.can_download_project_pdf(tests.c01_id(51)), false, 'Cliente revogado perde acesso imediatamente');
 
 select tests.logout();
 insert into auth.users (id, email, aud, role, email_confirmed_at)
@@ -304,9 +379,21 @@ $$, '23514', 'O documento foi publicado. Atualize a tela antes de substituir o P
 select lives_ok($$
   select public.record_project_pdf(tests.uid('admin_a'), tests.org('A'), tests.c01_id(1),
     (select id from c01_upload), 10, repeat('b',64), tests.c01_id(41), null, null, false, null)
-$$, 'Envio explícito em Documentos cria nova versão publicada');
+$$, 'Enviar PDF cria uma nova versão interna por padrão');
 select is((select array_agg(version order by version) from public.document_versions where document_id = tests.c01_id(41)),
   array[1, 2], 'Nova versão preserva a anterior');
+select is((select published_version_id from public.documents where id = tests.c01_id(41)),
+  tests.c01_id(61), 'O envio interno preserva a publicação anterior');
+create temp table c01_publish as
+  select public.reserve_project_pdf(tests.uid('admin_a'), tests.org('A'), tests.c01_id(1)) as id;
+insert into storage.objects (bucket_id, name)
+select 'org-files', 'org/' || tests.org('A') || '/project/' || tests.c01_id(1) || '/' || id || '/display' from c01_publish;
+select lives_ok($$
+  select public.record_project_pdf(tests.uid('admin_a'), tests.org('A'), tests.c01_id(1),
+    (select id from c01_publish), 10, repeat('c',64), null, 'Teste de publicação DEMONSTRATIVO', 'legal', true, null)
+$$, 'Envio com publicação explícita cria e publica a primeira versão');
+select is((select v.version from public.documents d join public.document_versions v on v.id = d.published_version_id
+  where d.title = 'Teste de publicação DEMONSTRATIVO'), 1, 'A publicação explícita aponta para a primeira versão');
 create temp table c01_orphan as
   select public.reserve_project_pdf(tests.uid('admin_a'), tests.org('A'), tests.c01_id(1)) as id;
 update app.project_pdf_uploads set created_at = now() - interval '8 days'
@@ -321,6 +408,61 @@ select throws_ok($$
 $$, '42501', 'Reserva de envio indisponível', 'Limpeza impede confirmação do órfão');
 select set_config('request.jwt.claim.sub', '', true);
 select tests.logout();
+select ok(not has_function_privilege(role, signature, 'EXECUTE'), role || ' não executa ' || signature)
+from (values ('anon'), ('authenticated')) roles(role)
+cross join (values
+  ('public.reserve_project_pdf(uuid,uuid,uuid)'),
+  ('public.record_project_pdf(uuid,uuid,uuid,uuid,bigint,text,uuid,text,public.document_category,boolean,text,boolean)'),
+  ('public.expired_project_pdf_uploads()'),
+  ('public.clear_expired_project_pdf_upload(uuid)')
+) rpc(signature);
+select ok(not has_function_privilege('anon', signature, 'EXECUTE'), 'Anônimo não executa ' || signature)
+from (values
+  ('public.can_download_project_pdf(uuid,boolean)'),
+  ('public.list_published_project_documents(uuid,uuid)'),
+  ('public.set_project_document_publication(uuid,uuid)')
+) rpc(signature);
+select throws_ok(
+  format('select public.reserve_project_pdf(%L, tests.org(''A''), tests.c01_id(1))', tests.uid(role)),
+  '42501', null, 'Reserva rejeita ' || role
+)
+from (values ('col_a'), ('outsider'), ('admin_b')) actors(role);
+select throws_ok(
+  format('select public.record_project_pdf(%L, tests.org(''A''), tests.c01_id(1), tests.c01_id(51), 10, repeat(''a'',64), null, null, null, false, null)', tests.uid(role)),
+  '42501', null, 'Confirmação rejeita ' || role
+)
+from (values ('col_a'), ('outsider'), ('admin_b')) actors(role);
+
+select throws_ok($$ update public.attachments set sha256_stored = repeat('b',64) where id = tests.c01_id(51) $$,
+  '42501', 'Anexo imutável', 'Postgres não altera o hash de anexo');
+select throws_ok($$ update public.attachments set size_bytes = 11 where id = tests.c01_id(51) $$,
+  '42501', 'Anexo imutável', 'Postgres não altera o tamanho de anexo');
+select throws_ok($$ update public.attachments set storage_key = 'demonstrativo' where id = tests.c01_id(51) $$,
+  '428C9', null, 'Postgres não altera a chave gerada');
+select throws_ok($$ delete from public.attachments where id = tests.c01_id(51) $$,
+  '42501', 'Anexo imutável', 'Postgres não exclui anexo');
+select throws_ok($$ truncate public.document_versions, public.attachments cascade $$,
+  '42501', null, 'Postgres não pode truncar anexos junto com dependências');
+set local role service_role;
+select throws_ok($$ update public.attachments set sha256_stored = repeat('b',64)
+  where id = '10000000-0000-7000-8000-000000000051' $$, '42501', 'Anexo imutável', 'Service role não altera o hash de anexo');
+select throws_ok($$ update public.attachments set size_bytes = 11
+  where id = '10000000-0000-7000-8000-000000000051' $$, '42501', 'Anexo imutável', 'Service role não altera o tamanho de anexo');
+select throws_ok($$ update public.attachments set storage_key = 'demonstrativo'
+  where id = '10000000-0000-7000-8000-000000000051' $$, '428C9', null, 'Service role não altera a chave gerada');
+reset role;
+select throws_ok($$ update public.attachments set upload_status = 'complete', size_bytes = 11 where id = tests.c01_id(54) $$,
+  '42501', 'Anexo imutável', 'Confirmação não altera campos do anexo');
+select throws_ok($$ update public.attachments set upload_status = 'complete' where id = tests.c01_id(54) $$,
+  '23514', 'Arquivo pendente de envio', 'Anexo não conclui sem objeto no Storage');
+insert into storage.objects (bucket_id, name)
+select 'org-files', storage_key from public.attachments where id = tests.c01_id(54);
+select lives_ok($$ update public.attachments set upload_status = 'complete' where id = tests.c01_id(54) $$,
+  'Servidor pode concluir anexo pendente');
+select is((select uploaded_at is not null from public.attachments where id = tests.c01_id(54)),
+  true, 'Servidor carimba a conclusão sem entrada do chamador');
+select throws_ok($$ update public.attachments set upload_status = 'pending' where id = tests.c01_id(54) $$,
+  '42501', 'Anexo imutável', 'Anexo concluído não volta para pendente');
 select throws_ok($$ update public.document_versions set notes = 'alterado' where id = tests.c01_id(61) $$,
   '42501', null, 'Versão imutável mesmo para manutenção');
 select throws_ok($$ delete from public.document_versions where id = tests.c01_id(61) $$,

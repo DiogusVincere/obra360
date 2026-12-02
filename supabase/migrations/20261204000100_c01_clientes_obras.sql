@@ -9,8 +9,24 @@ create type public.attachment_kind as enum ('document');
 create type public.attachment_upload_status as enum ('pending', 'complete', 'failed');
 create type public.document_category as enum ('design', 'technical_responsibility', 'legal', 'contract', 'memorial', 'report_test', 'safety', 'manual', 'other');
 create type public.technical_responsibility_type as enum ('ART', 'RRT', 'TRT');
-create type public.technical_activity as enum ('design_architecture', 'design_structure', 'design_installations', 'execution', 'supervision', 'report', 'consulting');
+create type public.technical_activity as enum ('design_architecture', 'design_structure', 'design_installations', 'execution', 'supervision', 'technical_direction', 'report', 'consulting');
 create type public.technical_responsibility_status as enum ('active', 'closed', 'replaced', 'cancelled');
+
+create function app.audit_c01_redacted()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+  before_data jsonb := case when tg_op in ('UPDATE', 'DELETE') then to_jsonb(old) - tg_argv end;
+  after_data jsonb := case when tg_op in ('INSERT', 'UPDATE') then to_jsonb(new) - tg_argv end;
+begin
+  insert into public.audit_logs (organization_id, table_name, row_id, action, old_data, new_data, actor_id)
+  values (
+    coalesce(after_data ->> 'organization_id', before_data ->> 'organization_id')::uuid,
+    tg_table_name, coalesce(after_data ->> 'id', before_data ->> 'id'), tg_op, before_data, after_data, auth.uid()
+  );
+  return null;
+end;
+$$;
+revoke execute on function app.audit_c01_redacted() from public, anon, authenticated;
 
 create table public.clients (
   id uuid primary key default app.uuid_v7(),
@@ -38,7 +54,7 @@ alter table public.invitations add constraint invitations_c01_client_fk
 revoke all on public.clients from public, anon, authenticated;
 grant select on public.clients to authenticated;
 create trigger audit after insert or update or delete on public.clients
-  for each row execute function app.audit();
+  for each row execute function app.audit_c01_redacted('name', 'email', 'phone', 'address', 'notes', 'document_number_masked');
 create trigger forbid_org_change before update on public.clients
   for each row execute function app.forbid_org_change();
 create trigger set_updated_at before update on public.clients
@@ -167,10 +183,28 @@ revoke all on public.attachments from public, anon, authenticated;
 grant select on public.attachments to authenticated;
 create trigger audit after insert or update or delete on public.attachments
   for each row execute function app.audit();
-create trigger forbid_org_change before update on public.attachments
-  for each row execute function app.forbid_org_change();
-create trigger set_updated_at before update on public.attachments
-  for each row execute function app.set_updated_at();
+create function app.guard_attachment_change()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  if tg_op <> 'UPDATE' or old.upload_status <> 'pending' or new.upload_status <> 'complete'
+    or (to_jsonb(old) - array['upload_status', 'storage_key']) is distinct from
+       (to_jsonb(new) - array['upload_status', 'storage_key']) then
+    raise exception 'Anexo imutável' using errcode = '42501';
+  end if;
+  if not exists (select 1 from storage.objects where bucket_id = 'org-files' and name = old.storage_key) then
+    raise exception 'Arquivo pendente de envio' using errcode = '23514';
+  end if;
+  -- Somente o servidor escreve os carimbos da transição.
+  new.uploaded_at := now();
+  new.updated_at := now();
+  return new;
+end;
+$$;
+revoke execute on function app.guard_attachment_change() from public, anon, authenticated;
+create trigger immutable before update or delete on public.attachments
+  for each row execute function app.guard_attachment_change();
+create trigger immutable_truncate before truncate on public.attachments
+  for each statement execute function app.prevent_change();
 
 create table public.documents (
   id uuid primary key default app.uuid_v7(),
@@ -182,8 +216,11 @@ create table public.documents (
   category public.document_category not null,
   title text not null check (length(trim(title)) > 0),
   visible_to_client boolean not null default false,
+  published_version_id uuid,
+  published_at timestamptz,
   archived_at timestamptz,
   unique (organization_id, project_id, id),
+  check (visible_to_client = (published_version_id is not null) and visible_to_client = (published_at is not null)),
   foreign key (organization_id, project_id) references public.projects(organization_id, id)
 );
 alter table public.documents enable row level security;
@@ -191,7 +228,7 @@ alter table public.documents force row level security;
 revoke all on public.documents from public, anon, authenticated;
 grant select on public.documents to authenticated;
 create trigger audit after insert or update or delete on public.documents
-  for each row execute function app.audit();
+  for each row execute function app.audit_c01_redacted('title');
 create trigger forbid_org_change before update on public.documents
   for each row execute function app.forbid_org_change();
 create trigger set_updated_at before update on public.documents
@@ -210,7 +247,9 @@ create table public.document_versions (
   notes text,
   unique (organization_id, project_id, id),
   unique (organization_id, project_id, document_id, version),
-  foreign key (organization_id, project_id, document_id) references public.documents(organization_id, project_id, id),
+  unique (organization_id, project_id, document_id, id),
+  constraint document_versions_document_fk foreign key (organization_id, project_id, document_id)
+    references public.documents(organization_id, project_id, id),
   foreign key (organization_id, project_id, attachment_id) references public.attachments(organization_id, project_id, id)
 );
 alter table public.document_versions enable row level security;
@@ -218,13 +257,17 @@ alter table public.document_versions force row level security;
 revoke all on public.document_versions from public, anon, authenticated;
 grant select on public.document_versions to authenticated;
 create trigger audit after insert or update or delete on public.document_versions
-  for each row execute function app.audit();
+  for each row execute function app.audit_c01_redacted('notes');
 create trigger forbid_org_change before update on public.document_versions
   for each row execute function app.forbid_org_change();
 create trigger immutable before update or delete on public.document_versions
   for each row execute function app.prevent_change();
 create trigger immutable_truncate before truncate on public.document_versions
   for each statement execute function app.prevent_change();
+
+alter table public.documents add constraint documents_published_version_fk
+  foreign key (organization_id, project_id, id, published_version_id)
+  references public.document_versions(organization_id, project_id, document_id, id);
 
 create table public.technical_responsibilities (
   id uuid primary key default app.uuid_v7(),
@@ -261,7 +304,7 @@ alter table public.technical_responsibilities enable row level security;
 revoke all on public.technical_responsibilities from public, anon, authenticated;
 grant select on public.technical_responsibilities to authenticated;
 create trigger audit after insert or update or delete on public.technical_responsibilities
-  for each row execute function app.audit();
+  for each row execute function app.audit_c01_redacted('professional_name', 'profile_id', 'number');
 create trigger forbid_org_change before update on public.technical_responsibilities
   for each row execute function app.forbid_org_change();
 create trigger set_updated_at before update on public.technical_responsibilities
@@ -354,27 +397,8 @@ returns boolean language sql stable security definer set search_path = '' as $$
   );
 $$;
 
-create function app.can_read_document_client(p_org uuid, p_project uuid, p_document uuid)
-returns boolean language sql stable security definer set search_path = '' as $$
-  select app.can_read_project_client(p_org, p_project) and exists (
-    select 1 from public.documents d
-    where d.organization_id = p_org and d.project_id = p_project and d.id = p_document
-      and d.visible_to_client and d.archived_at is null
-  );
-$$;
-
-create function app.can_read_attachment_client(p_org uuid, p_project uuid, p_attachment uuid)
-returns boolean language sql stable security definer set search_path = '' as $$
-  select exists (
-    select 1 from public.document_versions v
-    where v.organization_id = p_org and v.project_id = p_project and v.attachment_id = p_attachment
-      and app.can_read_document_client(p_org, p_project, v.document_id)
-  );
-$$;
-
 grant execute on function app.can_manage_projects(uuid), app.can_read_project_internal(uuid, uuid),
-  app.can_read_project_client(uuid, uuid), app.can_read_client_internal(uuid, uuid),
-  app.can_read_document_client(uuid, uuid, uuid), app.can_read_attachment_client(uuid, uuid, uuid)
+  app.can_read_client_internal(uuid, uuid)
   to authenticated;
 
 create policy clients_select on public.clients for select to authenticated
@@ -389,14 +413,66 @@ create policy project_members_select on public.project_members for select to aut
 create policy technical_responsibilities_select on public.technical_responsibilities for select to authenticated
   using (app.can_read_project_internal(organization_id, project_id));
 create policy documents_select on public.documents for select to authenticated
-  using (app.can_read_project_internal(organization_id, project_id) or
-    (visible_to_client and archived_at is null and app.can_read_project_client(organization_id, project_id)));
+  using (app.can_read_project_internal(organization_id, project_id));
 create policy document_versions_select on public.document_versions for select to authenticated
-  using (app.can_read_project_internal(organization_id, project_id) or
-    app.can_read_document_client(organization_id, project_id, document_id));
+  using (app.can_read_project_internal(organization_id, project_id));
 create policy attachments_select on public.attachments for select to authenticated
-  using (app.can_read_project_internal(organization_id, project_id) or
-    (upload_status = 'complete' and app.can_read_attachment_client(organization_id, project_id, id)));
+  using (app.can_read_project_internal(organization_id, project_id));
+
+create function public.list_published_project_documents(p_org uuid, p_project uuid)
+returns table (
+  document_id uuid, title text, category public.document_category, version_id uuid,
+  version int, attachment_id uuid, published_at timestamptz
+)
+language sql stable security definer set search_path = '' as $$
+  select d.id, d.title, d.category, v.id, v.version, a.id, d.published_at
+  from public.documents d
+  join public.document_versions v on v.organization_id = d.organization_id and v.project_id = d.project_id
+    and v.document_id = d.id and v.id = d.published_version_id
+  join public.attachments a on a.organization_id = v.organization_id and a.project_id = v.project_id
+    and a.id = v.attachment_id and a.upload_status = 'complete'
+  where d.organization_id = p_org and d.project_id = p_project
+    and d.visible_to_client and d.archived_at is null and app.can_read_project_client(p_org, p_project)
+  order by d.title, d.id;
+$$;
+
+create function public.can_download_project_pdf(p_attachment uuid, p_staff_only boolean default false)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.attachments a
+  where a.id = p_attachment and a.upload_status = 'complete' and (
+    app.can_read_project_internal(a.organization_id, a.project_id) or (
+      not p_staff_only and app.can_read_project_client(a.organization_id, a.project_id) and exists (
+        select 1 from public.document_versions v join public.documents d
+          on d.organization_id = v.organization_id and d.project_id = v.project_id
+          and d.id = v.document_id and d.published_version_id = v.id
+        where v.organization_id = a.organization_id and v.project_id = a.project_id
+          and v.attachment_id = a.id and d.visible_to_client and d.archived_at is null
+      )
+    )
+  ));
+$$;
+
+create function public.set_project_document_publication(p_document uuid, p_version uuid default null)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  update public.documents d
+  set visible_to_client = p_version is not null, published_version_id = p_version,
+    published_at = case when p_version is not null then now() end
+  where d.id = p_document and d.archived_at is null and app.can_manage_projects(d.organization_id)
+    and (p_version is null or exists (
+      select 1 from public.document_versions v join public.attachments a
+        on a.organization_id = v.organization_id and a.project_id = v.project_id and a.id = v.attachment_id
+      where v.organization_id = d.organization_id and v.project_id = d.project_id and v.document_id = d.id
+        and v.id = p_version and a.upload_status = 'complete'
+    ));
+  if not found then raise exception 'Documento ou versão indisponível para publicação' using errcode = '42501'; end if;
+end;
+$$;
+
+revoke execute on function public.can_download_project_pdf(uuid, boolean), public.list_published_project_documents(uuid, uuid),
+  public.set_project_document_publication(uuid, uuid) from public, anon, authenticated;
+grant execute on function public.can_download_project_pdf(uuid, boolean), public.list_published_project_documents(uuid, uuid),
+  public.set_project_document_publication(uuid, uuid) to authenticated;
 
 create policy clients_insert on public.clients for insert to authenticated
   with check (app.can_manage_projects(organization_id) and created_by = auth.uid());
@@ -437,8 +513,8 @@ create policy documents_insert on public.documents for insert to authenticated
   with check (app.can_manage_projects(organization_id) and created_by = auth.uid());
 create policy documents_update on public.documents for update to authenticated
   using (app.can_manage_projects(organization_id)) with check (app.can_manage_projects(organization_id));
-grant insert (organization_id, project_id, category, title, visible_to_client, archived_at) on public.documents to authenticated;
-grant update (category, title, visible_to_client, archived_at) on public.documents to authenticated;
+grant insert (organization_id, project_id, category, title, archived_at) on public.documents to authenticated;
+grant update (category, title, archived_at) on public.documents to authenticated;
 
 create view public.project_indicators with (security_invoker = true) as
 select p.organization_id, p.id as project_id,
@@ -751,8 +827,8 @@ begin
   end if;
 
   if p_document is null then
-    insert into public.documents (organization_id, project_id, title, category, visible_to_client)
-    values (p_org, p_project, p_title, p_category, p_visible)
+    insert into public.documents (organization_id, project_id, title, category)
+    values (p_org, p_project, p_title, p_category)
     returning * into target;
   else
     select * into target from public.documents where organization_id = p_org and project_id = p_project
@@ -775,6 +851,9 @@ begin
 
   insert into public.document_versions (organization_id, project_id, document_id, version, attachment_id, notes)
   values (p_org, p_project, target.id, next_version, p_attachment, p_notes) returning id into result;
+  if p_visible then
+    perform public.set_project_document_publication(target.id, result);
+  end if;
   return result;
 end;
 $$;

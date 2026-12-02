@@ -21,7 +21,7 @@ const error = ref('')
 const displayed = computed(() => documents.value.filter((doc) => !!doc.archived_at === archive.value))
 
 async function load() {
-  const { data, error } = await supabase.from('documents').select('*, document_versions(id, version, attachment_id, notes)')
+  const { data, error } = await supabase.from('documents').select('*, document_versions!document_versions_document_fk(id, version, attachment_id, notes)')
     .eq('organization_id', props.orgId).eq('project_id', props.projectId).order('title')
   if (error) throw error
   documents.value = data
@@ -50,10 +50,20 @@ function upload() {
   })
 }
 
-function update(doc: Document, changes: { visible_to_client: boolean } | { archived_at: string | null }) {
+function update(doc: Document, changes: { archived_at: string | null }) {
   return action(async () => {
     const { error } = await supabase.from('documents').update(changes).eq('organization_id', props.orgId)
       .eq('project_id', props.projectId).eq('id', doc.id).select('id').single()
+    if (error) throw error
+    await load()
+  })
+}
+
+function publish(doc: Document, versionId?: string) {
+  return action(async () => {
+    const { error } = await supabase.rpc('set_project_document_publication', {
+      p_document: doc.id, p_version: versionId,
+    })
     if (error) throw error
     await load()
   })
@@ -100,7 +110,26 @@ watch([() => props.orgId, () => props.projectId], () => action(load), { immediat
           v-for="version in [...doc.document_versions].sort((a, b) => b.version - a.version)"
           :key="version.id"
         >
-          <span class="row-main">{{ version.notes || `Versão ${version.version}` }}</span>
+          <div class="row-main">
+            <strong>Versão {{ version.version }}</strong>
+            <span
+              v-if="version.notes"
+              class="row-meta"
+            >{{ version.notes }}</span>
+            <span
+              v-if="doc.published_version_id === version.id && !doc.archived_at"
+              class="tag tag-ok"
+            >Publicada</span>
+          </div>
+          <button
+            v-if="canEdit && !doc.archived_at && doc.published_version_id !== version.id"
+            class="button-secondary"
+            type="button"
+            :disabled="busy"
+            @click="publish(doc, version.id)"
+          >
+            Publicar versão {{ version.version }}
+          </button>
           <button
             class="button-secondary"
             type="button"
@@ -116,13 +145,13 @@ watch([() => props.orgId, () => props.projectId], () => action(load), { immediat
         class="actions"
       >
         <button
-          v-if="!doc.archived_at"
+          v-if="!doc.archived_at && doc.visible_to_client"
           class="button-secondary"
           type="button"
           :disabled="busy"
-          @click="update(doc, { visible_to_client: !doc.visible_to_client })"
+          @click="publish(doc)"
         >
-          {{ doc.visible_to_client ? 'Ocultar do cliente' : 'Publicar para o cliente' }}
+          Despublicar documento
         </button>
         <button
           class="button-secondary"
@@ -163,13 +192,13 @@ watch([() => props.orgId, () => props.projectId], () => action(load), { immediat
         <label><input
           v-model="visible"
           type="checkbox"
-        > Visível ao cliente</label>
+        > Publicar a primeira versão ao enviar</label>
       </template>
-      <label>Observações da versão <textarea
+      <label>Observações internas <textarea
         v-model="notes"
         maxlength="2000"
       /></label>
-      <p>Quando publicado, o cliente poderá acessar todas as versões e suas observações.</p>
+      <p>O cliente acessa somente a versão publicada.</p>
       <label>Arquivo PDF <input
         ref="fileInput"
         type="file"

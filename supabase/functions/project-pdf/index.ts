@@ -74,11 +74,23 @@ Deno.serve(async (request) => {
   if (request.headers.get('Content-Type')?.startsWith('application/json')) {
     const input = await request.json().catch(() => null)
     if (typeof input?.attachmentId !== 'string' || !uuid.test(input.attachmentId)) return fail('Anexo inválido', 400)
-    // O JWT do usuário aplica a RLS da organização antes de assinar com a credencial do servidor.
-    const { data: attachment } = await caller.from('attachments').select('storage_key')
-      .eq('id', input.attachmentId).eq('upload_status', 'complete').maybeSingle()
+    const download = input.download === true
+    const { data: allowed } = await caller.rpc('can_download_project_pdf', {
+      p_attachment: input.attachmentId, p_staff_only: !download,
+    })
+    if (!allowed) return fail('Anexo indisponível', 404)
+    const { data: attachment } = await server.from('attachments').select('storage_key').eq('id', input.attachmentId).maybeSingle()
     if (!attachment) return fail('Anexo indisponível', 404)
-    const { data, error } = await bucket.createSignedUrl(attachment.storage_key, 300, { download: 'documento.pdf' })
+    const key = attachment.storage_key
+    if (download) {
+      const { data, error } = await bucket.download(key)
+      if (error) return fail('Não foi possível abrir o documento', 502)
+      return new Response(data, {
+        headers: { ...headers, 'Content-Type': 'application/pdf', 'Content-Disposition': 'attachment; filename="documento.pdf"',
+          'Cache-Control': 'private, no-store' },
+      })
+    }
+    const { data, error } = await bucket.createSignedUrl(key, 300, { download: 'documento.pdf' })
     if (error) return fail('Não foi possível abrir o documento', 502)
     const signed = new URL(data.signedUrl)
     return response({ path: signed.pathname + signed.search })

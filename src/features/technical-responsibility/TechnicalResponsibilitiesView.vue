@@ -13,9 +13,10 @@ type Responsibility = Tables<'technical_responsibilities'>
 const activities: Record<Responsibility['activities'][number], string> = {
   design_architecture: 'Projeto arquitetônico', design_structure: 'Projeto estrutural',
   design_installations: 'Projeto de instalações', execution: 'Execução', supervision: 'Fiscalização',
-  report: 'Laudo', consulting: 'Consultoria',
+  technical_direction: 'Direção técnica', report: 'Laudo', consulting: 'Consultoria',
 }
 const statuses: Record<Responsibility['status'], string> = { active: 'Ativa', closed: 'Baixada', replaced: 'Substituída', cancelled: 'Cancelada' }
+const statusDates = { closed: 'Baixada em', replaced: 'Substituída em', cancelled: 'Cancelada em' }
 const councils: Record<Responsibility['type'], Responsibility['council'][]> = { ART: ['CREA'], RRT: ['CAU'], TRT: ['CRT', 'CFT'] }
 const federativeUnits = 'AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' ')
 const defaults = () => ({
@@ -48,7 +49,7 @@ async function loadRows() {
   if (error) throw error
   rows.value = data
   if (edit.value) {
-    const pdfs = await supabase.from('documents').select('title, document_versions(id, version)')
+    const pdfs = await supabase.from('documents').select('title, document_versions!document_versions_document_fk(id, version)')
       .eq('organization_id', props.orgId).eq('project_id', props.projectId)
       .eq('category', 'technical_responsibility').is('archived_at', null).order('title')
     if (pdfs.error) throw pdfs.error
@@ -97,11 +98,11 @@ async function save() {
     if (!f.activities.length) throw new Error('Selecione ao menos uma atividade.')
     const uf = f.uf.trim().toUpperCase()
     if (!federativeUnits.includes(uf)) throw new Error('Selecione uma UF.')
-    if (f.status !== 'active' && f.closed_on && f.closed_on < f.registered_on) throw new Error('Confira a data de baixa.')
+    if (f.status !== 'active' && f.closed_on && f.closed_on < f.registered_on) throw new Error('Confira a data da mudança de situação.')
     if (file && !uploaded.value) {
       let documentId = ''
       if (editing.value?.document_version_id) {
-        const { data, error } = await supabase.from('document_versions').select('document_id, documents(archived_at, visible_to_client)')
+        const { data, error } = await supabase.from('document_versions').select('document_id, documents!document_versions_document_fk(archived_at, visible_to_client)')
           .eq('organization_id', props.orgId).eq('project_id', props.projectId).eq('id', editing.value.document_version_id).single()
         if (error) throw error
         if (data.documents && !data.documents.archived_at && !data.documents.visible_to_client) {
@@ -155,6 +156,7 @@ async function download(versionId: string) {
       :cells="project ? [{ label: 'Obra', value: project }] : []"
     />
     <p>O sistema registra; a emissão e a baixa são feitas no conselho profissional.</p>
+    <p>O sistema não confere o número nem a autenticidade junto ao conselho. Essa conferência continua com o responsável técnico.</p>
     <p
       v-if="error"
       class="error"
@@ -186,6 +188,10 @@ async function download(versionId: string) {
           <div class="row-main">
             <strong>{{ row.type }} {{ row.number }}</strong>
             <span class="row-meta">{{ row.professional_name }} · {{ row.council }}/{{ row.uf }} · {{ registrationDate(row.registered_on) }}</span>
+            <span
+              v-if="!row.document_version_id"
+              class="tag"
+            >Sem comprovante anexado</span>
           </div>
           <div class="row-aside">
             <span
@@ -243,10 +249,11 @@ async function download(versionId: string) {
             v-model="form.professional_name"
             required
           ></label>
-          <label>Conselho <select v-model="form.council"><option
+          <label>Conselho profissional <select v-model="form.council"><option
             v-for="council in councils[form.type]"
             :key="council"
-          >{{ council }}</option></select></label>
+            :value="council"
+          >{{ council === 'CFT' ? 'CFT (federal)' : council }}</option></select></label>
           <label>UF <select
             v-model="form.uf"
             required
@@ -265,7 +272,8 @@ async function download(versionId: string) {
             </select>
           </label>
           <fieldset>
-            <legend>Atividades</legend>
+            <legend>Atividades técnicas</legend>
+            <p>As atividades selecionadas são editáveis. Valide a seleção com o responsável técnico.</p>
             <label
               v-for="(label, value) in activities"
               :key="value"
@@ -281,12 +289,15 @@ async function download(versionId: string) {
             lang="pt-BR"
             required
           ></label>
-          <label>Situação <select v-model="form.status"><option
+          <label>Situação <select
+            v-model="form.status"
+            @change="form.closed_on = ''"
+          ><option
             v-for="(label, value) in statuses"
             :key="value"
             :value="value"
           >{{ label }}</option></select></label>
-          <label v-if="form.status !== 'active'">Baixada em <input
+          <label v-if="form.status !== 'active'">{{ statusDates[form.status] }} <input
             v-model="form.closed_on"
             type="date"
             lang="pt-BR"
@@ -304,11 +315,10 @@ async function download(versionId: string) {
               >{{ pdf.label }}</option>
             </select>
           </label>
-          <label>PDF <input
+          <label>PDF (opcional) <input
             ref="fileInput"
             type="file"
             accept="application/pdf,.pdf"
-            :required="!editing?.document_version_id && !uploaded && !existingVersion"
             :disabled="!!uploaded || !!existingVersion"
           ></label>
           <p
