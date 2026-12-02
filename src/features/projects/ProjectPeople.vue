@@ -1,21 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { supabase } from '@/services/supabase'
 import { errorMessage } from '@/shared/lib/errors'
+import { listAvailableProjectClients, listAvailableProjectMembers, listProjectLinks, setProjectClient, setProjectMember } from './api'
 
 const props = defineProps<{ orgId: string; projectId: string; canEdit: boolean }>()
-async function fetchLinks() {
-  const [clients, members] = await Promise.all([
-    supabase.from('project_clients').select('id, client_id, archived_at, clients(name)')
-      .eq('organization_id', props.orgId).eq('project_id', props.projectId),
-    supabase.from('project_members').select('id, profile_id, archived_at')
-      .eq('organization_id', props.orgId).eq('project_id', props.projectId),
-  ])
-  if (clients.error) throw clients.error
-  if (members.error) throw members.error
-  return { clients: clients.data, members: members.data }
-}
-const links = ref<Awaited<ReturnType<typeof fetchLinks>>>({ clients: [], members: [] })
+const links = ref<Awaited<ReturnType<typeof listProjectLinks>>>({ clients: [], members: [] })
 const clients = ref<{ id: string; name: string }[]>([])
 const members = ref<{ id: string; name: string }[]>([])
 const clientId = ref('')
@@ -27,28 +16,18 @@ const activeMembers = computed(() => links.value.members.filter((link) => !link.
 
 async function load() {
   try {
-    links.value = await fetchLinks()
-    const people = await supabase.from('organization_members').select('profile_id, profiles(full_name)')
-      .eq('organization_id', props.orgId).eq('role', 'collaborator').eq('status', 'active')
-    if (people.error) throw people.error
-    members.value = people.data.map((m) => ({ id: m.profile_id, name: m.profiles?.full_name || 'Colaborador' }))
-    if (props.canEdit) {
-      const result = await supabase.from('clients').select('id, name').eq('organization_id', props.orgId)
-        .is('archived_at', null).order('name')
-      if (result.error) throw result.error
-      clients.value = result.data
-    }
+    ;[links.value, members.value, clients.value] = await Promise.all([
+      listProjectLinks(props.orgId, props.projectId),
+      listAvailableProjectMembers(props.orgId),
+      props.canEdit ? listAvailableProjectClients(props.orgId) : Promise.resolve([]),
+    ])
   } catch (err) { error.value = errorMessage(err) }
 }
 
 async function setClient(id: string, archive: boolean) {
   await change(async () => {
     const link = links.value.clients.find((item) => item.client_id === id)
-    const result = link
-      ? await supabase.from('project_clients').update({ archived_at: archive ? new Date().toISOString() : null })
-        .eq('organization_id', props.orgId).eq('project_id', props.projectId).eq('id', link.id)
-      : await supabase.from('project_clients').insert({ organization_id: props.orgId, project_id: props.projectId, client_id: id })
-    if (result.error) throw result.error
+    await setProjectClient(props.orgId, props.projectId, id, link?.id, archive)
     clientId.value = ''
   })
 }
@@ -56,11 +35,7 @@ async function setClient(id: string, archive: boolean) {
 async function setMember(id: string, archive: boolean) {
   await change(async () => {
     const link = links.value.members.find((item) => item.profile_id === id)
-    const result = link
-      ? await supabase.from('project_members').update({ archived_at: archive ? new Date().toISOString() : null })
-        .eq('organization_id', props.orgId).eq('project_id', props.projectId).eq('id', link.id)
-      : await supabase.from('project_members').insert({ organization_id: props.orgId, project_id: props.projectId, profile_id: id })
-    if (result.error) throw result.error
+    await setProjectMember(props.orgId, props.projectId, id, link?.id, archive)
     memberId.value = ''
   })
 }

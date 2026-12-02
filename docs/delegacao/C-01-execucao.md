@@ -2,6 +2,10 @@
 
 [FATO] C-01 cobre US-04 a US-08. O cadastro guarda somente a máscara do CPF/CNPJ. O bucket `org-files` é privado. Novos PDFs enviados pela tela de ART/RRT/TRT ficam internos e preservam as versões anteriores. A publicação é feita na área Documentos.
 
+[FATO] A retenção apenas da máscara substitui a previsão de consulta do número completo por administradores e engenheiros no brief C-01. [ADR-0010](../adr/0010-cpf-cnpj-mascarados.md)
+
+A troca de modalidade atualiza a visibilidade quando ela ainda coincide com o padrão anterior e conserva os valores personalizados. Alvarás são monitorados enquanto a obra está ativa. O lembrete de baixa também abrange obras em garantia com registro ativo.
+
 ## Execução local
 
 Use a migração `20261204000100_c01_clientes_obras.sql` após as migrações da Fundação e do painel da plataforma. A suíte específica do C-01 é `07_c01_clientes_obras.sql`.
@@ -25,6 +29,15 @@ Rode `npm run lint`, `npm run typecheck`, `npm test`, `npm run build` e `npm run
 Em produção, publique a Edge Function `project-pdf` e agende um POST diário para `/functions/v1/project-pdf?action=cleanup` com `service_role` obtida do cofre do ambiente. A função processa até 200 reservas expiradas por chamada e preserva qualquer objeto com anexo registrado. [HIPÓTESE] O limite inicial é de 60 tentativas de envio por usuário e 180 por organização a cada hora.
 
 [FATO] A suspensão impede novas URLs de PDF, reservas e confirmações de envio. Uma URL assinada emitida antes da suspensão expira no prazo original de até cinco minutos, conforme o ADR-0004.
+
+Configure `PROJECT_PDF_ALLOWED_ORIGIN` na função para restringir a origem do frontend em produção. O ambiente sem essa configuração aceita qualquer origem.
+
+## Integração com os módulos 3 e 4
+
+- O módulo 4 deve estender `attachment_kind`, o CHECK de `kind`, os CHECKs de MIME e tamanho e a lista `allowed_mime_types` do bucket privado `org-files`. Hoje o fluxo exige `document`, `application/pdf` e 5 bytes a 15 MiB.
+- `attachments.storage_key` é gerada e única, no formato `org/{organization_id}/project/{project_id}/{attachment_id}/display`. A migração de fotos deve preservar essas chaves para os PDFs e acomodar as variantes do ADR-0004. Também deve adaptar o CHECK `sha256_stored = sha256_original` para fotos comprimidas.
+- A edição de `project_members.can_update_services` e `project_members.can_publish` fica para os módulos que consomem essas permissões. Os novos vínculos mantêm os valores padrão desabilitados.
+- O cadastro arquiva a obra com `archived_at`, preservando o estado anterior para a restauração. Os leitores e as validações também reconhecem o status legado `archived`.
 
 Para reverter o aplicativo, retire as rotas e desative a função e o agendamento. Preserve a base e o bucket quando houver registros ou PDFs. Este SQL desfaz a instalação em uma base vazia ou em uma cópia descartável da base.
 
@@ -57,20 +70,22 @@ drop type public.person_type, public.project_type, public.contract_mode, public.
 
 ## Pendências
 
-- Revisão cruzada G-03 no PR.
+- Revisão G-03 recebida. Falta a conferência dos ajustes na branch antes do merge.
 - Publicação da função e agendamento da limpeza no ambiente de produção.
+- Mudança solicitada à Fundação para serializar convites concorrentes também na RPC compartilhada `create_invitation`. Os convites emitidos pelo C-01 já usam trava por empresa e e-mail.
 
 ## Integração com a main
 
-- Painel da empresa e roteador preservam o layout, o aviso de suspensão e a proteção de `/dev`. As rotas e listas do C-01 foram integradas a essa base.
-- Tipos compartilhados regenerados após aplicar todas as migrações. A sentinela mantém o teste de escrita anônima da Fundação e a lista de helpers dos dois módulos.
+- `src/app/router.ts` registra as rotas do C-01 e preserva a proteção de `/dev`. `src/app/OrgHomeView.vue` integra clientes e obras ao painel e mantém o aviso de suspensão.
+- `supabase/tests/01_sentinela_rls.sql` mantém o teste de escrita anônima da Fundação e a lista de helpers dos dois módulos. `src/shared/types/database.ts` foi regenerado após aplicar todas as migrações.
 
 ### Verificações após o rebase
 
 - `supabase migration up` e `supabase db reset` passaram em uma instância descartável. A migração foi aplicada primeiro sobre a base da `main` já migrada.
-- `supabase test db` passou em 7 arquivos e 426 verificações, incluindo suspensão para admin e cliente e bloqueio entre a reserva e a confirmação de envio.
-- `npm run lint`, `npm run typecheck`, `npm run build` e `npm test -- --maxWorkers=1` passaram. O Vitest executou 21 testes.
-- No Edge, o login por link de e-mail abriu o painel com Clientes e Obras. A obra foi criada e, após suspender a empresa, o painel mostrou o aviso e bloqueou a leitura e o cadastro também por link direto.
+- Após os ajustes da G-03, `supabase test db` passou em 7 arquivos e 441 verificações. A suíte cobre visibilidade, alertas, vínculo duplicado, arquivamento e suspensão.
+- `npm run lint`, `npm run typecheck`, `npm run build` e `npm test -- --maxWorkers=1` passaram. O Vitest executou 35 testes.
+- A Edge Function retornou HTTP 409 com mensagem de domínio para conflito na confirmação e obra arquivada. A limpeza autenticada retornou HTTP 200.
+- No teste de navegador do rebase, o login por link de e-mail abriu o painel com Clientes e Obras. A obra foi criada e, após suspender a empresa, o painel mostrou o aviso e bloqueou a leitura e o cadastro também por link direto.
 
 ## Próximo passo
 

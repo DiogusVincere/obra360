@@ -42,7 +42,10 @@ export const documentStorage: StorageProvider = {
   },
   async getSignedUrl(attachmentId) {
     const { path } = await invoke<{ path: string }>({ attachmentId })
-    if (!path.startsWith('/storage/v1/object/sign/org-files/')) throw new Error('Link do PDF inválido.')
-    return new URL(path, config.supabaseUrl).href
+    const prefix = '/storage/v1/object/sign/org-files/'
+    if (typeof path !== 'string' || !path.startsWith(prefix)) throw new Error('Link do PDF inválido.')
+    const url = new URL(path, config.supabaseUrl)
+    if (!url.pathname.startsWith(prefix)) throw new Error('Link do PDF inválido.')
+    return url.href
   },
 }

@@ -1,7 +1,8 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
+import { timingSafeEqual } from 'node:crypto'
 
 const headers = {
-  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Origin': Deno.env.get('PROJECT_PDF_ALLOWED_ORIGIN') || '*',
   'Access-Control-Allow-Headers': 'authorization, apikey, x-client-info, content-type, x-org-id, x-project-id',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 }
@@ -12,6 +13,7 @@ const categories = new Set([
 ])
 const response = (data: object, status = 200) => Response.json(data, { status, headers })
 const fail = (message: string, status: number) => response({ message }, status)
+const encoder = new TextEncoder()
 
 async function readForm(request: Request) {
   const reader = request.body?.getReader()
@@ -43,7 +45,11 @@ Deno.serve(async (request) => {
   const bucket = server.storage.from('org-files')
 
   if (new URL(request.url).searchParams.get('action') === 'cleanup') {
-    if (token !== serviceKey) return fail('Sem permissão para limpar envios pendentes', 403)
+    const credential = encoder.encode(token)
+    const expected = encoder.encode(serviceKey)
+    if (credential.length !== expected.length || !timingSafeEqual(credential, expected)) {
+      return fail('Sem permissão para limpar envios pendentes', 403)
+    }
     const { data: expired, error } = await server.rpc('expired_project_pdf_uploads')
     if (error) return fail('Falha ao listar envios expirados', 502)
     let cleared = 0
@@ -89,6 +95,7 @@ Deno.serve(async (request) => {
   })
   if (reservationError || !id) {
     if (reservationError?.code === 'P0429') return fail('Limite de envios atingido. Tente mais tarde.', 429)
+    if (reservationError?.code === '23514') return fail(reservationError.message, 409)
     return fail('Obra indisponível para envio', reservationError?.code === '42501' ? 403 : 502)
   }
 
@@ -134,6 +141,7 @@ Deno.serve(async (request) => {
       .select('id').eq('attachment_id', id).maybeSingle()
     if (existing) return response({ versionId: existing.id })
     if (!lookupError && /^[0-9A-Z]{5}$/.test(error.code)) await bucket.remove([path])
+    if (error.code === '23514') return fail(error.message, 409)
     return fail('Falha ao registrar o PDF na obra', error.code === '42501' ? 403 : 502)
   }
   return response({ versionId })

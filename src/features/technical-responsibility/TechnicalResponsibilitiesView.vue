@@ -2,6 +2,7 @@
 import { ref, watch } from 'vue'
 import { supabase } from '@/services/supabase'
 import { errorMessage } from '@/shared/lib/errors'
+import { formatDate } from '@/shared/lib/format'
 import type { Tables } from '@/shared/types/database'
 import { workspaceAccess } from '@/features/projects/access'
 import { documentStorage } from '@/features/projects/storage'
@@ -33,6 +34,11 @@ const busy = ref(false)
 const error = ref('')
 const fileInput = ref<HTMLInputElement>()
 const uploaded = ref<string | null>(null)
+
+function registrationDate(value: string) {
+  const date = new Date(`${value}T12:00:00Z`)
+  return Number.isNaN(date.getTime()) ? '—' : formatDate(date)
+}
 const existingVersion = ref('')
 const availablePdfs = ref<{ id: string; label: string }[]>([])
 
@@ -179,7 +185,7 @@ async function download(versionId: string) {
         >
           <div class="row-main">
             <strong>{{ row.type }} {{ row.number }}</strong>
-            <span class="row-meta">{{ row.professional_name }} · {{ row.council }}/{{ row.uf }} · {{ row.registered_on.split('-').reverse().join('/') }}</span>
+            <span class="row-meta">{{ row.professional_name }} · {{ row.council }}/{{ row.uf }} · {{ registrationDate(row.registered_on) }}</span>
           </div>
           <div class="row-aside">
             <span

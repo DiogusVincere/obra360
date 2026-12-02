@@ -128,8 +128,26 @@ select is(
   (select client_visibility->>'costs' from public.projects where id = tests.c01_id(2)), 'true', 'Administração libera custos por padrão');
 select is(
   (select client_visibility->>'costs' from public.projects where id = tests.c01_id(3)), 'false', 'Consultoria oculta custos por padrão');
+update public.projects set contract_mode = 'lump_sum' where id = tests.c01_id(2);
+select is(
+  (select client_visibility from public.projects where id = tests.c01_id(2)), '{"costs":false,"invoices":false}'::jsonb,
+  'Trocar de administração para empreitada global atualiza as duas opções padrão');
+update public.projects set contract_mode = 'administration' where id = tests.c01_id(2);
+select is(
+  (select client_visibility from public.projects where id = tests.c01_id(2)), '{"costs":true,"invoices":true}'::jsonb,
+  'Voltar para administração repõe o padrão para custos e notas');
+update public.projects set client_visibility = '{"costs":false,"invoices":true}' where id = tests.c01_id(2);
+update public.projects set contract_mode = 'lump_sum' where id = tests.c01_id(2);
+select is(
+  (select client_visibility from public.projects where id = tests.c01_id(2)), '{"costs":false,"invoices":true}'::jsonb,
+  'Troca de modalidade conserva uma visibilidade personalizada');
 select is(
   (select missing_execution_responsibility from public.project_indicators where project_id = tests.c01_id(1)), true, 'Obra em andamento com registro baixado sinaliza falta de execução ativa');
+update public.projects set archived_at = now() where id = tests.c01_id(1);
+select is(
+  (select missing_execution_responsibility from public.project_indicators where project_id = tests.c01_id(1)), false,
+  'Obra arquivada no meio da execução não sinaliza falta de registro');
+update public.projects set archived_at = null where id = tests.c01_id(1);
 select is(
   (select missing_execution_responsibility from public.project_indicators where project_id = tests.c01_id(3)), false, 'Obra em planejamento não sinaliza falta de execução');
 update public.technical_responsibilities set status = 'active' where id = tests.c01_id(71);
@@ -138,13 +156,30 @@ select is(
 select is(
   (select permit_expired from public.project_indicators where project_id = tests.c01_id(1)), true, 'Alvará vencido');
 select is(
-  (select permit_expiring from public.project_indicators where project_id = tests.c01_id(2)), true, 'Alvará que vence em exatamente 30 dias');
+  (select permit_expiring from public.project_indicators where project_id = tests.c01_id(2)), false, 'Obra concluída não monitora alvará a vencer');
 select is(
   (select permit_expiring from public.project_indicators where project_id = tests.c01_id(3)), false, 'Alvará com mais de 30 dias');
+update public.projects set permit_expires_on = (now() at time zone 'America/Sao_Paulo')::date + 30 where id = tests.c01_id(3);
+select is(
+  (select permit_expiring from public.project_indicators where project_id = tests.c01_id(3)), true, 'Obra em planejamento monitora alvará que vence em exatamente 30 dias');
 select is(
   (select closure_reminder from public.project_indicators where project_id = tests.c01_id(2)), true, 'Obra concluída com registro ativo');
 select is(
   (select closure_reminder from public.project_indicators where project_id = tests.c01_id(1)), false, 'Obra em andamento com registro ativo não pede baixa');
+update public.projects set status = 'in_warranty', permit_expires_on = (now() at time zone 'America/Sao_Paulo')::date - 1 where id = tests.c01_id(2);
+select is(
+  (select row(permit_expired, permit_expiring, closure_reminder)::text from public.project_indicators where project_id = tests.c01_id(2)),
+  '(f,f,t)', 'Obra em garantia ignora alvará vencido e mantém o lembrete de baixa');
+update public.projects set status = 'cancelled' where id = tests.c01_id(2);
+select is(
+  (select permit_expired from public.project_indicators where project_id = tests.c01_id(2)), false, 'Obra cancelada não monitora alvará vencido');
+update public.projects set status = 'archived' where id = tests.c01_id(2);
+select is(
+  (select permit_expired from public.project_indicators where project_id = tests.c01_id(2)), false, 'Obra com status arquivado não monitora alvará vencido');
+update public.projects set status = 'planning', archived_at = now() where id = tests.c01_id(3);
+select is(
+  (select permit_expiring from public.project_indicators where project_id = tests.c01_id(3)), false, 'Carimbo de arquivamento desativa o alerta de alvará');
+update public.projects set status = 'completed' where id = tests.c01_id(2);
 update public.technical_responsibilities set status = 'closed' where id = tests.c01_id(72);
 select is(
   (select closure_reminder from public.project_indicators where project_id = tests.c01_id(2)), false, 'Obra concluída sem registro ativo não pede baixa');
@@ -205,6 +240,8 @@ select throws_ok($$ select public.create_client_invitation(tests.org('A'), tests
 select throws_ok($$ select public.create_client_invitation(tests.org('A'), tests.c01_id(14)) $$,
   '23514', 'Organização arquivada', 'Organização arquivada não pode convidar conta nova');
 update public.organizations set archived_at = null where id = tests.org('A');
+select throws_ok($$ select public.create_client_invitation(tests.org('A'), tests.c01_id(15)) $$,
+  '23514', 'A conta já está vinculada a outro cliente desta organização', 'Conta ativa não pode ser vinculada a dois cadastros');
 insert into c01_invite select token from public.create_client_invitation(tests.org('A'), tests.c01_id(14));
 select tests.logout();
 select set_config('request.jwt.claims', jsonb_build_object('sub', tests.c01_id(100), 'role', 'authenticated')::text, true);
@@ -235,6 +272,25 @@ create temp table c01_upload as
   select public.reserve_project_pdf(tests.uid('admin_a'), tests.org('A'), tests.c01_id(1)) as id;
 insert into storage.objects (bucket_id, name)
 select 'org-files', 'org/' || tests.org('A') || '/project/' || tests.c01_id(1) || '/' || id || '/display' from c01_upload;
+update public.projects set archived_at = now() where id = tests.c01_id(1);
+select throws_ok($$ select public.reserve_project_pdf(tests.uid('admin_a'), tests.org('A'), tests.c01_id(1)) $$,
+  '23514', 'Obra arquivada', 'Obra arquivada não aceita nova reserva');
+select throws_ok($$
+  select public.record_project_pdf(tests.uid('admin_a'), tests.org('A'), tests.c01_id(1),
+    (select id from c01_upload), 10, repeat('b',64), tests.c01_id(41), null, null, false, null)
+$$, '23514', 'Obra arquivada', 'Arquivamento entre reserva e confirmação impede o registro');
+update public.projects set archived_at = null, status = 'archived' where id = tests.c01_id(1);
+select throws_ok($$ select public.reserve_project_pdf(tests.uid('admin_a'), tests.org('A'), tests.c01_id(1)) $$,
+  '23514', 'Obra arquivada', 'Status legado arquivado também impede reserva');
+update public.projects set status = 'in_progress' where id = tests.c01_id(1);
+update public.organizations set archived_at = now() where id = tests.org('A');
+select throws_ok($$ select public.reserve_project_pdf(tests.uid('admin_a'), tests.org('A'), tests.c01_id(1)) $$,
+  '23514', 'Organização arquivada', 'Organização arquivada não aceita reserva');
+select throws_ok($$
+  select public.record_project_pdf(tests.uid('admin_a'), tests.org('A'), tests.c01_id(1),
+    (select id from c01_upload), 10, repeat('b',64), tests.c01_id(41), null, null, false, null)
+$$, '23514', 'Organização arquivada', 'Arquivar organização impede confirmação de reserva anterior');
+update public.organizations set archived_at = null where id = tests.org('A');
 update public.organizations set suspended_at = now() where id = tests.org('A');
 select throws_ok($$
   select public.record_project_pdf(tests.uid('admin_a'), tests.org('A'), tests.c01_id(1),

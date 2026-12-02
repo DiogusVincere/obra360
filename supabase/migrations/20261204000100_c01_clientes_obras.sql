@@ -303,12 +303,18 @@ $$;
 create function app.set_project_defaults()
 returns trigger language plpgsql set search_path = '' as $$
 begin
+  if tg_op = 'UPDATE'
+    and new.contract_mode is distinct from old.contract_mode
+    and new.client_visibility = old.client_visibility
+    and old.client_visibility = app.default_client_visibility(old.contract_mode) then
+    new.client_visibility := app.default_client_visibility(new.contract_mode);
+  end if;
   new.client_visibility := coalesce(nullif(new.client_visibility, 'null'::jsonb), app.default_client_visibility(new.contract_mode));
   return new;
 end;
 $$;
 
-create trigger project_defaults before insert on public.projects
+create trigger project_defaults before insert or update of contract_mode on public.projects
   for each row execute function app.set_project_defaults();
 
 create function app.can_manage_projects(p_org uuid)
@@ -436,18 +442,21 @@ grant update (category, title, visible_to_client, archived_at) on public.documen
 
 create view public.project_indicators with (security_invoker = true) as
 select p.organization_id, p.id as project_id,
-  (p.status = 'in_progress' and not exists (
+  (p.archived_at is null and p.status = 'in_progress' and not exists (
     select 1 from public.technical_responsibilities r where r.organization_id = p.organization_id
       and r.project_id = p.id and r.status = 'active' and 'execution' = any(r.activities)
   )) as missing_execution_responsibility,
-  coalesce(p.permit_expires_on < today.local_date, false) as permit_expired,
-  coalesce(p.permit_expires_on between today.local_date and today.local_date + 30, false) as permit_expiring,
-  (p.status = 'completed' and exists (
+  (permit.monitored and coalesce(p.permit_expires_on < today.local_date, false)) as permit_expired,
+  (permit.monitored and coalesce(p.permit_expires_on between today.local_date and today.local_date + 30, false)) as permit_expiring,
+  (p.archived_at is null and p.status in ('completed', 'in_warranty') and exists (
     select 1 from public.technical_responsibilities r where r.organization_id = p.organization_id
       and r.project_id = p.id and r.status = 'active'
   )) as closure_reminder
 from public.projects p
-cross join (select (now() at time zone 'America/Sao_Paulo')::date as local_date) today;
+cross join (select (now() at time zone 'America/Sao_Paulo')::date as local_date) today
+cross join lateral (
+  select p.archived_at is null and p.status not in ('completed', 'in_warranty', 'archived', 'cancelled') as monitored
+) permit;
 
 revoke all on public.project_indicators from public, anon, authenticated;
 grant select on public.project_indicators to authenticated;
@@ -547,15 +556,23 @@ begin
   if not found or nullif(trim(target.email), '') is null or target.profile_id is not null then
     raise exception 'O cliente precisa estar ativo, ter e-mail e não ter conta vinculada' using errcode = '23514';
   end if;
+  perform pg_advisory_xact_lock(hashtextextended('client-invitation:' || p_org || ':' || lower(trim(target.email)), 0));
   -- Contas ativas da Fundação já passaram pelo fluxo de aceite e verificação de e-mail.
   select m.profile_id into existing_profile from public.organization_members m
   join auth.users u on u.id = m.profile_id
   where m.organization_id = p_org and m.role = 'client' and m.status = 'active'
     and lower(u.email) = lower(trim(target.email)) and u.email_confirmed_at is not null and not u.is_anonymous;
   if existing_profile is not null then
-    update public.clients set profile_id = existing_profile
-    where organization_id = p_org and id = p_client and profile_id is null and archived_at is null
-      and lower(trim(email)) = lower(trim(target.email));
+    if exists (select 1 from public.clients where organization_id = p_org and profile_id = existing_profile and id <> p_client) then
+      raise exception 'A conta já está vinculada a outro cliente desta organização' using errcode = '23514';
+    end if;
+    begin
+      update public.clients set profile_id = existing_profile
+      where organization_id = p_org and id = p_client and profile_id is null and archived_at is null
+        and lower(trim(email)) = lower(trim(target.email));
+    exception when unique_violation then
+      raise exception 'A conta já está vinculada a outro cliente desta organização' using errcode = '23514';
+    end;
     if not found then raise exception 'O cadastro do cliente mudou. Atualize a tela.' using errcode = '23514'; end if;
     return;
   end if;
@@ -638,9 +655,17 @@ begin
   end if;
   perform pg_advisory_xact_lock(hashtextextended('project-pdf:org:' || p_org, 0));
   perform pg_advisory_xact_lock(hashtextextended('project-pdf:actor:' || p_actor, 0));
-  -- Serializa a reserva com a suspensão da empresa.
+  -- Serializa a reserva com a suspensão da empresa e o arquivamento.
   perform 1 from public.organizations where id = p_org and suspended_at is null for share;
   if not found then raise exception 'Obra indisponível para envio' using errcode = '42501'; end if;
+  perform 1 from public.organizations where id = p_org and archived_at is null;
+  if not found then raise exception 'Organização arquivada' using errcode = '23514'; end if;
+  perform 1 from public.projects where organization_id = p_org and id = p_project
+    and archived_at is null and status <> 'archived' for share;
+  if not found then raise exception 'Obra arquivada' using errcode = '23514'; end if;
+  if not app.can_manage_projects(p_org) then
+    raise exception 'Obra indisponível para envio' using errcode = '42501';
+  end if;
   if (select count(*) from app.project_pdf_uploads where created_by = p_actor and created_at > now() - interval '1 hour') >= 60
     or (select count(*) from app.project_pdf_uploads where organization_id = p_org and created_at > now() - interval '1 hour') >= 180 then
     raise exception 'Limite de envios atingido. Tente mais tarde.' using errcode = 'P0429';
@@ -705,6 +730,11 @@ begin
   end if;
   perform 1 from public.organizations where id = p_org and suspended_at is null for share;
   if not found then raise exception 'Sem permissão para enviar documentos' using errcode = '42501'; end if;
+  perform 1 from public.organizations where id = p_org and archived_at is null;
+  if not found then raise exception 'Organização arquivada' using errcode = '23514'; end if;
+  perform 1 from public.projects where organization_id = p_org and id = p_project
+    and archived_at is null and status <> 'archived' for share;
+  if not found then raise exception 'Obra arquivada' using errcode = '23514'; end if;
   perform 1 from app.project_pdf_uploads where id = p_attachment and organization_id = p_org
     and project_id = p_project and created_by = p_actor
     and cleanup_claimed_at is null and created_at >= clock_timestamp() - interval '7 days' for update;
@@ -733,6 +763,9 @@ begin
     end if;
   end if;
 
+  if not app.can_manage_projects(p_org) then
+    raise exception 'Sem permissão para enviar documentos' using errcode = '42501';
+  end if;
   insert into public.attachments (
     id, organization_id, project_id, size_bytes, sha256_original, sha256_stored, upload_status, uploaded_at
   ) values (p_attachment, p_org, p_project, p_size, p_hash, p_hash, 'complete', now());
