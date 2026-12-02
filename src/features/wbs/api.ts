@@ -1,0 +1,131 @@
+// Acesso a dados da EAP (módulo 3). Progresso, status e peso só por RPC: o banco grava os históricos.
+import { supabase } from '@/services/supabase'
+import type { Database } from '@/shared/types/database'
+
+type Tables = Database['public']['Tables']
+export type WbsRow = Tables['wbs_nodes']['Row']
+export type WbsInsert = Tables['wbs_nodes']['Insert']
+export type WbsUpdate = Tables['wbs_nodes']['Update']
+export type SnapshotRow = Tables['progress_snapshots']['Row']
+export type OpStatus = Database['public']['Enums']['service_op_status']
+export type ProgressSource = Database['public']['Enums']['progress_source']
+
+export type LiveProgress = {
+  project: { physical: number | null; validated: number | null; weightsDefaulted: boolean }
+  byNode: Map<string, { physical: number | null; validated: number | null; weightsDefaulted: boolean }>
+}
+
+const num = (v: number | string | null) => (v === null ? null : Number(v))
+
+export async function listWbs(orgId: string, projectId: string): Promise<WbsRow[]> {
+  const { data, error } = await supabase.from('wbs_nodes').select('*')
+    .eq('organization_id', orgId).eq('project_id', projectId).order('position').order('created_at')
+  if (error) throw error
+  return data
+}
+
+export async function getProgress(orgId: string, projectId: string): Promise<LiveProgress> {
+  const { data, error } = await supabase.rpc('get_project_progress', { p_org: orgId, p_project: projectId })
+  if (error) throw error
+  const result: LiveProgress = { project: { physical: null, validated: null, weightsDefaulted: false }, byNode: new Map() }
+  for (const row of data) {
+    const value = { physical: num(row.physical), validated: num(row.validated), weightsDefaulted: !!row.weights_defaulted }
+    if (row.node_id === null) result.project = value
+    else result.byNode.set(row.node_id, value)
+  }
+  return result
+}
+
+export async function createNode(input: WbsInsert): Promise<WbsRow> {
+  const { data, error } = await supabase.from('wbs_nodes').insert(input).select('*').single()
+  if (error) throw error
+  return data
+}
+
+export async function updateNode(orgId: string, id: string, patch: WbsUpdate): Promise<void> {
+  const { error } = await supabase.from('wbs_nodes').update(patch)
+    .eq('organization_id', orgId).eq('id', id).select('id').single()
+  if (error) throw error
+}
+
+export async function setWeight(nodeId: string, weight: number, reason: string): Promise<void> {
+  const { error } = await supabase.rpc('set_wbs_weight', { p_node: nodeId, p_weight: weight, p_reason: reason })
+  if (error) throw error
+}
+
+export async function setPlannedQuantity(nodeId: string, planned: number, reason: string): Promise<void> {
+  const { error } = await supabase.rpc('set_planned_quantity', { p_node: nodeId, p_planned: planned, p_reason: reason })
+  if (error) throw error
+}
+
+export async function setRequiresInspection(nodeId: string, required: boolean, reason: string): Promise<void> {
+  const { error } = await supabase.rpc('set_requires_inspection', { p_node: nodeId, p_required: required, p_reason: reason })
+  if (error) throw error
+}
+
+export type ProgressUpdate = {
+  nodeId: string
+  percent?: number | null
+  executedQty?: number | null
+  justification?: string | null
+  source?: ProgressSource
+  clientCreatedAt?: string | null
+  clientEntryId?: string | null
+}
+
+export async function updateProgress(u: ProgressUpdate): Promise<string> {
+  const { data, error } = await supabase.rpc('update_service_progress', {
+    p_node: u.nodeId,
+    p_percent: u.percent ?? undefined,
+    p_executed_qty: u.executedQty ?? undefined,
+    p_justification: u.justification ?? undefined,
+    p_source: u.source ?? 'field',
+    p_client_created_at: u.clientCreatedAt ?? undefined,
+    p_client_entry_id: u.clientEntryId ?? undefined,
+  })
+  if (error) throw error
+  return data
+}
+
+export async function changeStatus(nodeId: string, to: OpStatus, reason?: string): Promise<void> {
+  const { error } = await supabase.rpc('change_service_status', { p_node: nodeId, p_to: to, p_reason: reason || undefined })
+  if (error) throw error
+}
+
+export async function convertToGroup(nodeId: string): Promise<void> {
+  const { error } = await supabase.rpc('convert_wbs_service_to_group', { p_node: nodeId })
+  if (error) throw error
+}
+
+export async function duplicateSubtree(nodeId: string): Promise<string> {
+  const { data, error } = await supabase.rpc('duplicate_wbs_subtree', { p_node: nodeId })
+  if (error) throw error
+  return data
+}
+
+export async function listProgressEntries(orgId: string, nodeId: string) {
+  const { data, error } = await supabase.from('progress_entries')
+    .select('id, created_at, percent_before, percent_after, executed_qty_before, executed_qty_after, justification, source')
+    .eq('organization_id', orgId).eq('wbs_node_id', nodeId).order('created_at', { ascending: false })
+  if (error) throw error
+  return data
+}
+
+export async function listSnapshots(orgId: string, projectId: string) {
+  const { data, error } = await supabase.from('progress_snapshots')
+    .select('id, taken_at, kind, physical_percent, validated_percent, weights_defaulted, published, published_at')
+    .eq('organization_id', orgId).eq('project_id', projectId).order('taken_at', { ascending: false }).limit(20)
+  if (error) throw error
+  return data
+}
+
+export async function takeSnapshot(projectId: string): Promise<string> {
+  const { data, error } = await supabase.rpc('take_progress_snapshot', { p_project: projectId })
+  if (error) throw error
+  return data
+}
+
+export async function publishSnapshot(snapshotId: string): Promise<void> {
+  const { error } = await supabase.rpc('publish_progress_snapshot', { p_snapshot: snapshotId })
+  if (error) throw error
+}

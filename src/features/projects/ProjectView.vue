@@ -281,6 +281,10 @@ async function save(archive?: boolean) {
       <template v-if="project">
         <div class="actions">
           <RouterLink
+            class="button"
+            :to="`/org/${orgId}/obras/${project.id}/eap`"
+          >EAP e progresso</RouterLink>
+          <RouterLink
             class="button button-secondary"
             :to="`/org/${orgId}/obras/${project.id}/responsabilidade-tecnica`"
           >ART, RRT e TRT</RouterLink>

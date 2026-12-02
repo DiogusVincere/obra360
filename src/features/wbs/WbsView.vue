@@ -1,0 +1,628 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { supabase } from '@/services/supabase'
+import { errorMessage } from '@/shared/lib/errors'
+import { formatDate } from '@/shared/lib/format'
+import { workspaceAccess } from '@/features/projects/access'
+import PageStamp from '@/shared/ui/PageStamp.vue'
+import { formatProgress, validateProgressChange } from './progress'
+import { buildTree, flatten } from './tree'
+import {
+  changeStatus, convertToGroup, createNode, duplicateSubtree, getProgress, listSnapshots, listWbs, publishSnapshot,
+  setPlannedQuantity, setRequiresInspection, setWeight, takeSnapshot, updateNode, updateProgress,
+  type LiveProgress, type OpStatus, type WbsRow,
+} from './api'
+
+const props = defineProps<{ orgId: string; projectId: string }>()
+
+const opLabels: Record<OpStatus, string> = {
+  not_started: 'Não iniciado', in_progress: 'Em andamento', finished: 'Concluído', suspended: 'Suspenso',
+  cancelled: 'Cancelado', not_applicable: 'Não se aplica',
+}
+const qualityLabels: Record<string, string> = {
+  not_applicable: '', awaiting_inspection: 'Aguardando inspeção', approved: 'Inspeção aprovada', rejected: 'Reprovado',
+  in_correction: 'Em correção', awaiting_reinspection: 'Aguardando reinspeção',
+}
+const methodLabels = { percent: 'Percentual', quantity: 'Quantidade', milestones: 'Marcos' } as const
+
+const projectName = ref('')
+const nodes = ref<WbsRow[]>([])
+const progress = ref<LiveProgress>({ project: { physical: null, validated: null, weightsDefaulted: false }, byNode: new Map() })
+const snapshots = ref<Awaited<ReturnType<typeof listSnapshots>>>([])
+const manage = ref(false)
+const canUpdate = ref(false)
+const loading = ref(false)
+const busy = ref(false)
+const error = ref('')
+const notice = ref('')
+const selectedId = ref<string | null>(null)
+
+const rows = computed(() => flatten(buildTree(nodes.value)))
+const selected = computed(() => nodes.value.find((n) => n.id === selectedId.value) ?? null)
+const groups = computed(() => nodes.value.filter((n) => n.kind === 'group'))
+
+const newNode = ref({ name: '', kind: 'service' as 'group' | 'service', parentId: '', method: 'percent' as keyof typeof methodLabels,
+  unit: '', plannedQty: '', weight: '1', requiresInspection: false })
+const progressForm = ref({ value: '', justification: '' })
+const statusReason = ref('')
+const weightForm = ref({ value: '', reason: '' })
+const planForm = ref({ planned: '', reason: '' })
+
+async function load() {
+  loading.value = true
+  error.value = ''
+  try {
+    const [access, project, user] = await Promise.all([
+      workspaceAccess(props.orgId),
+      supabase.from('projects').select('name').eq('organization_id', props.orgId).eq('id', props.projectId).maybeSingle(),
+      supabase.auth.getUser(),
+    ])
+    if (project.error) throw project.error
+    projectName.value = project.data?.name ?? ''
+    manage.value = access.edit
+    canUpdate.value = access.edit
+    if (!access.edit && access.staff && user.data.user) {
+      const link = await supabase.from('project_members').select('can_update_services').eq('organization_id', props.orgId)
+        .eq('project_id', props.projectId).eq('profile_id', user.data.user.id).is('archived_at', null).maybeSingle()
+      canUpdate.value = !!link.data?.can_update_services
+    }
+    if (projectName.value) await refresh()
+  } catch (err) { error.value = errorMessage(err) }
+  finally { loading.value = false }
+}
+
+async function refresh() {
+  const [list, live] = await Promise.all([listWbs(props.orgId, props.projectId), getProgress(props.orgId, props.projectId)])
+  nodes.value = list
+  progress.value = live
+  if (manage.value) snapshots.value = await listSnapshots(props.orgId, props.projectId)
+}
+
+async function run(action: () => Promise<unknown>, done = '') {
+  busy.value = true
+  error.value = ''
+  notice.value = ''
+  try {
+    await action()
+    await refresh()
+    notice.value = done
+    return true
+  } catch (err) {
+    error.value = errorMessage(err)
+    return false
+  } finally { busy.value = false }
+}
+
+function select(node: WbsRow) {
+  selectedId.value = selectedId.value === node.id ? null : node.id
+  progressForm.value = { value: String(node.measurement_method === 'quantity' ? node.executed_qty ?? 0 : node.percent ?? 0), justification: '' }
+  statusReason.value = ''
+  weightForm.value = { value: String(node.weight), reason: '' }
+  planForm.value = { planned: String(node.planned_qty ?? ''), reason: '' }
+}
+
+async function savePlan() {
+  const n = selected.value
+  if (!n) return
+  if (!planForm.value.reason.trim()) { error.value = 'Escreva o motivo da mudança.'; return }
+  const planned = Number(planForm.value.planned.replace(',', '.'))
+  await run(() => setPlannedQuantity(n.id, planned, planForm.value.reason), 'Quantidade planejada atualizada.')
+}
+
+async function toggleInspection() {
+  const n = selected.value
+  if (!n) return
+  if (!planForm.value.reason.trim()) { error.value = 'Escreva o motivo da mudança.'; return }
+  await run(() => setRequiresInspection(n.id, !n.requires_inspection, planForm.value.reason),
+    n.requires_inspection ? 'Inspeção deixou de ser exigida.' : 'Inspeção passou a ser exigida.')
+}
+
+const lowering = computed(() => {
+  const n = selected.value
+  if (!n || n.kind !== 'service') return false
+  const current = Number(n.measurement_method === 'quantity' ? n.executed_qty ?? 0 : n.percent ?? 0)
+  return Number(progressForm.value.value) < current
+})
+
+async function saveProgress() {
+  const n = selected.value
+  if (!n) return
+  const value = Number(progressForm.value.value.replace(',', '.'))
+  if (n.measurement_method !== 'quantity') {
+    const problem = validateProgressChange(Number(n.percent ?? 0), value, progressForm.value.justification)
+    if (problem) { error.value = problem; return }
+  } else if (lowering.value && !progressForm.value.justification.trim()) {
+    error.value = 'Para reduzir o progresso, escreva a justificativa.'
+    return
+  }
+  await run(() => updateProgress({
+    nodeId: n.id,
+    percent: n.measurement_method === 'quantity' ? null : value,
+    executedQty: n.measurement_method === 'quantity' ? value : null,
+    justification: progressForm.value.justification || null,
+    clientEntryId: crypto.randomUUID(),
+    clientCreatedAt: new Date().toISOString(),
+  }), 'Progresso salvo.')
+  progressForm.value.justification = ''
+}
+
+type Transition = { to: OpStatus; label: string; manager: boolean; reason: boolean }
+const transitions = computed<Transition[]>(() => {
+  const n = selected.value
+  if (!n || n.kind !== 'service') return []
+  const all: Record<OpStatus, Transition[]> = {
+    not_started: [{ to: 'in_progress', label: 'Iniciar', manager: false, reason: false }],
+    in_progress: [{ to: 'finished', label: 'Concluir', manager: false, reason: false }],
+    suspended: [{ to: 'in_progress', label: 'Retomar', manager: true, reason: false }],
+    finished: [{ to: 'in_progress', label: 'Reabrir', manager: true, reason: true }],
+    cancelled: [],
+    not_applicable: [],
+  }
+  if (n.op_status === 'cancelled' || n.op_status === 'not_applicable') {
+    // Desfazer volta ao estado coerente com o já executado (regra do banco).
+    all[n.op_status] = [{ to: Number(n.percent) > 0 ? 'in_progress' : 'not_started', label: 'Desfazer', manager: true, reason: true }]
+  }
+  const list = [...all[n.op_status as OpStatus]]
+  if (['not_started', 'in_progress', 'suspended'].includes(n.op_status as string)) {
+    if (n.op_status !== 'suspended') list.push({ to: 'suspended', label: 'Suspender', manager: true, reason: true })
+    list.push({ to: 'not_applicable', label: 'Não se aplica', manager: true, reason: true },
+      { to: 'cancelled', label: 'Cancelar', manager: true, reason: true })
+  }
+  return list.filter((t) => (t.manager ? manage.value : canUpdate.value))
+})
+
+async function applyStatus(t: Transition) {
+  const n = selected.value
+  if (!n) return
+  if (t.reason && !statusReason.value.trim()) { error.value = 'Escreva a justificativa desta mudança de status.'; return }
+  await run(() => changeStatus(n.id, t.to, statusReason.value), `Status: ${opLabels[t.to]}.`)
+  statusReason.value = ''
+}
+
+async function saveWeight() {
+  const n = selected.value
+  if (!n) return
+  const value = Number(weightForm.value.value.replace(',', '.'))
+  if (!Number.isFinite(value) || value < 0) { error.value = 'Peso não pode ser negativo.'; return }
+  if (!weightForm.value.reason.trim()) { error.value = 'Escreva o motivo da mudança de peso.'; return }
+  await run(() => setWeight(n.id, value, weightForm.value.reason), 'Peso atualizado.')
+}
+
+async function addNode() {
+  const f = newNode.value
+  if (!f.name.trim()) { error.value = 'Informe o nome.'; return }
+  const siblings = nodes.value.filter((n) => (n.parent_id ?? '') === f.parentId)
+  const ok = await run(() => createNode({
+    organization_id: props.orgId,
+    project_id: props.projectId,
+    parent_id: f.parentId || null,
+    kind: f.kind,
+    name: f.name.trim(),
+    weight: Number(f.weight.replace(',', '.')) || 0,
+    position: siblings.reduce((max, n) => Math.max(max, n.position), 0) + 1,
+    ...(f.kind === 'service'
+      ? {
+          measurement_method: f.method,
+          unit: f.unit.trim() || null,
+          planned_qty: f.method === 'quantity' ? Number(f.plannedQty.replace(',', '.')) : null,
+          requires_inspection: f.requiresInspection,
+        }
+      : {}),
+  }), 'Item incluído na EAP.')
+  if (ok) newNode.value = { ...newNode.value, name: '', plannedQty: '' }
+}
+
+const formatNumber = (v: number | string | null) =>
+  v === null ? '—' : new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 }).format(Number(v))
+
+watch([() => props.orgId, () => props.projectId], load, { immediate: true })
+</script>
+
+<template>
+  <nav
+    class="crumbs"
+    aria-label="Localização"
+  >
+    <RouterLink :to="`/org/${orgId}/obras/${projectId}`">Voltar à obra</RouterLink>
+  </nav>
+  <main class="page page-wide page-after-crumbs">
+    <PageStamp
+      title="EAP e progresso"
+      :subtitle="projectName || undefined"
+      :cells="[
+        { label: 'Físico', value: formatProgress(progress.project.physical) },
+        { label: 'Validado', value: formatProgress(progress.project.validated) },
+      ]"
+    />
+    <p class="hint">
+      Físico é o que foi executado. Validado conta só serviços concluídos e, quando exigido, com inspeção aprovada.
+      Cada nível pondera os itens pelo peso relativo entre irmãos.
+    </p>
+    <p
+      v-if="error"
+      class="error"
+      role="alert"
+    >
+      {{ error }}
+    </p>
+    <p
+      v-if="notice"
+      class="success"
+      role="status"
+    >
+      {{ notice }}
+    </p>
+    <p
+      v-if="loading"
+      role="status"
+    >
+      Carregando EAP…
+    </p>
+    <p v-else-if="!projectName && !error">
+      Obra indisponível.
+    </p>
+
+    <template v-if="projectName && !loading">
+      <p v-if="!nodes.length">
+        A EAP desta obra ainda está vazia.
+      </p>
+      <ul
+        v-else
+        class="list"
+      >
+        <li
+          v-for="item in rows"
+          :key="item.node.id"
+          :style="{ paddingLeft: `${item.depth * 1.25}rem` }"
+        >
+          <div class="row-main">
+            <button
+              class="link"
+              type="button"
+              :aria-expanded="selectedId === item.node.id"
+              @click="select(item.node)"
+            >
+              <strong>{{ item.node.name }}</strong>
+            </button>
+            <span class="row-meta">
+              {{ item.node.kind === 'group' ? 'Grupo' : methodLabels[item.node.measurement_method ?? 'percent'] }}
+              · peso {{ formatNumber(item.node.weight) }}
+              <template v-if="item.share !== null">({{ formatNumber(item.share) }}% do nível)</template>
+              <template v-if="item.node.measurement_method === 'quantity'">
+                · {{ formatNumber(item.node.executed_qty) }} de {{ formatNumber(item.node.planned_qty) }} {{ item.node.unit }}
+              </template>
+            </span>
+            <span
+              v-if="progress.byNode.get(item.node.id)?.weightsDefaulted"
+              class="tag tag-alerta"
+            >Pesos não definidos: média simples</span>
+          </div>
+          <div class="row-aside">
+            <span
+              v-if="!item.node.active"
+              class="tag"
+            >Inativo</span>
+            <span
+              v-if="item.node.op_status"
+              class="tag"
+              :class="{ 'tag-ok': item.node.op_status === 'finished' }"
+            >{{ opLabels[item.node.op_status] }}</span>
+            <span
+              v-if="item.node.quality_status && qualityLabels[item.node.quality_status]"
+              class="tag"
+              :class="{ 'tag-ok': item.node.quality_status === 'approved', 'tag-alerta': item.node.quality_status !== 'approved' }"
+            >{{ qualityLabels[item.node.quality_status] }}</span>
+            <span>{{ formatProgress(progress.byNode.get(item.node.id)?.physical ?? null) }}</span>
+            <span class="muted">val. {{ formatProgress(progress.byNode.get(item.node.id)?.validated ?? null) }}</span>
+          </div>
+        </li>
+      </ul>
+
+      <section
+        v-if="selected"
+        class="card-narrow"
+        aria-label="Item selecionado"
+      >
+        <h2>{{ selected.name }}</h2>
+
+        <form
+          v-if="selected.kind === 'service' && canUpdate && ['not_started', 'in_progress'].includes(selected.op_status ?? '')"
+          class="inline-form"
+          @submit.prevent="saveProgress"
+        >
+          <label class="field">
+            {{ selected.measurement_method === 'quantity' ? `Quantidade executada (${selected.unit || 'unid.'})` : 'Percentual executado (%)' }}
+            <input
+              v-model="progressForm.value"
+              inputmode="decimal"
+              required
+            >
+          </label>
+          <label
+            v-if="lowering"
+            class="field"
+          >
+            Justificativa da redução
+            <input
+              v-model="progressForm.justification"
+              required
+              maxlength="1000"
+            >
+          </label>
+          <button
+            type="submit"
+            :disabled="busy"
+          >
+            Salvar progresso
+          </button>
+        </form>
+        <p
+          v-else-if="selected.kind === 'group'"
+          class="hint"
+        >
+          O progresso do grupo é calculado pelos itens dentro dele.
+        </p>
+
+        <div
+          v-if="transitions.length"
+          class="actions"
+        >
+          <label
+            v-if="transitions.some((t) => t.reason)"
+            class="field"
+          >
+            Justificativa (obrigatória para suspender, reabrir, cancelar, marcar "não se aplica" ou desfazer)
+            <input
+              v-model="statusReason"
+              maxlength="1000"
+            >
+          </label>
+          <button
+            v-for="t in transitions"
+            :key="t.to"
+            :class="{ 'button-secondary': t.to !== 'finished' && t.to !== 'in_progress' }"
+            type="button"
+            :disabled="busy"
+            @click="applyStatus(t)"
+          >
+            {{ t.label }}
+          </button>
+        </div>
+
+        <template v-if="manage">
+          <form
+            class="inline-form"
+            @submit.prevent="saveWeight"
+          >
+            <label class="field">
+              Peso
+              <input
+                v-model="weightForm.value"
+                inputmode="decimal"
+                required
+              >
+            </label>
+            <label class="field">
+              Motivo da mudança
+              <input
+                v-model="weightForm.reason"
+                maxlength="1000"
+                required
+              >
+            </label>
+            <button
+              class="button-secondary"
+              type="submit"
+              :disabled="busy"
+            >
+              Salvar peso
+            </button>
+          </form>
+          <form
+            v-if="selected.kind === 'service'"
+            class="inline-form"
+            @submit.prevent="savePlan"
+          >
+            <label
+              v-if="selected.measurement_method === 'quantity'"
+              class="field"
+            >
+              Quantidade planejada ({{ selected.unit || 'unid.' }})
+              <input
+                v-model="planForm.planned"
+                inputmode="decimal"
+                required
+              >
+            </label>
+            <label class="field">
+              Motivo (planejado ou inspeção)
+              <input
+                v-model="planForm.reason"
+                maxlength="1000"
+              >
+            </label>
+            <button
+              v-if="selected.measurement_method === 'quantity'"
+              class="button-secondary"
+              type="submit"
+              :disabled="busy"
+            >
+              Salvar planejado
+            </button>
+            <button
+              class="button-secondary"
+              type="button"
+              :disabled="busy"
+              @click="toggleInspection"
+            >
+              {{ selected.requires_inspection ? 'Deixar de exigir inspeção' : 'Exigir inspeção' }}
+            </button>
+          </form>
+          <div class="actions">
+            <button
+              class="button-secondary"
+              type="button"
+              :disabled="busy"
+              @click="run(() => updateNode(orgId, selected!.id, { active: !selected!.active }), selected.active ? 'Item inativado.' : 'Item reativado.')"
+            >
+              {{ selected.active ? 'Inativar' : 'Reativar' }}
+            </button>
+            <button
+              class="button-secondary"
+              type="button"
+              :disabled="busy"
+              @click="run(() => duplicateSubtree(selected!.id), 'Item duplicado.')"
+            >
+              Duplicar
+            </button>
+            <button
+              v-if="selected.kind === 'service' && selected.op_status === 'not_started' && Number(selected.percent) === 0"
+              class="button-secondary"
+              type="button"
+              :disabled="busy"
+              @click="run(() => convertToGroup(selected!.id), 'Serviço convertido em grupo.')"
+            >
+              Converter em grupo
+            </button>
+          </div>
+        </template>
+      </section>
+
+      <form
+        v-if="manage"
+        class="card-narrow"
+        aria-label="Incluir item na EAP"
+        @submit.prevent="addNode"
+      >
+        <h2>Incluir item</h2>
+        <label class="field">
+          Nome
+          <input
+            v-model="newNode.name"
+            maxlength="200"
+            required
+          >
+        </label>
+        <label class="field">
+          Tipo
+          <select v-model="newNode.kind">
+            <option value="group">Grupo (etapa)</option>
+            <option value="service">Serviço</option>
+          </select>
+        </label>
+        <label class="field">
+          Dentro de
+          <select v-model="newNode.parentId">
+            <option value="">Raiz da obra</option>
+            <option
+              v-for="g in groups"
+              :key="g.id"
+              :value="g.id"
+            >{{ g.name }}</option>
+          </select>
+        </label>
+        <label class="field">
+          Peso (relativo aos itens do mesmo nível)
+          <input
+            v-model="newNode.weight"
+            inputmode="decimal"
+          >
+        </label>
+        <template v-if="newNode.kind === 'service'">
+          <label class="field">
+            Medição
+            <select v-model="newNode.method">
+              <option value="percent">Percentual</option>
+              <option value="quantity">Quantidade</option>
+              <option value="milestones">Marcos</option>
+            </select>
+          </label>
+          <label class="field">
+            Unidade (opcional)
+            <input
+              v-model="newNode.unit"
+              maxlength="20"
+            >
+          </label>
+          <label
+            v-if="newNode.method === 'quantity'"
+            class="field"
+          >
+            Quantidade planejada
+            <input
+              v-model="newNode.plannedQty"
+              inputmode="decimal"
+              required
+            >
+          </label>
+          <label class="check">
+            <input
+              v-model="newNode.requiresInspection"
+              type="checkbox"
+            >
+            Exige inspeção para contar como validado
+          </label>
+        </template>
+        <button
+          type="submit"
+          :disabled="busy"
+        >
+          Incluir
+        </button>
+      </form>
+
+      <section
+        v-if="manage"
+        aria-label="Snapshots de progresso"
+      >
+        <h2>Fotografias do progresso</h2>
+        <p class="hint">
+          O sistema registra uma fotografia toda semana (domingo, 23h). O cliente só vê a última fotografia publicada.
+        </p>
+        <div class="actions">
+          <button
+            class="button-secondary"
+            type="button"
+            :disabled="busy"
+            @click="run(() => takeSnapshot(projectId), 'Fotografia registrada.')"
+          >
+            Registrar fotografia agora
+          </button>
+        </div>
+        <ul
+          v-if="snapshots.length"
+          class="list"
+        >
+          <li
+            v-for="s in snapshots"
+            :key="s.id"
+          >
+            <div class="row-main">
+              <strong>{{ formatDate(new Date(s.taken_at)) }}</strong>
+              <span class="row-meta">
+                {{ s.kind === 'weekly' ? 'Semanal' : s.kind === 'manual' ? 'Manual' : 'Relatório' }}
+                · físico {{ formatProgress(s.physical_percent === null ? null : Number(s.physical_percent)) }}
+                · validado {{ formatProgress(s.validated_percent === null ? null : Number(s.validated_percent)) }}
+              </span>
+            </div>
+            <div class="row-aside">
+              <span
+                v-if="s.published"
+                class="tag tag-ok"
+              >Publicada</span>
+              <button
+                v-else
+                class="button-secondary"
+                type="button"
+                :disabled="busy"
+                @click="run(() => publishSnapshot(s.id), 'Fotografia publicada para o cliente.')"
+              >
+                Publicar ao cliente
+              </button>
+            </div>
+          </li>
+        </ul>
+      </section>
+    </template>
+  </main>
+</template>

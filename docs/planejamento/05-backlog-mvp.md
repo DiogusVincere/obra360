@@ -13,6 +13,7 @@ Papéis: **Admin**, **Eng** (engenheiro/RT), **Col** (colaborador), **Cli** (cli
 | qualquer ativo → suspended / cancelled / not_applicable | Eng | justificativa |
 | suspended → in_progress | Eng | — |
 | finished → in_progress | Eng | justificativa (reabertura) |
+| cancelled / not_applicable → not_started (ou in_progress, se já houver execução) | Eng | justificativa (desfazer; **[FATO] decidido em 02/12/2026**) |
 
 **Serviço — status de qualidade** (só se `requires_inspection`)
 | De → Para | Gatilho | Obrigatório |
