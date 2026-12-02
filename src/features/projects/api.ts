@@ -9,6 +9,18 @@ export async function listProjectLinks(orgId: string, projectId: string) {
   ])
   if (clients.error) throw clients.error
   if (members.error) throw members.error
+  if (clients.data.some((link) => !link.clients)) {
+    const { data, error } = await supabase.rpc('list_c01_client_contacts', { p_org: orgId, p_project: projectId })
+    if (error) throw error
+    const contactNames = new Map(data.map((contact) => [contact.id, contact.name]))
+    return {
+      clients: clients.data.map((link) => {
+        const name = contactNames.get(link.client_id)
+        return { ...link, clients: link.clients ?? (name ? { name } : null) }
+      }),
+      members: members.data,
+    }
+  }
   return { clients: clients.data, members: members.data }
 }
 

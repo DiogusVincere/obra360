@@ -1,8 +1,13 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { timingSafeEqual } from 'node:crypto'
 
+const configuredOrigin = Deno.env.get('PROJECT_PDF_ALLOWED_ORIGIN')?.trim()
+const allowedOrigin = configuredOrigin && URL.canParse(configuredOrigin) &&
+  /^https?:\/\//.test(configuredOrigin) && new URL(configuredOrigin).origin === configuredOrigin
+  ? configuredOrigin
+  : null
 const headers = {
-  'Access-Control-Allow-Origin': Deno.env.get('PROJECT_PDF_ALLOWED_ORIGIN') || '*',
+  ...(allowedOrigin ? { 'Access-Control-Allow-Origin': allowedOrigin } : {}),
   'Access-Control-Allow-Headers': 'authorization, apikey, x-client-info, content-type, x-org-id, x-project-id',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 }
@@ -14,6 +19,12 @@ const categories = new Set([
 const response = (data: object, status = 200) => Response.json(data, { status, headers })
 const fail = (message: string, status: number) => response({ message }, status)
 const encoder = new TextEncoder()
+
+function uploadFailure(error?: { code: string; message: string } | null) {
+  if (error?.code === 'P0429') return fail('Limite de envios atingido. Tente mais tarde.', 429)
+  if (error?.code === '23514') return fail(error.message, 409)
+  return fail('Obra indisponível para envio', error?.code === '42501' ? 403 : 502)
+}
 
 async function readForm(request: Request) {
   const reader = request.body?.getReader()
@@ -34,6 +45,9 @@ async function readForm(request: Request) {
 }
 
 Deno.serve(async (request) => {
+  if (!allowedOrigin) return fail('Origem do serviço de PDF não configurada', 503)
+  const origin = request.headers.get('Origin')
+  if (origin && origin !== allowedOrigin) return fail('Origem não autorizada', 403)
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers })
   if (request.method !== 'POST') return fail('Método inválido', 405)
 
@@ -101,16 +115,8 @@ Deno.serve(async (request) => {
   const orgId = request.headers.get('X-Org-Id')?.toLowerCase() ?? ''
   const projectId = request.headers.get('X-Project-Id')?.toLowerCase() ?? ''
   if (!uuid.test(orgId) || !uuid.test(projectId)) return fail('Obra inválida', 400)
-  // A reserva e a confirmação validam app.has_role com a identidade verificada acima.
-  const { data: id, error: reservationError } = await server.rpc('reserve_project_pdf', {
-    p_actor: user.id, p_org: orgId, p_project: projectId,
-  })
-  if (reservationError || !id) {
-    if (reservationError?.code === 'P0429') return fail('Limite de envios atingido. Tente mais tarde.', 429)
-    if (reservationError?.code === '23514') return fail(reservationError.message, 409)
-    return fail('Obra indisponível para envio', reservationError?.code === '42501' ? 403 : 502)
-  }
-
+  const { error: scopeError } = await caller.rpc('check_c01_pdf_upload', { p_org: orgId, p_project: projectId })
+  if (scopeError) return uploadFailure(scopeError)
   const form = await readForm(request).catch(() => null)
   const file = form?.get('file')
   const documentId = String(form?.get('documentId') ?? '')
@@ -129,6 +135,12 @@ Deno.serve(async (request) => {
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
   const hash = Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('')
   if (hash !== originalHash) return fail('O conteúdo recebido diverge do arquivo selecionado', 400)
+
+  // Consome a cota apenas depois de validar os campos e os bytes.
+  const { data: id, error: reservationError } = await server.rpc('reserve_project_pdf', {
+    p_actor: user.id, p_org: orgId, p_project: projectId,
+  })
+  if (reservationError || !id) return uploadFailure(reservationError)
 
   const path = `org/${orgId}/project/${projectId}/${id}/display`
   const { error: uploadError } = await bucket.upload(path, bytes, { contentType: 'application/pdf', upsert: false })

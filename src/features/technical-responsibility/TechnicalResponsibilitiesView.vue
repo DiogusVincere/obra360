@@ -65,10 +65,10 @@ watch([() => props.orgId, () => props.projectId], async () => {
   error.value = ''
   loading.value = true
   try {
-    const { data, error } = await supabase.from('projects').select('name')
+    const { data, error } = await supabase.from('projects').select('name, archived_at, status')
       .eq('organization_id', props.orgId).eq('id', props.projectId).maybeSingle()
     if (error) throw error
-    edit.value = (await workspaceAccess(props.orgId)).edit
+    edit.value = (await workspaceAccess(props.orgId)).edit && !!data && !data.archived_at && data.status !== 'archived'
     project.value = data?.name ?? null
     if (data) await loadRows()
   } catch (err) { error.value = errorMessage(err) }

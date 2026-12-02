@@ -1,6 +1,6 @@
 -- Sentinela: falha o CI se qualquer tabela/função nova violar as regras globais de segurança (AGENTS.md §6).
 begin;
-select plan(9);
+select plan(12);
 
 select is(
   (select coalesce(string_agg(tablename, ', '), '') from pg_tables
@@ -95,6 +95,33 @@ select is(
                            'can_read_client_internal')),
   '',
   'authenticated só executa os helpers de app da lista permitida'
+);
+
+select is(
+  (select coalesce(string_agg(c.relname, ', '), '')
+   from pg_class c join pg_namespace n on n.oid = c.relnamespace
+   where n.nspname = 'public' and c.relname in ('clients', 'projects', 'project_clients', 'project_members',
+     'attachments', 'documents', 'document_versions', 'technical_responsibilities') and not c.relforcerowsecurity),
+  '',
+  'Tabelas do C-01 usam FORCE ROW LEVEL SECURITY'
+);
+
+select is(
+  (select coalesce(string_agg(c.relname, ', '), '')
+   from pg_class c join pg_namespace n on n.oid = c.relnamespace
+   where n.nspname = 'public' and c.relkind = 'v'
+     and not coalesce('security_invoker=true' = any(c.reloptions), false)),
+  '',
+  'Toda view em public usa security_invoker'
+);
+
+select is(
+  (select coalesce(string_agg(policyname, ', '), '') from pg_policies
+   where schemaname = 'storage' and tablename = 'objects'
+     and (concat_ws(' ', qual, with_check) like '%org-files%'
+       or concat_ws(' ', qual, with_check) not like '%bucket_id%')),
+  '',
+  'Storage não tem políticas diretas para org-files ou políticas sem escopo de bucket'
 );
 
 select * from finish();

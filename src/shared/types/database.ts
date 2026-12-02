@@ -503,6 +503,9 @@ isOneToOne: false
 "can_download_project_pdf":
 { Args: { "p_attachment": string,"p_staff_only"?: boolean }; Returns: boolean
                            },
+"check_c01_pdf_upload":
+{ Args: { "p_org": string,"p_project": string }; Returns: undefined
+                           },
 "clear_expired_project_pdf_upload":
 { Args: { "p_id": string }; Returns: undefined
                            },
@@ -527,6 +530,11 @@ isOneToOne: false
 "get_invitation":
 { Args: { "p_token": string }; Returns: {
               "email_hint": string,"organization_name": string,"role": Database["public"]['Enums']["member_role"],"status": string
+            }[]
+                           },
+"list_c01_client_contacts":
+{ Args: { "p_archived"?: boolean,"p_org": string,"p_project"?: string }; Returns: {
+              "email": string,"id": string,"name": string,"phone": string
             }[]
                            },
 "list_published_project_documents":
@@ -562,6 +570,9 @@ isOneToOne: false
                            },
 "reserve_project_pdf":
 { Args: { "p_actor": string,"p_org": string,"p_project": string }; Returns: string
+                           },
+"restore_c01_project":
+{ Args: { "p_org": string,"p_project": string }; Returns: undefined
                            },
 "revoke_client_access":
 { Args: { "p_client": string,"p_org": string }; Returns: undefined
