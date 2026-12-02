@@ -1,0 +1,43 @@
+# ADR-0003 — Estratégia offline e de sincronização
+
+**Status:** Aceito (01/12/2026) · **Data:** 01/12/2026
+
+## Contexto
+Canteiro com sinal intermitente; celulares Android de entrada; dev solo. Fotos nunca podem se perder.
+Registros críticos precisam de hora do servidor e hash gerado no servidor.
+
+## Decisão
+**Fila própria (outbox) em IndexedDB, via Dexie**, com modelo predominantemente append-only:
+
+- **Leitura offline:** cache das obras atribuídas (dados de obra, EAP, serviços, modelos de FVS publicados, RDO em rascunho),
+  atualizado a cada abertura com sinal. Fotos remotas não são cacheadas (só miniaturas recentes).
+- **Escrita offline (outbox):** cada operação = `{op_id uuid v7, type, payload, created_at_device, attempts}`.
+  Tipos do MVP: `progress_entry.create`, `service.status_change`, `attachment.upload`, `daily_report.upsert_draft`,
+  `daily_report_entry.create`, `inspection.save_draft`, `nonconformity.create`.
+- **Servidor:** RPCs idempotentes (`insert … on conflict (id) do nothing`), validando permissão e transições via RLS/funções.
+- **Fotos:** blob comprimido + miniatura + hash do original salvos no IndexedDB antes de qualquer envio; upload em partes
+  (TUS/resumable do Supabase Storage — conferir), depois `attachment.confirm`.
+- **Ações que exigem conexão:** fechar RDO, aprovar/reprovar FVS, publicar ao cliente, ciência do cliente
+  (carimbo e hash no servidor). A UI deixa preparado offline e pede conexão para "assinar".
+- **Conflitos:** campos simples → último a escrever vence, com auditoria; registros de campo → append-only;
+  documento fechado → rejeita e converte em adendo/novo rascunho com aviso.
+- **Gatilhos de sync:** ao abrir/retomar app, evento `online`, intervalo com backoff exponencial (máx. 5 min).
+  Não depender de Background Sync API (não suportada no iOS).
+- `navigator.storage.persist()` solicitado na instalação; alerta se houver pendências > 24 h.
+- Indicadores: salvo no aparelho · enviando · enviado · erro (com "tentar de novo").
+
+## Alternativas
+| Opção | Prós | Contras |
+|---|---|---|
+| **Fila própria + Dexie** | Simples, sob controle, custo zero, cabe no modelo append-only. | Código próprio de sync a manter; sem sync de leitura incremental sofisticado. |
+| PowerSync | Sync Postgres↔SQLite robusto, regras de sync. | Serviço pago adicional, mais uma peça; curva de aprendizado. [conferir preço] |
+| ElectricSQL / RxDB replication | Sync bidirecional. | Maturidade/complexidade para dev solo; conflito com RLS a avaliar. |
+| Sem offline (só fila de fotos) | Muito mais simples. | Viola requisito de RDO/FVS em campo. Fallback se Renan confirmar bom sinal (P4). |
+
+## Consequências
+- (+) Fotos e rascunhos nunca dependem de sinal; servidor continua fonte da verdade.
+- (−) Edição concorrente do mesmo rascunho de RDO por duas pessoas: último vence por campo; entradas (efetivo, serviços) somam.
+- Reavaliar PowerSync se a leitura offline crescer (fase 2: medição, FVM).
+
+## Custo
+Zero de infraestrutura adicional. Custo é de desenvolvimento/teste (maior risco técnico do MVP).

@@ -1,0 +1,166 @@
+<script setup lang="ts">
+import { onMounted, ref } from 'vue'
+import { createInvitation, listInvitations, listMembers, revokeInvitation, validationWarning, type MemberRole } from './api'
+import { supabase } from '@/services/supabase'
+import { errorMessage } from '@/shared/lib/errors'
+import { formatDateTime, ROLE_LABELS } from '@/shared/lib/format'
+
+const props = defineProps<{ orgId: string }>()
+const members = ref<Awaited<ReturnType<typeof listMembers>>>([])
+const invitations = ref<Awaited<ReturnType<typeof listInvitations>>>([])
+const email = ref('')
+const role = ref<MemberRole>('collaborator')
+const lastLink = ref('')
+const error = ref('')
+
+async function load() {
+  members.value = await listMembers(props.orgId)
+  try {
+    invitations.value = await listInvitations(props.orgId)
+  } catch {
+    invitations.value = []
+  }
+}
+onMounted(() => load().catch((e) => (error.value = errorMessage(e))))
+
+async function invite() {
+  error.value = ''
+  try {
+    const inv = await createInvitation(props.orgId, email.value, role.value)
+    lastLink.value = inv.link
+    email.value = ''
+    await load()
+  } catch (e) {
+    error.value = errorMessage(e)
+  }
+}
+
+async function revoke(id: string) {
+  try {
+    await revokeInvitation(id)
+    await load()
+  } catch (e) {
+    error.value = errorMessage(e)
+  }
+}
+
+async function toggleValidate(id: string, event: Event) {
+  const value = (event.target as HTMLInputElement).checked
+  const { error: e } = await supabase.from('organization_members').update({ can_validate: value }).eq('id', id)
+  if (e) error.value = errorMessage(e)
+  await load()
+}
+
+function inviteStatus(i: (typeof invitations.value)[number]): string {
+  if (i.revoked_at) return 'Cancelado'
+  if (i.used_at) return 'Aceito'
+  if (new Date(i.expires_at) <= new Date()) return 'Expirado'
+  return `Válido até ${formatDateTime(i.expires_at)}`
+}
+
+function selectAll(event: Event) {
+  (event.target as HTMLInputElement).select()
+}
+</script>
+
+<template>
+  <main class="page">
+    <h1>Equipe e clientes</h1>
+    <p
+      v-if="error"
+      role="alert"
+      class="error"
+    >
+      {{ error }}
+    </p>
+
+    <section>
+      <h2>Membros</h2>
+      <ul class="list">
+        <li
+          v-for="m in members"
+          :key="m.id"
+        >
+          <strong>{{ m.profiles?.full_name || '(sem nome)' }}</strong> — {{ ROLE_LABELS[m.role] }}
+          <span v-if="m.status !== 'active'">({{ m.status }})</span>
+          <label v-if="m.role === 'engineer' || m.role === 'admin'">
+            <input
+              type="checkbox"
+              :checked="m.can_validate"
+              @change="toggleValidate(m.id, $event)"
+            >
+            Pode validar tecnicamente
+          </label>
+          <p
+            v-if="validationWarning(m.profiles, m.can_validate)"
+            class="warning"
+          >
+            {{ validationWarning(m.profiles, m.can_validate) }}
+          </p>
+        </li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>Convidar</h2>
+      <form @submit.prevent="invite">
+        <label for="inv-email">E-mail</label>
+        <input
+          id="inv-email"
+          v-model="email"
+          type="email"
+          required
+        >
+        <label for="inv-role">Papel</label>
+        <select
+          id="inv-role"
+          v-model="role"
+        >
+          <option value="engineer">
+            {{ ROLE_LABELS.engineer }}
+          </option>
+          <option value="collaborator">
+            {{ ROLE_LABELS.collaborator }}
+          </option>
+          <option value="client">
+            {{ ROLE_LABELS.client }}
+          </option>
+          <option value="admin">
+            {{ ROLE_LABELS.admin }}
+          </option>
+        </select>
+        <button type="submit">
+          Gerar convite
+        </button>
+      </form>
+      <div
+        v-if="lastLink"
+        class="notice"
+        role="status"
+      >
+        <p>Link de uso único, válido por 72 h. Ele só aparece agora: envie por WhatsApp ou e-mail.</p>
+        <input
+          :value="lastLink"
+          readonly
+          aria-label="Link do convite"
+          @focus="selectAll"
+        >
+      </div>
+      <ul class="list">
+        <li
+          v-for="i in invitations"
+          :key="i.id"
+        >
+          {{ i.email }} — {{ ROLE_LABELS[i.role] }} — {{ inviteStatus(i) }}
+          <button
+            v-if="!i.used_at && !i.revoked_at"
+            type="button"
+            @click="revoke(i.id)"
+          >
+            Cancelar
+          </button>
+        </li>
+      </ul>
+    </section>
+  </main>
+</template>

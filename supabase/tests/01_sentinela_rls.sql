@@ -1,0 +1,83 @@
+-- Sentinela: falha o CI se qualquer tabela/função nova violar as regras globais de segurança (AGENTS.md §6).
+begin;
+select plan(8);
+
+select is(
+  (select coalesce(string_agg(tablename, ', '), '') from pg_tables
+   where schemaname = 'public' and not rowsecurity),
+  '',
+  'Toda tabela em public tem RLS habilitada'
+);
+
+select is(
+  (select coalesce(string_agg(c.relname, ', '), '') from pg_class c
+   join pg_namespace n on n.oid = c.relnamespace
+   where n.nspname = 'public' and c.relkind = 'r' and c.relrowsecurity
+     and not exists (select 1 from pg_policy p where p.polrelid = c.oid)),
+  '',
+  'Toda tabela em public tem ao menos uma política (nenhuma depende só de "negar tudo" sem intenção)'
+);
+
+select is(
+  (select coalesce(string_agg(c.table_name, ', '), '') from information_schema.columns c
+   where c.table_schema = 'public' and c.column_name = 'organization_id'
+     and not exists (
+       select 1 from pg_index i
+       join pg_class t on t.oid = i.indrelid
+       join pg_namespace n on n.oid = t.relnamespace
+       join pg_attribute a on a.attrelid = t.oid and a.attnum = i.indkey[0]
+       where n.nspname = 'public' and t.relname = c.table_name and a.attname = 'organization_id')),
+  '',
+  'Toda tabela com organization_id tem índice iniciando por organization_id'
+);
+
+select is(
+  (select coalesce(string_agg(n.nspname || '.' || p.proname, ', '), '') from pg_proc p
+   join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname in ('public', 'app') and p.prosecdef
+     and not exists (select 1 from unnest(coalesce(p.proconfig, '{}')) cfg where cfg like 'search_path=%')),
+  '',
+  'Toda função SECURITY DEFINER fixa search_path'
+);
+
+select is(
+  (select coalesce(string_agg(p.proname, ', '), '') from pg_proc p
+   join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and has_function_privilege('anon', p.oid, 'execute')
+     and p.proname not in ('get_invitation')),
+  '',
+  'anon só executa funções públicas da lista permitida'
+);
+
+select is(
+  (select coalesce(string_agg(c.relname, ', '), '') from pg_class c
+   join pg_namespace n on n.oid = c.relnamespace
+   where n.nspname = 'public' and c.relkind in ('r', 'v', 'm', 'p')
+     and has_table_privilege('anon', c.oid, 'select')
+     and c.relname not in ('legal_documents')),
+  '',
+  'anon não tem SELECT em tabelas de negócio'
+);
+
+select is(
+  (select coalesce(string_agg(n.nspname || '.' || p.proname, ', '), '') from pg_proc p
+   join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname in ('public', 'app')
+     and (has_function_privilege('public', p.oid, 'execute') or has_function_privilege('anon', p.oid, 'execute'))
+     and not (n.nspname = 'public' and p.proname in ('get_invitation'))),
+  '',
+  'Nenhuma função de public/app executável por PUBLIC ou anon fora da lista permitida'
+);
+
+select is(
+  (select coalesce(string_agg(p.proname, ', '), '') from pg_proc p
+   join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'app' and has_function_privilege('authenticated', p.oid, 'execute')
+     and p.proname not in ('uuid_v7', 'sha256_jsonb', 'request_ip', 'request_user_agent',
+                           'is_member', 'has_role', 'is_staff', 'can_manage_users')),
+  '',
+  'authenticated só executa os helpers de app da lista permitida'
+);
+
+select * from finish();
+rollback;

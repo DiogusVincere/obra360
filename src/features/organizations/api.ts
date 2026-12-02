@@ -1,0 +1,92 @@
+import { supabase } from '@/services/supabase'
+import type { Database } from '@/shared/types/database'
+
+export type MemberRole = Database['public']['Enums']['member_role']
+export type LegalDocument = Pick<Database['public']['Tables']['legal_documents']['Row'], 'id' | 'kind' | 'version' | 'content' | 'is_draft'>
+
+/** Versão vigente de cada documento legal (a que o usuário vê e aceita). */
+export async function latestLegalDocuments(kinds: Array<LegalDocument['kind']>): Promise<LegalDocument[]> {
+  const { data, error } = await supabase
+    .from('legal_documents')
+    .select('id, kind, version, content, is_draft, published_at')
+    .in('kind', kinds)
+    .order('published_at', { ascending: false })
+  if (error) throw error
+  const seen = new Set<string>()
+  return (data ?? []).filter((d) => (seen.has(d.kind) ? false : (seen.add(d.kind), true)))
+}
+
+export async function myMemberships() {
+  const { data, error } = await supabase
+    .from('organization_members')
+    .select('id, role, status, organization_id, organizations(name)')
+    .eq('status', 'active')
+  if (error) throw error
+  return data ?? []
+}
+
+export async function createOrganization(input: { name: string; legalName?: string; cnpj?: string; fullName?: string; documentIds: string[] }) {
+  const { data, error } = await supabase.rpc('create_organization', {
+    p_name: input.name,
+    p_document_ids: input.documentIds,
+    p_legal_name: input.legalName,
+    p_cnpj: input.cnpj,
+    p_full_name: input.fullName,
+  })
+  if (error) throw error
+  return data
+}
+
+export async function listMembers(orgId: string) {
+  const { data, error } = await supabase
+    .from('organization_members')
+    .select('id, role, status, can_validate, can_publish, can_manage_users, profiles(full_name, professional_council, council_number)')
+    .eq('organization_id', orgId)
+    .order('created_at')
+  if (error) throw error
+  return data ?? []
+}
+
+export async function listInvitations(orgId: string) {
+  const { data, error } = await supabase
+    .from('invitations')
+    .select('id, email, role, expires_at, used_at, revoked_at, created_at')
+    .eq('organization_id', orgId)
+    .order('created_at', { ascending: false })
+  if (error) throw error
+  return data ?? []
+}
+
+export async function createInvitation(orgId: string, email: string, role: MemberRole) {
+  const { data, error } = await supabase.rpc('create_invitation', { p_org: orgId, p_email: email, p_role: role })
+  if (error) throw error
+  const row = data?.[0]
+  if (!row) throw new Error('Convite não criado')
+  return { ...row, link: `${window.location.origin}/convite/${row.token}` }
+}
+
+export async function revokeInvitation(id: string) {
+  const { error } = await supabase.rpc('revoke_invitation', { p_invitation_id: id })
+  if (error) throw error
+}
+
+export async function getInvitation(token: string) {
+  const { data, error } = await supabase.rpc('get_invitation', { p_token: token })
+  if (error) throw error
+  return data?.[0] ?? null
+}
+
+export async function acceptInvitation(token: string, documentIds: string[]) {
+  const { data, error } = await supabase.rpc('accept_invitation', { p_token: token, p_document_ids: documentIds })
+  if (error) throw error
+  return data
+}
+
+/** US-03: validação técnica sem registro profissional gera alerta (não bloqueia). */
+export function validationWarning(profile: { professional_council: string | null; council_number: string | null } | null, canValidate: boolean): string | null {
+  if (!canValidate) return null
+  if (!profile?.professional_council || !profile.council_number) {
+    return 'Atenção: esta pessoa pode validar serviços, mas não tem registro profissional (CREA/CAU/CFT) informado no perfil.'
+  }
+  return null
+}

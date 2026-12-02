@@ -1,0 +1,19 @@
+/* Base mínima, mobile-first. O design do portal virá do brief G-02. */
+:root { font-family: system-ui, sans-serif; color: #1c1f23; background: #f5f6f8; line-height: 1.5; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+.topbar { display: flex; justify-content: space-between; align-items: center; padding: .75rem 1rem; background: #1f3a5f; color: #fff; }
+.topbar a, .topbar .link { color: #fff; text-decoration: none; font-weight: 600; background: none; border: 0; cursor: pointer; font-size: 1rem; margin: 0; }
+.card, .page { max-width: 40rem; margin: 1.5rem auto; padding: 1.25rem; background: #fff; border-radius: .5rem; }
+label { display: block; margin-top: .75rem; font-weight: 600; }
+input, select { width: 100%; padding: .7rem; font-size: 1rem; border: 1px solid #8a94a3; border-radius: .375rem; }
+input[type="checkbox"] { width: auto; margin-right: .5rem; }
+button, .button { display: inline-block; margin-top: 1rem; padding: .8rem 1.2rem; min-height: 44px; font-size: 1rem; font-weight: 600; color: #fff; background: #1f5fa8; border: 0; border-radius: .375rem; cursor: pointer; text-decoration: none; }
+button:disabled { background: #8a94a3; cursor: not-allowed; }
+.error { color: #a4161a; }
+.warning { color: #7a4b00; background: #fff4d6; padding: .5rem; border-radius: .25rem; }
+.notice { background: #e8f1fb; padding: .75rem; border-radius: .375rem; margin-top: 1rem; }
+.list { padding-left: 1rem; }
+.legal pre { white-space: pre-wrap; font-size: .875rem; background: #f5f6f8; padding: .5rem; }
+:focus-visible { outline: 3px solid #f2a900; outline-offset: 2px; }
+.inline-label { display: inline; font-weight: 400; }
