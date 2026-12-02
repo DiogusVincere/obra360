@@ -1,6 +1,6 @@
 # ADR-0011 — Publicação por versão e auditoria de documentos
 
-**Status:** Proposto · **Data:** 02/12/2026
+**Status:** Aceito (02/12/2026) · **Data:** 02/12/2026
 
 ## Contexto
 
