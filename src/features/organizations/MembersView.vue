@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import {
-  createInvitation, listInvitations, listMembers, myPermissions, revokeInvitation, setCanValidate,
+  createInvitation, getOrganization, listInvitations, listMembers, myPermissions, revokeInvitation, setCanValidate,
   validationWarning, type MemberRole, type MyPermissions,
 } from './api'
 import { useSessionStore } from '@/features/auth/session'
 import { errorMessage } from '@/shared/lib/errors'
 import { formatDateTime, ROLE_LABELS } from '@/shared/lib/format'
+import PageStamp from '@/shared/ui/PageStamp.vue'
 
 const props = defineProps<{ orgId: string }>()
 const members = ref<Awaited<ReturnType<typeof listMembers>>>([])
@@ -70,11 +71,45 @@ function inviteStatus(i: (typeof invitations.value)[number]): string {
 function selectAll(event: Event) {
   (event.target as HTMLInputElement).select()
 }
+
+const STATUS_LABELS: Record<string, string> = { suspended: 'Suspenso', revoked: 'Removido' }
+const activeCount = computed(() => members.value.filter((m) => m.status === 'active').length)
+const openInvites = computed(() => invitations.value.filter((i) => !i.used_at && !i.revoked_at && new Date(i.expires_at) > new Date()).length)
+const stampCells = computed(() => [
+  { label: 'Pessoas ativas', value: activeCount.value },
+  ...(canManage.value ? [{ label: 'Convites em aberto', value: openInvites.value }] : []),
+])
+const orgName = ref('')
+onMounted(() => getOrganization(props.orgId).then((o) => (orgName.value = o?.name ?? '')).catch(() => undefined))
+const copied = ref(false)
+async function copyLink() {
+  try {
+    await navigator.clipboard.writeText(lastLink.value)
+    copied.value = true
+    setTimeout(() => (copied.value = false), 2500)
+  } catch {
+    copied.value = false
+  }
+}
 </script>
 
 <template>
-  <main class="page">
-    <h1>Equipe e clientes</h1>
+  <nav
+    class="crumbs"
+    aria-label="Caminho"
+  >
+    <RouterLink :to="`/org/${orgId}`">
+      {{ orgName || 'Empresa' }}
+    </RouterLink>
+    <span aria-hidden="true">/</span>
+    <span aria-current="page">Equipe e clientes</span>
+  </nav>
+  <main class="page page-after-crumbs">
+    <PageStamp
+      title="Equipe e clientes"
+      subtitle="Quem acessa a empresa e o que cada pessoa pode fazer."
+      :cells="stampCells"
+    />
     <p
       v-if="error"
       role="alert"
@@ -83,26 +118,43 @@ function selectAll(event: Event) {
       {{ error }}
     </p>
 
-    <section>
-      <h2>Membros</h2>
+    <section aria-labelledby="h-membros">
+      <h2 id="h-membros">
+        Pessoas
+      </h2>
       <ul class="list">
         <li
           v-for="m in members"
           :key="m.id"
         >
-          <strong>{{ m.profiles?.full_name || '(sem nome)' }}</strong> — {{ ROLE_LABELS[m.role] }}
-          <span v-if="m.status !== 'active'">({{ m.status }})</span>
-          <label v-if="canManage && m.id !== me?.memberId && (m.role === 'engineer' || m.role === 'admin')">
-            <input
-              type="checkbox"
-              :checked="m.can_validate"
-              @change="toggleValidate(m.id, $event)"
+          <div class="row-main">
+            <strong>{{ m.profiles?.full_name || 'Nome não informado' }}<span v-if="m.id === me?.memberId"> (você)</span></strong>
+            <span class="row-meta">{{ ROLE_LABELS[m.role] }}</span>
+          </div>
+          <div class="row-aside">
+            <span
+              v-if="m.status !== 'active'"
+              class="tag tag-alerta"
+            >{{ STATUS_LABELS[m.status] ?? m.status }}</span>
+            <label
+              v-if="canManage && m.id !== me?.memberId && (m.role === 'engineer' || m.role === 'admin')"
+              class="check"
             >
-            Pode validar tecnicamente
-          </label>
+              <input
+                type="checkbox"
+                :checked="m.can_validate"
+                @change="toggleValidate(m.id, $event)"
+              >
+              Pode validar serviços
+            </label>
+            <span
+              v-else-if="m.can_validate"
+              class="tag tag-ok"
+            >Valida serviços</span>
+          </div>
           <p
             v-if="validationWarning(m.profiles, m.can_validate)"
-            class="warning"
+            class="warning row-note"
           >
             {{ validationWarning(m.profiles, m.can_validate) }}
           </p>
@@ -110,14 +162,21 @@ function selectAll(event: Event) {
       </ul>
     </section>
 
-    <section v-if="canManage">
-      <h2>Convidar</h2>
+    <section
+      v-if="canManage"
+      aria-labelledby="h-convidar"
+    >
+      <h2 id="h-convidar">
+        Convidar pessoa
+      </h2>
       <form @submit.prevent="invite">
         <label for="inv-email">E-mail</label>
         <input
           id="inv-email"
           v-model="email"
           type="email"
+          inputmode="email"
+          autocomplete="off"
           required
         >
         <label for="inv-role">Papel</label>
@@ -139,7 +198,7 @@ function selectAll(event: Event) {
           </option>
         </select>
         <button type="submit">
-          Gerar convite
+          Gerar link de convite
         </button>
       </form>
       <div
@@ -147,26 +206,46 @@ function selectAll(event: Event) {
         class="notice"
         role="status"
       >
-        <p>Link de uso único, válido por 72 h. Ele só aparece agora: envie por WhatsApp ou e-mail.</p>
-        <input
-          :value="lastLink"
-          readonly
-          aria-label="Link do convite"
-          @focus="selectAll"
-        >
+        <p><strong>Link criado.</strong> Ele aparece só agora, vale 72 horas e funciona uma única vez. Envie por WhatsApp ou e-mail.</p>
+        <div class="copy-field">
+          <input
+            :value="lastLink"
+            readonly
+            aria-label="Link do convite"
+            @focus="selectAll"
+          >
+          <button
+            type="button"
+            class="button-secondary"
+            @click="copyLink"
+          >
+            {{ copied ? 'Copiado' : 'Copiar link' }}
+          </button>
+        </div>
       </div>
-      <ul class="list">
+
+      <h2 v-if="invitations.length">
+        Convites enviados
+      </h2>
+      <ul
+        v-if="invitations.length"
+        class="list"
+      >
         <li
           v-for="i in invitations"
           :key="i.id"
         >
-          {{ i.email }} — {{ ROLE_LABELS[i.role] }} — {{ inviteStatus(i) }}
+          <div class="row-main">
+            <strong>{{ i.email }}</strong>
+            <span class="row-meta">{{ ROLE_LABELS[i.role] }}. {{ inviteStatus(i) }}</span>
+          </div>
           <button
             v-if="!i.used_at && !i.revoked_at"
             type="button"
+            class="button-secondary"
             @click="revoke(i.id)"
           >
-            Cancelar
+            Cancelar convite
           </button>
         </li>
       </ul>

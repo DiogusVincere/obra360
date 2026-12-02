@@ -28,6 +28,12 @@ export async function myMemberships(profileId: string) {
   return data ?? []
 }
 
+export async function getOrganization(orgId: string) {
+  const { data, error } = await supabase.from('organizations').select('id, name, legal_name').eq('id', orgId).maybeSingle()
+  if (error) throw error
+  return data
+}
+
 export async function createOrganization(input: { name: string; legalName?: string; cnpj?: string; fullName?: string; documentIds: string[] }) {
   const { data, error } = await supabase.rpc('create_organization', {
     p_name: input.name,

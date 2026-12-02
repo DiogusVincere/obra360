@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import LegalAcceptance from './LegalAcceptance.vue'
 import { createOrganization } from './api'
 import { errorMessage } from '@/shared/lib/errors'
+import PageStamp from '@/shared/ui/PageStamp.vue'
 
 const router = useRouter()
 const name = ref('')
@@ -33,7 +34,10 @@ async function submit() {
 
 <template>
   <main class="card">
-    <h1>Criar empresa</h1>
+    <PageStamp
+      title="Criar empresa"
+      subtitle="Você será o administrador e poderá convidar a equipe em seguida."
+    />
     <form @submit.prevent="submit">
       <label for="fullName">Seu nome</label>
       <input
@@ -50,12 +54,12 @@ async function submit() {
         minlength="2"
         maxlength="160"
       >
-      <label for="legalName">Razão social (opcional)</label>
+      <label for="legalName">Razão social <span class="hint">Opcional. Aparece em relatórios e documentos.</span></label>
       <input
         id="legalName"
         v-model="legalName"
       >
-      <label for="cnpj">CNPJ (opcional)</label>
+      <label for="cnpj">CNPJ <span class="hint">Opcional. Só números ou com pontuação.</span></label>
       <input
         id="cnpj"
         v-model="cnpj"
@@ -69,7 +73,7 @@ async function submit() {
         type="submit"
         :disabled="loading || !documentIds"
       >
-        Criar empresa
+        {{ loading ? 'Criando empresa…' : 'Criar empresa' }}
       </button>
       <p
         v-if="error"

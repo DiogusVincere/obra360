@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { myMemberships } from '@/features/organizations/api'
 import { useSessionStore } from '@/features/auth/session'
 import { ROLE_LABELS } from '@/shared/lib/format'
+import PageStamp from '@/shared/ui/PageStamp.vue'
 
 const router = useRouter()
 const session = useSessionStore()
@@ -21,30 +22,47 @@ onMounted(async () => {
 
 <template>
   <main class="card">
-    <p v-if="loading">
-      Carregando…
+    <p
+      v-if="loading"
+      class="loading"
+      role="status"
+    >
+      Carregando suas empresas…
     </p>
     <template v-else-if="orgs.length === 0">
-      <h1>Bem-vindo(a)</h1>
-      <p>Você ainda não participa de nenhuma empresa.</p>
-      <RouterLink
-        to="/criar-empresa"
-        class="button"
-      >
-        Criar minha empresa
-      </RouterLink>
-      <p>Recebeu um convite? Abra o link do convite.</p>
+      <PageStamp
+        title="Comece pela sua empresa"
+        subtitle="Cadastre a construtora ou escritório. Depois você convida a equipe e os clientes."
+      />
+      <div class="actions">
+        <RouterLink
+          to="/criar-empresa"
+          class="button"
+        >
+          Criar empresa
+        </RouterLink>
+      </div>
+      <p class="muted after-actions">
+        Foi convidado por alguém? Abra o link do convite que você recebeu.
+      </p>
     </template>
     <template v-else>
-      <h1>Suas empresas</h1>
+      <PageStamp
+        title="Suas empresas"
+        subtitle="Escolha onde quer trabalhar agora."
+      />
       <ul class="list">
         <li
           v-for="m in orgs"
           :key="m.id"
         >
-          <RouterLink :to="`/org/${m.organization_id}`">
-            {{ m.organizations?.name }}
-          </RouterLink> — {{ ROLE_LABELS[m.role] }}
+          <RouterLink
+            :to="`/org/${m.organization_id}`"
+            class="list-link row-main"
+          >
+            <strong>{{ m.organizations?.name }}</strong>
+            <span class="tag">{{ ROLE_LABELS[m.role] }}</span>
+          </RouterLink>
         </li>
       </ul>
     </template>

@@ -3,7 +3,7 @@ import { ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useSessionStore } from './session'
 import { errorMessage } from '@/shared/lib/errors'
-import { config } from '@/shared/config'
+import PageStamp from '@/shared/ui/PageStamp.vue'
 
 const route = useRoute()
 const store = useSessionStore()
@@ -27,14 +27,31 @@ async function submit() {
 </script>
 
 <template>
-  <main class="card">
-    <h1>{{ config.appName }}</h1>
-    <p
+  <main class="card card-narrow">
+    <PageStamp
+      title="Entrar"
+      subtitle="Sem senha: você recebe um link de acesso no seu e-mail."
+    />
+    <div
       v-if="sent"
+      class="success"
       role="status"
     >
-      Enviamos um link de acesso para <strong>{{ email }}</strong>. Abra o e-mail neste aparelho para entrar.
-    </p>
+      <p>Link enviado para <strong>{{ email }}</strong>.</p>
+      <p>Abra o e-mail neste aparelho e toque no link. Ele vale por pouco tempo e só uma vez.</p>
+    </div>
+    <div
+      v-if="sent"
+      class="actions"
+    >
+      <button
+        type="button"
+        class="link"
+        @click="sent = false"
+      >
+        Usar outro e-mail
+      </button>
+    </div>
     <form
       v-else
       @submit.prevent="submit"
@@ -45,13 +62,14 @@ async function submit() {
         v-model="email"
         type="email"
         autocomplete="email"
+        inputmode="email"
         required
       >
       <button
         type="submit"
         :disabled="loading"
       >
-        {{ loading ? 'Enviando…' : 'Receber link de acesso' }}
+        {{ loading ? 'Enviando link…' : 'Enviar link de acesso' }}
       </button>
       <p
         v-if="error"

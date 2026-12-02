@@ -6,6 +6,7 @@ import { acceptInvitation, getInvitation } from './api'
 import { useSessionStore } from '@/features/auth/session'
 import { errorMessage } from '@/shared/lib/errors'
 import { ROLE_LABELS } from '@/shared/lib/format'
+import PageStamp from '@/shared/ui/PageStamp.vue'
 
 const props = defineProps<{ token: string }>()
 const router = useRouter()
@@ -45,15 +46,19 @@ async function accept() {
 
 <template>
   <main class="card">
-    <p v-if="loading">
-      Carregando…
+    <p
+      v-if="loading"
+      class="loading"
+      role="status"
+    >
+      Abrindo convite…
     </p>
     <p
       v-else-if="!info"
       role="alert"
       class="error"
     >
-      Convite não encontrado.
+      Convite não encontrado. Confira se o link foi copiado inteiro ou peça um novo a quem convidou você.
     </p>
     <p
       v-else-if="info.status !== 'valid'"
@@ -63,13 +68,22 @@ async function accept() {
       {{ STATUS[info.status] }}
     </p>
     <template v-else>
-      <h1>Convite de {{ info.organization_name }}</h1>
-      <p>Papel: <strong>{{ ROLE_LABELS[info.role] }}</strong> · enviado para {{ info.email_hint }}</p>
-      <p v-if="!session.user">
-        <RouterLink :to="{ path: '/entrar', query: { next: `/convite/${token}` } }">
-          Entre com o e-mail convidado
-        </RouterLink> para aceitar.
-      </p>
+      <PageStamp
+        :title="`Convite de ${info.organization_name}`"
+        :cells="[
+          { label: 'Papel', value: ROLE_LABELS[info.role] ?? info.role },
+          { label: 'Enviado para', value: info.email_hint },
+        ]"
+      />
+      <template v-if="!session.user">
+        <p>Para aceitar, entre com o e-mail que recebeu o convite.</p>
+        <RouterLink
+          :to="{ path: '/entrar', query: { next: `/convite/${token}` } }"
+          class="button"
+        >
+          Entrar para aceitar
+        </RouterLink>
+      </template>
       <template v-else>
         <LegalAcceptance
           :kinds="['terms', 'privacy']"

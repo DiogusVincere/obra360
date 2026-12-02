@@ -20,14 +20,19 @@ async function signOut() {
     >
       {{ config.appName }}
     </RouterLink>
-    <button
+    <div
       v-if="session.user"
-      type="button"
-      class="link"
-      @click="signOut"
+      class="topbar-user"
     >
-      Sair
-    </button>
+      <span class="email">{{ session.user.email }}</span>
+      <button
+        type="button"
+        class="link"
+        @click="signOut"
+      >
+        Sair
+      </button>
+    </div>
   </header>
   <RouterView />
 </template>

@@ -21,25 +21,36 @@ watch(accepted, () => {
 
 <template>
   <fieldset class="legal">
-    <legend>Documentos</legend>
+    <legend>Termos e privacidade</legend>
+    <p class="muted">
+      Leia cada documento e marque o aceite. A data e a versão aceitas ficam registradas.
+    </p>
     <div
       v-for="d in docs"
       :key="d.id"
       class="legal-doc"
     >
       <details>
-        <summary>{{ LABELS[d.kind] }} — versão {{ d.version }}<span v-if="d.is_draft"> (rascunho)</span></summary>
+        <summary>
+          {{ LABELS[d.kind] }}, versão {{ d.version }}
+          <span
+            v-if="d.is_draft"
+            class="tag tag-alerta"
+          >Rascunho</span>
+        </summary>
         <pre>{{ d.content }}</pre>
       </details>
-      <input
-        :id="`aceite-${d.id}`"
-        v-model="accepted[d.id]"
-        type="checkbox"
-      >
       <label
         :for="`aceite-${d.id}`"
-        class="inline-label"
-      >Li e aceito: {{ LABELS[d.kind] }}</label>
+        class="check"
+      >
+        <input
+          :id="`aceite-${d.id}`"
+          v-model="accepted[d.id]"
+          type="checkbox"
+        >
+        Li e aceito: {{ LABELS[d.kind] }}
+      </label>
     </div>
   </fieldset>
 </template>

@@ -27,11 +27,12 @@ onMounted(async () => {
       class="error"
     >
       {{ error }} <RouterLink to="/entrar">
-        Voltar
+        Pedir novo link
       </RouterLink>
     </p>
     <p
       v-else
+      class="loading"
       role="status"
     >
       Entrando…
