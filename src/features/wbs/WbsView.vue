@@ -5,8 +5,10 @@ import { errorMessage } from '@/shared/lib/errors'
 import { formatDate } from '@/shared/lib/format'
 import { workspaceAccess } from '@/features/projects/access'
 import PageStamp from '@/shared/ui/PageStamp.vue'
+import { uuidv7 } from '@/shared/lib/uuid'
 import { formatProgress, validateProgressChange } from './progress'
-import { buildTree, flatten } from './tree'
+import { buildTree, flatten, inactiveChain, orderedSiblings, subtreeIds } from './tree'
+import { parseDecimal, serviceStatus, transitionLabel } from './labels'
 import {
   changeStatus, convertToGroup, createNode, duplicateSubtree, getProgress, listSnapshots, listWbs, publishSnapshot,
   setPlannedQuantity, setRequiresInspection, setWeight, takeSnapshot, updateNode, updateProgress,
@@ -15,10 +17,6 @@ import {
 
 const props = defineProps<{ orgId: string; projectId: string }>()
 
-const opLabels: Record<OpStatus, string> = {
-  not_started: 'Não iniciado', in_progress: 'Em andamento', finished: 'Concluído', suspended: 'Suspenso',
-  cancelled: 'Cancelado', not_applicable: 'Não se aplica',
-}
 const qualityLabels: Record<string, string> = {
   not_applicable: '', awaiting_inspection: 'Aguardando inspeção', approved: 'Inspeção aprovada', rejected: 'Reprovado',
   in_correction: 'Em correção', awaiting_reinspection: 'Aguardando reinspeção',
@@ -42,16 +40,27 @@ const error = ref('')
 const notice = ref('')
 const selectedId = ref<string | null>(null)
 
-const rows = computed(() => flatten(buildTree(nodes.value)))
+// Participação "% do nível" só entre itens que entram no cálculo do banco (grupo sem filho contado fica de fora).
+const rows = computed(() => flatten(buildTree(nodes.value, (n) => progress.value.byNode.get(n.id)?.physical !== null)))
 const selected = computed(() => nodes.value.find((n) => n.id === selectedId.value) ?? null)
 const groups = computed(() => nodes.value.filter((n) => n.kind === 'group'))
+// Item inativo ou dentro de grupo inativo: fora do cálculo e sem lançamentos (o banco recusa).
+const inactive = computed(() => inactiveChain(nodes.value))
+const selectedInactive = computed(() => !!selected.value && inactive.value.has(selected.value.id))
+const moveTargets = computed(() => {
+  const n = selected.value
+  if (!n) return []
+  const blocked = subtreeIds(nodes.value, n.id)
+  return groups.value.filter((g) => !blocked.has(g.id))
+})
 
 const newNode = ref({ name: '', kind: 'service' as 'group' | 'service', parentId: '', method: 'percent' as keyof typeof methodLabels,
-  unit: '', plannedQty: '', weight: '1', requiresInspection: false })
+  unit: '', plannedQty: '', weight: '1', requiresInspection: false, visibleToClient: false })
 const progressForm = ref({ value: '', justification: '' })
 const statusReason = ref('')
 const weightForm = ref({ value: '', reason: '' })
 const planForm = ref({ planned: '', reason: '' })
+const editForm = ref({ name: '', parentId: '' })
 
 async function load() {
   const request = ++loadRequest
@@ -117,51 +126,67 @@ async function run(action: () => Promise<unknown>, done = '') {
   }
   // A ação já foi gravada: falha ao recarregar não pode sugerir repetir a ação.
   notice.value = done
-  try { await refresh() } catch (err) {
+  try {
+    await refresh()
+    // O servidor pode ter mudado o item (ex.: concluir leva a 100%): os campos voltam ao valor gravado.
+    if (selected.value) syncValues(selected.value)
+  } catch (err) {
     error.value = `${done} Não foi possível atualizar a tela: ${errorMessage(err)} Recarregue a página antes de repetir.`
     notice.value = ''
   } finally { busy.value = false }
   return true
 }
 
+function syncValues(node: WbsRow) {
+  progressForm.value.value = String(node.measurement_method === 'quantity' ? node.executed_qty ?? 0 : node.percent ?? 0)
+  weightForm.value.value = String(node.weight)
+  planForm.value.planned = String(node.planned_qty ?? '')
+  editForm.value = { name: node.name, parentId: node.parent_id ?? '' }
+}
+
 function select(node: WbsRow) {
   selectedId.value = selectedId.value === node.id ? null : node.id
-  progressForm.value = { value: String(node.measurement_method === 'quantity' ? node.executed_qty ?? 0 : node.percent ?? 0), justification: '' }
+  progressForm.value.justification = ''
   statusReason.value = ''
-  weightForm.value = { value: String(node.weight), reason: '' }
-  planForm.value = { planned: String(node.planned_qty ?? ''), reason: '' }
+  weightForm.value.reason = ''
+  planForm.value.reason = ''
+  syncValues(node)
 }
 
 async function savePlan() {
   const n = selected.value
   if (!n) return
   if (!planForm.value.reason.trim()) { error.value = 'Escreva o motivo da mudança.'; return }
-  const planned = Number(planForm.value.planned.replace(',', '.'))
-  await run(() => setPlannedQuantity(n.id, planned, planForm.value.reason), 'Quantidade planejada atualizada.')
+  const planned = parseDecimal(planForm.value.planned)
+  if (planned === null || planned <= 0) { error.value = 'A quantidade planejada precisa ser maior que zero.'; return }
+  if (await run(() => setPlannedQuantity(n.id, planned, planForm.value.reason), 'Quantidade planejada atualizada.')) {
+    planForm.value.reason = ''
+  }
 }
 
 async function toggleInspection() {
   const n = selected.value
   if (!n) return
   if (!planForm.value.reason.trim()) { error.value = 'Escreva o motivo da mudança.'; return }
-  await run(() => setRequiresInspection(n.id, !n.requires_inspection, planForm.value.reason),
-    n.requires_inspection ? 'Inspeção deixou de ser exigida.' : 'Inspeção passou a ser exigida.')
+  if (await run(() => setRequiresInspection(n.id, !n.requires_inspection, planForm.value.reason),
+    n.requires_inspection ? 'Inspeção deixou de ser exigida.' : 'Inspeção passou a ser exigida.')) {
+    planForm.value.reason = ''
+  }
 }
 
 const lowering = computed(() => {
   const n = selected.value
   if (!n || n.kind !== 'service') return false
   const current = Number(n.measurement_method === 'quantity' ? n.executed_qty ?? 0 : n.percent ?? 0)
-  return parseDecimal(progressForm.value.value) < current
+  const typed = parseDecimal(progressForm.value.value)
+  return typed !== null && typed < current
 })
-function parseDecimal(raw: string) {
-  return Number(raw.trim().replace(',', '.'))
-}
 
 async function saveProgress() {
   const n = selected.value
   if (!n) return
   const value = parseDecimal(progressForm.value.value)
+  if (value === null) { error.value = 'Informe um número (use vírgula ou ponto para decimais).'; return }
   if (n.measurement_method !== 'quantity') {
     const problem = validateProgressChange(Number(n.percent ?? 0), value, progressForm.value.justification)
     if (problem) { error.value = problem; return }
@@ -171,13 +196,14 @@ async function saveProgress() {
   }
   const justification = progressForm.value.justification || null
   const key = JSON.stringify([n.id, value, justification])
-  if (pendingEntry?.key !== key) pendingEntry = { key, id: crypto.randomUUID() }
+  if (pendingEntry?.key !== key) pendingEntry = { key, id: uuidv7() }
   const entryId = pendingEntry.id
   const ok = await run(() => updateProgress({
     nodeId: n.id,
     percent: n.measurement_method === 'quantity' ? null : value,
     executedQty: n.measurement_method === 'quantity' ? value : null,
     justification,
+    source: manage.value ? 'admin' : 'field',
     clientEntryId: entryId,
     clientCreatedAt: new Date().toISOString(),
   }), 'Progresso salvo.')
@@ -190,7 +216,7 @@ async function saveProgress() {
 type Transition = { to: OpStatus; label: string; manager: boolean; reason: boolean }
 const transitions = computed<Transition[]>(() => {
   const n = selected.value
-  if (!n || n.kind !== 'service') return []
+  if (!n || n.kind !== 'service' || selectedInactive.value) return []
   const all: Record<OpStatus, Transition[]> = {
     not_started: [{ to: 'in_progress', label: 'Iniciar', manager: false, reason: false }],
     in_progress: [{ to: 'finished', label: 'Concluir', manager: false, reason: false }],
@@ -216,22 +242,69 @@ async function applyStatus(t: Transition) {
   const n = selected.value
   if (!n) return
   if (t.reason && !statusReason.value.trim()) { error.value = 'Escreva a justificativa desta mudança de status.'; return }
-  await run(() => changeStatus(n.id, t.to, statusReason.value), `Status: ${opLabels[t.to]}.`)
-  statusReason.value = ''
+  if (await run(() => changeStatus(n.id, t.to, statusReason.value), `Status: ${transitionLabel(t.to)}.`)) {
+    statusReason.value = ''
+  }
 }
 
 async function saveWeight() {
   const n = selected.value
   if (!n) return
-  const value = Number(weightForm.value.value.replace(',', '.'))
-  if (!Number.isFinite(value) || value < 0) { error.value = 'Peso não pode ser negativo.'; return }
+  const value = parseDecimal(weightForm.value.value)
+  if (value === null || value < 0) { error.value = 'Informe um peso igual ou maior que zero.'; return }
   if (!weightForm.value.reason.trim()) { error.value = 'Escreva o motivo da mudança de peso.'; return }
-  await run(() => setWeight(n.id, value, weightForm.value.reason), 'Peso atualizado.')
+  if (await run(() => setWeight(n.id, value, weightForm.value.reason), 'Peso atualizado.')) weightForm.value.reason = ''
+}
+
+async function saveEdit() {
+  const n = selected.value
+  if (!n) return
+  const name = editForm.value.name.trim()
+  if (!name) { error.value = 'Informe o nome.'; return }
+  const parentId = editForm.value.parentId || null
+  const patch = {
+    ...(name !== n.name ? { name } : {}),
+    ...(parentId !== n.parent_id ? { parent_id: parentId, position: nextPosition(parentId) } : {}),
+  }
+  if (!Object.keys(patch).length) return
+  await run(() => updateNode(props.orgId, n.id, patch), parentId !== n.parent_id ? 'Item movido.' : 'Nome atualizado.')
+}
+
+async function toggleVisibility() {
+  const n = selected.value
+  if (!n) return
+  await run(() => updateNode(props.orgId, n.id, { visible_to_client: !n.visible_to_client }),
+    n.visible_to_client ? 'Item oculto do cliente.' : 'Item visível ao cliente na próxima fotografia publicada.')
+}
+
+function nextPosition(parentId: string | null) {
+  return nodes.value.filter((n) => n.parent_id === parentId).reduce((max, n) => Math.max(max, n.position), 0) + 1
+}
+
+// Troca a posição com o irmão vizinho (US-10: reordenar).
+async function moveBy(step: -1 | 1) {
+  const n = selected.value
+  if (!n) return
+  const list = orderedSiblings(nodes.value, n)
+  const other = list[list.findIndex((x) => x.id === n.id) + step]
+  if (!other) return
+  const [a, b] = other.position === n.position ? [n.position + step, n.position] : [other.position, n.position]
+  await run(async () => {
+    await updateNode(props.orgId, n.id, { position: a })
+    await updateNode(props.orgId, other.id, { position: b })
+  }, 'Ordem atualizada.')
 }
 
 async function addNode() {
   const f = newNode.value
   if (!f.name.trim()) { error.value = 'Informe o nome.'; return }
+  const weight = parseDecimal(f.weight)
+  if (weight === null || weight < 0) { error.value = 'Informe um peso igual ou maior que zero.'; return }
+  const planned = parseDecimal(f.plannedQty)
+  if (f.kind === 'service' && f.method === 'quantity' && (planned === null || planned <= 0)) {
+    error.value = 'A quantidade planejada precisa ser maior que zero.'
+    return
+  }
   const siblings = nodes.value.filter((n) => (n.parent_id ?? '') === f.parentId)
   const ok = await run(() => createNode({
     organization_id: props.orgId,
@@ -239,13 +312,14 @@ async function addNode() {
     parent_id: f.parentId || null,
     kind: f.kind,
     name: f.name.trim(),
-    weight: Number(f.weight.replace(',', '.')) || 0,
+    weight,
+    visible_to_client: f.visibleToClient,
     position: siblings.reduce((max, n) => Math.max(max, n.position), 0) + 1,
     ...(f.kind === 'service'
       ? {
           measurement_method: f.method,
           unit: f.unit.trim() || null,
-          planned_qty: f.method === 'quantity' ? Number(f.plannedQty.replace(',', '.')) : null,
+          planned_qty: f.method === 'quantity' ? planned : null,
           requires_inspection: f.requiresInspection,
         }
       : {}),
@@ -275,6 +349,12 @@ watch([() => props.orgId, () => props.projectId], load, { immediate: true })
         { label: 'Validado', value: formatProgress(progress.project.validated) },
       ]"
     />
+    <p
+      v-if="progress.project.weightsDefaulted"
+      class="tag tag-alerta"
+    >
+      Pesos não definidos na raiz da obra: média simples entre os itens.
+    </p>
     <p class="hint">
       Físico é o que foi executado. Validado conta só serviços concluídos e, quando exigido, com inspeção aprovada.
       Cada nível pondera os itens pelo peso relativo entre irmãos.
@@ -350,10 +430,18 @@ watch([() => props.orgId, () => props.projectId], load, { immediate: true })
               class="tag"
             >Inativo</span>
             <span
-              v-if="item.node.op_status"
+              v-else-if="inactive.has(item.node.id)"
               class="tag"
-              :class="{ 'tag-ok': item.node.op_status === 'finished' }"
-            >{{ opLabels[item.node.op_status] }}</span>
+            >Em grupo inativo</span>
+            <span
+              v-if="item.node.visible_to_client"
+              class="tag"
+            >Visível ao cliente</span>
+            <span
+              v-if="serviceStatus(item.node)"
+              class="tag"
+              :class="{ 'tag-ok': serviceStatus(item.node)?.ok }"
+            >{{ serviceStatus(item.node)?.label }}</span>
             <span
               v-if="item.node.quality_status && qualityLabels[item.node.quality_status]"
               class="tag"
@@ -371,9 +459,15 @@ watch([() => props.orgId, () => props.projectId], load, { immediate: true })
         aria-label="Item selecionado"
       >
         <h2>{{ selected.name }}</h2>
+        <p
+          v-if="selectedInactive"
+          class="hint"
+        >
+          Item inativo ou dentro de grupo inativo: fica fora do cálculo e não recebe lançamentos. Reative para voltar a usar.
+        </p>
 
         <form
-          v-if="selected.kind === 'service' && canUpdate && ['not_started', 'in_progress'].includes(selected.op_status ?? '')"
+          v-if="selected.kind === 'service' && canUpdate && !selectedInactive && ['not_started', 'in_progress'].includes(selected.op_status ?? '')"
           class="inline-form"
           @submit.prevent="saveProgress"
         >
@@ -439,6 +533,37 @@ watch([() => props.orgId, () => props.projectId], load, { immediate: true })
         <template v-if="manage">
           <form
             class="inline-form"
+            @submit.prevent="saveEdit"
+          >
+            <label class="field">
+              Nome
+              <input
+                v-model="editForm.name"
+                maxlength="200"
+                required
+              >
+            </label>
+            <label class="field">
+              Dentro de
+              <select v-model="editForm.parentId">
+                <option value="">Raiz da obra</option>
+                <option
+                  v-for="g in moveTargets"
+                  :key="g.id"
+                  :value="g.id"
+                >{{ g.name }}</option>
+              </select>
+            </label>
+            <button
+              class="button-secondary"
+              type="submit"
+              :disabled="busy"
+            >
+              Salvar nome e local
+            </button>
+          </form>
+          <form
+            class="inline-form"
             @submit.prevent="saveWeight"
           >
             <label class="field">
@@ -466,7 +591,7 @@ watch([() => props.orgId, () => props.projectId], load, { immediate: true })
             </button>
           </form>
           <form
-            v-if="selected.kind === 'service'"
+            v-if="selected.kind === 'service' && !selectedInactive"
             class="inline-form"
             @submit.prevent="savePlan"
           >
@@ -513,6 +638,32 @@ watch([() => props.orgId, () => props.projectId], load, { immediate: true })
               @click="run(() => updateNode(orgId, selected!.id, { active: !selected!.active }), selected.active ? 'Item inativado.' : 'Item reativado.')"
             >
               {{ selected.active ? 'Inativar' : 'Reativar' }}
+            </button>
+            <button
+              class="button-secondary"
+              type="button"
+              :disabled="busy"
+              @click="toggleVisibility"
+            >
+              {{ selected.visible_to_client ? 'Ocultar do cliente' : 'Mostrar ao cliente' }}
+            </button>
+            <button
+              class="button-secondary"
+              type="button"
+              :disabled="busy"
+              aria-label="Subir uma posição"
+              @click="moveBy(-1)"
+            >
+              Subir
+            </button>
+            <button
+              class="button-secondary"
+              type="button"
+              :disabled="busy"
+              aria-label="Descer uma posição"
+              @click="moveBy(1)"
+            >
+              Descer
             </button>
             <button
               class="button-secondary"
@@ -609,6 +760,13 @@ watch([() => props.orgId, () => props.projectId], load, { immediate: true })
             Exige inspeção para contar como validado
           </label>
         </template>
+        <label class="check">
+          <input
+            v-model="newNode.visibleToClient"
+            type="checkbox"
+          >
+          Visível ao cliente (aparece na próxima fotografia publicada)
+        </label>
         <button
           type="submit"
           :disabled="busy"

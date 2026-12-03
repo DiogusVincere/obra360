@@ -1,7 +1,7 @@
 -- Módulo 3 — EAP e progresso: contrato da função SQL (mesmos casos de src/features/wbs/progress.spec.ts),
 -- máquina de estados, históricos append-only, snapshots e matriz de isolamento.
 begin;
-select plan(205);
+select plan(334);
 \ir _fixtures.inc
 
 -- Colaborador da Org A sem vínculo com as obras do módulo.
@@ -587,6 +587,134 @@ select lives_ok($$ update public.wbs_nodes set parent_id = null where id = tests
 select is((select (e ->> 'parent_id')::uuid from jsonb_array_elements(public.get_published_progress(tests.org('A'), tests.m03_id(23)) -> 'nodes') e
   where (e ->> 'id')::uuid = tests.m03_node_id(23, 2)), tests.m03_node_id(23, 1),
   'Cliente vê a hierarquia da fotografia, não a atual');
+select tests.logout();
+
+-- =============================================================================================================
+-- 4. Achados da revisão cruzada G-03
+-- =============================================================================================================
+-- Obra 24: grupo 1 (serviço 2 por quantidade dentro), serviço 3 na raiz, serviços 4 e 5 por quantidade.
+select tests.m03_project(24);
+select tests.m03_node(24, 1, null, 'group', 1);
+select tests.m03_node(24, 2, 1, 'service', 1, 0, null, true, 'quantity', 10, 0);
+select tests.m03_node(24, 3, null, 'service', 1);
+select tests.m03_node(24, 4, null, 'service', 1, 0, null, true, 'quantity', 10, 0);
+select tests.m03_node(24, 5, null, 'service', 1, 0, null, true, 'quantity', 10, 0);
+update public.wbs_nodes set visible_to_client = true where project_id = tests.m03_id(24);
+select tests.login('eng_a');
+
+-- Bloqueante 1: planejado só em serviço ativo, fora de cancelado/N/A, e a justificativa cabe no histórico.
+select lives_ok($$ select public.change_service_status(tests.m03_node_id(24, 4), 'cancelled', 'Fora do escopo') $$,
+  'Cancela serviço por quantidade');
+select throws_ok($$ select public.set_planned_quantity(tests.m03_node_id(24, 4), 20, 'Aditivo') $$, '23514', null,
+  'Serviço cancelado não muda o planejado');
+select lives_ok($$ select public.set_planned_quantity(tests.m03_node_id(24, 5), 20, repeat('m', 1000)) $$,
+  'Motivo de 1000 caracteres no planejado é aceito');
+select is((select max(length(justification)) from public.progress_entries where wbs_node_id = tests.m03_node_id(24, 5)), 1000,
+  'Justificativa do planejado é limitada a 1000 caracteres');
+
+-- Bloqueante 2: exigência de inspeção não muda em serviço cancelado/N/A.
+select throws_ok($$ select public.set_requires_inspection(tests.m03_node_id(24, 4), true, 'Exigência do contratante') $$,
+  '23514', null, 'Serviço cancelado não muda a exigência de inspeção');
+
+-- Bloqueante 3: grupo inativo tira a subárvore da escrita e do cliente.
+select lives_ok($$ select public.publish_progress_snapshot(public.take_progress_snapshot(tests.m03_id(24))) $$,
+  'Publica fotografia com o grupo ativo');
+select ok(exists (select 1 from jsonb_array_elements(public.get_published_progress(tests.org('A'), tests.m03_id(24)) -> 'nodes') e
+  where (e ->> 'id')::uuid = tests.m03_node_id(24, 2)), 'Serviço do grupo ativo aparece na fotografia');
+update public.wbs_nodes set active = false where id = tests.m03_node_id(24, 1);
+select ok(not exists (select 1 from jsonb_array_elements(public.get_published_progress(tests.org('A'), tests.m03_id(24)) -> 'nodes') e
+  where (e ->> 'id')::uuid in (tests.m03_node_id(24, 1), tests.m03_node_id(24, 2))),
+  'Inativar o grupo tira o grupo e os filhos do cliente na hora');
+select throws_ok($$ select public.update_service_progress(tests.m03_node_id(24, 2), null, 5) $$, '23514', null,
+  'Serviço de grupo inativo não recebe progresso');
+select throws_ok($$ select public.change_service_status(tests.m03_node_id(24, 2), 'in_progress') $$, '23514', null,
+  'Serviço de grupo inativo não muda de status');
+select throws_ok($$ select public.set_planned_quantity(tests.m03_node_id(24, 2), 20, 'Aditivo') $$, '23514', null,
+  'Serviço de grupo inativo não muda o planejado');
+select throws_ok($$ select public.set_requires_inspection(tests.m03_node_id(24, 2), true, 'Exigência') $$, '23514', null,
+  'Serviço de grupo inativo não muda a exigência de inspeção');
+select lives_ok($$ select public.publish_progress_snapshot(public.take_progress_snapshot(tests.m03_id(24))) $$,
+  'Publica fotografia com o grupo inativo');
+update public.wbs_nodes set active = true where id = tests.m03_node_id(24, 1);
+select ok(not exists (select 1 from jsonb_array_elements(public.get_published_progress(tests.org('A'), tests.m03_id(24)) -> 'nodes') e
+  where (e ->> 'id')::uuid = tests.m03_node_id(24, 2)), 'Filho de grupo inativo na fotografia não aparece, mesmo com o grupo reativado');
+select lives_ok($$ select public.update_service_progress(tests.m03_node_id(24, 2), null, 5) $$,
+  'Reativar o grupo devolve a escrita ao serviço');
+select lives_ok($$ select public.set_wbs_weight(tests.m03_node_id(24, 1), 2, 'Revisão do orçamento') $$,
+  'Registra mudança de peso para a matriz de isolamento');
+
+-- Importante 1: empresa arquivada fecha a EAP, como o C-01b faz no C-01.
+select tests.logout();
+-- Fotografia ainda não publicada, para testar a publicação com a empresa arquivada.
+insert into public.progress_snapshots (organization_id, project_id, kind, physical_percent, validated_percent, weights_defaulted, tree, created_by)
+values (tests.org('A'), tests.m03_id(24), 'manual', 0, 0, false, '[]', tests.uid('eng_a'));
+select set_config('tests.m03_snap24', (select id::text from public.progress_snapshots
+  where project_id = tests.m03_id(24) and not published order by taken_at desc limit 1), true);
+update public.organizations set archived_at = now() where id = tests.org('A');
+select tests.login('eng_a');
+select throws_ok($$ insert into public.wbs_nodes (organization_id, project_id, kind, name) values (tests.org('A'), tests.m03_id(24), 'group', 'X') $$,
+  '42501', null, 'Empresa arquivada: EAP não recebe nó novo');
+select throws_ok($$ update public.wbs_nodes set name = 'X' where id = tests.m03_node_id(24, 3) $$,
+  '42501', null, 'Empresa arquivada: EAP não é editada via REST');
+select throws_ok($$ select public.update_service_progress(tests.m03_node_id(24, 3), 10) $$, '23514', null,
+  'Empresa arquivada: serviço não recebe progresso');
+select throws_ok($$ select public.change_service_status(tests.m03_node_id(24, 3), 'in_progress') $$, '23514', null,
+  'Empresa arquivada: serviço não muda de status');
+select throws_ok($$ select public.set_wbs_weight(tests.m03_node_id(24, 3), 5, 'X') $$, '23514', null,
+  'Empresa arquivada: peso não muda');
+select throws_ok($$ select public.take_progress_snapshot(tests.m03_id(24)) $$, '23514', null,
+  'Empresa arquivada: obra não recebe fotografia');
+select throws_ok($$ select public.publish_progress_snapshot(current_setting('tests.m03_snap24')::uuid) $$, '23514', null,
+  'Empresa arquivada: fotografia não é publicada');
+select tests.logout();
+update public.organizations set archived_at = null where id = tests.org('A');
+
+-- Bloqueante 4: matriz de RLS das 5 tabelas novas (SELECT/INSERT/UPDATE/DELETE) para quem não deve acessar a obra.
+create function tests.m03_rls_matrix(p_actor text) returns setof text language plpgsql as $$
+declare
+  t text;
+  proj uuid := tests.m03_id(24);
+begin
+  foreach t in array array['wbs_nodes', 'progress_entries', 'weight_changes', 'status_history', 'progress_snapshots'] loop
+    return next is(tests.m03_count(t, proj), 0, p_actor || ' não lê ' || t);
+    return next is(tests.m03_write(case when t = 'wbs_nodes'
+        then format('insert into public.wbs_nodes (organization_id, project_id, kind, name) values (%L, %L, ''group'', ''X'')', tests.org('A'), proj)
+        else format('insert into public.%I (organization_id, project_id) values (%L, %L)', t, tests.org('A'), proj) end),
+      0, p_actor || ' não insere em ' || t);
+    return next is(tests.m03_write(format('update public.%I set %I = %I where project_id = %L', t,
+        case when t = 'wbs_nodes' then 'name' else 'project_id' end, case when t = 'wbs_nodes' then 'name' else 'project_id' end, proj)),
+      0, p_actor || ' não altera ' || t);
+    return next is(tests.m03_write(format('delete from public.%I where project_id = %L', t, proj)), 0, p_actor || ' não apaga ' || t);
+  end loop;
+end;
+$$;
+grant execute on function tests.m03_rls_matrix(text) to anon, authenticated;
+
+select is((select count(*)::int from (values ('wbs_nodes'), ('progress_entries'), ('weight_changes'), ('status_history'), ('progress_snapshots')) v(t)
+  where tests.m03_count(v.t, tests.m03_id(24)) > 0), 5, 'Obra 24 tem linhas nas 5 tabelas (a matriz testa dados reais)');
+select tests.login('admin_b');
+select tests.m03_rls_matrix('Outra empresa');
+select set_config('request.jwt.claims', json_build_object('sub', '00000000-0000-7000-8000-0000000000c3', 'role', 'authenticated')::text, true);
+select tests.m03_rls_matrix('Colaborador não vinculado');
+select tests.login('cli_a');
+select tests.m03_rls_matrix('Cliente de outra obra da empresa');
+select tests.login('outsider');
+select tests.m03_rls_matrix('Cliente sem vínculo');
+select tests.login_anon();
+select tests.m03_rls_matrix('Anônimo');
+
+-- Bloqueante 4: RPCs que ainda não tinham negação para outra empresa.
+select tests.login('admin_b');
+select throws_ok($$ select public.take_progress_snapshot(tests.m03_id(24)) $$, '42501', null,
+  'Outra empresa não registra fotografia');
+select throws_ok($$ select public.publish_progress_snapshot(current_setting('tests.m03_snap24')::uuid) $$, '42501', null,
+  'Outra empresa não publica fotografia');
+select throws_ok($$ select public.convert_wbs_service_to_group(tests.m03_node_id(24, 3)) $$, '42501', null,
+  'Outra empresa não converte serviço em grupo');
+select throws_ok($$ select public.set_planned_quantity(tests.m03_node_id(24, 5), 30, 'X') $$, '42501', null,
+  'Outra empresa não muda o planejado');
+select throws_ok($$ select public.set_requires_inspection(tests.m03_node_id(24, 3), true, 'X') $$, '42501', null,
+  'Outra empresa não muda a exigência de inspeção');
 select tests.logout();
 
 select * from finish();

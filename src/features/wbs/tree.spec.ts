@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildTree, flatten, siblingShares } from './tree'
+import { buildTree, flatten, inactiveChain, orderedSiblings, siblingShares, subtreeIds } from './tree'
 
 const n = (id: string, parent_id: string | null, position: number, weight: number, active = true) =>
   ({ id, parent_id, position, weight, active })
@@ -38,5 +38,30 @@ describe('árvore', () => {
   })
   it('pai ausente vai para a raiz', () => {
     expect(buildTree([n('x', 'sumiu', 1, 1)])[0]?.node.id).toBe('x')
+  })
+})
+
+describe('achados da G-03 na árvore', () => {
+  it('grupo sem filho contado fica fora do denominador', () => {
+    const tree = buildTree([n('g', null, 1, 50), n('s', null, 2, 50)], (x) => x.id !== 'g')
+    expect(tree.find((i) => i.node.id === 's')?.share).toBe(100)
+    expect(tree.find((i) => i.node.id === 'g')?.share).toBeNull()
+  })
+  it('peso zero com irmão N/A: o que conta fica com 100%', () => {
+    const shares = siblingShares([
+      { ...n('a', null, 1, 0), op_status: 'in_progress' },
+      { ...n('b', null, 2, 50), op_status: 'not_applicable' },
+    ])
+    expect(shares.get('a')).toBe(100)
+    expect(shares.get('b')).toBeNull()
+  })
+  it('filho de grupo inativo fica inativo na cadeia', () => {
+    const nodes = [n('g', null, 1, 1, false), n('s', 'g', 1, 1), n('t', null, 2, 1)]
+    expect([...inactiveChain(nodes)].sort()).toEqual(['g', 's'])
+  })
+  it('irmãos em ordem e subárvore para mover', () => {
+    const nodes = [n('b', null, 2, 1), n('a', null, 1, 1), n('c', 'a', 1, 1), n('d', 'c', 1, 1)]
+    expect(orderedSiblings(nodes, nodes[0]!).map((x) => x.id)).toEqual(['a', 'b'])
+    expect([...subtreeIds(nodes, 'a')].sort()).toEqual(['a', 'c', 'd'])
   })
 })

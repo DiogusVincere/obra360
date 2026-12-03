@@ -126,15 +126,27 @@ grant update (parent_id, position, name, description, active, measurement_method
   actual_start, actual_end, priority) on public.wbs_nodes to authenticated;
 
 -- Normaliza campos por tipo, mantém o caminho (ltree) e impede serviço com filhos e ciclos.
--- Obra aberta para escrita da EAP. FOR SHARE serializa com o arquivamento (UPDATE na obra espera o commit).
+-- Obra aberta para escrita da EAP: empresa e obra não arquivadas, obra não cancelada (alinhado ao C-01b).
+-- FOR SHARE serializa com o arquivamento (UPDATE na obra ou na empresa espera o commit).
 create function app.project_open_for_wbs(p_org uuid, p_project uuid)
 returns boolean language plpgsql security definer set search_path = '' as $$
 begin
-  return exists (select 1 from public.projects p where p.organization_id = p_org and p.id = p_project
-    and p.archived_at is null and p.status not in ('archived', 'cancelled') for share);
+  return exists (select 1 from public.projects p join public.organizations o on o.id = p.organization_id
+    where p.organization_id = p_org and p.id = p_project and o.archived_at is null
+      and p.archived_at is null and p.status not in ('archived', 'cancelled') for share);
 end;
 $$;
-revoke execute on function app.project_open_for_wbs(uuid, uuid) from public, anon, authenticated;
+revoke execute on function app.project_open_for_wbs(uuid, uuid) from public, anon;
+grant execute on function app.project_open_for_wbs(uuid, uuid) to authenticated;
+
+-- O nó e todos os ancestrais estão ativos. Grupo inativo tira a subárvore do cálculo, da escrita e do cliente.
+create function app.wbs_chain_active(p_org uuid, p_project uuid, p_path extensions.ltree)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select not exists (select 1 from public.wbs_nodes a
+    where a.organization_id = p_org and a.project_id = p_project
+      and a.path operator(extensions.@>) p_path and not a.active);
+$$;
+revoke execute on function app.wbs_chain_active(uuid, uuid, extensions.ltree) from public, anon, authenticated;
 
 create function app.wbs_nodes_before_write()
 returns trigger language plpgsql set search_path = '' as $$
@@ -391,20 +403,13 @@ create policy wbs_nodes_select on public.wbs_nodes for select to authenticated
   using (app.can_read_project_internal(organization_id, project_id));
 create policy wbs_nodes_insert on public.wbs_nodes for insert to authenticated
   with check (
-    app.can_manage_projects(organization_id) and created_by = auth.uid() and exists (
-      select 1 from public.projects p
-      where p.organization_id = wbs_nodes.organization_id and p.id = wbs_nodes.project_id
-        and p.archived_at is null and p.status not in ('archived', 'cancelled')
-    )
+    app.can_manage_projects(organization_id) and created_by = auth.uid()
+    and app.project_open_for_wbs(organization_id, project_id)
   );
 create policy wbs_nodes_update on public.wbs_nodes for update to authenticated
   using (app.can_manage_projects(organization_id))
   with check (
-    app.can_manage_projects(organization_id) and exists (
-      select 1 from public.projects p
-      where p.organization_id = wbs_nodes.organization_id and p.id = wbs_nodes.project_id
-        and p.archived_at is null and p.status not in ('archived', 'cancelled')
-    )
+    app.can_manage_projects(organization_id) and app.project_open_for_wbs(organization_id, project_id)
   );
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -532,8 +537,8 @@ begin
   if n.kind <> 'service' then
     raise exception 'Só serviços recebem execução; o progresso do grupo é calculado' using errcode = 'check_violation';
   end if;
-  if not n.active then
-    raise exception 'Serviço inativo não recebe atualização' using errcode = 'check_violation';
+  if not app.wbs_chain_active(n.organization_id, n.project_id, n.path) then
+    raise exception 'Serviço inativo, ou dentro de grupo inativo, não recebe atualização' using errcode = 'check_violation';
   end if;
   if n.op_status not in ('not_started', 'in_progress') then
     raise exception 'Serviço com status % não recebe atualização de progresso', n.op_status using errcode = 'check_violation';
@@ -593,8 +598,8 @@ begin
   if n.kind <> 'service' then
     raise exception 'Grupo não tem status de execução' using errcode = 'check_violation';
   end if;
-  if not n.active then
-    raise exception 'Serviço inativo não muda de status' using errcode = 'check_violation';
+  if not app.wbs_chain_active(n.organization_id, n.project_id, n.path) then
+    raise exception 'Serviço inativo, ou dentro de grupo inativo, não muda de status' using errcode = 'check_violation';
   end if;
   if not app.project_open_for_wbs(n.organization_id, n.project_id) then
     raise exception 'Obra arquivada ou cancelada não recebe atualização' using errcode = 'check_violation';
@@ -796,7 +801,7 @@ begin
   if p_kind = 'weekly' then
     raise exception 'Snapshot semanal é gerado pelo sistema' using errcode = 'check_violation';
   end if;
-  if proj.archived_at is not null or proj.status in ('archived', 'cancelled') then
+  if not app.project_open_for_wbs(proj.organization_id, p_project) then
     raise exception 'Obra arquivada ou cancelada não recebe snapshot' using errcode = 'check_violation';
   end if;
   return app.snapshot_project(p_project, p_kind);
@@ -871,9 +876,10 @@ begin
   end if;
   select * into s from public.progress_snapshots
   where organization_id = p_org and project_id = p_project and published
-  order by taken_at desc limit 1;
+  order by taken_at desc, id desc limit 1;
   if not found then return null; end if;
-  -- Nó aparece se estava visível, ativo e não cancelado/N/A na fotografia E continua visível e ativo hoje
+  -- Nó aparece se estava visível, ativo (com os ancestrais) e não cancelado/N/A na fotografia E continua
+  -- visível e ativo (com os ancestrais) hoje
   -- (desmarcar revoga na hora). Hierarquia e ordem vêm da fotografia; o pai exibido é o ancestral visível
   -- mais próximo nela, para a árvore do cliente não ficar órfã.
   return jsonb_build_object(
@@ -884,12 +890,19 @@ begin
         select (t.e ->> 'id')::uuid as id, (t.e ->> 'parent_id')::uuid as parent_id, t.e, t.o
         from jsonb_array_elements(s.tree) with ordinality as t(e, o)
       ),
+      chain as (
+        select sn.id as node_id, sn.parent_id as anc from snap sn
+        union all
+        select c.node_id, sn.parent_id from chain c join snap sn on sn.id = c.anc
+      ),
       vis as (
         select sn.* from snap sn
         join public.wbs_nodes n on n.organization_id = p_org and n.project_id = p_project and n.id = sn.id
         where (sn.e ->> 'visible_to_client')::boolean and (sn.e ->> 'active')::boolean
           and coalesce(sn.e ->> 'op_status', '') not in ('cancelled', 'not_applicable')
-          and n.visible_to_client and n.active
+          and n.visible_to_client and app.wbs_chain_active(p_org, p_project, n.path)
+          and not exists (select 1 from chain c join snap a on a.id = c.anc
+            where c.node_id = sn.id and not (a.e ->> 'active')::boolean)
       ),
       up as (
         select v.id as node_id, v.parent_id as anc from vis v
@@ -931,6 +944,12 @@ begin
   if length(trim(coalesce(p_reason, ''))) = 0 then
     raise exception 'Escreva o motivo da mudança do planejado' using errcode = 'check_violation';
   end if;
+  if not app.wbs_chain_active(n.organization_id, n.project_id, n.path) then
+    raise exception 'Serviço inativo, ou dentro de grupo inativo, não muda o planejado' using errcode = 'check_violation';
+  end if;
+  if n.op_status in ('cancelled', 'not_applicable') then
+    raise exception 'Serviço cancelado ou N/A não muda o planejado. Desfaça o status antes.' using errcode = 'check_violation';
+  end if;
   if p_planned = n.planned_qty then return; end if;
   if n.op_status = 'finished' and n.executed_qty < p_planned then
     raise exception 'Serviço concluído: reabra o serviço antes de aumentar o planejado acima do executado'
@@ -940,7 +959,7 @@ begin
   insert into public.progress_entries (organization_id, project_id, wbs_node_id, percent_before, percent_after,
     executed_qty_before, executed_qty_after, justification, source)
   values (n.organization_id, n.project_id, n.id, n.percent, new_percent, n.executed_qty, n.executed_qty,
-    'Planejado de ' || n.planned_qty || ' para ' || p_planned || ': ' || trim(p_reason), 'admin');
+    left('Planejado de ' || n.planned_qty || ' para ' || p_planned || ': ' || trim(p_reason), 1000), 'admin');
   perform set_config('app.wbs_rpc', 'on', true);
   update public.wbs_nodes set planned_qty = p_planned, percent = new_percent where id = n.id;
   perform set_config('app.wbs_rpc', '', true);
@@ -963,7 +982,13 @@ begin
   if n.kind <> 'service' then
     raise exception 'Grupo não tem inspeção' using errcode = 'check_violation';
   end if;
-  if length(trim(coalesce(p_reason, ''))) = 0 then
+  if not app.wbs_chain_active(n.organization_id, n.project_id, n.path) then
+    raise exception 'Serviço inativo, ou dentro de grupo inativo, não muda a exigência de inspeção' using errcode = 'check_violation';
+  end if;
+  if n.op_status in ('cancelled', 'not_applicable') then
+    raise exception 'Serviço cancelado ou N/A não muda a exigência de inspeção' using errcode = 'check_violation';
+  end if;
+  if p_required is null or length(trim(coalesce(p_reason, ''))) = 0 then
     raise exception 'Escreva o motivo' using errcode = 'check_violation';
   end if;
   if p_required = n.requires_inspection then return; end if;
