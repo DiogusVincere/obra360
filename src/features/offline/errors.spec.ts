@@ -40,3 +40,13 @@ describe('backoffMs', () => {
     expect(backoffMs(30)).toBe(300_000)
   })
 })
+
+describe('classifyFailure em funções de servidor', () => {
+  it('429 e 5xx são passageiros; 4xx é recusa; sem resposta é rede', () => {
+    expect(classifyFailure({ status: 503, message: 'x' }, true)).toBe('network')
+    expect(classifyFailure({ status: 429, message: 'x' }, true)).toBe('network')
+    expect(classifyFailure({ status: 409, message: 'Obra arquivada' }, true)).toBe('rejected')
+    expect(classifyFailure({ name: 'FunctionsFetchError', message: 'Failed to send a request to the Edge Function' }, true))
+      .toBe('network')
+  })
+})

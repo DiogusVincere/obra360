@@ -1,0 +1,253 @@
+<script setup lang="ts">
+// Fotos do serviço selecionado: captura com local/descrição/serviço oculto (US-15/16), galeria e escolha do que
+// o cliente vê (US-17). Fotos ainda no aparelho aparecem com a etiqueta "salvo no aparelho".
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { useSessionStore } from '@/features/auth/session'
+import { syncState } from '@/features/offline/sync'
+import { useOutbox } from '@/features/offline/useOutbox'
+import { errorMessage } from '@/shared/lib/errors'
+import { formatDateTime } from '@/shared/lib/format'
+import { listServicePhotos, photoStorage, setPhotoVisibility, type PhotoVariant, type ServicePhoto } from './api'
+import { localThumbUrl, PHOTO_OP } from './offline'
+import { useCapture, type CaptureStatus } from './useCapture'
+
+const props = defineProps<{
+  orgId: string; projectId: string; nodeId: string; nodeName: string; canCapture: boolean; manage: boolean
+}>()
+const emit = defineEmits<{ status: [CaptureStatus] }>()
+
+const session = useSessionStore()
+const { byTarget } = useOutbox(computed(() => session.user?.id))
+const { working, capture } = useCapture()
+const form = ref({ locationText: '', description: '', hiddenWork: false, visible: false })
+const input = ref<HTMLInputElement | null>(null)
+const photos = ref<ServicePhoto[]>([])
+const thumbs = ref(new Map<string, string>())
+const localThumbs = ref(new Map<string, string>())
+const loadError = ref('')
+const loading = ref(false)
+const offline = ref(false)
+
+const pending = computed(() => (byTarget.value.get(props.nodeId) ?? []).filter((o) => o.type === PHOTO_OP))
+
+async function load() {
+  const node = props.nodeId
+  loading.value = true
+  loadError.value = ''
+  try {
+    const list = await listServicePhotos(node)
+    if (node !== props.nodeId) return
+    photos.value = list
+    offline.value = false
+    // Miniaturas por URL assinada curta (5 min), uma a uma para não sobrecarregar a rede de obra.
+    for (const p of list) {
+      if (thumbs.value.has(p.id)) continue
+      const url = await photoStorage.getSignedUrl(p.id, 'thumb').catch(() => null)
+      if (url && node === props.nodeId) thumbs.value.set(p.id, url)
+    }
+  } catch (err) {
+    if (!navigator.onLine) offline.value = true
+    else loadError.value = errorMessage(err)
+  } finally { loading.value = false }
+}
+
+watch(() => props.nodeId, () => { photos.value = []; thumbs.value = new Map(); void load() }, { immediate: true })
+// Uma foto da fila acabou de subir: atualiza a galeria.
+watch(() => syncState.sentCount, () => void load())
+watch(pending, async (list) => {
+  for (const op of list) {
+    if (!localThumbs.value.has(op.op_id)) {
+      const url = await localThumbUrl(op.op_id)
+      if (url) localThumbs.value.set(op.op_id, url)
+    }
+  }
+}, { immediate: true })
+onBeforeUnmount(() => { for (const url of localThumbs.value.values()) URL.revokeObjectURL(url) })
+
+async function onFile(event: Event) {
+  const target = event.target as HTMLInputElement
+  if (form.value.hiddenWork && !form.value.locationText.trim()) {
+    emit('status', { kind: 'error', text: 'Em serviço oculto, informe o local (pavimento, cômodo, elemento).' })
+    target.value = ''
+    return
+  }
+  const status = await capture(target.files?.[0], {
+    orgId: props.orgId, projectId: props.projectId, nodeId: props.nodeId, nodeName: props.nodeName,
+    description: form.value.description, locationText: form.value.locationText,
+    hiddenWork: form.value.hiddenWork, visible: props.manage && form.value.visible,
+  })
+  target.value = ''
+  if (!status) return
+  emit('status', status)
+  if (status.kind === 'notice') form.value.description = ''
+}
+
+async function open(photo: ServicePhoto, variant: PhotoVariant) {
+  try {
+    window.open(await photoStorage.getSignedUrl(photo.id, variant), '_blank', 'noopener')
+  } catch (err) { emit('status', { kind: 'error', text: errorMessage(err) }) }
+}
+
+async function toggleVisible(photo: ServicePhoto) {
+  try {
+    await setPhotoVisibility(photo.id, !photo.visible_to_client)
+    photo.visible_to_client = !photo.visible_to_client
+    emit('status', { kind: 'notice', text: photo.visible_to_client ? 'Foto visível ao cliente.' : 'Foto oculta do cliente.' })
+  } catch (err) { emit('status', { kind: 'error', text: errorMessage(err) }) }
+}
+</script>
+
+<template>
+  <section
+    class="photos"
+    aria-label="Fotos do serviço"
+  >
+    <h3>Fotos</h3>
+    <form
+      v-if="canCapture"
+      class="inline-form"
+      @submit.prevent="input?.click()"
+    >
+      <label class="field">
+        Local (pavimento, cômodo, elemento)
+        <input
+          v-model="form.locationText"
+          maxlength="200"
+          placeholder="Ex.: 2º pavimento · banheiro · parede hidráulica"
+        >
+      </label>
+      <label class="field">
+        Descrição
+        <input
+          v-model="form.description"
+          maxlength="500"
+        >
+      </label>
+      <label class="check">
+        <input
+          v-model="form.hiddenWork"
+          type="checkbox"
+        >
+        Serviço oculto (o arquivo original fica guardado, com acesso só de admin e engenheiro)
+      </label>
+      <label
+        v-if="manage"
+        class="check"
+      >
+        <input
+          v-model="form.visible"
+          type="checkbox"
+        >
+        Visível ao cliente
+      </label>
+      <button
+        type="submit"
+        :disabled="working"
+      >
+        {{ working ? 'Salvando foto…' : 'Tirar foto' }}
+      </button>
+      <input
+        ref="input"
+        type="file"
+        accept="image/jpeg,image/webp"
+        capture="environment"
+        hidden
+        data-testid="foto-detalhada"
+        @change="onFile"
+      >
+    </form>
+
+    <p
+      v-if="offline"
+      class="muted"
+    >
+      Sem conexão: a galeria aparece quando a internet voltar.
+    </p>
+    <p
+      v-if="loadError"
+      class="error"
+    >
+      {{ loadError }}
+    </p>
+    <ul
+      v-if="pending.length || photos.length"
+      class="photo-grid"
+    >
+      <li
+        v-for="op in pending"
+        :key="op.op_id"
+      >
+        <img
+          v-if="localThumbs.get(op.op_id)"
+          :src="localThumbs.get(op.op_id)"
+          alt="Foto ainda no aparelho"
+        >
+        <span class="tag tag-alerta">{{ op.status === 'error' ? 'erro no envio' : 'salvo no aparelho' }}</span>
+      </li>
+      <li
+        v-for="p in photos"
+        :key="p.id"
+      >
+        <button
+          type="button"
+          class="link"
+          :aria-label="`Abrir foto de ${formatDateTime(p.captured_at ?? p.uploaded_at)}`"
+          @click="open(p, 'display')"
+        >
+          <img
+            v-if="thumbs.get(p.id)"
+            :src="thumbs.get(p.id)"
+            alt=""
+          >
+          <span v-else>Abrir</span>
+        </button>
+        <span class="muted">{{ formatDateTime(p.captured_at ?? p.uploaded_at) }}</span>
+        <span v-if="p.location_text">{{ p.location_text }}</span>
+        <span v-if="p.description">{{ p.description }}</span>
+        <span
+          v-if="p.is_hidden_work"
+          class="tag"
+        >serviço oculto</span>
+        <span
+          v-if="p.visible_to_client"
+          class="tag tag-ok"
+        >visível ao cliente</span>
+        <button
+          v-if="manage"
+          type="button"
+          class="link"
+          @click="toggleVisible(p)"
+        >
+          {{ p.visible_to_client ? 'Ocultar do cliente' : 'Mostrar ao cliente' }}
+        </button>
+        <button
+          v-if="manage && p.has_original"
+          type="button"
+          class="link"
+          @click="open(p, 'original')"
+        >
+          Original
+        </button>
+      </li>
+    </ul>
+    <p
+      v-else-if="!loading && !offline"
+      class="muted"
+    >
+      Nenhuma foto deste serviço.
+    </p>
+  </section>
+</template>
+
+<style scoped>
+.photos { margin-top: 1.5rem; }
+.photo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  gap: 0.75rem;
+  list-style: none;
+  padding: 0;
+}
+.photo-grid li { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.875rem; }
+.photo-grid img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border: 1px solid var(--linha); border-radius: var(--raio); }
+</style>

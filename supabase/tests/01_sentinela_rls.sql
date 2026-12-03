@@ -92,7 +92,8 @@ select is(
      and p.proname not in ('uuid_v7', 'sha256_jsonb', 'request_ip', 'request_user_agent',
                            'is_member', 'has_role', 'is_staff', 'can_manage_users', 'is_platform_admin',
                            'default_client_visibility', 'can_manage_projects', 'can_read_project_internal',
-                           'can_read_client_internal', 'can_update_project_services', 'project_open_for_wbs')),
+                           'can_read_client_internal', 'can_update_project_services', 'project_open_for_wbs',
+                           'can_read_project_client')),
   '',
   'authenticated só executa os helpers de app da lista permitida'
 );

@@ -42,3 +42,32 @@ export async function signIn(context: BrowserContext, s: FieldScenario) {
   await context.addInitScript(([k, v]) => { if (!localStorage.getItem(k)) localStorage.setItem(k, v) },
     [key, JSON.stringify(data.session)] as const)
 }
+
+/** Outro usuário DEMONSTRATIVO na empresa do cenário (engenheiro ou cliente vinculado à obra). */
+export async function addUser(s: FieldScenario, role: 'engineer' | 'client'): Promise<FieldScenario> {
+  const db = admin()
+  const tag = randomUUID().slice(0, 8)
+  const email = `${role}-${tag}@teste.local`
+  const password = `Teste-${randomUUID()}`
+  const { data, error } = await db.auth.admin.createUser({ email, password, email_confirm: true })
+  if (error) throw error
+  const check = (r: { error: unknown }) => { if (r.error) throw r.error }
+  check(await db.from('organization_members').insert({ organization_id: s.orgId, profile_id: data.user.id, role,
+    created_by: s.userId }))
+  if (role === 'client') {
+    const clientId = randomUUID()
+    check(await db.from('clients').insert({ id: clientId, organization_id: s.orgId, name: `Cliente ${tag} DEMONSTRATIVO`,
+      email, person_type: 'PF', profile_id: data.user.id, created_by: s.userId }))
+    check(await db.from('project_clients').insert({ organization_id: s.orgId, project_id: s.projectId, client_id: clientId,
+      created_by: s.userId }))
+  }
+  return { ...s, userId: data.user.id, email, password }
+}
+
+/** Cliente do Supabase logado como o usuário (para chamar a função de fotos como ele). */
+export async function userClient(s: FieldScenario) {
+  const client = createClient(url(), process.env.E2E_ANON_KEY as string, { auth: { persistSession: false } })
+  const { error } = await client.auth.signInWithPassword({ email: s.email, password: s.password })
+  if (error) throw error
+  return client
+}

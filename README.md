@@ -17,6 +17,14 @@ npm run dev               # http://localhost:5173
 ```
 E-mails locais (link mágico): abra o Inbucket/Mailpit indicado por `npx supabase status`.
 
+Edge Functions locais leem `supabase/functions/.env` (fora do Git). Para PDF e fotos:
+```
+PROJECT_PDF_ALLOWED_ORIGIN=http://localhost:5173
+PROJECT_PHOTO_ALLOWED_ORIGIN=http://localhost:5173,http://localhost:5183   # 5183 = Playwright
+```
+Em produção, só a origem real do app (nunca `localhost`). Função nova ou `.env` alterado: `npx supabase stop` e `start`.
+Fotos: agende `POST /functions/v1/project-photo?action=cleanup` com a service key (remove envios não concluídos há 7 dias).
+
 ## Comandos
 | Comando | O que faz |
 |---|---|

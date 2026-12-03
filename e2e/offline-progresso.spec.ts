@@ -6,7 +6,7 @@ const API = /127\.0\.0\.1:\d+\/(rest|auth)\//
 
 async function openWbs(page: Page, s: FieldScenario) {
   await page.goto(`/org/${s.orgId}/obras/${s.projectId}/eap`)
-  await page.getByRole('button', { name: /Alvenaria DEMONSTRATIVO/ }).click()
+  await page.getByRole('button', { name: 'Alvenaria DEMONSTRATIVO', exact: true }).click()
 }
 
 async function setProgress(page: Page, value: string) {

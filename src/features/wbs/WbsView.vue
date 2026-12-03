@@ -11,6 +11,9 @@ import { cachedRead } from '@/features/offline/cache'
 import { submit, syncState, type SubmitResult } from '@/features/offline/sync'
 import { useOutbox } from '@/features/offline/useOutbox'
 import { PROGRESS_OP, STATUS_OP, withPending, type StatusPayload } from './offline'
+import PhotoButton from '@/features/photos/PhotoButton.vue'
+import ServicePhotos from '@/features/photos/ServicePhotos.vue'
+import type { CaptureStatus } from '@/features/photos/useCapture'
 import { formatProgress, validateProgressChange } from './progress'
 import { buildTree, flatten, inactiveChain, orderedSiblings, subtreeIds } from './tree'
 import { parseDecimal, serviceStatus, transitionLabel } from './labels'
@@ -41,6 +44,10 @@ const session = useSessionStore()
 const { byTarget } = useOutbox(computed(() => session.user?.id))
 // Sem rede: a tela mostra a última versão salva no aparelho, com a data.
 const cachedAt = ref<string | null>(null)
+function photoStatus(s: CaptureStatus) {
+  error.value = s.kind === 'error' ? s.text : ''
+  notice.value = s.kind === 'notice' ? s.text : ''
+}
 let loadRequest = 0
 const loading = ref(false)
 const busy = ref(false)
@@ -505,6 +512,14 @@ onScopeDispose(() => window.removeEventListener('online', onOnline))
             >Pesos não definidos: média simples</span>
           </div>
           <div class="row-aside">
+            <PhotoButton
+              v-if="item.node.kind === 'service' && canUpdate && !inactive.has(item.node.id)"
+              :org-id="orgId"
+              :project-id="projectId"
+              :node-id="item.node.id"
+              :node-name="item.node.name"
+              @status="photoStatus"
+            />
             <span
               v-if="!item.node.active"
               class="tag"
@@ -771,6 +786,16 @@ onScopeDispose(() => window.removeEventListener('online', onOnline))
             </button>
           </div>
         </template>
+        <ServicePhotos
+          v-if="selected.kind === 'service'"
+          :org-id="orgId"
+          :project-id="projectId"
+          :node-id="selected.id"
+          :node-name="selected.name"
+          :can-capture="canUpdate && !selectedInactive"
+          :manage="manage"
+          @status="photoStatus"
+        />
       </section>
 
       <WbsTemplates

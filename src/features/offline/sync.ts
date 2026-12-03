@@ -3,7 +3,7 @@
 // Sem Background Sync: com o app fechado nada é enviado; a fila sobrevive em IndexedDB.
 import { reactive } from 'vue'
 import { uuidv7 } from '@/shared/lib/uuid'
-import { db, type OutboxOp } from './db'
+import { db, type OutboxFiles, type OutboxOp } from './db'
 import { errorMessage } from '@/shared/lib/errors'
 import { backoffMs, classifyFailure } from './errors'
 
@@ -35,7 +35,9 @@ export function setUserProvider(provider: () => Promise<string | null>) {
   currentUser = provider
 }
 
-export async function enqueue(input: NewOp, userId: string, now = Date.now()): Promise<OutboxOp> {
+export type FilesInput = OutboxFiles['files']
+
+export async function enqueue(input: NewOp, userId: string, now = Date.now(), files?: FilesInput): Promise<OutboxOp> {
   const op: OutboxOp = {
     op_id: input.op_id ?? uuidv7(now),
     type: input.type,
@@ -51,25 +53,37 @@ export async function enqueue(input: NewOp, userId: string, now = Date.now()): P
     next_attempt_at: 0,
     last_error: null,
   }
-  await db.outbox.add(op)
+  // Operação e arquivos entram juntos: nunca fica envio sem foto nem foto sem envio.
+  await db.transaction('rw', db.outbox, db.files, async () => {
+    await db.outbox.add(op)
+    if (files) await db.files.put({ op_id: op.op_id, files })
+  })
   return op
+}
+
+/** Tira a operação da fila com os arquivos dela. */
+async function removeOp(opId: string) {
+  await db.transaction('rw', db.outbox, db.files, async () => {
+    await db.outbox.delete(opId)
+    await db.files.delete(opId)
+  })
 }
 
 /**
  * Salva no aparelho e tenta enviar na hora. "sent": o servidor aplicou. "queued": fica na fila (sem rede ou
  * sessão expirada). Recusa do servidor com o usuário presente: a operação sai da fila e o erro sobe para a tela.
  */
-export async function submit(input: NewOp): Promise<SubmitResult> {
+export async function submit(input: NewOp, files?: FilesInput): Promise<SubmitResult> {
   const userId = await currentUser()
   if (!userId) throw new Error('Entre novamente para salvar.')
-  const op = await enqueue(input, userId)
+  const op = await enqueue(input, userId, Date.now(), files)
   await flush({ force: true })
   const after = await db.outbox.get(op.op_id)
   if (!after) return 'sent'
   if (after.status === 'error') {
     const err = rejections.get(op.op_id) ?? new Error(after.last_error ?? 'Envio recusado.')
     rejections.delete(op.op_id)
-    await db.outbox.delete(op.op_id)
+    await removeOp(op.op_id)
     throw err
   }
   return 'queued'
@@ -100,7 +114,7 @@ async function drain(force: boolean) {
     syncState.sending = true
     try {
       await handler(op.payload, op)
-      await db.outbox.delete(op.op_id)
+      await removeOp(op.op_id)
       rejections.delete(op.op_id)
       syncState.lastSentAt = Date.now()
       syncState.sentCount++
@@ -161,8 +175,11 @@ export async function retry(opId: string) {
 /** Descartar um envio recusado pelo servidor (decisão do usuário; nada foi gravado no servidor). */
 export async function discard(opId: string) {
   rejections.delete(opId)
-  await db.transaction('rw', db.outbox, async () => {
-    if ((await db.outbox.get(opId))?.status === 'error') await db.outbox.delete(opId)
+  await db.transaction('rw', db.outbox, db.files, async () => {
+    if ((await db.outbox.get(opId))?.status === 'error') {
+      await db.outbox.delete(opId)
+      await db.files.delete(opId)
+    }
   })
   // Envios do mesmo item que esperavam a decisão seguem agora.
   await flush({ force: true })
