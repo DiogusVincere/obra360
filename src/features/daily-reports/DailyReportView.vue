@@ -1,0 +1,349 @@
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { workspaceAccess } from '@/features/projects/access'
+import { errorMessage } from '@/shared/lib/errors'
+import { formatDateTime } from '@/shared/lib/format'
+import { uuidv7 } from '@/shared/lib/uuid'
+import PageStamp from '@/shared/ui/PageStamp.vue'
+import { addAddendum, closeReport, listReportDates, readProject, readReport, saveDraft } from './api'
+import type { Addendum, Report, Weather, Workforce } from './api'
+
+const props = defineProps<{ orgId: string; projectId: string }>()
+const climates: Record<Weather, string> = { sun: 'Ensolarado', cloud: 'Nublado', rain: 'Chuva', storm: 'Tempestade' }
+const shifts = [
+  { label: 'Manhã', weather: 'morning', workable: 'workableMorning' },
+  { label: 'Tarde', weather: 'afternoon', workable: 'workableAfternoon' },
+] as const
+function today() {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(new Date())
+  return ['year', 'month', 'day'].map((role) => parts.find((part) => part.type === role)?.value).join('-')
+}
+function displayDay(value: string) {
+  const [year, month, day] = value.split('-')
+  return `${day}/${month}/${year}`
+}
+const dateInput = ref(today())
+const date = ref(dateInput.value)
+const project = ref<Awaited<ReturnType<typeof readProject>>>(null)
+const report = ref<Report | null>(null)
+const reportDates = ref<Awaited<ReturnType<typeof listReportDates>>>([])
+const addenda = ref<Addendum[]>([])
+const suggestedFrom = ref<string | null>(null)
+const form = ref({
+  id: uuidv7(), revision: 0, morning: null as Weather | null, afternoon: null as Weather | null,
+  workableMorning: null as boolean | null, workableAfternoon: null as boolean | null, workforce: [] as Workforce[],
+})
+const saved = ref('')
+const dirty = computed(() => JSON.stringify(form.value) !== saved.value)
+const closed = computed(() => report.value?.status === 'closed')
+const canManage = ref(false)
+const loading = ref(false)
+const busy = ref(false)
+const online = ref(navigator.onLine)
+const error = ref('')
+const notice = ref('')
+const addendum = ref('')
+const addendumId = ref(uuidv7())
+const writable = computed(() => !!project.value && !project.value.archived_at
+  && !['archived', 'cancelled'].includes(project.value.status))
+let loadRequest = 0
+
+function updateOnline() { online.value = navigator.onLine }
+onMounted(() => {
+  window.addEventListener('online', updateOnline)
+  window.addEventListener('offline', updateOnline)
+})
+onUnmounted(() => {
+  window.removeEventListener('online', updateOnline)
+  window.removeEventListener('offline', updateOnline)
+})
+
+async function load() {
+  const request = ++loadRequest
+  const { orgId, projectId } = props
+  const selected = date.value
+  loading.value = true
+  error.value = ''
+  project.value = null
+  report.value = null
+  try {
+    const [projectRow, access] = await Promise.all([readProject(orgId, projectId), workspaceAccess(orgId)])
+    if (request !== loadRequest) return
+    if (!projectRow || !access.staff) throw new Error('Obra indisponível.')
+    const [data, dates] = await Promise.all([readReport(orgId, projectId, selected), listReportDates(orgId, projectId)])
+    if (request !== loadRequest) return
+    project.value = projectRow
+    canManage.value = access.edit
+    report.value = data.report
+    reportDates.value = dates
+    addenda.value = data.addenda
+    suggestedFrom.value = data.suggestedFrom
+    const row = data.report
+    form.value = {
+      id: row?.id ?? uuidv7(), revision: row?.revision ?? 0,
+      morning: row?.weather_morning ?? null, afternoon: row?.weather_afternoon ?? null,
+      workableMorning: row?.workable_morning ?? null, workableAfternoon: row?.workable_afternoon ?? null,
+      workforce: data.workforce.map((entry) => ({ ...entry, id: row ? entry.id : uuidv7() })),
+    }
+    saved.value = JSON.stringify(form.value)
+    addendum.value = ''
+    addendumId.value = uuidv7()
+  } catch (err) { if (request === loadRequest) error.value = errorMessage(err) }
+  finally { if (request === loadRequest) loading.value = false }
+}
+
+function chooseDay(value: string) {
+  if (!value || busy.value) return
+  if (dirty.value && project.value && !window.confirm('Abrir outro dia e descartar as alterações locais?')) return
+  date.value = value
+  dateInput.value = value
+  notice.value = ''
+  void load()
+}
+
+function addWorker() {
+  form.value.workforce.push({ id: uuidv7(), role_name: '', own_or_third: 'own', quantity: 1 })
+}
+
+async function act(action: () => Promise<void>, message: string) {
+  if (!online.value || busy.value) return
+  busy.value = true
+  error.value = ''
+  notice.value = ''
+  try {
+    await action()
+    await load()
+    if (!error.value) notice.value = message
+  } catch (err) { error.value = errorMessage(err) }
+  finally { busy.value = false }
+}
+
+function save() {
+  return act(async () => {
+    await saveDraft({ ...form.value, orgId: props.orgId, projectId: props.projectId, date: date.value })
+  }, 'Rascunho salvo.')
+}
+
+function close() {
+  const current = report.value
+  if (!current || dirty.value || !window.confirm('Fechar o RDO? Qualquer correção posterior será registrada por adendo.')) return
+  return act(() => closeReport(current.id, current.revision), 'RDO fechado.')
+}
+
+function append() {
+  const id = report.value?.id
+  const text = addendum.value.trim()
+  if (!id || !text) return
+  return act(() => addAddendum(id, addendumId.value, text), 'Adendo registrado.')
+}
+
+watch([() => props.orgId, () => props.projectId], load, { immediate: true })
+</script>
+
+<template>
+  <nav
+    class="crumbs"
+    aria-label="Localização"
+  >
+    <RouterLink :to="`/org/${orgId}/obras/${projectId}`">Voltar à obra</RouterLink>
+  </nav>
+  <main class="page page-after-crumbs">
+    <PageStamp
+      title="Relatório Diário de Obra"
+      :cells="project ? [{ label: 'Obra', value: project.name }, { label: 'Data', value: displayDay(date) }] : []"
+    />
+    <p
+      v-if="error"
+      class="error"
+      role="alert"
+    >
+      {{ error }}
+    </p>
+    <p
+      v-if="notice"
+      role="status"
+    >
+      {{ notice }}
+    </p>
+    <p
+      v-if="loading"
+      role="status"
+    >
+      Carregando RDO…
+    </p>
+    <template v-if="project">
+      <form @submit.prevent="chooseDay(dateInput)">
+        <label>Data do RDO <input
+          v-model="dateInput"
+          type="date"
+          lang="pt-BR"
+          required
+        ></label>
+        <button
+          class="button-secondary"
+          :disabled="busy"
+        >
+          Abrir dia
+        </button>
+      </form>
+      <ul
+        v-if="reportDates.length"
+        class="list list-spaced"
+        aria-label="RDOs recentes"
+      >
+        <li
+          v-for="item in reportDates"
+          :key="item.report_date"
+        >
+          <span class="row-main">{{ displayDay(item.report_date) }} · {{ item.status === 'closed' ? 'Fechado' : 'Rascunho' }}</span>
+          <button
+            type="button"
+            class="button-secondary"
+            :disabled="busy || item.report_date === date"
+            @click="chooseDay(item.report_date)"
+          >
+            Abrir
+          </button>
+        </li>
+      </ul>
+
+      <p
+        v-if="!online"
+        class="warning"
+      >
+        Conecte-se à internet para salvar, fechar ou registrar adendos.
+      </p>
+      <form @submit.prevent="save">
+        <fieldset :disabled="!writable || closed || busy">
+          <legend>Clima e condição de trabalho</legend>
+          <div
+            v-for="shift in shifts"
+            :key="shift.label"
+          >
+            <label>Clima · {{ shift.label }}
+              <select v-model="form[shift.weather]">
+                <option :value="null">Não informado</option>
+                <option
+                  v-for="(label, value) in climates"
+                  :key="value"
+                  :value="value"
+                >{{ label }}</option>
+              </select>
+            </label>
+            <label>Condição de trabalho · {{ shift.label }}
+              <select v-model="form[shift.workable]">
+                <option :value="null">Não informada</option>
+                <option :value="true">Praticável</option>
+                <option :value="false">Impraticável</option>
+              </select>
+            </label>
+          </div>
+        </fieldset>
+
+        <fieldset :disabled="!writable || closed || busy">
+          <legend>Efetivo</legend>
+          <p v-if="!closed && writable">
+            Informe as funções e quantidades da equipe, sem nomes de trabalhadores.
+          </p>
+          <p v-if="suggestedFrom">
+            Revise o efetivo copiado do RDO de {{ displayDay(suggestedFrom) }}.
+          </p>
+          <div
+            v-for="(entry, index) in form.workforce"
+            :key="entry.id"
+          >
+            <label>Função <input
+              v-model="entry.role_name"
+              maxlength="120"
+              required
+            ></label>
+            <label>Origem
+              <select v-model="entry.own_or_third">
+                <option value="own">Própria</option>
+                <option value="third">Terceirizada</option>
+              </select>
+            </label>
+            <label>Pessoas <input
+              v-model.number="entry.quantity"
+              type="number"
+              min="0"
+              step="1"
+              required
+            ></label>
+            <button
+              v-if="!closed && writable"
+              type="button"
+              class="button-secondary"
+              @click="form.workforce.splice(index, 1)"
+            >
+              Remover linha
+            </button>
+          </div>
+          <button
+            v-if="!closed && writable"
+            type="button"
+            class="button-secondary"
+            @click="addWorker"
+          >
+            Adicionar função
+          </button>
+        </fieldset>
+
+        <div
+          v-if="!closed && writable"
+          class="actions"
+        >
+          <button :disabled="busy || !online">
+            Salvar rascunho
+          </button>
+          <button
+            v-if="report && canManage"
+            type="button"
+            class="button-secondary"
+            :disabled="busy || !online || dirty"
+            @click="close"
+          >
+            Fechar RDO
+          </button>
+        </div>
+      </form>
+
+      <section v-if="closed && report">
+        <h2>RDO fechado</h2>
+        <p>Fechado em {{ formatDateTime(report.closed_at) }}.</p>
+        <p>SHA-256 <code style="overflow-wrap: anywhere">{{ report.content_hash }}</code></p>
+        <h2>Adendos</h2>
+        <ul
+          v-if="addenda.length"
+          class="list"
+        >
+          <li
+            v-for="item in addenda"
+            :key="item.id"
+          >
+            <div class="row-main">
+              <p>{{ item.text }}</p>
+              <span class="row-meta">{{ formatDateTime(item.created_at) }}</span>
+            </div>
+          </li>
+        </ul>
+        <form
+          v-if="canManage && writable"
+          @submit.prevent="append"
+        >
+          <p>Descreva a correção sem incluir nomes de trabalhadores, dados de saúde ou relatos identificáveis de acidentes.</p>
+          <label>Texto do adendo <textarea
+            v-model="addendum"
+            maxlength="4000"
+            required
+          /></label>
+          <button :disabled="busy || !online">
+            Registrar adendo
+          </button>
+        </form>
+      </section>
+    </template>
+  </main>
+</template>

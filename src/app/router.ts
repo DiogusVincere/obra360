@@ -16,6 +16,7 @@ export const router = createRouter({
     { path: '/org/:orgId/obras/nova', component: () => import('@/features/projects/ProjectView.vue'), props: true },
     { path: '/org/:orgId/obras/:projectId', component: () => import('@/features/projects/ProjectView.vue'), props: true },
     { path: '/org/:orgId/obras/:projectId/eap', component: () => import('@/features/wbs/WbsView.vue'), props: true },
+    { path: '/org/:orgId/obras/:projectId/rdo', component: () => import('@/features/daily-reports/DailyReportView.vue'), props: true },
     { path: '/org/:orgId/obras/:projectId/responsabilidade-tecnica', component: () => import('@/features/technical-responsibility/TechnicalResponsibilitiesView.vue'), props: true },
     // Só controla a navegação; o banco recusa as RPCs platform_* para quem não é admin da plataforma.
     { path: '/dev', component: () => import('@/features/platform/PlatformView.vue'), meta: { platform: true } },
