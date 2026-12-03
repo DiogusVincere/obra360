@@ -9,6 +9,7 @@ import PageStamp from '@/shared/ui/PageStamp.vue'
 const props = defineProps<{ orgId: string }>()
 const pageSize = 20
 const rows = shallowRef<Tables<'clients'>[]>([])
+const contacts = shallowRef<Pick<Tables<'clients'>, 'id' | 'name' | 'email' | 'phone'>[]>([])
 const search = ref('')
 const query = ref('')
 const archived = ref(false)
@@ -32,16 +33,30 @@ async function load() {
   loading.value = true
   try {
     const access = await workspaceAccess(props.orgId)
-    let list = supabase.from('clients').select('*', { count: 'exact' }).eq('organization_id', props.orgId)
-    list = archived.value ? list.not('archived_at', 'is', null) : list.is('archived_at', null)
-    if (query.value) list = list.ilike('name', `%${query.value}%`)
-    const result = await list.order('name').order('id').range(page.value * pageSize, (page.value + 1) * pageSize - 1)
+    const first = page.value * pageSize
+    const last = first + pageSize - 1
+    const pattern = `%${query.value}%`
+    if (access.edit) {
+      let list = supabase.from('clients').select('*', { count: 'exact' }).eq('organization_id', props.orgId)
+      list = archived.value ? list.not('archived_at', 'is', null) : list.is('archived_at', null)
+      const result = await list.ilike('name', pattern).order('name').order('id').range(first, last)
+      if (request !== loadRequest) return
+      if (result.error) throw result.error
+      rows.value = result.data
+      contacts.value = []
+      count.value = result.count ?? 0
+    } else {
+      const result = await supabase.rpc('list_c01_client_contacts', { p_org: props.orgId, p_archived: archived.value }, { count: 'exact' })
+        .ilike('name', pattern).order('name').order('id').range(first, last)
+      if (request !== loadRequest) return
+      if (result.error) throw result.error
+      rows.value = []
+      contacts.value = result.data
+      count.value = result.count ?? 0
+    }
     if (request !== loadRequest) return
-    if (result.error) throw result.error
     canEdit.value = access.edit
     canInvite.value = access.manageUsers
-    rows.value = result.data
-    count.value = result.count ?? 0
   } catch (err) {
     if (request === loadRequest) error.value = errorMessage(err)
   } finally {
@@ -127,7 +142,7 @@ function revoke(row: Tables<'clients'>) {
   })
 }
 
-watch(() => props.orgId, () => { rows.value = []; showForm.value = false; link.value = ''; page.value = 0 })
+watch(() => props.orgId, () => { rows.value = []; contacts.value = []; showForm.value = false; link.value = ''; page.value = 0 })
 watch([() => props.orgId, page, query, archived], load, { immediate: true })
 </script>
 
@@ -231,9 +246,32 @@ watch([() => props.orgId, page, query, archived], load, { immediate: true })
     >
       Carregando clientes…
     </p>
-    <p v-else-if="!rows.length">
+    <p v-else-if="!rows.length && !contacts.length">
       Nenhum cliente encontrado.
     </p>
+    <ul
+      v-else-if="!canEdit"
+      class="list list-spaced"
+    >
+      <li
+        v-for="contact in contacts"
+        :key="contact.id"
+      >
+        <div class="row-main">
+          <strong>{{ contact.name }}</strong>
+          <a
+            v-if="contact.phone"
+            class="row-meta"
+            :href="`tel:${contact.phone}`"
+          >{{ contact.phone }}</a>
+          <a
+            v-if="contact.email"
+            class="row-meta"
+            :href="`mailto:${contact.email}`"
+          >{{ contact.email }}</a>
+        </div>
+      </li>
+    </ul>
     <ul
       v-else
       class="list list-spaced"

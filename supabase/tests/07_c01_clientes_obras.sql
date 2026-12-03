@@ -79,7 +79,8 @@ begin
       ('technical_responsibilities', 71, 'number', 'organization_id, project_id, type, number, professional_name, council, uf, activities, registered_on', 'tests.org(''A''), tests.c01_id(1), ''ART'', ''DEMONSTRATIVO'', ''RT DEMONSTRATIVO'', ''CREA'', ''SP'', ''{execution}'', current_date')
     ) as targets(name, id, col, cols, vals)
   loop
-    return next is(tests.c01_visible(item.name, tests.c01_id(item.id)), p_can_read::int, p_actor || ' SELECT ' || item.name);
+    return next is(tests.c01_visible(item.name, tests.c01_id(item.id)),
+      (p_can_read and item.name <> 'clients')::int, p_actor || ' SELECT ' || item.name);
     return next throws_ok(format('insert into public.%I (%s) values (%s)', item.name, item.cols, item.vals), '42501', null, p_actor || ' INSERT ' || item.name);
     return next is(tests.c01_write_count(format('update public.%I set %I = %I where id = %L', item.name, item.col, item.col, tests.c01_id(item.id))), 0, p_actor || ' UPDATE ' || item.name);
     return next is(tests.c01_write_count(format('delete from public.%I where id = %L', item.name, tests.c01_id(item.id))), 0, p_actor || ' DELETE ' || item.name);
@@ -157,7 +158,7 @@ update public.projects set archived_at = now() where id = tests.c01_id(1);
 select is(
   (select missing_execution_responsibility from public.project_indicators where project_id = tests.c01_id(1)), false,
   'Obra arquivada no meio da execução não sinaliza falta de registro');
-update public.projects set archived_at = null where id = tests.c01_id(1);
+select public.restore_c01_project(tests.org('A'), tests.c01_id(1));
 select is(
   (select missing_execution_responsibility from public.project_indicators where project_id = tests.c01_id(3)), false, 'Obra em planejamento não sinaliza falta de execução');
 update public.technical_responsibilities set status = 'active' where id = tests.c01_id(71);
@@ -189,14 +190,14 @@ select is(
 update public.projects set status = 'planning', archived_at = now() where id = tests.c01_id(3);
 select is(
   (select permit_expiring from public.project_indicators where project_id = tests.c01_id(3)), false, 'Carimbo de arquivamento desativa o alerta de alvará');
+select public.restore_c01_project(tests.org('A'), tests.c01_id(2));
 update public.projects set status = 'completed' where id = tests.c01_id(2);
 update public.technical_responsibilities set status = 'closed' where id = tests.c01_id(72);
 select is(
   (select closure_reminder from public.project_indicators where project_id = tests.c01_id(2)), false, 'Obra concluída sem registro ativo não pede baixa');
 
 select tests.login('col_a');
-select is(
-  (select document_number_masked from public.clients where id = tests.c01_id(11)), '***.456.789-**', 'Colaborador atribuído só recebe CPF mascarado');
+select is(tests.c01_visible('clients', tests.c01_id(11)), 0, 'Colaborador atribuído usa a projeção de contatos');
 select is(tests.c01_visible('projects', tests.c01_id(1)), 1, 'Colaborador atribuído lê a obra');
 select is(tests.c01_visible('projects', tests.c01_id(2)), 0, 'Colaborador atribuído não lê a outra obra');
 select tests.c01_matrix('Colaborador atribuído lê a obra e não escreve no C-01', true);
@@ -345,8 +346,8 @@ select tests.logout();
 
 create temp table c01_upload as
   select public.reserve_project_pdf(tests.uid('admin_a'), tests.org('A'), tests.c01_id(1)) as id;
-insert into storage.objects (bucket_id, name)
-select 'org-files', 'org/' || tests.org('A') || '/project/' || tests.c01_id(1) || '/' || id || '/display' from c01_upload;
+insert into storage.objects (bucket_id, name, metadata)
+select 'org-files', 'org/' || tests.org('A') || '/project/' || tests.c01_id(1) || '/' || id || '/display', '{"size":10}' from c01_upload;
 update public.projects set archived_at = now() where id = tests.c01_id(1);
 select throws_ok($$ select public.reserve_project_pdf(tests.uid('admin_a'), tests.org('A'), tests.c01_id(1)) $$,
   '23514', 'Obra arquivada', 'Obra arquivada não aceita nova reserva');
@@ -386,8 +387,8 @@ select is((select published_version_id from public.documents where id = tests.c0
   tests.c01_id(61), 'O envio interno preserva a publicação anterior');
 create temp table c01_publish as
   select public.reserve_project_pdf(tests.uid('admin_a'), tests.org('A'), tests.c01_id(1)) as id;
-insert into storage.objects (bucket_id, name)
-select 'org-files', 'org/' || tests.org('A') || '/project/' || tests.c01_id(1) || '/' || id || '/display' from c01_publish;
+insert into storage.objects (bucket_id, name, metadata)
+select 'org-files', 'org/' || tests.org('A') || '/project/' || tests.c01_id(1) || '/' || id || '/display', '{"size":10}' from c01_publish;
 select lives_ok($$
   select public.record_project_pdf(tests.uid('admin_a'), tests.org('A'), tests.c01_id(1),
     (select id from c01_publish), 10, repeat('c',64), null, 'Teste de publicação DEMONSTRATIVO', 'legal', true, null)

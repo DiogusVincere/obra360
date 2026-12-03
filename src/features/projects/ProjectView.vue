@@ -29,6 +29,7 @@ const saving = ref(false)
 const error = ref('')
 const notice = ref('')
 const formReady = computed(() => !!project.value || (!props.projectId && edit.value))
+const isArchived = computed(() => !!project.value?.archived_at || project.value?.status === 'archived')
 const dateFields = {
   planned_start: 'Início previsto', planned_end: 'Fim previsto', actual_start: 'Início real',
   actual_end: 'Fim real', handover_on: 'Entrega', warranty_until: 'Garantia até',
@@ -93,6 +94,7 @@ async function save(archive?: boolean) {
   const request = loadRequest
   const orgId = props.orgId
   const projectId = props.projectId
+  const restoringLegacyStatus = archive === false && project.value?.status === 'archived'
   try {
     const f = form.value
     const base = project.value?.address
@@ -107,14 +109,18 @@ async function save(archive?: boolean) {
       actual_start: f.actual_start || null, actual_end: f.actual_end || null,
       handover_on: f.handover_on || null, warranty_until: f.warranty_until || null,
     }
-    const changes = archive === undefined ? fields : {
-      archived_at: archive ? new Date().toISOString() : null,
-      ...(archive || project.value?.status !== 'archived' ? {} : { status: 'planning' as const }),
+    let result
+    if (projectId && archive === false) {
+      const { error } = await supabase.rpc('restore_c01_project', { p_org: orgId, p_project: projectId })
+      if (error) throw error
+      result = await supabase.from('projects').select('*').eq('organization_id', orgId).eq('id', projectId).single()
+    } else if (projectId) {
+      const changes = archive ? { archived_at: new Date().toISOString() } : fields
+      result = await supabase.from('projects').update(changes).eq('organization_id', orgId).eq('id', projectId).select('*').single()
+    } else {
+      result = await supabase.from('projects').insert({ ...fields, organization_id: orgId }).select('*').single()
     }
-    const query = projectId
-      ? supabase.from('projects').update(changes).eq('organization_id', orgId).eq('id', projectId)
-      : supabase.from('projects').insert({ ...fields, organization_id: orgId })
-    const { data, error } = await query.select('*').single()
+    const { data, error } = result
     if (request !== loadRequest) return
     if (error) throw error
     if (!projectId) {
@@ -123,7 +129,9 @@ async function save(archive?: boolean) {
     }
     project.value = data
     populate(data)
-    notice.value = 'Obra salva.'
+    if (archive === true) notice.value = 'Obra arquivada.'
+    else if (archive === false) notice.value = restoringLegacyStatus ? 'Obra reativada em planejamento.' : 'Obra reativada.'
+    else notice.value = 'Obra salva.'
     await loadIndicators(data)
   } catch (err) {
     if (request === loadRequest) error.value = errorMessage(err)
@@ -171,7 +179,7 @@ async function save(archive?: boolean) {
     <template v-if="formReady && !loading">
       <ProjectAlerts :indicators="indicators" />
       <form @submit.prevent="save()">
-        <fieldset :disabled="!edit || saving">
+        <fieldset :disabled="!edit || saving || isArchived">
           <legend>Identificação</legend>
           <label>Nome <input
             v-model="form.name"
@@ -183,7 +191,7 @@ async function save(archive?: boolean) {
           ></label>
           <label>Descrição <textarea v-model="form.description" /></label>
         </fieldset>
-        <fieldset :disabled="!edit || saving">
+        <fieldset :disabled="!edit || saving || isArchived">
           <legend>Classificação</legend>
           <label>Tipo <select v-model="form.type"><option
             v-for="(label, value) in projectTypes"
@@ -207,7 +215,7 @@ async function save(archive?: boolean) {
           > Obra financiada</label>
           <label v-if="form.financed">Agente financeiro <input v-model="form.financing_agent"></label>
         </fieldset>
-        <fieldset :disabled="!edit || saving">
+        <fieldset :disabled="!edit || saving || isArchived">
           <legend>Imóvel e legal</legend>
           <label>Endereço <input v-model="form.address"></label>
           <label>Matrícula do imóvel <input v-model="form.property_registration"></label>
@@ -234,7 +242,7 @@ async function save(archive?: boolean) {
           ></label>
           <label>CNO <input v-model="form.cno"></label>
         </fieldset>
-        <fieldset :disabled="!edit || saving">
+        <fieldset :disabled="!edit || saving || isArchived">
           <legend>Datas</legend>
           <label
             v-for="(label, field) in dateFields"
@@ -249,7 +257,13 @@ async function save(archive?: boolean) {
           v-if="edit"
           class="actions"
         >
-          <button :disabled="saving">
+          <p v-if="project?.status === 'archived'">
+            Esta obra será reativada em planejamento.
+          </p>
+          <button
+            v-if="!isArchived"
+            :disabled="saving"
+          >
             Salvar obra
           </button>
           <button
@@ -257,9 +271,9 @@ async function save(archive?: boolean) {
             class="button-secondary"
             type="button"
             :disabled="saving"
-            @click="save(!project.archived_at && project.status !== 'archived')"
+            @click="save(!isArchived)"
           >
-            {{ project.archived_at || project.status === 'archived' ? 'Reativar obra' : 'Arquivar obra' }}
+            {{ isArchived ? 'Reativar obra' : 'Arquivar obra' }}
           </button>
         </div>
       </form>
@@ -275,13 +289,13 @@ async function save(archive?: boolean) {
           :key="project.id"
           :org-id="orgId"
           :project-id="project.id"
-          :can-edit="edit"
+          :can-edit="edit && !isArchived"
         />
         <ProjectDocuments
           :key="project.id"
           :org-id="orgId"
           :project-id="project.id"
-          :can-edit="edit"
+          :can-edit="edit && !isArchived"
         />
       </template>
     </template>
