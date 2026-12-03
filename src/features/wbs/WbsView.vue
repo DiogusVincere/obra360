@@ -691,9 +691,9 @@ watch([() => props.orgId, () => props.projectId], load, { immediate: true })
         v-if="manage"
         :org-id="orgId"
         :project-id="projectId"
-        :groups="groups"
-        :has-items="nodes.length > 0"
-        @changed="refresh()"
+        :groups="groups.filter((g) => !inactive.has(g.id))"
+        :has-items="nodes.some((n) => !inactive.has(n.id))"
+        :reload="refresh"
       />
 
       <form

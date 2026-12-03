@@ -4,8 +4,10 @@ import { computed, ref, watch } from 'vue'
 import { errorMessage } from '@/shared/lib/errors'
 import { applyTemplate, archiveTemplate, listTemplates, saveAsTemplate, type TemplateRow, type WbsRow } from './api'
 
-const props = defineProps<{ orgId: string; projectId: string; groups: WbsRow[]; hasItems: boolean }>()
-const emit = defineEmits<{ changed: [] }>()
+// groups: só grupos ativos na cadeia; hasItems: há itens ativos para salvar; reload: recarrega a EAP na tela.
+const props = defineProps<{
+  orgId: string; projectId: string; groups: WbsRow[]; hasItems: boolean; reload: () => Promise<unknown>
+}>()
 
 const templates = ref<TemplateRow[]>([])
 const applyForm = ref({ templateId: '', parentId: '' })
@@ -14,15 +16,17 @@ const busy = ref(false)
 const error = ref('')
 const notice = ref('')
 const selected = computed(() => templates.value.find((t) => t.id === applyForm.value.templateId) ?? null)
+let loadRequest = 0
 
 async function load() {
+  const request = ++loadRequest
   error.value = ''
   try {
-    templates.value = await listTemplates(props.orgId)
-    if (!templates.value.some((t) => t.id === applyForm.value.templateId)) {
-      applyForm.value.templateId = templates.value[0]?.id ?? ''
-    }
-  } catch (err) { error.value = errorMessage(err) }
+    const list = await listTemplates(props.orgId)
+    if (request !== loadRequest) return
+    templates.value = list
+    if (!list.some((t) => t.id === applyForm.value.templateId)) applyForm.value.templateId = list[0]?.id ?? ''
+  } catch (err) { if (request === loadRequest) error.value = errorMessage(err) }
 }
 
 async function act(action: () => Promise<string>) {
@@ -41,8 +45,13 @@ function apply() {
   if (!t) return
   return act(async () => {
     const count = await applyTemplate(props.projectId, t.id, applyForm.value.parentId || null)
-    emit('changed')
-    return `${count} itens incluídos a partir de "${t.name}". Defina pesos e método de medição, e revise com o responsável técnico quais serviços exigem inspeção e quais ficam ocultos.`
+    const done = `${count} itens incluídos a partir de "${t.name}". Defina os pesos de cada item e revise com o `
+      + 'responsável técnico quais serviços exigem inspeção.'
+    // A cópia já foi gravada: falha ao recarregar não pode sugerir aplicar de novo.
+    try { await props.reload() } catch (err) {
+      error.value = `Não foi possível atualizar a tela: ${errorMessage(err)} Recarregue a página antes de aplicar de novo.`
+    }
+    return done
   })
 }
 
@@ -58,7 +67,7 @@ function save() {
 }
 
 function archive(t: TemplateRow) {
-  if (!window.confirm(`Arquivar o template "${t.name}"? Ele deixa de aparecer para aplicar.`)) return
+  if (!window.confirm(`Arquivar o template "${t.name}"? Ele deixa de aparecer para aplicar e não há como restaurar pela tela.`)) return
   return act(async () => {
     await archiveTemplate(props.orgId, t.id)
     await load()
@@ -67,6 +76,15 @@ function archive(t: TemplateRow) {
 }
 
 watch(() => props.orgId, load, { immediate: true })
+// Trocar de obra limpa mensagens e o grupo escolhido; grupo que deixou de valer volta para a raiz.
+watch(() => props.projectId, () => {
+  error.value = ''
+  notice.value = ''
+  applyForm.value.parentId = ''
+})
+watch(() => props.groups, (groups) => {
+  if (applyForm.value.parentId && !groups.some((g) => g.id === applyForm.value.parentId)) applyForm.value.parentId = ''
+})
 </script>
 
 <template>
@@ -115,6 +133,12 @@ watch(() => props.orgId, load, { immediate: true })
         Modelo DEMONSTRATIVO, genérico e editável. Não é projeto, especificação nem garantia de conformidade. A escolha
         de itens, pesos, inspeções e obras ocultas, e a conferência com os projetos, continuam com o responsável técnico.
         Itens ocultos: registre foto e verificação antes de cobrir.
+      </p>
+      <p
+        v-else-if="selected?.description"
+        class="hint"
+      >
+        {{ selected.description }}
       </p>
       <label
         v-if="hasItems"

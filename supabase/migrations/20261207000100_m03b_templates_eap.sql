@@ -7,6 +7,7 @@
 --
 -- Reversão (base vazia ou cópia descartável):
 --   drop trigger seed_demo_wbs_template on public.organizations;
+--   drop function app.guard_demo_wbs_template(), app.organization_open_for_templates(uuid) (após as tabelas);
 --   drop function public.apply_wbs_template(uuid, uuid, uuid), public.save_wbs_as_template(uuid, text, text),
 --     app.seed_demo_wbs_template(uuid), app.organizations_seed_wbs_template();
 --   drop table public.wbs_template_nodes, public.wbs_templates;
@@ -71,13 +72,39 @@ create trigger audit after insert or update or delete on public.wbs_template_nod
   for each row execute function app.audit();
 create trigger immutable before update or delete on public.wbs_template_nodes
   for each row execute function app.prevent_change();
+create trigger immutable_truncate before truncate on public.wbs_template_nodes
+  for each statement execute function app.prevent_change();
+
+-- Demonstrativo: nome e descrição carregam o aviso de validação pelo RT; a empresa só pode arquivá-lo.
+create function app.guard_demo_wbs_template()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  if old.is_demo and (new.name, new.description, new.project_type, new.is_demo)
+      is distinct from (old.name, old.description, old.project_type, old.is_demo) then
+    raise exception 'Template demonstrativo não pode ser editado; só arquivado' using errcode = 'insufficient_privilege';
+  end if;
+  return new;
+end;
+$$;
+revoke execute on function app.guard_demo_wbs_template() from public, anon, authenticated;
+create trigger guard_demo before update on public.wbs_templates
+  for each row execute function app.guard_demo_wbs_template();
+
+-- Empresa aberta para escrita no catálogo de templates (G-03 bloq. 1). FOR SHARE serializa com o arquivamento.
+create function app.organization_open_for_templates(p_org uuid)
+returns boolean language sql security definer set search_path = '' as $$
+  select exists (select 1 from public.organizations o where o.id = p_org and o.archived_at is null for share);
+$$;
+revoke execute on function app.organization_open_for_templates(uuid) from public, anon, authenticated;
 
 -- Equipe interna lê; cliente não vê templates. Admin e engenheiro renomeiam e arquivam.
 create policy wbs_templates_select on public.wbs_templates for select to authenticated
   using (app.is_staff(organization_id));
 create policy wbs_templates_update on public.wbs_templates for update to authenticated
-  using (app.can_manage_projects(organization_id))
-  with check (app.can_manage_projects(organization_id));
+  using (app.can_manage_projects(organization_id) and exists (select 1 from public.organizations o
+    where o.id = organization_id and o.archived_at is null))
+  with check (app.can_manage_projects(organization_id) and exists (select 1 from public.organizations o
+    where o.id = organization_id and o.archived_at is null));
 create policy wbs_template_nodes_select on public.wbs_template_nodes for select to authenticated
   using (app.is_staff(organization_id));
 
@@ -121,8 +148,8 @@ begin
         (2, 1, 'Escavação', false), (2, 2, 'Lastro e regularização', false),
         (2, 3, 'Fôrmas, armação e concretagem da fundação', true), (2, 4, 'Baldrames e vigas de fundação', true),
         (2, 5, 'Reaterro e apiloamento', false),
-        (3, 1, 'Fôrmas', false), (3, 2, 'Armação', true), (3, 3, 'Concretagem e cura', false),
-        (3, 4, 'Desforma e escoramento', false),
+        (3, 1, 'Fôrmas e escoramento', false), (3, 2, 'Armação', true), (3, 3, 'Concretagem e cura', false),
+        (3, 4, 'Desforma e reescoramento', false),
         (4, 1, 'Alvenaria de vedação', false), (4, 2, 'Vergas e contravergas', false),
         (5, 1, 'Estrutura do telhado', false), (5, 2, 'Colocação de telhas', false),
         (5, 3, 'Calhas, rufos e condutores', false), (5, 4, 'Forro', false),
@@ -181,14 +208,16 @@ declare
   new_id uuid;
   total int := 0;
 begin
+  -- Mesma chave do trigger da EAP: aplicações simultâneas na obra não leem a mesma posição base.
+  -- A trava vem antes da checagem de papel, para a permissão valer no momento da cópia.
+  perform pg_advisory_xact_lock(hashtext(p_project::text));
   select * into proj from public.projects where id = p_project;
   if not found or not app.can_manage_projects(proj.organization_id) then
     raise exception 'Sem permissão para alterar a EAP' using errcode = 'insufficient_privilege';
   end if;
-  -- Mesma chave do trigger da EAP: aplicações simultâneas na obra não leem a mesma posição base.
-  perform pg_advisory_xact_lock(hashtext(proj.id::text));
   select * into tpl from public.wbs_templates
-  where id = p_template and organization_id = proj.organization_id and archived_at is null;
+  where id = p_template and organization_id = proj.organization_id and archived_at is null
+  for share;
   if not found then
     raise exception 'Template não encontrado nesta empresa' using errcode = 'foreign_key_violation';
   end if;
@@ -220,7 +249,9 @@ begin
       select c.*, t.depth + 1 from public.wbs_template_nodes c
       join t on c.organization_id = t.organization_id and c.template_id = t.template_id and c.parent_id = t.id
     )
-    select * from t order by depth, position, id
+    -- Ordem relativa entre irmãos (1, 2, 3...): posição zero ou negativa no template não intercala com a obra.
+    select t.*, row_number() over (partition by t.parent_id order by t.position, t.id)::int as seq
+    from t order by depth, position, id
   loop
     new_id := app.uuid_v7();
     ids := ids || jsonb_build_object(r.id::text, new_id);
@@ -228,7 +259,7 @@ begin
       weight, measurement_method, unit, requires_inspection, is_hidden_work)
     values (new_id, proj.organization_id, proj.id,
       case when r.parent_id is null then p_parent else (ids ->> r.parent_id::text)::uuid end,
-      r.kind, case when r.parent_id is null then base_pos + r.position else r.position end,
+      r.kind, case when r.parent_id is null then base_pos + r.seq else r.seq end,
       r.name, r.description, r.default_weight,
       case when r.kind = 'service' then 'percent'::public.measurement_method end,
       r.unit, r.requires_inspection, r.is_hidden_work);
@@ -256,9 +287,13 @@ declare
   new_id uuid;
   total int := 0;
 begin
+  perform pg_advisory_xact_lock(hashtext(p_project::text));
   select * into proj from public.projects where id = p_project;
   if not found or not app.can_manage_projects(proj.organization_id) then
     raise exception 'Sem permissão para salvar template' using errcode = 'insufficient_privilege';
+  end if;
+  if not app.organization_open_for_templates(proj.organization_id) then
+    raise exception 'Empresa arquivada não recebe templates novos' using errcode = 'check_violation';
   end if;
   if length(trim(coalesce(p_name, ''))) = 0 then
     raise exception 'Informe o nome do template' using errcode = 'check_violation';
@@ -272,7 +307,8 @@ begin
       select i.path from public.wbs_nodes i
       where i.organization_id = proj.organization_id and i.project_id = proj.id and not i.active
     )
-    select n.* from public.wbs_nodes n
+    select n.*, row_number() over (partition by n.parent_id order by n.position, n.id)::int as seq
+    from public.wbs_nodes n
     where n.organization_id = proj.organization_id and n.project_id = proj.id
       and not exists (select 1 from off where off.path operator(extensions.@>) n.path)
     order by extensions.nlevel(n.path), n.position, n.id
@@ -281,7 +317,7 @@ begin
     ids := ids || jsonb_build_object(r.id::text, new_id);
     insert into public.wbs_template_nodes (id, organization_id, template_id, parent_id, kind, position, name,
       description, default_weight, unit, requires_inspection, is_hidden_work)
-    values (new_id, proj.organization_id, tpl, (ids ->> r.parent_id::text)::uuid, r.kind, r.position, r.name,
+    values (new_id, proj.organization_id, tpl, (ids ->> r.parent_id::text)::uuid, r.kind, r.seq, r.name,
       r.description, r.weight, r.unit, r.requires_inspection, r.is_hidden_work);
     total := total + 1;
   end loop;

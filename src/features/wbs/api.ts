@@ -160,7 +160,8 @@ export async function saveAsTemplate(projectId: string, name: string, descriptio
 }
 
 export async function archiveTemplate(orgId: string, templateId: string): Promise<void> {
+  // .single(): nenhuma linha alterada (sem permissão ou já arquivado) vira erro, não sucesso silencioso.
   const { error } = await supabase.from('wbs_templates').update({ archived_at: new Date().toISOString() })
-    .eq('organization_id', orgId).eq('id', templateId)
+    .eq('organization_id', orgId).eq('id', templateId).is('archived_at', null).select('id').single()
   if (error) throw error
 }
