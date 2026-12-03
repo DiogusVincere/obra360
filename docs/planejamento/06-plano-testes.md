@@ -38,7 +38,7 @@ Casos adicionais:
 **Progresso (pgTAP sobre a função SQL única)**
 - Exemplo §16.3 → 44%.
 - N/A e cancelado fora do denominador; todos N/A → progresso indefinido exibido como "—", não 0% nem erro.
-- Pesos zero em todos os irmãos → tratado (média simples ou "—"; decidir) sem divisão por zero.
+- Pesos zero em todos os irmãos → média simples com aviso "pesos não definidos" (decidido em 02/12/2026), sem divisão por zero.
 - 3+ níveis: pai = média ponderada dos filhos; nunca soma pai + filhos.
 - Método por quantidade: executed/planned limitado a 100%; planned = 0 → erro de validação.
 - Redução sem justificativa → rejeitada; com justificativa → `progress_entries` registra.

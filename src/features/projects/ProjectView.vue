@@ -24,6 +24,7 @@ const form = ref(defaults())
 const project = shallowRef<Tables<'projects'> | null>(null)
 const indicators = ref<Tables<'project_indicators'> | null>(null)
 const edit = ref(false)
+const staff = ref(false)
 const loading = ref(false)
 const saving = ref(false)
 const error = ref('')
@@ -55,6 +56,7 @@ watch([() => props.orgId, () => props.projectId], async () => {
   project.value = null
   indicators.value = null
   edit.value = false
+  staff.value = false
   form.value = defaults()
   loading.value = true
   error.value = ''
@@ -63,6 +65,7 @@ watch([() => props.orgId, () => props.projectId], async () => {
     const access = await workspaceAccess(props.orgId)
     if (request !== loadRequest) return
     edit.value = access.edit
+    staff.value = access.staff
     if (!props.projectId) return
     const result = await supabase.from('projects').select('*').eq('organization_id', props.orgId).eq('id', props.projectId).maybeSingle()
     if (request !== loadRequest) return
@@ -280,6 +283,11 @@ async function save(archive?: boolean) {
 
       <template v-if="project">
         <div class="actions">
+          <RouterLink
+            v-if="staff"
+            class="button"
+            :to="`/org/${orgId}/obras/${project.id}/eap`"
+          >EAP e progresso</RouterLink>
           <RouterLink
             class="button button-secondary"
             :to="`/org/${orgId}/obras/${project.id}/responsabilidade-tecnica`"
