@@ -1,7 +1,7 @@
 -- Módulo 3 — EAP e progresso: contrato da função SQL (mesmos casos de src/features/wbs/progress.spec.ts),
 -- máquina de estados, históricos append-only, snapshots e matriz de isolamento.
 begin;
-select plan(191);
+select plan(205);
 \ir _fixtures.inc
 
 -- Colaborador da Org A sem vínculo com as obras do módulo.
@@ -522,6 +522,9 @@ select throws_ok($$ select public.update_service_progress(tests.m03_node_id(20, 
   'Vínculo arquivado retira a atualização');
 
 select tests.logout();
+-- Obra 22 tem EAP e nenhuma foto semanal: só a suspensão explica ficar de fora da rotina.
+select tests.m03_project(22);
+select tests.m03_node(22, 1, null, 'service', 1);
 update public.organizations set suspended_at = now() where id = tests.org('A');
 select tests.login('eng_a');
 select is(tests.m03_count('wbs_nodes', tests.m03_id(20)), 0, 'Empresa suspensa: engenheiro não lê a EAP');
@@ -532,7 +535,12 @@ select throws_ok($$ select public.get_published_progress(tests.org('A'), tests.m
   'Empresa suspensa: cliente não vê o progresso');
 select tests.logout();
 select ok(not exists (select 1 from app.take_weekly_progress_snapshots() t where t > 0), 'Rotina semanal ignora empresa suspensa');
+select is((select count(*)::int from public.progress_snapshots where project_id = tests.m03_id(22)), 0,
+  'Obra elegível de empresa suspensa fica sem foto semanal');
 update public.organizations set suspended_at = null where id = tests.org('A');
+select ok(app.take_weekly_progress_snapshots() >= 1, 'Empresa reativada volta à rotina semanal');
+select is((select count(*)::int from public.progress_snapshots where project_id = tests.m03_id(22) and kind = 'weekly'), 1,
+  'Obra da empresa reativada recebe a foto semanal');
 
 update public.projects set archived_at = now() where id = tests.m03_id(20);
 select tests.login('eng_a');
@@ -546,6 +554,40 @@ select throws_ok($$ select public.take_progress_snapshot(tests.m03_id(20)) $$, '
   'Obra arquivada não recebe snapshot');
 select throws_ok($$ select public.convert_wbs_service_to_group(tests.m03_node_id(20, 6)) $$, '23514', null,
   'Obra arquivada não converte serviço');
+
+-- Achados do Sourcery no PR #2
+select tests.logout();
+select tests.m03_project(23);
+select tests.m03_node(23, 1, null, 'group', 1);
+select tests.m03_node(23, 2, 1, 'service', 1);
+select tests.m03_node(23, 3, 1, 'service', 1);
+select tests.m03_node(23, 5, null, 'service', 1, 100, null, true, 'quantity', 10, 10);
+update public.wbs_nodes set visible_to_client = true where project_id = tests.m03_id(23);
+select tests.login('eng_a');
+select lives_ok($$ select public.duplicate_wbs_subtree(tests.m03_node_id(23, 2)) $$, 'Duplica serviço com irmão logo depois');
+select ok((select position from public.wbs_nodes where project_id = tests.m03_id(23) and name = 'Nó 2 DEMONSTRATIVO (cópia)')
+  < (select position from public.wbs_nodes where id = tests.m03_node_id(23, 3)), 'Cópia aparece logo após o original');
+select lives_ok($$ select public.set_requires_inspection(tests.m03_node_id(23, 2), true, 'Passa a exigir FVS') $$,
+  'Liga inspeção em serviço não iniciado');
+select is((select count(*)::int from public.status_history where entity_id = tests.m03_node_id(23, 2)
+  and field = 'requires_inspection' and to_value = 'true' and reason = 'Passa a exigir FVS'), 1,
+  'Mudança da exigência de inspeção fica no histórico com o motivo');
+select throws_ok($$ select public.set_planned_quantity(tests.m03_node_id(23, 5), 20, 'Aditivo') $$, '23514', null,
+  'Concluído não aceita planejado acima do executado sem reabrir');
+select lives_ok($$ select public.set_planned_quantity(tests.m03_node_id(23, 5), 8, 'Escopo reduzido') $$,
+  'Concluído aceita reduzir o planejado');
+select lives_ok($$ select public.change_service_status(tests.m03_node_id(23, 3), 'cancelled', 'Fora do escopo') $$,
+  'Cancela serviço visível');
+select lives_ok($$ select public.publish_progress_snapshot(public.take_progress_snapshot(tests.m03_id(23))) $$,
+  'Registra e publica a fotografia');
+select ok(not exists (select 1 from jsonb_array_elements(public.get_published_progress(tests.org('A'), tests.m03_id(23)) -> 'nodes') e
+  where (e ->> 'id')::uuid = tests.m03_node_id(23, 3)), 'Serviço cancelado não aparece ao cliente');
+select lives_ok($$ update public.wbs_nodes set parent_id = null where id = tests.m03_node_id(23, 2) $$,
+  'Move serviço depois da publicação');
+select is((select (e ->> 'parent_id')::uuid from jsonb_array_elements(public.get_published_progress(tests.org('A'), tests.m03_id(23)) -> 'nodes') e
+  where (e ->> 'id')::uuid = tests.m03_node_id(23, 2)), tests.m03_node_id(23, 1),
+  'Cliente vê a hierarquia da fotografia, não a atual');
+select tests.logout();
 
 select * from finish();
 rollback;

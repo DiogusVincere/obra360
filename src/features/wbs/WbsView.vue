@@ -31,6 +31,11 @@ const progress = ref<LiveProgress>({ project: { physical: null, validated: null,
 const snapshots = ref<Awaited<ReturnType<typeof listSnapshots>>>([])
 const manage = ref(false)
 const canUpdate = ref(false)
+const canPublish = ref(false)
+const projectClosed = ref(false)
+// Identificador do envio de progresso: reaproveitado em nova tentativa do mesmo lançamento (idempotência).
+let pendingEntry: { key: string; id: string } | null = null
+let loadRequest = 0
 const loading = ref(false)
 const busy = ref(false)
 const error = ref('')
@@ -49,48 +54,74 @@ const weightForm = ref({ value: '', reason: '' })
 const planForm = ref({ planned: '', reason: '' })
 
 async function load() {
+  const request = ++loadRequest
   loading.value = true
   error.value = ''
+  projectName.value = ''
+  nodes.value = []
+  snapshots.value = []
+  selectedId.value = null
+  pendingEntry = null
+  manage.value = canUpdate.value = canPublish.value = false
   try {
     const [access, project, user] = await Promise.all([
       workspaceAccess(props.orgId),
-      supabase.from('projects').select('name').eq('organization_id', props.orgId).eq('id', props.projectId).maybeSingle(),
+      supabase.from('projects').select('name, status, archived_at').eq('organization_id', props.orgId)
+        .eq('id', props.projectId).maybeSingle(),
       supabase.auth.getUser(),
     ])
+    if (request !== loadRequest) return
     if (project.error) throw project.error
-    projectName.value = project.data?.name ?? ''
-    manage.value = access.edit
-    canUpdate.value = access.edit
+    const open = !!project.data && !project.data.archived_at && !['archived', 'cancelled'].includes(project.data.status)
+    let update = access.edit
+    let publish = access.edit
     if (!access.edit && access.staff && user.data.user) {
-      const link = await supabase.from('project_members').select('can_update_services').eq('organization_id', props.orgId)
-        .eq('project_id', props.projectId).eq('profile_id', user.data.user.id).is('archived_at', null).maybeSingle()
-      canUpdate.value = !!link.data?.can_update_services
+      const link = await supabase.from('project_members').select('can_update_services, can_publish')
+        .eq('organization_id', props.orgId).eq('project_id', props.projectId).eq('profile_id', user.data.user.id)
+        .is('archived_at', null).maybeSingle()
+      if (request !== loadRequest) return
+      update = !!link.data?.can_update_services
+      publish = !!link.data?.can_publish
     }
-    if (projectName.value) await refresh()
-  } catch (err) { error.value = errorMessage(err) }
-  finally { loading.value = false }
+    // Obra arquivada ou cancelada: só leitura (o banco recusa qualquer escrita).
+    projectClosed.value = !!project.data && !open
+    manage.value = access.edit && open
+    canUpdate.value = update && open
+    canPublish.value = publish && open
+    projectName.value = project.data?.name ?? ''
+    if (projectName.value) await refresh(request)
+  } catch (err) { if (request === loadRequest) error.value = errorMessage(err) }
+  finally { if (request === loadRequest) loading.value = false }
 }
-
-async function refresh() {
-  const [list, live] = await Promise.all([listWbs(props.orgId, props.projectId), getProgress(props.orgId, props.projectId)])
+async function refresh(request = loadRequest) {
+  const [list, live, shots] = await Promise.all([
+    listWbs(props.orgId, props.projectId),
+    getProgress(props.orgId, props.projectId),
+    manage.value || canPublish.value ? listSnapshots(props.orgId, props.projectId) : Promise.resolve([]),
+  ])
+  if (request !== loadRequest) return
   nodes.value = list
   progress.value = live
-  if (manage.value) snapshots.value = await listSnapshots(props.orgId, props.projectId)
+  snapshots.value = shots
 }
-
 async function run(action: () => Promise<unknown>, done = '') {
   busy.value = true
   error.value = ''
   notice.value = ''
   try {
     await action()
-    await refresh()
-    notice.value = done
-    return true
   } catch (err) {
     error.value = errorMessage(err)
+    busy.value = false
     return false
+  }
+  // A ação já foi gravada: falha ao recarregar não pode sugerir repetir a ação.
+  notice.value = done
+  try { await refresh() } catch (err) {
+    error.value = `${done} Não foi possível atualizar a tela: ${errorMessage(err)} Recarregue a página antes de repetir.`
+    notice.value = ''
   } finally { busy.value = false }
+  return true
 }
 
 function select(node: WbsRow) {
@@ -121,13 +152,16 @@ const lowering = computed(() => {
   const n = selected.value
   if (!n || n.kind !== 'service') return false
   const current = Number(n.measurement_method === 'quantity' ? n.executed_qty ?? 0 : n.percent ?? 0)
-  return Number(progressForm.value.value) < current
+  return parseDecimal(progressForm.value.value) < current
 })
+function parseDecimal(raw: string) {
+  return Number(raw.trim().replace(',', '.'))
+}
 
 async function saveProgress() {
   const n = selected.value
   if (!n) return
-  const value = Number(progressForm.value.value.replace(',', '.'))
+  const value = parseDecimal(progressForm.value.value)
   if (n.measurement_method !== 'quantity') {
     const problem = validateProgressChange(Number(n.percent ?? 0), value, progressForm.value.justification)
     if (problem) { error.value = problem; return }
@@ -135,15 +169,22 @@ async function saveProgress() {
     error.value = 'Para reduzir o progresso, escreva a justificativa.'
     return
   }
-  await run(() => updateProgress({
+  const justification = progressForm.value.justification || null
+  const key = JSON.stringify([n.id, value, justification])
+  if (pendingEntry?.key !== key) pendingEntry = { key, id: crypto.randomUUID() }
+  const entryId = pendingEntry.id
+  const ok = await run(() => updateProgress({
     nodeId: n.id,
     percent: n.measurement_method === 'quantity' ? null : value,
     executedQty: n.measurement_method === 'quantity' ? value : null,
-    justification: progressForm.value.justification || null,
-    clientEntryId: crypto.randomUUID(),
+    justification,
+    clientEntryId: entryId,
     clientCreatedAt: new Date().toISOString(),
   }), 'Progresso salvo.')
-  progressForm.value.justification = ''
+  if (ok) {
+    pendingEntry = null
+    progressForm.value.justification = ''
+  }
 }
 
 type Transition = { to: OpStatus; label: string; manager: boolean; reason: boolean }
@@ -237,6 +278,12 @@ watch([() => props.orgId, () => props.projectId], load, { immediate: true })
     <p class="hint">
       Físico é o que foi executado. Validado conta só serviços concluídos e, quando exigido, com inspeção aprovada.
       Cada nível pondera os itens pelo peso relativo entre irmãos.
+    </p>
+    <p
+      v-if="projectClosed"
+      class="hint"
+    >
+      Obra arquivada ou cancelada: a EAP fica só para consulta.
     </p>
     <p
       v-if="error"
@@ -534,7 +581,6 @@ watch([() => props.orgId, () => props.projectId], load, { immediate: true })
             <select v-model="newNode.method">
               <option value="percent">Percentual</option>
               <option value="quantity">Quantidade</option>
-              <option value="milestones">Marcos</option>
             </select>
           </label>
           <label class="field">
@@ -572,14 +618,17 @@ watch([() => props.orgId, () => props.projectId], load, { immediate: true })
       </form>
 
       <section
-        v-if="manage"
+        v-if="manage || canPublish"
         aria-label="Snapshots de progresso"
       >
         <h2>Fotografias do progresso</h2>
         <p class="hint">
           O sistema registra uma fotografia toda semana (domingo, 23h). O cliente só vê a última fotografia publicada.
         </p>
-        <div class="actions">
+        <div
+          v-if="manage"
+          class="actions"
+        >
           <button
             class="button-secondary"
             type="button"

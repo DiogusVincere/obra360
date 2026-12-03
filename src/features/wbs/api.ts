@@ -28,7 +28,10 @@ export async function getProgress(orgId: string, projectId: string): Promise<Liv
   const { data, error } = await supabase.rpc('get_project_progress', { p_org: orgId, p_project: projectId })
   if (error) throw error
   const result: LiveProgress = { project: { physical: null, validated: null, weightsDefaulted: false }, byNode: new Map() }
-  for (const row of data) {
+  // O total da obra vem com node_id nulo e o progresso é nulo quando nada conta; o tipo gerado não diz isso.
+  const rows = data as Array<{ node_id: string | null; physical: number | string | null;
+    validated: number | string | null; weights_defaulted: boolean | null }>
+  for (const row of rows) {
     const value = { physical: num(row.physical), validated: num(row.validated), weightsDefaulted: !!row.weights_defaulted }
     if (row.node_id === null) result.project = value
     else result.byNode.set(row.node_id, value)

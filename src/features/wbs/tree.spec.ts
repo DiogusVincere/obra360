@@ -15,6 +15,16 @@ describe('participação normalizada entre irmãos (US-10)', () => {
     expect(shares.get('a')).toBe(100)
     expect(shares.get('b')).toBeNull()
   })
+  it('cancelado e N/A não entram no denominador', () => {
+    const shares = siblingShares([
+      { ...n('a', null, 1, 1), op_status: 'in_progress' },
+      { ...n('b', null, 2, 1), op_status: 'cancelled' },
+      { ...n('c', null, 3, 1), op_status: 'not_applicable' },
+    ])
+    expect(shares.get('a')).toBe(100)
+    expect(shares.get('b')).toBeNull()
+    expect(shares.get('c')).toBeNull()
+  })
   it('todos com peso zero: partes iguais', () => {
     const shares = siblingShares([n('a', null, 1, 0), n('b', null, 2, 0)])
     expect(shares.get('a')).toBe(50)

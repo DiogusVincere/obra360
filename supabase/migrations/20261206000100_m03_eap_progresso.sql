@@ -126,6 +126,16 @@ grant update (parent_id, position, name, description, active, measurement_method
   actual_start, actual_end, priority) on public.wbs_nodes to authenticated;
 
 -- Normaliza campos por tipo, mantém o caminho (ltree) e impede serviço com filhos e ciclos.
+-- Obra aberta para escrita da EAP. FOR SHARE serializa com o arquivamento (UPDATE na obra espera o commit).
+create function app.project_open_for_wbs(p_org uuid, p_project uuid)
+returns boolean language plpgsql security definer set search_path = '' as $$
+begin
+  return exists (select 1 from public.projects p where p.organization_id = p_org and p.id = p_project
+    and p.archived_at is null and p.status not in ('archived', 'cancelled') for share);
+end;
+$$;
+revoke execute on function app.project_open_for_wbs(uuid, uuid) from public, anon, authenticated;
+
 create function app.wbs_nodes_before_write()
 returns trigger language plpgsql set search_path = '' as $$
 declare
@@ -275,7 +285,7 @@ create table public.status_history (
   project_id uuid not null,
   entity text not null check (entity in ('wbs_node')),
   entity_id uuid not null,
-  field text not null check (field in ('op_status', 'quality_status')),
+  field text not null check (field in ('op_status', 'quality_status', 'requires_inspection')),
   from_value text,
   to_value text not null,
   reason text check (length(reason) <= 1000),
@@ -363,11 +373,15 @@ begin
     insert into public.status_history (organization_id, project_id, entity, entity_id, field, from_value, to_value, reason, created_by)
     values (new.organization_id, new.project_id, 'wbs_node', new.id, 'quality_status', old.quality_status::text, new.quality_status::text, why, auth.uid());
   end if;
+  if new.requires_inspection is distinct from old.requires_inspection and new.requires_inspection is not null then
+    insert into public.status_history (organization_id, project_id, entity, entity_id, field, from_value, to_value, reason, created_by)
+    values (new.organization_id, new.project_id, 'wbs_node', new.id, 'requires_inspection', old.requires_inspection::text, new.requires_inspection::text, why, auth.uid());
+  end if;
   return null;
 end;
 $$;
 revoke execute on function app.wbs_nodes_status_history() from public, anon, authenticated;
-create trigger status_history after update of op_status, quality_status on public.wbs_nodes
+create trigger status_history after update of op_status, quality_status, requires_inspection on public.wbs_nodes
   for each row execute function app.wbs_nodes_status_history();
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -512,8 +526,7 @@ begin
     raise exception 'Origem "admin" é reservada a admin e engenheiro' using errcode = 'insufficient_privilege';
   end if;
 
-  if not exists (select 1 from public.projects p where p.organization_id = n.organization_id and p.id = n.project_id
-      and p.archived_at is null and p.status not in ('archived', 'cancelled')) then
+  if not app.project_open_for_wbs(n.organization_id, n.project_id) then
     raise exception 'Obra arquivada ou cancelada não recebe atualização' using errcode = 'check_violation';
   end if;
   if n.kind <> 'service' then
@@ -583,8 +596,7 @@ begin
   if not n.active then
     raise exception 'Serviço inativo não muda de status' using errcode = 'check_violation';
   end if;
-  if not exists (select 1 from public.projects p where p.organization_id = n.organization_id and p.id = n.project_id
-      and p.archived_at is null and p.status not in ('archived', 'cancelled')) then
+  if not app.project_open_for_wbs(n.organization_id, n.project_id) then
     raise exception 'Obra arquivada ou cancelada não recebe atualização' using errcode = 'check_violation';
   end if;
   manager := app.can_manage_projects(n.organization_id);
@@ -655,8 +667,7 @@ begin
   if not found or not app.can_manage_projects(n.organization_id) then
     raise exception 'Sem permissão para alterar o peso' using errcode = 'insufficient_privilege';
   end if;
-  if not exists (select 1 from public.projects p where p.organization_id = n.organization_id and p.id = n.project_id
-      and p.archived_at is null and p.status not in ('archived', 'cancelled')) then
+  if not app.project_open_for_wbs(n.organization_id, n.project_id) then
     raise exception 'Obra arquivada ou cancelada não pode ser alterada' using errcode = 'check_violation';
   end if;
   if p_weight is null or p_weight < 0 or p_weight >= 'Infinity' or p_weight = 'NaN' then
@@ -682,8 +693,7 @@ begin
   if not found or not app.can_manage_projects(n.organization_id) then
     raise exception 'Sem permissão para alterar a EAP' using errcode = 'insufficient_privilege';
   end if;
-  if not exists (select 1 from public.projects p where p.organization_id = n.organization_id and p.id = n.project_id
-      and p.archived_at is null and p.status not in ('archived', 'cancelled')) then
+  if not app.project_open_for_wbs(n.organization_id, n.project_id) then
     raise exception 'Obra arquivada ou cancelada não pode ser alterada' using errcode = 'check_violation';
   end if;
   if n.kind <> 'service' then
@@ -714,10 +724,12 @@ begin
   if not found or not app.can_manage_projects(root.organization_id) then
     raise exception 'Sem permissão para alterar a EAP' using errcode = 'insufficient_privilege';
   end if;
-  if not exists (select 1 from public.projects p where p.organization_id = root.organization_id and p.id = root.project_id
-      and p.archived_at is null and p.status not in ('archived', 'cancelled')) then
+  if not app.project_open_for_wbs(root.organization_id, root.project_id) then
     raise exception 'Obra arquivada ou cancelada não pode ser alterada' using errcode = 'check_violation';
   end if;
+  update public.wbs_nodes set position = position + 1
+  where organization_id = root.organization_id and project_id = root.project_id
+    and parent_id is not distinct from root.parent_id and position > root.position;
   for r in
     select n.* from public.wbs_nodes n
     where n.organization_id = root.organization_id and n.project_id = root.project_id
@@ -777,7 +789,7 @@ returns uuid language plpgsql security definer set search_path = '' as $$
 declare
   proj public.projects;
 begin
-  select * into proj from public.projects where id = p_project;
+  select * into proj from public.projects where id = p_project for share;
   if not found or not app.can_manage_projects(proj.organization_id) then
     raise exception 'Sem permissão para registrar snapshot' using errcode = 'insufficient_privilege';
   end if;
@@ -798,6 +810,7 @@ declare
   p record;
   total int := 0;
 begin
+  perform pg_advisory_xact_lock(hashtext('obra360-weekly-progress-snapshots'));
   for p in
     select pr.id from public.projects pr
     join public.organizations o on o.id = pr.organization_id
@@ -833,8 +846,8 @@ begin
     raise exception 'Sem permissão para publicar o progresso' using errcode = 'insufficient_privilege';
   end if;
   if s.published then return; end if;
-  if not exists (select 1 from public.projects p where p.organization_id = s.organization_id and p.id = s.project_id
-      and p.archived_at is null and p.status not in ('archived', 'cancelled')) then
+  perform pg_advisory_xact_lock(hashtext(s.project_id::text));
+  if not app.project_open_for_wbs(s.organization_id, s.project_id) then
     raise exception 'Obra arquivada ou cancelada não publica progresso' using errcode = 'check_violation';
   end if;
   if exists (select 1 from public.progress_snapshots o where o.organization_id = s.organization_id
@@ -860,24 +873,35 @@ begin
   where organization_id = p_org and project_id = p_project and published
   order by taken_at desc limit 1;
   if not found then return null; end if;
-  -- Nó aparece se estava visível na fotografia E continua visível e ativo hoje (desmarcar revoga na hora).
-  -- O pai exibido é o ancestral visível mais próximo, para a árvore do cliente não ficar órfã.
+  -- Nó aparece se estava visível, ativo e não cancelado/N/A na fotografia E continua visível e ativo hoje
+  -- (desmarcar revoga na hora). Hierarquia e ordem vêm da fotografia; o pai exibido é o ancestral visível
+  -- mais próximo nela, para a árvore do cliente não ficar órfã.
   return jsonb_build_object(
     'taken_at', s.taken_at, 'published_at', s.published_at,
     'physical', s.physical_percent, 'validated', s.validated_percent, 'weights_defaulted', s.weights_defaulted,
     'nodes', coalesce((
-      with vis as (
-        select n.id, n.path, e
-        from jsonb_array_elements(s.tree) e
-        join public.wbs_nodes n on n.organization_id = p_org and n.project_id = p_project and n.id = (e ->> 'id')::uuid
-        where (e ->> 'visible_to_client')::boolean and (e ->> 'active')::boolean and n.visible_to_client and n.active
+      with recursive snap as (
+        select (t.e ->> 'id')::uuid as id, (t.e ->> 'parent_id')::uuid as parent_id, t.e, t.o
+        from jsonb_array_elements(s.tree) with ordinality as t(e, o)
+      ),
+      vis as (
+        select sn.* from snap sn
+        join public.wbs_nodes n on n.organization_id = p_org and n.project_id = p_project and n.id = sn.id
+        where (sn.e ->> 'visible_to_client')::boolean and (sn.e ->> 'active')::boolean
+          and coalesce(sn.e ->> 'op_status', '') not in ('cancelled', 'not_applicable')
+          and n.visible_to_client and n.active
+      ),
+      up as (
+        select v.id as node_id, v.parent_id as anc from vis v
+        union all
+        select u.node_id, sn.parent_id from up u join snap sn on sn.id = u.anc
+        where not exists (select 1 from vis x where x.id = u.anc)
       )
       select jsonb_agg(jsonb_build_object('id', v.id,
-        'parent_id', (select a.id from vis a where a.path operator(extensions.@>) v.path and a.id <> v.id
-          order by extensions.nlevel(a.path) desc limit 1),
+        'parent_id', (select u.anc from up u join vis a on a.id = u.anc where u.node_id = v.id limit 1),
         'kind', v.e ->> 'kind', 'name', v.e ->> 'name', 'position', (v.e ->> 'position')::int,
         'physical', (v.e ->> 'physical')::numeric, 'validated', (v.e ->> 'validated')::numeric)
-        order by extensions.nlevel(v.path), (v.e ->> 'position')::int)
+        order by v.o)
       from vis v
     ), '[]'::jsonb)
   );
@@ -895,8 +919,7 @@ begin
   if not found or not app.can_manage_projects(n.organization_id) then
     raise exception 'Sem permissão para alterar o planejado' using errcode = 'insufficient_privilege';
   end if;
-  if not exists (select 1 from public.projects p where p.organization_id = n.organization_id and p.id = n.project_id
-      and p.archived_at is null and p.status not in ('archived', 'cancelled')) then
+  if not app.project_open_for_wbs(n.organization_id, n.project_id) then
     raise exception 'Obra arquivada ou cancelada não pode ser alterada' using errcode = 'check_violation';
   end if;
   if n.kind <> 'service' or n.measurement_method <> 'quantity' then
@@ -909,6 +932,10 @@ begin
     raise exception 'Escreva o motivo da mudança do planejado' using errcode = 'check_violation';
   end if;
   if p_planned = n.planned_qty then return; end if;
+  if n.op_status = 'finished' and n.executed_qty < p_planned then
+    raise exception 'Serviço concluído: reabra o serviço antes de aumentar o planejado acima do executado'
+      using errcode = 'check_violation';
+  end if;
   new_percent := least(n.executed_qty / p_planned * 100, 100);
   insert into public.progress_entries (organization_id, project_id, wbs_node_id, percent_before, percent_after,
     executed_qty_before, executed_qty_after, justification, source)
@@ -930,8 +957,7 @@ begin
   if not found or not app.can_manage_projects(n.organization_id) then
     raise exception 'Sem permissão para alterar a exigência de inspeção' using errcode = 'insufficient_privilege';
   end if;
-  if not exists (select 1 from public.projects p where p.organization_id = n.organization_id and p.id = n.project_id
-      and p.archived_at is null and p.status not in ('archived', 'cancelled')) then
+  if not app.project_open_for_wbs(n.organization_id, n.project_id) then
     raise exception 'Obra arquivada ou cancelada não pode ser alterada' using errcode = 'check_violation';
   end if;
   if n.kind <> 'service' then
@@ -987,6 +1013,6 @@ begin
   perform cron.schedule('obra360-weekly-progress-snapshots', '0 2 * * 1',
     'select app.take_weekly_progress_snapshots()');
 exception when others then
-  raise notice 'pg_cron indisponível; agende app.take_weekly_progress_snapshots() na implantação (%).', sqlerrm;
+  raise warning 'pg_cron indisponível; agende app.take_weekly_progress_snapshots() na implantação (%).', sqlerrm;
 end;
 $$;
