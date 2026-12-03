@@ -1,0 +1,214 @@
+<script setup lang="ts">
+// Templates de EAP (US-09/11): aplicar um template à obra e salvar a EAP da obra como template da empresa.
+import { computed, ref, watch } from 'vue'
+import { errorMessage } from '@/shared/lib/errors'
+import { applyTemplate, archiveTemplate, listTemplates, saveAsTemplate, type TemplateRow, type WbsRow } from './api'
+
+const props = defineProps<{ orgId: string; projectId: string; groups: WbsRow[]; hasItems: boolean }>()
+const emit = defineEmits<{ changed: [] }>()
+
+const templates = ref<TemplateRow[]>([])
+const applyForm = ref({ templateId: '', parentId: '' })
+const saveForm = ref({ name: '', description: '' })
+const busy = ref(false)
+const error = ref('')
+const notice = ref('')
+const selected = computed(() => templates.value.find((t) => t.id === applyForm.value.templateId) ?? null)
+
+async function load() {
+  error.value = ''
+  try {
+    templates.value = await listTemplates(props.orgId)
+    if (!templates.value.some((t) => t.id === applyForm.value.templateId)) {
+      applyForm.value.templateId = templates.value[0]?.id ?? ''
+    }
+  } catch (err) { error.value = errorMessage(err) }
+}
+
+async function act(action: () => Promise<string>) {
+  busy.value = true
+  error.value = ''
+  notice.value = ''
+  try {
+    notice.value = await action()
+  } catch (err) {
+    error.value = errorMessage(err)
+  } finally { busy.value = false }
+}
+
+function apply() {
+  const t = selected.value
+  if (!t) return
+  return act(async () => {
+    const count = await applyTemplate(props.projectId, t.id, applyForm.value.parentId || null)
+    emit('changed')
+    return `${count} itens incluídos a partir de "${t.name}". Defina pesos e método de medição, e revise com o responsável técnico quais serviços exigem inspeção e quais ficam ocultos.`
+  })
+}
+
+function save() {
+  if (!saveForm.value.name.trim()) { error.value = 'Informe o nome do template.'; return }
+  return act(async () => {
+    await saveAsTemplate(props.projectId, saveForm.value.name.trim(), saveForm.value.description)
+    const name = saveForm.value.name.trim()
+    saveForm.value = { name: '', description: '' }
+    await load()
+    return `Template "${name}" salvo. Itens inativos ficaram de fora.`
+  })
+}
+
+function archive(t: TemplateRow) {
+  if (!window.confirm(`Arquivar o template "${t.name}"? Ele deixa de aparecer para aplicar.`)) return
+  return act(async () => {
+    await archiveTemplate(props.orgId, t.id)
+    await load()
+    return 'Template arquivado.'
+  })
+}
+
+watch(() => props.orgId, load, { immediate: true })
+</script>
+
+<template>
+  <section
+    class="card-narrow"
+    aria-label="Templates de EAP"
+  >
+    <h2>Templates</h2>
+    <p
+      v-if="error"
+      class="error"
+      role="alert"
+    >
+      {{ error }}
+    </p>
+    <p
+      v-if="notice"
+      class="success"
+      role="status"
+    >
+      {{ notice }}
+    </p>
+
+    <form @submit.prevent="apply">
+      <h3>Aplicar template</h3>
+      <p class="hint">
+        O sistema só copia a estrutura para esta obra. Mudanças depois na obra não alteram o template.
+      </p>
+      <label class="field">
+        Template
+        <select
+          v-model="applyForm.templateId"
+          required
+        >
+          <option
+            v-for="t in templates"
+            :key="t.id"
+            :value="t.id"
+          >{{ t.name }}</option>
+        </select>
+      </label>
+      <p
+        v-if="selected?.is_demo"
+        class="hint"
+      >
+        Modelo DEMONSTRATIVO, genérico e editável. Não é projeto, especificação nem garantia de conformidade. A escolha
+        de itens, pesos, inspeções e obras ocultas, e a conferência com os projetos, continuam com o responsável técnico.
+        Itens ocultos: registre foto e verificação antes de cobrir.
+      </p>
+      <label
+        v-if="hasItems"
+        class="field"
+      >
+        Incluir em
+        <select v-model="applyForm.parentId">
+          <option value="">Raiz da obra (depois dos itens atuais)</option>
+          <option
+            v-for="g in groups"
+            :key="g.id"
+            :value="g.id"
+          >{{ g.name }}</option>
+        </select>
+      </label>
+      <button
+        class="button"
+        type="submit"
+        :disabled="busy || !selected"
+      >
+        Aplicar
+      </button>
+    </form>
+
+    <form
+      v-if="hasItems"
+      @submit.prevent="save"
+    >
+      <h3>Salvar esta EAP como template</h3>
+      <p class="hint">
+        Leva grupos, serviços, pesos, unidade, inspeção e obra oculta. Execução, status, datas e visibilidade ao cliente
+        ficam só na obra. O template fica visível para toda a equipe interna da empresa: não use nomes ou descrições com
+        dados do cliente.
+      </p>
+      <label class="field">
+        Nome
+        <input
+          v-model="saveForm.name"
+          maxlength="120"
+          required
+        >
+      </label>
+      <label class="field">
+        Descrição (opcional)
+        <input
+          v-model="saveForm.description"
+          maxlength="1000"
+        >
+      </label>
+      <button
+        class="button-secondary"
+        type="submit"
+        :disabled="busy"
+      >
+        Salvar template
+      </button>
+    </form>
+
+    <ul
+      v-if="templates.some((t) => !t.is_demo)"
+      class="list"
+      aria-label="Templates da empresa"
+    >
+      <li
+        v-for="t in templates.filter((x) => !x.is_demo)"
+        :key="t.id"
+      >
+        <div class="row-main">
+          <strong>{{ t.name }}</strong>
+          <span
+            v-if="t.description"
+            class="row-meta"
+          >{{ t.description }}</span>
+        </div>
+        <div class="row-aside">
+          <button
+            class="button-secondary"
+            type="button"
+            :disabled="busy"
+            @click="archive(t)"
+          >
+            Arquivar
+          </button>
+        </div>
+      </li>
+    </ul>
+  </section>
+</template>
+
+<style scoped>
+form + form,
+form + .list {
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--linha);
+}
+</style>

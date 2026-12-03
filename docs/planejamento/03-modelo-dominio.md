@@ -66,8 +66,8 @@ organizations 1─N data_exports
 ### Planejamento e progresso
 | Entidade | Campos principais | Observações |
 |---|---|---|
-| `wbs_templates` | name, project_type, is_demo, version | Template residencial = DEMONSTRATIVO editável. |
-| `wbs_template_nodes` | template_id, parent_id?, kind {group, service}, name, position, default_weight, requires_inspection, is_hidden_work, inspection_template_id? | Copiado para a obra. |
+| `wbs_templates` | name, description, project_type, is_demo, archived_at | Template residencial = DEMONSTRATIVO, um por empresa, criado com a empresa. Sem versão no MVP: corrigir = salvar de novo e arquivar o antigo (**[FATO] módulo 3 parte B, 03/12/2026**). |
+| `wbs_template_nodes` | template_id, parent_id?, kind {group, service}, name, description, position, default_weight, unit, requires_inspection, is_hidden_work | Copiado para a obra; imutável. `inspection_template_id` entra com o módulo de FVS. |
 | `wbs_nodes` | project_id, parent_id?, kind {group, service}, path ltree, position, name, description, weight numeric ≥0, active | **Somente `kind=service`**: measurement_method {percent, quantity, milestones}, unit?, planned_qty?, executed_qty?, percent numeric 0–100, op_status {not_started, in_progress, finished, suspended, cancelled, not_applicable}, quality_status {not_applicable, awaiting_inspection, approved, rejected, in_correction, awaiting_reinspection}, requires_inspection, inspection_template_id?, is_hidden_work, visible_to_client, responsible_id?, planned/actual dates, priority | CHECK garante campos de serviço só em folhas. "Concluído" = derivado (ADR-0002). |
 | `progress_entries` | wbs_node_id, percent_before, percent_after, executed_qty?, justification?, source {field, admin, sync}, client_created_at | Append-only. Redução exige justificativa (CHECK). |
 | `weight_changes` | wbs_node_id, weight_before, weight_after, reason | Append-only. |

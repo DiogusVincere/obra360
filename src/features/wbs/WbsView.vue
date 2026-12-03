@@ -5,6 +5,7 @@ import { errorMessage } from '@/shared/lib/errors'
 import { formatDate } from '@/shared/lib/format'
 import { workspaceAccess } from '@/features/projects/access'
 import PageStamp from '@/shared/ui/PageStamp.vue'
+import WbsTemplates from './WbsTemplates.vue'
 import { uuidv7 } from '@/shared/lib/uuid'
 import { formatProgress, validateProgressChange } from './progress'
 import { buildTree, flatten, inactiveChain, orderedSiblings, subtreeIds } from './tree'
@@ -685,6 +686,15 @@ watch([() => props.orgId, () => props.projectId], load, { immediate: true })
           </div>
         </template>
       </section>
+
+      <WbsTemplates
+        v-if="manage"
+        :org-id="orgId"
+        :project-id="projectId"
+        :groups="groups"
+        :has-items="nodes.length > 0"
+        @changed="refresh()"
+      />
 
       <form
         v-if="manage"

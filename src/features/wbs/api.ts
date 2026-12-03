@@ -132,3 +132,35 @@ export async function publishSnapshot(snapshotId: string): Promise<void> {
   const { error } = await supabase.rpc('publish_progress_snapshot', { p_snapshot: snapshotId })
   if (error) throw error
 }
+
+// Templates de EAP (US-09/11). Aplicar e salvar só por RPC; nós de template são imutáveis.
+export type TemplateRow = Tables['wbs_templates']['Row']
+
+export async function listTemplates(orgId: string): Promise<TemplateRow[]> {
+  const { data, error } = await supabase.from('wbs_templates').select('*')
+    .eq('organization_id', orgId).is('archived_at', null).order('is_demo', { ascending: false }).order('name')
+  if (error) throw error
+  return data
+}
+
+export async function applyTemplate(projectId: string, templateId: string, parentId: string | null): Promise<number> {
+  const { data, error } = await supabase.rpc('apply_wbs_template', {
+    p_project: projectId, p_template: templateId, ...(parentId ? { p_parent: parentId } : {}),
+  })
+  if (error) throw error
+  return data
+}
+
+export async function saveAsTemplate(projectId: string, name: string, description: string): Promise<string> {
+  const { data, error } = await supabase.rpc('save_wbs_as_template', {
+    p_project: projectId, p_name: name, ...(description.trim() ? { p_description: description } : {}),
+  })
+  if (error) throw error
+  return data
+}
+
+export async function archiveTemplate(orgId: string, templateId: string): Promise<void> {
+  const { error } = await supabase.from('wbs_templates').update({ archived_at: new Date().toISOString() })
+    .eq('organization_id', orgId).eq('id', templateId)
+  if (error) throw error
+}
