@@ -1,7 +1,7 @@
 -- Módulo 3 — EAP e progresso: contrato da função SQL (mesmos casos de src/features/wbs/progress.spec.ts),
 -- máquina de estados, históricos append-only, snapshots e matriz de isolamento.
 begin;
-select plan(334);
+select plan(339);
 \ir _fixtures.inc
 
 -- Colaborador da Org A sem vínculo com as obras do módulo.
@@ -189,7 +189,21 @@ insert into public.project_clients (organization_id, project_id, client_id, crea
 values (tests.org('A'), tests.m03_id(20), tests.m03_id(90), tests.uid('admin_a'));
 select tests.m03_node(21, 1, null, 'service', 1, 10);
 
+select tests.login('admin_b');
+select is(app.project_open_for_wbs(tests.org('A'), tests.m03_id(20)), false,
+  'Admin de outra empresa não consulta se a obra está aberta');
+select tests.login('cli_a');
+select is(app.project_open_for_wbs(tests.org('A'), tests.m03_id(20)), false,
+  'Cliente vinculado não consulta a condição de escrita da EAP');
+select set_config('request.jwt.claims', json_build_object('sub', '00000000-0000-7000-8000-0000000000c3', 'role', 'authenticated')::text, true);
+select is(app.project_open_for_wbs(tests.org('A'), tests.m03_id(20)), false,
+  'Colaborador não atribuído não consulta se a obra está aberta');
+select tests.login('col_a');
+select is(app.project_open_for_wbs(tests.org('A'), tests.m03_id(20)), true,
+  'Colaborador atribuído mantém a checagem da obra aberta');
 select tests.login('eng_a');
+select is(app.project_open_for_wbs(tests.org('A'), tests.m03_id(20)), true,
+  'Engenheiro da empresa mantém a checagem da obra aberta');
 select lives_ok($$ insert into public.wbs_nodes (id, organization_id, project_id, kind, name, weight)
   values (tests.m03_node_id(20, 1), tests.org('A'), tests.m03_id(20), 'group', 'Estrutura DEMONSTRATIVO', 2) $$,
   'Engenheiro cria grupo');
