@@ -8,9 +8,12 @@
 -- - O reenvio é reconhecido antes das checagens de obra aberta e item ativo: o envio já foi aplicado, e
 --   arquivar a obra depois não pode transformar a confirmação em erro na fila do aparelho.
 -- - Reenvios concorrentes: serializados pelo "for update" do nó; ids repetidos em nós diferentes, pelo índice.
+-- - update_service_progress (G-03 do PR #5) segue a mesma regra: sem consulta prévia ao identificador; o índice
+--   único de progress_entries recusa id repetido, com a mesma mensagem genérica, depois das checagens de obra.
 --
 -- Reversão (base vazia ou cópia descartável):
 --   drop function public.change_service_status(uuid, public.service_op_status, text, uuid);
+--   recriar public.update_service_progress como em 20261206000100_m03_eap_progresso.sql (create or replace);
 --   recriar public.change_service_status(uuid, public.service_op_status, text) e
 --   app.wbs_nodes_status_history() como em 20261206000100_m03_eap_progresso.sql, com
 --   revoke execute ... from public, anon e grant execute ... to authenticated na função de 3 argumentos;
@@ -120,9 +123,10 @@ begin
       'Ajuste automático ao concluir o serviço', case when manager then 'admin' else 'field' end::public.progress_source);
   end if;
 
-  perform set_config('app.status_reason', coalesce(why, ''), true);
-  perform set_config('app.status_op', coalesce(p_client_op_id::text, ''), true);
+  -- set_config dentro do bloco: se o índice recusar o id, o rollback do bloco desfaz também os valores.
   begin
+    perform set_config('app.status_reason', coalesce(why, ''), true);
+    perform set_config('app.status_op', coalesce(p_client_op_id::text, ''), true);
     update public.wbs_nodes
     set op_status = p_to,
         percent = case when p_to = 'finished' then 100 else percent end,
@@ -147,3 +151,86 @@ $$;
 
 revoke execute on function public.change_service_status(uuid, public.service_op_status, text, uuid) from public, anon;
 grant execute on function public.change_service_status(uuid, public.service_op_status, text, uuid) to authenticated;
+
+-- Progresso: mesmo tratamento de identificador de envio que change_service_status (sem oráculo entre obras).
+create or replace function public.update_service_progress(
+  p_node uuid, p_percent numeric default null, p_executed_qty numeric default null,
+  p_justification text default null, p_source public.progress_source default 'field',
+  p_client_created_at timestamptz default null, p_client_entry_id uuid default null
+)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare
+  n public.wbs_nodes;
+  entry uuid;
+  new_percent numeric;
+  new_qty numeric;
+  reduction boolean;
+begin
+  select * into n from public.wbs_nodes where id = p_node for update;
+  if not found or not app.can_update_project_services(n.organization_id, n.project_id) then
+    raise exception 'Sem permissão para atualizar este serviço' using errcode = 'insufficient_privilege';
+  end if;
+
+  -- Reenvio da fila offline: a mesma entrada (mesmo usuário e serviço) não é aplicada duas vezes.
+  if p_client_entry_id is not null then
+    select e.id into entry from public.progress_entries e
+    where e.organization_id = n.organization_id and e.client_entry_id = p_client_entry_id
+      and e.wbs_node_id = n.id and e.created_by = auth.uid();
+    if found then return entry; end if;
+  end if;
+  if p_source = 'admin' and not app.can_manage_projects(n.organization_id) then
+    raise exception 'Origem "admin" é reservada a admin e engenheiro' using errcode = 'insufficient_privilege';
+  end if;
+
+  if not app.project_open_for_wbs(n.organization_id, n.project_id) then
+    raise exception 'Obra arquivada ou cancelada não recebe atualização' using errcode = 'check_violation';
+  end if;
+  if n.kind <> 'service' then
+    raise exception 'Só serviços recebem execução; o progresso do grupo é calculado' using errcode = 'check_violation';
+  end if;
+  if not app.wbs_chain_active(n.organization_id, n.project_id, n.path) then
+    raise exception 'Serviço inativo, ou dentro de grupo inativo, não recebe atualização' using errcode = 'check_violation';
+  end if;
+  if n.op_status not in ('not_started', 'in_progress') then
+    raise exception 'Serviço com status % não recebe atualização de progresso', n.op_status using errcode = 'check_violation';
+  end if;
+
+  if n.measurement_method = 'quantity' then
+    if p_executed_qty is null or p_executed_qty < 0 or p_executed_qty >= 'Infinity' or p_executed_qty = 'NaN' then
+      raise exception 'Informe a quantidade executada (zero ou mais)' using errcode = 'invalid_parameter_value';
+    end if;
+    new_qty := p_executed_qty;
+    new_percent := least(p_executed_qty / n.planned_qty * 100, 100);
+    reduction := new_qty < n.executed_qty;
+  else
+    if p_percent is null or p_percent < 0 or p_percent > 100 or p_percent = 'NaN' then
+      raise exception 'O percentual precisa estar entre 0 e 100' using errcode = 'invalid_parameter_value';
+    end if;
+    new_percent := p_percent;
+    reduction := p_percent < n.percent;
+  end if;
+  if reduction and length(trim(coalesce(p_justification, ''))) = 0 then
+    raise exception 'Para reduzir o progresso, escreva a justificativa.' using errcode = 'check_violation';
+  end if;
+
+  begin
+    insert into public.progress_entries (organization_id, project_id, wbs_node_id, percent_before, percent_after,
+      executed_qty_before, executed_qty_after, justification, source, client_created_at, client_entry_id)
+    values (n.organization_id, n.project_id, n.id, n.percent, new_percent,
+      n.executed_qty, new_qty, nullif(trim(p_justification), ''), p_source, p_client_created_at, p_client_entry_id)
+    returning id into entry;
+  exception when unique_violation then
+    raise exception 'Identificador de envio inválido: gere um novo envio' using errcode = 'unique_violation';
+  end;
+
+  perform set_config('app.status_reason', 'Início automático ao registrar progresso', true);
+  update public.wbs_nodes
+  set percent = new_percent,
+      executed_qty = case when n.measurement_method = 'quantity' then new_qty else executed_qty end,
+      op_status = case when n.op_status = 'not_started' and new_percent > 0 then 'in_progress'::public.service_op_status else op_status end,
+      actual_start = case when n.op_status = 'not_started' and new_percent > 0 then coalesce(actual_start, app.wbs_today()) else actual_start end
+  where id = n.id;
+  perform set_config('app.status_reason', '', true);
+  return entry;
+end;
+$$;

@@ -14,11 +14,14 @@ export function useOutbox(userId: Ref<string | null | undefined>) {
     sub = liveQuery(() => db.outbox.where('user_id').equals(uid).sortBy('op_id'))
       .subscribe({ next: (list) => { ops.value = list }, error: () => { ops.value = [] } })
   }, { immediate: true })
-  onScopeDispose(() => sub?.unsubscribe())
+  // Relógio de minuto: o aviso de 24 h aparece mesmo com o app aberto e a fila parada.
+  const now = ref(Date.now())
+  const clock = setInterval(() => { now.value = Date.now() }, 60_000)
+  onScopeDispose(() => { sub?.unsubscribe(); clearInterval(clock) })
 
   const pending = computed(() => ops.value.filter((o) => o.status === 'pending'))
   const failed = computed(() => ops.value.filter((o) => o.status === 'error'))
-  const stale = computed(() => pending.value.some((o) => Date.now() - Date.parse(o.created_at_device) > STALE_MS))
+  const stale = computed(() => pending.value.some((o) => now.value - Date.parse(o.created_at_device) > STALE_MS))
   const byTarget = computed(() => {
     const map = new Map<string, OutboxOp[]>()
     for (const o of ops.value) if (o.target_id) map.set(o.target_id, [...(map.get(o.target_id) ?? []), o])

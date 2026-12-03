@@ -21,6 +21,16 @@ describe('classifyFailure', () => {
     expect(classifyFailure({ code: '40001', message: 'serialization' }, true)).toBe('network')
     expect(classifyFailure({ code: '57P01', message: 'shutdown' }, true)).toBe('network')
   })
+  it('HTTP 408, 429 e 5xx sem código SQL ficam na fila', () => {
+    for (const status of [408, 429, 500, 502, 503, 504]) {
+      expect(classifyFailure({ code: '', message: 'Bad Gateway', status }, true)).toBe('network')
+    }
+    expect(classifyFailure({ code: 'XX000', message: 'erro interno', status: 500 }, true)).toBe('network')
+  })
+  it('HTTP 4xx com regra do banco continua recusa', () => {
+    expect(classifyFailure({ code: '23514', message: 'Transição inválida', status: 400 }, true)).toBe('rejected')
+    expect(classifyFailure({ code: '', message: 'Bad Request', status: 400 }, true)).toBe('rejected')
+  })
 })
 
 describe('backoffMs', () => {

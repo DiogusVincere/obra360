@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db, OfflineDb } from './db'
 import { cachedRead } from './cache'
-import { discard, enqueue, flush, registerHandler, resetSyncForTests, retry, setUserProvider, submit, syncState } from './sync'
+import { discard, enqueue, flush, registerHandler, resetSyncForTests, resetSyncState, retry, setUserProvider, submit, syncState } from './sync'
 
 const offline = { code: '', message: 'TypeError: Failed to fetch' }
 const rejected = { code: '23514', message: 'Transição de status inválida' }
@@ -92,6 +92,57 @@ describe('fila offline', () => {
     await flush()
     await discard(other.op_id)
     expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('envio recusado segura os seguintes do mesmo item, não os de outro item', async () => {
+    const sent: string[] = []
+    let rejectFirst = true
+    registerHandler('t', async (p) => {
+      const label = (p as { label: string }).label
+      if (label === 'S 60%' && rejectFirst) throw rejected
+      sent.push(label)
+    })
+    const t = Date.now()
+    const first = await enqueue({ ...op('S 60%'), target_id: 'S' }, 'u1', t)
+    await enqueue({ ...op('S 80%'), target_id: 'S' }, 'u1', t + 1)
+    await enqueue({ ...op('R 10%'), target_id: 'R' }, 'u1', t + 2)
+    await flush({ force: true })
+    expect(sent).toEqual(['R 10%'])
+    expect((await db.outbox.get(first.op_id))?.status).toBe('error')
+    rejectFirst = false
+    await retry(first.op_id)
+    expect(sent).toEqual(['R 10%', 'S 60%', 'S 80%'])
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('descartar o envio recusado libera os seguintes do mesmo item', async () => {
+    const sent: string[] = []
+    registerHandler('t', async (p) => {
+      const label = (p as { label: string }).label
+      if (label === 'S 60%') throw rejected
+      sent.push(label)
+    })
+    const t = Date.now()
+    const first = await enqueue({ ...op('S 60%'), target_id: 'S' }, 'u1', t)
+    await enqueue({ ...op('S 80%'), target_id: 'S' }, 'u1', t + 1)
+    await flush({ force: true })
+    expect(sent).toEqual([])
+    await discard(first.op_id)
+    expect(sent).toEqual(['S 80%'])
+  })
+
+  it('HTTP 503 sem código SQL fica na fila', async () => {
+    registerHandler('t', async () => { throw { code: '', message: 'Service Unavailable', status: 503 } })
+    expect(await submit(op('a'))).toBe('queued')
+    expect((await db.outbox.toArray())[0]?.status).toBe('pending')
+  })
+
+  it('ao sair, o estado de envio da sessão anterior é zerado', async () => {
+    registerHandler('t', async () => undefined)
+    await submit(op('a'))
+    syncState.sessionExpired = true
+    resetSyncState()
+    expect(syncState).toMatchObject({ sentCount: 0, lastSentAt: 0, sessionExpired: false })
   })
 
   it('não envia pendências de outro usuário do aparelho', async () => {

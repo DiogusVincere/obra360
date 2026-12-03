@@ -77,7 +77,7 @@ export type ProgressUpdate = {
 }
 
 export async function updateProgress(u: ProgressUpdate): Promise<string> {
-  const { data, error } = await supabase.rpc('update_service_progress', {
+  const { data, error, status } = await supabase.rpc('update_service_progress', {
     p_node: u.nodeId,
     p_percent: u.percent ?? undefined,
     p_executed_qty: u.executedQty ?? undefined,
@@ -86,15 +86,20 @@ export async function updateProgress(u: ProgressUpdate): Promise<string> {
     p_client_created_at: u.clientCreatedAt ?? undefined,
     p_client_entry_id: u.clientEntryId ?? undefined,
   })
-  if (error) throw error
+  if (error) throw withStatus(error, status)
   return data
 }
 
 export async function changeStatus(nodeId: string, to: OpStatus, reason?: string, clientOpId?: string): Promise<void> {
-  const { error } = await supabase.rpc('change_service_status', {
+  const { error, status } = await supabase.rpc('change_service_status', {
     p_node: nodeId, p_to: to, p_reason: reason || undefined, p_client_op_id: clientOpId,
   })
-  if (error) throw error
+  if (error) throw withStatus(error, status)
+}
+
+// Envios da fila: o status HTTP separa falha passageira (502, 503, 429) de recusa do banco (classifyFailure).
+function withStatus<T extends object>(error: T, status: number): T & { status: number } {
+  return Object.assign(error, { status })
 }
 
 export async function convertToGroup(nodeId: string): Promise<void> {

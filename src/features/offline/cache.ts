@@ -26,6 +26,11 @@ export async function clearUserCache(userId: string) {
   await db.cache.where('user_id').equals(userId).delete()
 }
 
+/** Sessão encerrada sem saber de quem (ex.: token vencido ao abrir o app): sai todo o cache. A fila fica. */
+export async function clearAllCache() {
+  await db.cache.clear()
+}
+
 /** No login: cache de outra pessoa e cache vencido saem do aparelho. */
 export async function pruneCache(currentUserId: string, now = Date.now()) {
   await db.cache.filter((c) => c.user_id !== currentUserId || now - Date.parse(c.saved_at) > CACHE_TTL_MS).delete()

@@ -4,8 +4,8 @@ import App from './app/App.vue'
 import { router } from './app/router'
 import { useSessionStore } from './features/auth/session'
 import { config } from './shared/config'
-import { setUserProvider, startSync, flush } from './features/offline/sync'
-import { clearUserCache, pruneCache } from './features/offline/cache'
+import { resetSyncState, setUserProvider, startSync, flush } from './features/offline/sync'
+import { clearAllCache, pruneCache } from './features/offline/cache'
 import { registerWbsHandlers } from './features/wbs/offline'
 import { supabase } from './services/supabase'
 import './shared/ui/base.css'
@@ -26,7 +26,11 @@ startSync()
 let lastUserId: string | null = null
 supabase.auth.onAuthStateChange((event, s) => {
   const uid = s?.user.id ?? null
-  if (event === 'SIGNED_OUT' && lastUserId) void clearUserCache(lastUserId).catch(() => undefined)
+  // Sem usuário logado não há cache a preservar: limpa tudo, inclusive quando o app abre já sem sessão.
+  if (event === 'SIGNED_OUT') {
+    void clearAllCache().catch(() => undefined)
+    resetSyncState()
+  }
   if (uid && uid !== lastUserId) void pruneCache(uid).catch(() => undefined)
   lastUserId = uid
   if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') void flush({ force: true })

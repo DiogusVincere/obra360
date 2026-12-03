@@ -87,7 +87,7 @@ async function drain(force: boolean) {
   if (!userId) return
   syncState.sessionExpired = false
   for (;;) {
-    const op = await db.outbox.where('[user_id+status]').equals([userId, 'pending']).first()
+    const op = await nextOp(userId)
     if (!op) return
     if (!force && op.next_attempt_at > Date.now()) { schedule(op.next_attempt_at - Date.now()); return }
     // Troca de usuário no meio do envio: nada sai com a sessão de outra pessoa.
@@ -101,6 +101,7 @@ async function drain(force: boolean) {
     try {
       await handler(op.payload, op)
       await db.outbox.delete(op.op_id)
+      rejections.delete(op.op_id)
       syncState.lastSentAt = Date.now()
       syncState.sentCount++
     } catch (err) {
@@ -122,6 +123,23 @@ async function drain(force: boolean) {
       return
     }
   }
+}
+
+/**
+ * Próximo envio na ordem de criação. Envio recusado segura os seguintes do mesmo item (target_id) até o usuário
+ * tentar de novo ou descartar: aplicar 80% antes de 60% transformaria o 60% em redução sem justificativa.
+ */
+async function nextOp(userId: string): Promise<OutboxOp | undefined> {
+  const firstError = new Map<string, string>()
+  for (const e of await db.outbox.where('[user_id+status]').equals([userId, 'error']).toArray()) {
+    if (!e.target_id) continue
+    const prev = firstError.get(e.target_id)
+    if (!prev || e.op_id < prev) firstError.set(e.target_id, e.op_id)
+  }
+  return db.outbox.where('[user_id+status]').equals([userId, 'pending']).filter((o) => {
+    const blocker = o.target_id ? firstError.get(o.target_id) : undefined
+    return !blocker || o.op_id < blocker
+  }).first()
 }
 
 function schedule(ms: number) {
@@ -146,6 +164,14 @@ export async function discard(opId: string) {
   await db.transaction('rw', db.outbox, async () => {
     if ((await db.outbox.get(opId))?.status === 'error') await db.outbox.delete(opId)
   })
+  // Envios do mesmo item que esperavam a decisão seguem agora.
+  await flush({ force: true })
+}
+
+/** Ao sair: o estado de envio da sessão anterior não aparece para quem entrar no aparelho. */
+export function resetSyncState() {
+  rejections.clear()
+  Object.assign(syncState, { sending: false, sessionExpired: false, lastSentAt: 0, sentCount: 0 })
 }
 
 let started = false

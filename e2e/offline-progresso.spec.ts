@@ -29,6 +29,8 @@ test('progresso offline fica no aparelho e é enviado uma vez ao voltar a rede',
   await expect(page.getByText(/Salvo no aparelho/)).toBeVisible()
   await expect(page.getByTestId('sync-indicator')).toContainText('1 item salvo no aparelho')
   await expect(page.getByText('salvo no aparelho', { exact: true })).toBeVisible()
+  // O campo mostra o valor da fila, não o do cache: um segundo lançamento compara com 60%.
+  await expect(page.getByLabel(/Percentual executado/).first()).toHaveValue('60')
 
   // Fecha a aba. Reabre com o servidor fora do ar: fila intacta e EAP vinda do aparelho.
   await page.close()
@@ -43,6 +45,10 @@ test('progresso offline fica no aparelho e é enviado uma vez ao voltar a rede',
   await reopened.unroute(API)
   await reopened.evaluate("window.dispatchEvent(new Event('online'))")
   await expect(reopened.getByTestId('sync-indicator')).toContainText('Tudo enviado')
+  // A tela sai da cópia do aparelho sozinha e "Tudo enviado" some depois de alguns segundos.
+  await expect(reopened.getByText(/Mostrando a EAP salva no aparelho/)).toBeHidden()
+  await expect(reopened.getByText('salvo no aparelho', { exact: true })).toBeHidden()
+  await expect(reopened.getByTestId('sync-indicator')).toBeHidden({ timeout: 15_000 })
 
   const { data, error } = await admin().from('progress_entries').select('percent_after, client_entry_id')
     .eq('wbs_node_id', s.nodeId).order('created_at')
@@ -71,4 +77,21 @@ test('sessão expirada sem rede não apaga a fila', async ({ context, page }) =>
   await page.unroute(/\/rest\/v1\/rpc\/update_service_progress/)
   await page.getByRole('button', { name: 'Enviar agora' }).click()
   await expect(page.getByTestId('sync-indicator')).toContainText('Tudo enviado')
+})
+
+test('servidor fora do ar (503) mantém o envio na fila', async ({ context, page }) => {
+  const s = await fieldScenario()
+  await signIn(context, s)
+  await openWbs(page, s)
+  await page.route(/\/rest\/v1\/rpc\/update_service_progress/, (route) =>
+    route.fulfill({ status: 503, contentType: 'text/html', body: '<html>Service Unavailable</html>' }))
+  await setProgress(page, '30')
+  await expect(page.getByText(/Salvo no aparelho/)).toBeVisible()
+  await expect(page.getByTestId('sync-indicator')).toContainText('1 item salvo no aparelho')
+
+  await page.unroute(/\/rest\/v1\/rpc\/update_service_progress/)
+  await page.getByRole('button', { name: 'Enviar agora' }).click()
+  await expect(page.getByTestId('sync-indicator')).toContainText('Tudo enviado')
+  const { data } = await admin().from('progress_entries').select('percent_after').eq('wbs_node_id', s.nodeId)
+  expect(data?.map((e) => Number(e.percent_after))).toEqual([30])
 })

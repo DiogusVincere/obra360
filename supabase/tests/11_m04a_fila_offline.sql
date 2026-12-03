@@ -1,6 +1,6 @@
 -- Módulo 4a — fila offline: reenvio idempotente da mudança de status (ADR-0003).
 begin;
-select plan(28);
+select plan(34);
 \ir _fixtures.inc
 
 create function tests.m04_id(p_n int) returns uuid language sql immutable as $$
@@ -90,6 +90,31 @@ select throws_ok($$ select public.change_service_status(tests.m04_id(11), 'finis
   '42501', null, 'Outra empresa não descobre identificador existente');
 select lives_ok($$ select public.change_service_status(tests.m04_id(21), 'in_progress', null, tests.m04_id(101)) $$,
   'Mesmo identificador em outra empresa não colide');
+
+-- Progresso: identificador usado em outra obra não é revelado antes das checagens do serviço.
+select tests.logout();
+insert into public.projects (id, organization_id, code, name, type, contract_mode, status, created_by)
+values (tests.m04_id(3), tests.org('A'), 'M4-3', 'Obra M4 restrita DEMONSTRATIVO', 'residential_new', 'lump_sum', 'in_progress',
+  tests.uid('admin_a'));
+insert into public.wbs_nodes (id, organization_id, project_id, kind, name, measurement_method, created_by)
+values (tests.m04_id(31), tests.org('A'), tests.m04_id(3), 'service', 'Forro DEMONSTRATIVO', 'percent', tests.uid('admin_a'));
+select tests.login('eng_a');
+select public.update_service_progress(p_node => tests.m04_id(31), p_percent => 20, p_client_entry_id => tests.m04_id(201));
+select tests.login('col_a');
+select throws_ok($$ select public.update_service_progress(p_node => tests.m04_id(13), p_percent => 50,
+  p_client_entry_id => tests.m04_id(201)) $$, '23514', null, 'Progresso: regra do serviço vem antes do identificador');
+select throws_ok($$ select public.update_service_progress(p_node => tests.m04_id(14), p_percent => 20,
+  p_client_entry_id => tests.m04_id(201)) $$, '23505', 'Identificador de envio inválido: gere um novo envio',
+  'Progresso: identificador de outra obra recusado com mensagem genérica');
+select is((select percent from public.wbs_nodes where id = tests.m04_id(14)), 10::numeric,
+  'Progresso recusado não altera o serviço');
+select lives_ok($$ select public.update_service_progress(p_node => tests.m04_id(14), p_percent => 30,
+  p_client_entry_id => tests.m04_id(202)) $$, 'Progresso pela fila aplica');
+select is(public.update_service_progress(p_node => tests.m04_id(14), p_percent => 30, p_client_entry_id => tests.m04_id(202)),
+  (select id from public.progress_entries where client_entry_id = tests.m04_id(202)), 'Reenvio do progresso devolve a mesma entrada');
+select tests.login('cli_a');
+select throws_ok($$ select public.update_service_progress(p_node => tests.m04_id(14), p_percent => 40,
+  p_client_entry_id => tests.m04_id(201)) $$, '42501', null, 'Cliente não lança progresso nem sonda identificador');
 
 -- Obra cancelada depois do envio: o reenvio continua confirmado, envio novo é recusado.
 select tests.logout();

@@ -17,9 +17,18 @@ watch(() => session.user?.id, async (uid) => { foreign.value = uid ? await forei
 const setOnline = () => { online.value = navigator.onLine }
 window.addEventListener('online', setOnline)
 window.addEventListener('offline', setOnline)
+// "Tudo enviado" aparece por 10 s depois de cada envio (Date.now() não é reativo dentro de computed).
+const justSent = ref(false)
+let sentTimer: ReturnType<typeof setTimeout> | null = null
+watch(() => syncState.lastSentAt, (at) => {
+  if (sentTimer) clearTimeout(sentTimer)
+  justSent.value = at > 0
+  if (at > 0) sentTimer = setTimeout(() => { justSent.value = false }, 10_000)
+})
 onScopeDispose(() => {
   window.removeEventListener('online', setOnline)
   window.removeEventListener('offline', setOnline)
+  if (sentTimer) clearTimeout(sentTimer)
 })
 
 const status = computed(() => {
@@ -28,7 +37,7 @@ const status = computed(() => {
   if (pending.value.length) {
     return `${pending.value.length} ${pending.value.length === 1 ? 'item salvo' : 'itens salvos'} no aparelho`
   }
-  if (syncState.sentCount && Date.now() - syncState.lastSentAt < 10_000) return 'Tudo enviado'
+  if (syncState.sentCount && justSent.value) return 'Tudo enviado'
   return ''
 })
 const visible = computed(() => !online.value || !!status.value || syncState.sessionExpired || foreign.value > 0)

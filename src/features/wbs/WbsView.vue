@@ -1,17 +1,16 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onScopeDispose, ref, watch } from 'vue'
 import { supabase } from '@/services/supabase'
 import { errorMessage } from '@/shared/lib/errors'
 import { formatDate, formatDateTime } from '@/shared/lib/format'
 import { workspaceAccess } from '@/features/projects/access'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 import WbsTemplates from './WbsTemplates.vue'
-import { uuidv7 } from '@/shared/lib/uuid'
 import { useSessionStore } from '@/features/auth/session'
 import { cachedRead } from '@/features/offline/cache'
-import { submit, type SubmitResult } from '@/features/offline/sync'
+import { submit, syncState, type SubmitResult } from '@/features/offline/sync'
 import { useOutbox } from '@/features/offline/useOutbox'
-import { PROGRESS_OP, STATUS_OP, type StatusPayload } from './offline'
+import { PROGRESS_OP, STATUS_OP, withPending, type StatusPayload } from './offline'
 import { formatProgress, validateProgressChange } from './progress'
 import { buildTree, flatten, inactiveChain, orderedSiblings, subtreeIds } from './tree'
 import { parseDecimal, serviceStatus, transitionLabel } from './labels'
@@ -51,7 +50,11 @@ const selectedId = ref<string | null>(null)
 
 // Participação "% do nível" só entre itens que entram no cálculo do banco (grupo sem filho contado fica de fora).
 const rows = computed(() => flatten(buildTree(nodes.value, (n) => progress.value.byNode.get(n.id)?.physical !== null)))
-const selected = computed(() => nodes.value.find((n) => n.id === selectedId.value) ?? null)
+// Item escolhido já com os envios pendentes aplicados (percentual e status provisórios do aparelho).
+const selected = computed(() => {
+  const n = nodes.value.find((x) => x.id === selectedId.value)
+  return n ? withPending(n, byTarget.value.get(n.id)) : null
+})
 const groups = computed(() => nodes.value.filter((n) => n.kind === 'group'))
 // Item inativo ou dentro de grupo inativo: fora do cálculo e sem lançamentos (o banco recusa).
 const inactive = computed(() => inactiveChain(nodes.value))
@@ -148,17 +151,25 @@ async function run(action: () => Promise<unknown>, done = '') {
     busy.value = false
     return false
   }
-  // A ação já foi gravada: falha ao recarregar não pode sugerir repetir a ação.
-  notice.value = result === ('queued' satisfies SubmitResult)
+  // A ação já foi gravada (no servidor ou no aparelho): falha ao recarregar não pode sugerir repetir a ação.
+  const saved = result === ('queued' satisfies SubmitResult)
     ? 'Salvo no aparelho. Será enviado quando a internet voltar (com o app aberto).' : done
+  notice.value = saved
   try {
     await refresh()
     // O servidor pode ter mudado o item (ex.: concluir leva a 100%): os campos voltam ao valor gravado.
     if (selected.value) syncValues(selected.value)
   } catch (err) {
-    error.value = `${done} Não foi possível atualizar a tela: ${errorMessage(err)} Recarregue a página antes de repetir.`
+    error.value = `${saved} Não foi possível atualizar a tela: ${errorMessage(err)} Recarregue a página antes de repetir.`
     notice.value = ''
   } finally { busy.value = false }
+  return true
+}
+
+// Envio recusado deste item espera decisão: um novo lançamento ficaria preso atrás dele na fila.
+function blockedByError(n: WbsRow) {
+  if (!byTarget.value.get(n.id)?.some((o) => o.status === 'error')) return false
+  error.value = 'Este item tem um envio com erro. Na barra de envios, tente de novo ou descarte antes de lançar outro.'
   return true
 }
 
@@ -209,7 +220,7 @@ const lowering = computed(() => {
 
 async function saveProgress() {
   const n = selected.value
-  if (!n) return
+  if (!n || blockedByError(n)) return
   const value = parseDecimal(progressForm.value.value)
   if (value === null) { error.value = 'Informe um número (use vírgula ou ponto para decimais).'; return }
   if (n.measurement_method !== 'quantity') {
@@ -261,7 +272,7 @@ const transitions = computed<Transition[]>(() => {
 
 async function applyStatus(t: Transition) {
   const n = selected.value
-  if (!n) return
+  if (!n || blockedByError(n)) return
   if (t.reason && !statusReason.value.trim()) { error.value = 'Escreva a justificativa desta mudança de status.'; return }
   const payload: StatusPayload = { nodeId: n.id, to: t.to, reason: statusReason.value.trim() || null }
   const sent = () => submit({
@@ -357,6 +368,23 @@ const formatNumber = (v: number | string | null) =>
   v === null ? '—' : new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 }).format(Number(v))
 
 watch([() => props.orgId, () => props.projectId], load, { immediate: true })
+
+// Fila enviada ou rede de volta: a tela troca a cópia do aparelho pelo que o servidor gravou.
+// Os campos do formulário não são tocados (o usuário pode estar digitando).
+async function resync() {
+  if (busy.value || loading.value) return
+  if (!projectName.value) { if (error.value) await load(); return }
+  try { await refresh() } catch { /* segue com o que está na tela; o aviso de cache continua */ }
+}
+watch(() => syncState.lastSentAt, () => void resync())
+// A fila do aparelho (liveQuery) chega depois do refresh: quando entra um envio novo do item aberto, o campo
+// passa a mostrar o valor provisório (base para a próxima redução ou transição).
+watch(() => byTarget.value.get(selectedId.value ?? '')?.filter((o) => o.status === 'pending').length ?? 0, (now, before) => {
+  if (now > before && selected.value) syncValues(selected.value)
+})
+const onOnline = () => { if (cachedAt.value || !projectName.value) void resync() }
+window.addEventListener('online', onOnline)
+onScopeDispose(() => window.removeEventListener('online', onOnline))
 </script>
 
 <template>
