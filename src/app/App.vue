@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { isPlatformAdmin } from '@/features/platform/api'
 import AnnouncementsBar from '@/shared/ui/AnnouncementsBar.vue'
+import SyncIndicator from '@/features/offline/SyncIndicator.vue'
 import { useSessionStore } from '@/features/auth/session'
 import { config } from '@/shared/config'
+import { useOutbox } from '@/features/offline/useOutbox'
 
 const session = useSessionStore()
 const router = useRouter()
@@ -13,7 +15,11 @@ watch(() => session.user?.id, async (uid) => {
   platform.value = uid ? await isPlatformAdmin() : false
 }, { immediate: true })
 
+const { ops } = useOutbox(computed(() => session.user?.id))
 async function signOut() {
+  // Sair não apaga a fila: os itens ficam no aparelho e são enviados no próximo login desta pessoa.
+  if (ops.value.length && !window.confirm(`Há ${ops.value.length} ${ops.value.length === 1 ? 'item' : 'itens'} ainda não `
+    + 'enviados. Eles ficam guardados neste aparelho até você entrar de novo. Sair mesmo assim?')) return
   await session.signOut()
   await router.replace('/entrar')
 }
@@ -48,6 +54,7 @@ async function signOut() {
       </button>
     </div>
   </header>
+  <SyncIndicator />
   <AnnouncementsBar />
   <RouterView />
 </template>

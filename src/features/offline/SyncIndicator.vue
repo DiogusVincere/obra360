@@ -1,0 +1,120 @@
+<script setup lang="ts">
+// Pendências de envio do aparelho (ADR-0003): salvo no aparelho · enviando · enviado · erro (tentar de novo).
+import { computed, onScopeDispose, ref, watch } from 'vue'
+import { useSessionStore } from '@/features/auth/session'
+import { formatDateTime } from '@/shared/lib/format'
+import { foreignPendingCount } from './cache'
+import { discard, flush, retry, syncState } from './sync'
+import { useOutbox } from './useOutbox'
+
+const session = useSessionStore()
+const { pending, failed, stale } = useOutbox(computed(() => session.user?.id))
+const online = ref(typeof navigator === 'undefined' ? true : navigator.onLine)
+const open = ref(false)
+// Pendências de outra pessoa neste aparelho: não são enviadas com esta sessão; só avisamos.
+const foreign = ref(0)
+watch(() => session.user?.id, async (uid) => { foreign.value = uid ? await foreignPendingCount(uid) : 0 }, { immediate: true })
+const setOnline = () => { online.value = navigator.onLine }
+window.addEventListener('online', setOnline)
+window.addEventListener('offline', setOnline)
+onScopeDispose(() => {
+  window.removeEventListener('online', setOnline)
+  window.removeEventListener('offline', setOnline)
+})
+
+const status = computed(() => {
+  if (failed.value.length) return `${failed.value.length} ${failed.value.length === 1 ? 'envio com erro' : 'envios com erro'}`
+  if (syncState.sending) return `Enviando ${pending.value.length}…`
+  if (pending.value.length) {
+    return `${pending.value.length} ${pending.value.length === 1 ? 'item salvo' : 'itens salvos'} no aparelho`
+  }
+  if (syncState.sentCount && Date.now() - syncState.lastSentAt < 10_000) return 'Tudo enviado'
+  return ''
+})
+const visible = computed(() => !online.value || !!status.value || syncState.sessionExpired || foreign.value > 0)
+</script>
+
+<template>
+  <div
+    v-if="visible && session.user"
+    class="sync-bar"
+    :class="{ 'sync-erro': failed.length || stale || syncState.sessionExpired }"
+    role="status"
+    aria-live="polite"
+    data-testid="sync-indicator"
+  >
+    <span v-if="!online">Sem conexão.</span>
+    <span v-if="status">{{ status }}</span>
+    <span v-if="!online && pending.length">Serão enviados quando a internet voltar, com o app aberto.</span>
+    <span v-if="syncState.sessionExpired">Sua sessão expirou: entre de novo para enviar. Nada foi perdido.</span>
+    <span v-if="syncState.persistDenied && pending.length">
+      O navegador pode apagar os itens salvos se o app ficar dias sem uso. Instale o app ou envie assim que puder.
+    </span>
+    <span v-if="foreign">
+      Há {{ foreign }} {{ foreign === 1 ? 'envio' : 'envios' }} de outra pessoa neste aparelho, aguardando o login dela.
+    </span>
+    <span v-if="stale">Há itens esperando envio há mais de 24 horas. Abra o app com internet.</span>
+    <button
+      v-if="pending.length || failed.length"
+      type="button"
+      class="link"
+      :aria-expanded="open"
+      @click="open = !open"
+    >
+      {{ open ? 'Ocultar' : 'Ver' }}
+    </button>
+    <button
+      v-if="online && pending.length && !syncState.sending"
+      type="button"
+      class="link"
+      @click="flush({ force: true })"
+    >
+      Enviar agora
+    </button>
+    <ul
+      v-if="open"
+      class="sync-list"
+    >
+      <li
+        v-for="op in [...failed, ...pending]"
+        :key="op.op_id"
+      >
+        <span>{{ op.label }}</span>
+        <span class="muted"> · salvo em {{ formatDateTime(op.created_at_device) }}</span>
+        <template v-if="op.status === 'error'">
+          <span class="sync-motivo"> · erro: {{ op.last_error }}</span>
+          <button
+            type="button"
+            class="link"
+            @click="retry(op.op_id)"
+          >
+            Tentar de novo
+          </button>
+          <button
+            type="button"
+            class="link"
+            @click="discard(op.op_id)"
+          >
+            Descartar
+          </button>
+        </template>
+      </li>
+    </ul>
+  </div>
+</template>
+
+<style scoped>
+.sync-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  padding: 0.5rem clamp(1rem, 3vw, 2rem);
+  background: var(--nanquim-claro);
+  border-bottom: 1px solid var(--linha);
+  font-size: 0.9375rem;
+}
+.sync-erro { background: var(--aviso-fundo); color: var(--aviso); }
+.sync-list { flex-basis: 100%; margin: 0.25rem 0 0; padding-left: 1.25rem; }
+.sync-motivo { color: var(--erro); }
+</style>

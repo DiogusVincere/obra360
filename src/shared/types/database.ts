@@ -455,14 +455,14 @@ isOneToOne: false
                   ]
                 },"status_history": {
                   Row: {
-                    "created_at": string,"created_by": string | null,"entity": string,"entity_id": string,"field": string,"from_value": string | null,"id": string,"organization_id": string,"project_id": string,"reason": string | null,"to_value": string,"updated_at": string
+                    "client_op_id": string | null,"created_at": string,"created_by": string | null,"entity": string,"entity_id": string,"field": string,"from_value": string | null,"id": string,"organization_id": string,"project_id": string,"reason": string | null,"to_value": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"created_by"?: string | null,"entity": string,"entity_id": string,"field": string,"from_value"?: string | null,"id"?: string,"organization_id": string,"project_id": string,"reason"?: string | null,"to_value": string,"updated_at"?: string
+                    "client_op_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"entity": string,"entity_id": string,"field": string,"from_value"?: string | null,"id"?: string,"organization_id": string,"project_id": string,"reason"?: string | null,"to_value": string,"updated_at"?: string
                   }
                   Update: {
-                    "created_at"?: string,"created_by"?: string | null,"entity"?: string,"entity_id"?: string,"field"?: string,"from_value"?: string | null,"id"?: string,"organization_id"?: string,"project_id"?: string,"reason"?: string | null,"to_value"?: string,"updated_at"?: string
+                    "client_op_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"entity"?: string,"entity_id"?: string,"field"?: string,"from_value"?: string | null,"id"?: string,"organization_id"?: string,"project_id"?: string,"reason"?: string | null,"to_value"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -719,7 +719,7 @@ isOneToOne: false
 { Args: { "p_attachment": string,"p_staff_only"?: boolean }; Returns: boolean
                            },
 "change_service_status":
-{ Args: { "p_node": string,"p_reason"?: string,"p_to": Database["public"]['Enums']["service_op_status"] }; Returns: undefined
+{ Args: { "p_client_op_id"?: string,"p_node": string,"p_reason"?: string,"p_to": Database["public"]['Enums']["service_op_status"] }; Returns: undefined
                            },
 "check_c01_pdf_upload":
 { Args: { "p_org": string,"p_project": string }; Returns: undefined

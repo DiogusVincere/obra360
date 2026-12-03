@@ -1,0 +1,28 @@
+// Lista reativa das pendências do usuário atual (IndexedDB → Vue).
+import { liveQuery } from 'dexie'
+import { computed, onScopeDispose, ref, watch, type Ref } from 'vue'
+import { db, type OutboxOp } from './db'
+import { STALE_MS } from './sync'
+
+export function useOutbox(userId: Ref<string | null | undefined>) {
+  const ops = ref<OutboxOp[]>([])
+  let sub: { unsubscribe(): void } | null = null
+  watch(userId, (uid) => {
+    sub?.unsubscribe()
+    ops.value = []
+    if (!uid) return
+    sub = liveQuery(() => db.outbox.where('user_id').equals(uid).sortBy('op_id'))
+      .subscribe({ next: (list) => { ops.value = list }, error: () => { ops.value = [] } })
+  }, { immediate: true })
+  onScopeDispose(() => sub?.unsubscribe())
+
+  const pending = computed(() => ops.value.filter((o) => o.status === 'pending'))
+  const failed = computed(() => ops.value.filter((o) => o.status === 'error'))
+  const stale = computed(() => pending.value.some((o) => Date.now() - Date.parse(o.created_at_device) > STALE_MS))
+  const byTarget = computed(() => {
+    const map = new Map<string, OutboxOp[]>()
+    for (const o of ops.value) if (o.target_id) map.set(o.target_id, [...(map.get(o.target_id) ?? []), o])
+    return map
+  })
+  return { ops, pending, failed, stale, byTarget }
+}

@@ -2,18 +2,23 @@
 import { computed, ref, watch } from 'vue'
 import { supabase } from '@/services/supabase'
 import { errorMessage } from '@/shared/lib/errors'
-import { formatDate } from '@/shared/lib/format'
+import { formatDate, formatDateTime } from '@/shared/lib/format'
 import { workspaceAccess } from '@/features/projects/access'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 import WbsTemplates from './WbsTemplates.vue'
 import { uuidv7 } from '@/shared/lib/uuid'
+import { useSessionStore } from '@/features/auth/session'
+import { cachedRead } from '@/features/offline/cache'
+import { submit, type SubmitResult } from '@/features/offline/sync'
+import { useOutbox } from '@/features/offline/useOutbox'
+import { PROGRESS_OP, STATUS_OP, type StatusPayload } from './offline'
 import { formatProgress, validateProgressChange } from './progress'
 import { buildTree, flatten, inactiveChain, orderedSiblings, subtreeIds } from './tree'
 import { parseDecimal, serviceStatus, transitionLabel } from './labels'
 import {
-  changeStatus, convertToGroup, createNode, duplicateSubtree, getProgress, listSnapshots, listWbs, publishSnapshot,
-  setPlannedQuantity, setRequiresInspection, setWeight, takeSnapshot, updateNode, updateProgress,
-  type LiveProgress, type OpStatus, type WbsRow,
+  convertToGroup, createNode, duplicateSubtree, getProgress, listSnapshots, listWbs, publishSnapshot,
+  setPlannedQuantity, setRequiresInspection, setWeight, takeSnapshot, updateNode,
+  type LiveProgress, type OpStatus, type ProgressUpdate, type WbsRow,
 } from './api'
 
 const props = defineProps<{ orgId: string; projectId: string }>()
@@ -32,8 +37,11 @@ const manage = ref(false)
 const canUpdate = ref(false)
 const canPublish = ref(false)
 const projectClosed = ref(false)
-// Identificador do envio de progresso: reaproveitado em nova tentativa do mesmo lançamento (idempotência).
-let pendingEntry: { key: string; id: string } | null = null
+// Progresso e status vão pela fila do aparelho (ADR-0003): o op_id da fila é o identificador idempotente do envio.
+const session = useSessionStore()
+const { byTarget } = useOutbox(computed(() => session.user?.id))
+// Sem rede: a tela mostra a última versão salva no aparelho, com a data.
+const cachedAt = ref<string | null>(null)
 let loadRequest = 0
 const loading = ref(false)
 const busy = ref(false)
@@ -71,44 +79,58 @@ async function load() {
   nodes.value = []
   snapshots.value = []
   selectedId.value = null
-  pendingEntry = null
+  cachedAt.value = null
   manage.value = canUpdate.value = canPublish.value = false
   try {
-    const [access, project, user] = await Promise.all([
-      workspaceAccess(props.orgId),
-      supabase.from('projects').select('name, status, archived_at').eq('organization_id', props.orgId)
-        .eq('id', props.projectId).maybeSingle(),
-      supabase.auth.getUser(),
-    ])
+    const userId = session.user?.id ?? null
+    const cached = await cachedRead(`wbs-access:${props.orgId}:${props.projectId}`, userId, fetchAccess)
     if (request !== loadRequest) return
-    if (project.error) throw project.error
-    const open = !!project.data && !project.data.archived_at && !['archived', 'cancelled'].includes(project.data.status)
-    let update = access.edit
-    let publish = access.edit
-    if (!access.edit && access.staff && user.data.user) {
-      const link = await supabase.from('project_members').select('can_update_services, can_publish')
-        .eq('organization_id', props.orgId).eq('project_id', props.projectId).eq('profile_id', user.data.user.id)
-        .is('archived_at', null).maybeSingle()
-      if (request !== loadRequest) return
-      update = !!link.data?.can_update_services
-      publish = !!link.data?.can_publish
-    }
+    const a = cached.value
+    if (cached.fromCache) cachedAt.value = cached.savedAt
     // Obra arquivada ou cancelada: só leitura (o banco recusa qualquer escrita).
-    projectClosed.value = !!project.data && !open
-    manage.value = access.edit && open
-    canUpdate.value = update && open
-    canPublish.value = publish && open
-    projectName.value = project.data?.name ?? ''
+    projectClosed.value = a.found && !a.open
+    manage.value = a.edit && a.open
+    canUpdate.value = a.update && a.open
+    canPublish.value = a.publish && a.open
+    projectName.value = a.name
     if (projectName.value) await refresh(request)
   } catch (err) { if (request === loadRequest) error.value = errorMessage(err) }
   finally { if (request === loadRequest) loading.value = false }
 }
-async function refresh(request = loadRequest) {
-  const [list, live, shots] = await Promise.all([
-    listWbs(props.orgId, props.projectId),
-    getProgress(props.orgId, props.projectId),
-    manage.value || canPublish.value ? listSnapshots(props.orgId, props.projectId) : Promise.resolve([]),
+async function fetchAccess() {
+  const [access, project, user] = await Promise.all([
+    workspaceAccess(props.orgId),
+    supabase.from('projects').select('name, status, archived_at').eq('organization_id', props.orgId)
+      .eq('id', props.projectId).maybeSingle(),
+    supabase.auth.getUser().then((r) => { if (r.error) throw r.error; return r }),
   ])
+  if (project.error) throw project.error
+  const open = !!project.data && !project.data.archived_at && !['archived', 'cancelled'].includes(project.data.status)
+  let update = access.edit
+  let publish = access.edit
+  if (!access.edit && access.staff && user.data.user) {
+    const link = await supabase.from('project_members').select('can_update_services, can_publish')
+      .eq('organization_id', props.orgId).eq('project_id', props.projectId).eq('profile_id', user.data.user.id)
+      .is('archived_at', null).maybeSingle()
+    update = !!link.data?.can_update_services
+    publish = !!link.data?.can_publish
+  }
+  return { found: !!project.data, open, edit: access.edit, update, publish, name: project.data?.name ?? '' }
+}
+async function refresh(request = loadRequest) {
+  const tree = await cachedRead(`wbs-tree:${props.orgId}:${props.projectId}`, session.user?.id ?? null,
+    () => Promise.all([listWbs(props.orgId, props.projectId), getProgress(props.orgId, props.projectId)]),
+    ([list, live]) => ({ list, project: live.project, byNode: [...live.byNode] }),
+    (v) => {
+      const c = v as { list: WbsRow[]; project: LiveProgress['project']; byNode: [string, LiveProgress['project']][] }
+      return [c.list, { project: c.project, byNode: new Map(c.byNode) }] as [WbsRow[], LiveProgress]
+    })
+  if (request !== loadRequest) return
+  const [list, live] = tree.value
+  cachedAt.value = tree.fromCache ? tree.savedAt : null
+  // Cópias de prancha não ficam no aparelho: sem rede, a lista some em vez de mostrar dado velho.
+  const shots = !tree.fromCache && (manage.value || canPublish.value)
+    ? await listSnapshots(props.orgId, props.projectId) : []
   if (request !== loadRequest) return
   nodes.value = list
   progress.value = live
@@ -118,15 +140,17 @@ async function run(action: () => Promise<unknown>, done = '') {
   busy.value = true
   error.value = ''
   notice.value = ''
+  let result: unknown
   try {
-    await action()
+    result = await action()
   } catch (err) {
     error.value = errorMessage(err)
     busy.value = false
     return false
   }
   // A ação já foi gravada: falha ao recarregar não pode sugerir repetir a ação.
-  notice.value = done
+  notice.value = result === ('queued' satisfies SubmitResult)
+    ? 'Salvo no aparelho. Será enviado quando a internet voltar (com o app aberto).' : done
   try {
     await refresh()
     // O servidor pode ter mudado o item (ex.: concluir leva a 100%): os campos voltam ao valor gravado.
@@ -195,23 +219,19 @@ async function saveProgress() {
     error.value = 'Para reduzir o progresso, escreva a justificativa.'
     return
   }
-  const justification = progressForm.value.justification || null
-  const key = JSON.stringify([n.id, value, justification])
-  if (pendingEntry?.key !== key) pendingEntry = { key, id: uuidv7() }
-  const entryId = pendingEntry.id
-  const ok = await run(() => updateProgress({
+  const quantity = n.measurement_method === 'quantity'
+  const payload: ProgressUpdate = {
     nodeId: n.id,
-    percent: n.measurement_method === 'quantity' ? null : value,
-    executedQty: n.measurement_method === 'quantity' ? value : null,
-    justification,
+    percent: quantity ? null : value,
+    executedQty: quantity ? value : null,
+    justification: progressForm.value.justification || null,
     source: manage.value ? 'admin' : 'field',
-    clientEntryId: entryId,
-    clientCreatedAt: new Date().toISOString(),
-  }), 'Progresso salvo.')
-  if (ok) {
-    pendingEntry = null
-    progressForm.value.justification = ''
   }
+  const ok = await run(() => submit({
+    type: PROGRESS_OP, payload, org_id: props.orgId, project_id: props.projectId, target_id: n.id,
+    label: `Progresso: ${n.name} → ${formatNumber(value)}${quantity ? ` ${n.unit ?? ''}` : '%'}`,
+  }), 'Progresso salvo.')
+  if (ok) progressForm.value.justification = ''
 }
 
 type Transition = { to: OpStatus; label: string; manager: boolean; reason: boolean }
@@ -243,7 +263,12 @@ async function applyStatus(t: Transition) {
   const n = selected.value
   if (!n) return
   if (t.reason && !statusReason.value.trim()) { error.value = 'Escreva a justificativa desta mudança de status.'; return }
-  if (await run(() => changeStatus(n.id, t.to, statusReason.value), `Status: ${transitionLabel(t.to)}.`)) {
+  const payload: StatusPayload = { nodeId: n.id, to: t.to, reason: statusReason.value.trim() || null }
+  const sent = () => submit({
+    type: STATUS_OP, payload, org_id: props.orgId, project_id: props.projectId, target_id: n.id,
+    label: `Status: ${n.name} → ${transitionLabel(t.to)}`,
+  })
+  if (await run(sent, `Status: ${transitionLabel(t.to)}.`)) {
     statusReason.value = ''
   }
 }
@@ -374,6 +399,13 @@ watch([() => props.orgId, () => props.projectId], load, { immediate: true })
       {{ error }}
     </p>
     <p
+      v-if="cachedAt"
+      class="warning"
+      role="status"
+    >
+      Sem conexão. Mostrando a EAP salva no aparelho em {{ formatDateTime(cachedAt) }}; o progresso pode estar desatualizado.
+    </p>
+    <p
       v-if="notice"
       class="success"
       role="status"
@@ -448,6 +480,11 @@ watch([() => props.orgId, () => props.projectId], load, { immediate: true })
               class="tag"
               :class="{ 'tag-ok': item.node.quality_status === 'approved', 'tag-alerta': item.node.quality_status !== 'approved' }"
             >{{ qualityLabels[item.node.quality_status] }}</span>
+            <span
+              v-if="byTarget.get(item.node.id)"
+              class="tag tag-alerta"
+              :title="byTarget.get(item.node.id)?.map((o) => o.label).join('\n')"
+            >{{ byTarget.get(item.node.id)?.some((o) => o.status === 'error') ? 'erro no envio' : 'salvo no aparelho' }}</span>
             <span>{{ formatProgress(progress.byNode.get(item.node.id)?.physical ?? null) }}</span>
             <span class="muted">val. {{ formatProgress(progress.byNode.get(item.node.id)?.validated ?? null) }}</span>
           </div>

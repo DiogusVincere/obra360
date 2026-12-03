@@ -1,0 +1,188 @@
+import 'fake-indexeddb/auto'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { db, OfflineDb } from './db'
+import { cachedRead } from './cache'
+import { discard, enqueue, flush, registerHandler, resetSyncForTests, retry, setUserProvider, submit, syncState } from './sync'
+
+const offline = { code: '', message: 'TypeError: Failed to fetch' }
+const rejected = { code: '23514', message: 'Transição de status inválida' }
+const op = (label: string) => ({ type: 't', payload: { label }, org_id: 'org', label })
+
+let user: string | null = 'u1'
+beforeEach(async () => {
+  resetSyncForTests()
+  user = 'u1'
+  setUserProvider(async () => user)
+  await db.outbox.clear()
+  await db.cache.clear()
+})
+afterEach(() => vi.useRealTimers())
+
+describe('fila offline', () => {
+  it('com rede envia na hora e esvazia a fila', async () => {
+    const seen: string[] = []
+    registerHandler('t', async (_p, o) => { seen.push(o.op_id) })
+    expect(await submit(op('a'))).toBe('sent')
+    expect(await db.outbox.count()).toBe(0)
+    expect(seen).toHaveLength(1)
+    expect(syncState.sentCount).toBe(1)
+  })
+
+  it('sem rede salva no aparelho e reenvia depois com o mesmo op_id', async () => {
+    const seen: string[] = []
+    let fail = true
+    registerHandler('t', async (_p, o) => { seen.push(o.op_id); if (fail) throw offline })
+    expect(await submit(op('a'))).toBe('queued')
+    const saved = (await db.outbox.toArray())[0]
+    expect(saved?.attempts).toBe(1)
+    expect(saved?.next_attempt_at).toBeGreaterThan(Date.now())
+    fail = false
+    await flush({ force: true })
+    expect(await db.outbox.count()).toBe(0)
+    expect(seen).toEqual([saved?.op_id, saved?.op_id])
+  })
+
+  it('recusa do servidor com o usuário presente sobe o erro e não fica na fila', async () => {
+    registerHandler('t', async () => { throw rejected })
+    await expect(submit(op('a'))).rejects.toEqual(rejected)
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('mantém a ordem: nada passa na frente de um envio pendente', async () => {
+    const sent: string[] = []
+    let fail = true
+    registerHandler('t', async (p) => { if (fail) throw offline; sent.push((p as { label: string }).label) })
+    expect(await submit(op('30%'))).toBe('queued')
+    expect(await submit(op('50%'))).toBe('queued')
+    fail = false
+    await flush({ force: true })
+    expect(sent).toEqual(['30%', '50%'])
+  })
+
+  it('não respeita a espera sem force; com force envia', async () => {
+    let calls = 0
+    registerHandler('t', async () => { calls++; throw offline })
+    await submit(op('a'))
+    await flush()
+    expect(calls).toBe(1)
+    await flush({ force: true })
+    expect(calls).toBe(2)
+  })
+
+  it('sessão expirada guarda a fila sem gastar tentativa', async () => {
+    registerHandler('t', async () => { throw { code: 'PGRST303', message: 'JWT expired' } })
+    expect(await submit(op('a'))).toBe('queued')
+    expect(syncState.sessionExpired).toBe(true)
+    expect((await db.outbox.toArray())[0]?.attempts).toBe(0)
+  })
+
+  it('recusa em segundo plano vira "erro"; tentar de novo reenvia, descartar remove', async () => {
+    let mode: 'rejected' | 'ok' = 'rejected'
+    registerHandler('t', async () => { if (mode === 'rejected') throw rejected })
+    const queued = await enqueue(op('a'), 'u1')
+    await flush()
+    expect((await db.outbox.get(queued.op_id))?.status).toBe('error')
+    expect((await db.outbox.get(queued.op_id))?.last_error).toBe(rejected.message)
+    mode = 'ok'
+    await retry(queued.op_id)
+    expect(await db.outbox.count()).toBe(0)
+
+    mode = 'rejected'
+    const other = await enqueue(op('b'), 'u1')
+    await flush()
+    await discard(other.op_id)
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('não envia pendências de outro usuário do aparelho', async () => {
+    const handler = vi.fn(async () => undefined)
+    registerHandler('t', handler)
+    await enqueue(op('de outro'), 'u2')
+    await flush({ force: true })
+    expect(handler).not.toHaveBeenCalled()
+    expect(await db.outbox.count()).toBe(1)
+  })
+
+  it('sem sessão não aceita novo envio', async () => {
+    user = null
+    await expect(submit(op('a'))).rejects.toThrow('Entre novamente')
+  })
+
+  it('20 itens salvos sobrevivem ao fechar o app (nova conexão com o banco local)', async () => {
+    for (let i = 0; i < 20; i++) await enqueue(op(`item ${i}`), 'u1', Date.now() + i)
+    db.close()
+    const reopened = new OfflineDb()
+    const list = await reopened.outbox.where('user_id').equals('u1').sortBy('op_id')
+    expect(list.map((o) => o.label)).toEqual(Array.from({ length: 20 }, (_, i) => `item ${i}`))
+    reopened.close()
+    await db.open()
+  })
+})
+
+describe('cache de leitura', () => {
+  it('sem rede devolve a última versão salva', async () => {
+    await cachedRead('k', 'u1', async () => ({ v: 1 }))
+    const r = await cachedRead('k', 'u1', async () => { throw offline })
+    expect(r).toMatchObject({ value: { v: 1 }, fromCache: true })
+  })
+  it('erro de regra não usa cache', async () => {
+    await cachedRead('k', 'u1', async () => 1)
+    await expect(cachedRead('k', 'u1', async () => { throw rejected })).rejects.toEqual(rejected)
+  })
+  it('cache é por usuário', async () => {
+    await cachedRead('k', 'u1', async () => 1)
+    await expect(cachedRead('k', 'u2', async () => { throw offline })).rejects.toEqual(offline)
+  })
+})
+
+describe('pendência antiga', () => {
+  it('alerta quando há item esperando envio há mais de 24 h', async () => {
+    const { useOutbox } = await import('./useOutbox')
+    const { effectScope, ref, nextTick } = await import('vue')
+    await enqueue(op('velho'), 'u1', Date.now() - 25 * 60 * 60_000)
+    const scope = effectScope()
+    const state = scope.run(() => useOutbox(ref('u1')))
+    await vi.waitFor(() => expect(state?.pending.value).toHaveLength(1))
+    await nextTick()
+    expect(state?.stale.value).toBe(true)
+    scope.stop()
+  })
+})
+
+describe('troca de usuário e retenção', () => {
+  it('não envia pendência se a sessão mudou para outra pessoa no meio do envio', async () => {
+    const handler = vi.fn(async () => undefined)
+    registerHandler('t', handler)
+    await enqueue(op('de u1'), 'u1')
+    let calls = 0
+    setUserProvider(async () => (++calls === 1 ? 'u1' : 'u2'))
+    await flush({ force: true })
+    expect(handler).not.toHaveBeenCalled()
+    expect(await db.outbox.count()).toBe(1)
+  })
+
+  it('no login, cache de outra pessoa e cache vencido saem do aparelho', async () => {
+    const { pruneCache, CACHE_TTL_MS } = await import('./cache')
+    const old = new Date(Date.now() - CACHE_TTL_MS - 1000).toISOString()
+    await db.cache.bulkPut([
+      { key: 'u1:a', user_id: 'u1', value: 1, saved_at: new Date().toISOString() },
+      { key: 'u1:b', user_id: 'u1', value: 1, saved_at: old },
+      { key: 'u2:a', user_id: 'u2', value: 1, saved_at: new Date().toISOString() },
+    ])
+    await pruneCache('u1')
+    expect((await db.cache.toArray()).map((c) => c.key)).toEqual(['u1:a'])
+  })
+
+  it('cache vencido não é usado sem rede', async () => {
+    const { CACHE_TTL_MS } = await import('./cache')
+    await db.cache.put({ key: 'u1:k', user_id: 'u1', value: 1, saved_at: new Date(Date.now() - CACHE_TTL_MS - 1000).toISOString() })
+    await expect(cachedRead('k', 'u1', async () => { throw offline })).rejects.toEqual(offline)
+  })
+
+  it('erro guardado no aparelho é a mensagem tratada, sem detalhe cru', async () => {
+    registerHandler('t', async () => { throw { code: '42501', message: 'permission denied for table x' } })
+    const queued = await enqueue(op('a'), 'u1')
+    await flush()
+    expect((await db.outbox.get(queued.op_id))?.last_error).toBe('Você não tem permissão para esta ação.')
+  })
+})

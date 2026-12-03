@@ -90,8 +90,10 @@ export async function updateProgress(u: ProgressUpdate): Promise<string> {
   return data
 }
 
-export async function changeStatus(nodeId: string, to: OpStatus, reason?: string): Promise<void> {
-  const { error } = await supabase.rpc('change_service_status', { p_node: nodeId, p_to: to, p_reason: reason || undefined })
+export async function changeStatus(nodeId: string, to: OpStatus, reason?: string, clientOpId?: string): Promise<void> {
+  const { error } = await supabase.rpc('change_service_status', {
+    p_node: nodeId, p_to: to, p_reason: reason || undefined, p_client_op_id: clientOpId,
+  })
   if (error) throw error
 }
 
