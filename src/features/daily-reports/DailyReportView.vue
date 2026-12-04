@@ -11,9 +11,10 @@ import type { Addendum, Report, Weather, Workforce } from './api'
 const props = defineProps<{ orgId: string; projectId: string }>()
 const climates: Record<Weather, string> = { sun: 'Ensolarado', cloud: 'Nublado', rain: 'Chuva', storm: 'Tempestade' }
 const shifts = [
-  { label: 'Manhã', weather: 'morning', workable: 'workableMorning' },
-  { label: 'Tarde', weather: 'afternoon', workable: 'workableAfternoon' },
+  { label: 'Manhã', weather: 'morning', workable: 'workableMorning', note: 'morningNote' },
+  { label: 'Tarde', weather: 'afternoon', workable: 'workableAfternoon', note: 'afternoonNote' },
 ] as const
+const closureNotice = 'O fechamento registra uma assinatura eletrônica simples (Lei 14.063/2020), com autoria, data e hora do servidor e hash SHA-256. A validação técnica do conteúdo cabe ao responsável técnico. O registro tem finalidade documental e a responsabilidade técnica continua vinculada à ART, RRT ou TRT aplicável.'
 function today() {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -34,9 +35,11 @@ const suggestedFrom = ref<string | null>(null)
 const form = ref({
   id: uuidv7(), revision: 0, morning: null as Weather | null, afternoon: null as Weather | null,
   workableMorning: null as boolean | null, workableAfternoon: null as boolean | null, workforce: [] as Workforce[],
+  morningNote: '', afternoonNote: '', noActivity: false,
 })
 const saved = ref('')
 const dirty = computed(() => JSON.stringify(form.value) !== saved.value)
+const conflictingWorkforce = computed(() => form.value.noActivity && form.value.workforce.some((entry) => entry.quantity > 0))
 const closed = computed(() => report.value?.status === 'closed')
 const canManage = ref(false)
 const loading = ref(false)
@@ -85,6 +88,7 @@ async function load() {
       id: row?.id ?? uuidv7(), revision: row?.revision ?? 0,
       morning: row?.weather_morning ?? null, afternoon: row?.weather_afternoon ?? null,
       workableMorning: row?.workable_morning ?? null, workableAfternoon: row?.workable_afternoon ?? null,
+      morningNote: row?.morning_note ?? '', afternoonNote: row?.afternoon_note ?? '', noActivity: row?.no_activity ?? false,
       workforce: data.workforce.map((entry) => ({ ...entry, id: row ? entry.id : uuidv7() })),
     }
     saved.value = JSON.stringify(form.value)
@@ -95,7 +99,7 @@ async function load() {
 }
 
 function chooseDay(value: string) {
-  if (!value || busy.value) return
+  if (!value || value > today() || busy.value) return
   if (dirty.value && project.value && !window.confirm('Abrir outro dia e descartar as alterações locais?')) return
   date.value = value
   dateInput.value = value
@@ -104,6 +108,7 @@ function chooseDay(value: string) {
 }
 
 function addWorker() {
+  if (form.value.workforce.length >= 200) return
   form.value.workforce.push({ id: uuidv7(), role_name: '', own_or_third: 'own', quantity: 1 })
 }
 
@@ -113,22 +118,31 @@ async function act(action: () => Promise<void>, message: string) {
   error.value = ''
   notice.value = ''
   try {
+    const request = loadRequest
     await action()
+    if (request !== loadRequest) return
+    notice.value = message
     await load()
-    if (!error.value) notice.value = message
   } catch (err) { error.value = errorMessage(err) }
   finally { busy.value = false }
 }
 
 function save() {
+  if (form.value.workforce.some((entry) => !entry.role_name.trim() || !Number.isInteger(entry.quantity) || entry.quantity < 0)) {
+    error.value = 'Informe a função e uma quantidade inteira não negativa em cada linha do efetivo.'
+    return
+  }
   return act(async () => {
-    await saveDraft({ ...form.value, orgId: props.orgId, projectId: props.projectId, date: date.value })
+    await saveDraft({ ...form.value, orgId: props.orgId, projectId: props.projectId, date: date.value,
+      morningNote: form.value.workableMorning === false ? form.value.morningNote : '',
+      afternoonNote: form.value.workableAfternoon === false ? form.value.afternoonNote : '',
+    })
   }, 'Rascunho salvo.')
 }
 
 function close() {
   const current = report.value
-  if (!current || dirty.value || !window.confirm('Fechar o RDO? Qualquer correção posterior será registrada por adendo.')) return
+  if (!current || dirty.value || !window.confirm(`Fechar o RDO? ${closureNotice}\n\nCorreções posteriores serão registradas por adendo.`)) return
   return act(() => closeReport(current.id, current.revision), 'RDO fechado.')
 }
 
@@ -139,7 +153,12 @@ function append() {
   return act(() => addAddendum(id, addendumId.value, text), 'Adendo registrado.')
 }
 
-watch([() => props.orgId, () => props.projectId], load, { immediate: true })
+watch([() => props.orgId, () => props.projectId], () => {
+  date.value = today()
+  dateInput.value = date.value
+  notice.value = ''
+  return load()
+}, { immediate: true })
 </script>
 
 <template>
@@ -161,6 +180,14 @@ watch([() => props.orgId, () => props.projectId], load, { immediate: true })
     >
       {{ error }}
     </p>
+    <button
+      v-if="error && !loading && !project"
+      type="button"
+      class="button-secondary"
+      @click="load"
+    >
+      Tentar carregar novamente
+    </button>
     <p
       v-if="notice"
       role="status"
@@ -179,6 +206,7 @@ watch([() => props.orgId, () => props.projectId], load, { immediate: true })
           v-model="dateInput"
           type="date"
           lang="pt-BR"
+          :max="today()"
           required
         ></label>
         <button
@@ -188,6 +216,9 @@ watch([() => props.orgId, () => props.projectId], load, { immediate: true })
           Abrir dia
         </button>
       </form>
+      <p v-if="date < today()">
+        Registro de data anterior.
+      </p>
       <ul
         v-if="reportDates.length"
         class="list list-spaced"
@@ -232,6 +263,13 @@ watch([() => props.orgId, () => props.projectId], load, { immediate: true })
                 >{{ label }}</option>
               </select>
             </label>
+            <label v-if="form[shift.workable] === false">Motivo do turno impraticável · {{ shift.label }}
+              <textarea
+                v-model="form[shift.note]"
+                maxlength="500"
+              />
+              <small>Descreva a condição da obra sem identificar trabalhadores ou incluir dados de saúde.</small>
+            </label>
             <label>Condição de trabalho · {{ shift.label }}
               <select v-model="form[shift.workable]">
                 <option :value="null">Não informada</option>
@@ -244,6 +282,16 @@ watch([() => props.orgId, () => props.projectId], load, { immediate: true })
 
         <fieldset :disabled="!writable || closed || busy">
           <legend>Efetivo</legend>
+          <label><input
+            v-model="form.noActivity"
+            type="checkbox"
+          > Sem atividade no dia</label>
+          <p
+            v-if="conflictingWorkforce"
+            class="warning"
+          >
+            Remova o efetivo positivo ou desmarque Sem atividade no dia antes de fechar.
+          </p>
           <p v-if="!closed && writable">
             Informe as funções e quantidades da equipe, sem nomes de trabalhadores.
           </p>
@@ -257,6 +305,7 @@ watch([() => props.orgId, () => props.projectId], load, { immediate: true })
             <label>Função <input
               v-model="entry.role_name"
               maxlength="120"
+              list="rdo-workforce-roles"
               required
             ></label>
             <label>Origem
@@ -281,10 +330,19 @@ watch([() => props.orgId, () => props.projectId], load, { immediate: true })
               Remover linha
             </button>
           </div>
+          <datalist id="rdo-workforce-roles">
+            <option value="Pedreiro" />
+            <option value="Servente" />
+            <option value="Carpinteiro" />
+            <option value="Armador" />
+            <option value="Eletricista" />
+            <option value="Encanador" />
+          </datalist>
           <button
             v-if="!closed && writable"
             type="button"
             class="button-secondary"
+            :disabled="form.workforce.length >= 200"
             @click="addWorker"
           >
             Adicionar função
@@ -308,11 +366,18 @@ watch([() => props.orgId, () => props.projectId], load, { immediate: true })
             Fechar RDO
           </button>
         </div>
+        <template v-if="report && canManage && writable && !closed">
+          <p>{{ closureNotice }}</p>
+          <p v-if="dirty">
+            Salve as alterações do rascunho antes de fechar.
+          </p>
+        </template>
       </form>
 
       <section v-if="closed && report">
         <h2>RDO fechado</h2>
-        <p>Fechado em {{ formatDateTime(report.closed_at) }}.</p>
+        <p>Fechado por {{ report.closed_by_name ?? 'usuário autenticado' }} em {{ formatDateTime(report.closed_at) }}.</p>
+        <p>{{ closureNotice }}</p>
         <p>SHA-256 <code style="overflow-wrap: anywhere">{{ report.content_hash }}</code></p>
         <h2>Adendos</h2>
         <ul
@@ -325,7 +390,8 @@ watch([() => props.orgId, () => props.projectId], load, { immediate: true })
           >
             <div class="row-main">
               <p>{{ item.text }}</p>
-              <span class="row-meta">{{ formatDateTime(item.created_at) }}</span>
+              <span class="row-meta">{{ item.author_name ?? 'Usuário autenticado' }} · {{ formatDateTime(item.created_at) }}</span>
+              <p>SHA-256 <code style="overflow-wrap: anywhere">{{ item.content_hash }}</code></p>
             </div>
           </li>
         </ul>
@@ -334,6 +400,7 @@ watch([() => props.orgId, () => props.projectId], load, { immediate: true })
           @submit.prevent="append"
         >
           <p>Descreva a correção sem incluir nomes de trabalhadores, dados de saúde ou relatos identificáveis de acidentes.</p>
+          <p>O adendo registra uma assinatura eletrônica simples com autoria, data e hora do servidor e hash SHA-256.</p>
           <label>Texto do adendo <textarea
             v-model="addendum"
             maxlength="4000"

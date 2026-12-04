@@ -20,40 +20,28 @@ export async function listReportDates(orgId: string, projectId: string) {
   return data
 }
 
-async function readWorkforce(orgId: string, projectId: string, reportId: string): Promise<Workforce[]> {
-  const entries: Workforce[] = []
-  const pageSize = 500
-  for (let offset = 0; ; offset += pageSize) {
-    const { data, error } = await supabase.from('daily_report_entries').select('id, role_name, own_or_third, quantity')
-      .eq('organization_id', orgId).eq('project_id', projectId).eq('daily_report_id', reportId)
-      .order('id').range(offset, offset + pageSize - 1)
-    if (error) throw error
-    entries.push(...data)
-    if (data.length < pageSize) return entries
-  }
-}
-
 export async function readReport(orgId: string, projectId: string, date: string) {
-  const result = await supabase.from('daily_reports').select('*')
-    .eq('organization_id', orgId).eq('project_id', projectId).eq('report_date', date).maybeSingle()
+  // A revisão e o efetivo precisam vir do mesmo snapshot. O banco limita o efetivo a 200 linhas.
+  const result = await supabase.from('daily_reports').select('*, daily_report_entries(id, role_name, own_or_third, quantity)')
+    .eq('organization_id', orgId).eq('project_id', projectId).eq('report_date', date)
+    .order('id', { referencedTable: 'daily_report_entries' }).maybeSingle()
   if (result.error) throw result.error
-  const report = result.data
-  if (!report) {
-    const previous = await supabase.from('daily_reports').select('id, report_date')
+  if (!result.data) {
+    const previous = await supabase.from('daily_reports').select('report_date, daily_report_entries(id, role_name, own_or_third, quantity)')
       .eq('organization_id', orgId).eq('project_id', projectId).lt('report_date', date)
-      .order('report_date', { ascending: false }).limit(1).maybeSingle()
+      .order('report_date', { ascending: false }).order('id', { referencedTable: 'daily_report_entries' })
+      .limit(1).maybeSingle()
     if (previous.error) throw previous.error
+    const workforce = previous.data?.daily_report_entries ?? []
     return {
-      report: null, addenda: [] as Addendum[],
-      workforce: previous.data ? await readWorkforce(orgId, projectId, previous.data.id) : [],
-      suggestedFrom: previous.data?.report_date ?? null,
+      report: null, addenda: [] as Addendum[], workforce,
+      suggestedFrom: workforce.length ? previous.data?.report_date ?? null : null,
     }
   }
-  const [workforce, addenda] = await Promise.all([
-    readWorkforce(orgId, projectId, report.id),
-    supabase.from('daily_report_addenda').select('*').eq('organization_id', orgId)
-      .eq('project_id', projectId).eq('daily_report_id', report.id).order('created_at').order('id'),
-  ])
+  const { daily_report_entries: workforce, ...report } = result.data
+  if (report.status === 'draft') return { report, workforce, addenda: [] as Addendum[], suggestedFrom: null }
+  const addenda = await supabase.from('daily_report_addenda').select('*').eq('organization_id', orgId)
+    .eq('project_id', projectId).eq('daily_report_id', report.id).order('created_at').order('id')
   if (addenda.error) throw addenda.error
   return { report, workforce, addenda: addenda.data, suggestedFrom: null }
 }
@@ -68,13 +56,17 @@ export async function saveDraft(input: {
   afternoon: Weather | null
   workableMorning: boolean | null
   workableAfternoon: boolean | null
+  morningNote: string
+  afternoonNote: string
+  noActivity: boolean
   workforce: Workforce[]
 }) {
   const { data, error } = await supabase.rpc('save_daily_report_draft', {
     p_org: input.orgId, p_project: input.projectId, p_report: input.id, p_date: input.date, p_revision: input.revision,
     p_morning: input.morning ?? undefined, p_afternoon: input.afternoon ?? undefined,
     p_workable_morning: input.workableMorning ?? undefined, p_workable_afternoon: input.workableAfternoon ?? undefined,
-    p_workforce: input.workforce,
+    p_workforce: input.workforce, p_no_activity: input.noActivity,
+    p_morning_note: input.morningNote, p_afternoon_note: input.afternoonNote,
   })
   if (error) throw error
   return data
