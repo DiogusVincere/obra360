@@ -237,6 +237,11 @@ begin
       raise exception 'Grupo inativo não recebe itens' using errcode = 'check_violation';
     end if;
   end if;
+  -- Revalida o papel depois de todas as travas (obra, template, empresa): quem foi rebaixado durante a espera
+  -- não copia nada com os privilégios desta função.
+  if not app.can_manage_projects(proj.organization_id) then
+    raise exception 'Sem permissão para alterar a EAP' using errcode = 'insufficient_privilege';
+  end if;
   select coalesce(max(n.position), 0) into base_pos from public.wbs_nodes n
   where n.organization_id = proj.organization_id and n.project_id = proj.id
     and n.parent_id is not distinct from p_parent;
@@ -294,6 +299,10 @@ begin
   end if;
   if not app.organization_open_for_templates(proj.organization_id) then
     raise exception 'Empresa arquivada não recebe templates novos' using errcode = 'check_violation';
+  end if;
+  -- Revalida o papel depois da trava da empresa (mesma razão de apply_wbs_template).
+  if not app.can_manage_projects(proj.organization_id) then
+    raise exception 'Sem permissão para salvar template' using errcode = 'insufficient_privilege';
   end if;
   if length(trim(coalesce(p_name, ''))) = 0 then
     raise exception 'Informe o nome do template' using errcode = 'check_violation';
