@@ -1,6 +1,6 @@
 # ADR-0006 — Geração de PDF
 
-**Status:** Proposto (04/12/2026) · **Data:** 04/12/2026 · **Insumo:** pesquisa do Gemini de 03/12/2026 (`docs/delegacao/revisoes/ADR-0006-pesquisa.md`, fora do repositório)
+**Status:** Aceito (04/12/2026) · **Data:** 04/12/2026 · **Insumo:** pesquisa do Gemini de 03/12/2026 (`docs/delegacao/revisoes/ADR-0006-pesquisa.md`, fora do repositório)
 
 > **Aviso:** preços, cotas e limites de fornecedor foram consultados em 03/12/2026 e devem ser **conferidos na data** da contratação.
 
@@ -78,4 +78,4 @@ Volume estimado: 24 a 600 PDFs por mês, entre 3 e 30 obras. **[HIPÓTESE]** (pe
 2. C-03: protótipo de `PdfRenderer` com relatório fotográfico de 30 fotos para medir tamanho e tempo.
 3. Conferir preços e limites (Workers Paid, Browser Rendering, Edge Functions do Supabase Pro) na data da contratação.
 
-**Próximo passo:** aceitar este ADR e liberar a exportação de PDF do C-02 e o C-03 sobre a arquitetura acima.
+**Próximo passo:** liberar a exportação de PDF do C-02 e o C-03 sobre a arquitetura acima.
