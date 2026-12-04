@@ -54,5 +54,12 @@ Não mudam a decisão; registram escolhas de detalhe.
 - No aparelho **[RECOMENDAÇÃO, validar com advogado]**: display, thumb, original de serviço oculto (com EXIF/GPS) e
   coordenadas ficam no IndexedDB, sem cifra, até o envio. Saem ao enviar ou descartar. Pendente: prazo máximo no
   aparelho (TTL com aviso) e finalidade/retenção da localização de quem fotografou.
+- Hora e GPS enviados pelo aparelho também são **valores declarados**: o servidor não cruza com os bytes do original.
+- O aparelho confere as variantes com a mesma lista de permitidos antes de pôr a foto na fila: um navegador que grave
+  metadados no JPEG do canvas falha na hora, com mensagem, em vez de ter a foto recusada depois.
+- Aparelho compartilhado: sair mantém a fila (com original e GPS) no IndexedDB; a tela avisa antes de sair.
+- Publicar exige obra aberta; retirar do cliente vale sempre (inclusive em obra cancelada).
+- Pendente (risco baixo): a liberação da trava não confere qual pedido a tomou; um pedido que passe de 10 min pode
+  liberar a trava de outro.
 - Cliente: vê descrição, local e autor (id) das fotos publicadas. Decisão de produto pendente se descrição interna deve
   ficar fora do portal (view própria).

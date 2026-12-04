@@ -670,9 +670,9 @@ select throws_ok($$ insert into public.wbs_nodes (organization_id, project_id, k
   '42501', null, 'Empresa arquivada: EAP não recebe nó novo');
 select throws_ok($$ update public.wbs_nodes set name = 'X' where id = tests.m03_node_id(24, 3) $$,
   '42501', null, 'Empresa arquivada: EAP não é editada via REST');
-select throws_ok($$ select public.update_service_progress(tests.m03_node_id(24, 3), 10) $$, '23514', null,
-  'Empresa arquivada: serviço não recebe progresso');
-select throws_ok($$ select public.change_service_status(tests.m03_node_id(24, 3), 'in_progress') $$, '23514', null,
+select throws_ok($$ select public.update_service_progress(tests.m03_node_id(24, 3), 10) $$, '42501', null,
+  'Empresa arquivada: serviço não recebe progresso (42501 desde 20261209000200)');
+select throws_ok($$ select public.change_service_status(tests.m03_node_id(24, 3), 'in_progress') $$, '42501', null,
   'Empresa arquivada: serviço não muda de status');
 select throws_ok($$ select public.set_wbs_weight(tests.m03_node_id(24, 3), 5, 'X') $$, '23514', null,
   'Empresa arquivada: peso não muda');

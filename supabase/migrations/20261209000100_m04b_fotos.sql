@@ -257,7 +257,7 @@ begin
   select * into existing from app.project_photo_uploads where id = p_attachment;
   if found then
     if existing.organization_id = p_org and existing.project_id = p_project and existing.created_by = p_actor
-      and existing.cleanup_claimed_at is null then
+      and existing.cleanup_claimed_at is null and existing.created_at >= clock_timestamp() - interval '7 days' then
       if existing.upload_lease_until > clock_timestamp() then
         raise exception 'Envio desta foto em andamento' using errcode = '55P03';
       end if;
@@ -314,6 +314,10 @@ begin
   select * into node from public.wbs_nodes where id = p_node and organization_id = p_org and project_id = p_project;
   if not found or node.kind <> 'service' then
     raise exception 'Serviço da EAP inexistente nesta obra' using errcode = '23503';
+  end if;
+  -- Mesma regra do progresso (M03): serviço inativo, ou dentro de grupo inativo, não recebe foto nova.
+  if not node.active or not app.wbs_chain_active(p_org, p_project, node.path) then
+    raise exception 'Serviço inativo não recebe fotos' using errcode = '23514';
   end if;
   -- Escolher o que o cliente vê é de admin/engenheiro (US-17).
   if p_visible and not app.can_manage_projects(p_org) then
@@ -418,7 +422,8 @@ begin
   end if;
   -- Trava só depois da permissão: quem não pode alterar não segura a linha.
   perform 1 from public.attachments where id = a.id for update;
-  if not app.project_open_for_wbs(a.organization_id, a.project_id) then
+  -- Retirar do cliente vale sempre (foto publicada por engano em obra encerrada); publicar exige obra aberta.
+  if p_visible and not app.project_open_for_wbs(a.organization_id, a.project_id) then
     raise exception 'Obra arquivada ou cancelada: fotos só para consulta' using errcode = 'check_violation';
   end if;
   update public.attachments set visible_to_client = p_visible where id = a.id and visible_to_client <> p_visible;

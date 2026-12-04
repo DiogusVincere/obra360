@@ -1,7 +1,7 @@
 -- Módulo 4b — fotos de serviço: reserva e registro idempotentes, variantes, original restrito, GPS restrito,
 -- visibilidade ao cliente e matriz de isolamento. Os objetos do bucket são simulados em storage.objects.
 begin;
-select plan(75);
+select plan(91);
 \ir _fixtures.inc
 
 create function tests.m4b(p_n int) returns uuid language sql immutable as $$
@@ -252,6 +252,76 @@ insert into app.project_photo_uploads (id, organization_id, project_id, created_
 select gen_random_uuid(), tests.org('A'), tests.m4b(1), tests.uid('eng_a') from generate_series(1, 300);
 select throws_ok($$ select public.reserve_project_photo(tests.uid('eng_a'), tests.org('A'), tests.m4b(1), tests.m4b(108)) $$,
   'P0429', null, 'Acima de 300 envios na hora o envio espera');
+
+-- =============================================================================================================
+-- 6. Revisão (2ª rodada): serviço inativo, despublicar em obra encerrada
+-- =============================================================================================================
+select set_config('request.jwt.claim.sub', '', true);
+insert into public.wbs_nodes (id, organization_id, project_id, kind, name, measurement_method, active, created_by)
+values (tests.m4b(12), tests.org('A'), tests.m4b(1), 'service', 'Forro inativo DEMONSTRATIVO', 'percent', false, tests.uid('admin_a'));
+select public.reserve_project_photo(tests.uid('admin_a'), tests.org('A'), tests.m4b(1), tests.m4b(109));
+select tests.m4b_objects(tests.org('A'), tests.m4b(1), tests.m4b(109));
+select throws_ok($$ select tests.m4b_record('admin_a', 109, p_node => 12) $$, '23514', 'Serviço inativo não recebe fotos',
+  'Serviço inativo não recebe foto');
+select set_config('request.jwt.claim.sub', '', true);
+
+-- =============================================================================================================
+-- 7. Fila do 4a com permissão retirada: 42501, sem revelar se o item ou o envio existem
+-- =============================================================================================================
+select tests.login('eng_a');
+select public.change_service_status(tests.m4b(11), 'in_progress', null, tests.m4b(301));
+select public.update_service_progress(tests.m4b(11), 10, p_client_entry_id => tests.m4b(302));
+select tests.logout();
+insert into public.project_members (organization_id, project_id, profile_id, can_update_services, created_by)
+values (tests.org('A'), tests.m4b(1), tests.uid('col_a'), false, tests.uid('admin_a'));
+
+select tests.login('col_a');
+select throws_ok($$ select public.update_service_progress(tests.m4b(11), 20, p_client_entry_id => tests.m4b(302)) $$,
+  '42501', 'Sem permissão para atualizar este serviço', 'Colaborador sem permissão: progresso com envio de outra pessoa recusado');
+select throws_ok($$ select public.update_service_progress(tests.m4b(999), 20, p_client_entry_id => tests.m4b(302)) $$,
+  '42501', 'Sem permissão para atualizar este serviço', 'Item inexistente responde igual (não revela existência)');
+select throws_ok($$ select public.change_service_status(tests.m4b(11), 'in_progress', null, tests.m4b(301)) $$,
+  '42501', null, 'Colaborador sem permissão: status com envio de outra pessoa recusado');
+select throws_ok($$ select public.change_service_status(tests.m4b(11), 'finished', null, tests.m4b(303)) $$,
+  '42501', null, 'Colaborador sem permissão não conclui serviço');
+select throws_ok($$ select public.change_service_status(tests.m4b(999), 'finished', null, tests.m4b(301)) $$,
+  '42501', null, 'Status de item inexistente: 42501');
+select tests.logout();
+
+update public.organizations set suspended_at = now() where id = tests.org('A');
+select tests.login('eng_a');
+select throws_ok($$ select public.update_service_progress(tests.m4b(11), 30, p_client_entry_id => tests.m4b(304)) $$,
+  '42501', null, 'Empresa suspensa: progresso recusado');
+select throws_ok($$ select public.update_service_progress(tests.m4b(11), 10, p_client_entry_id => tests.m4b(302)) $$,
+  '42501', null, 'Empresa suspensa: reenvio do mesmo progresso também recusado');
+select throws_ok($$ select public.change_service_status(tests.m4b(11), 'finished', null, tests.m4b(305)) $$,
+  '42501', null, 'Empresa suspensa: status recusado');
+select throws_ok($$ select public.change_service_status(tests.m4b(11), 'in_progress', null, tests.m4b(301)) $$,
+  '42501', null, 'Empresa suspensa: reenvio do mesmo status também recusado');
+select tests.login('col_a');
+select throws_ok($$ select public.update_service_progress(tests.m4b(11), 30, p_client_entry_id => tests.m4b(302)) $$,
+  '42501', null, 'Empresa suspensa: colaborador com envio de outra pessoa recusado');
+select tests.logout();
+
+update public.organizations set suspended_at = null, archived_at = now() where id = tests.org('A');
+select tests.login('eng_a');
+select throws_ok($$ select public.update_service_progress(tests.m4b(11), 30, p_client_entry_id => tests.m4b(306)) $$,
+  '42501', null, 'Empresa arquivada: progresso recusado');
+select throws_ok($$ select public.change_service_status(tests.m4b(11), 'finished', null, tests.m4b(307)) $$,
+  '42501', null, 'Empresa arquivada: status recusado');
+select tests.login('col_a');
+select throws_ok($$ select public.change_service_status(tests.m4b(11), 'in_progress', null, tests.m4b(301)) $$,
+  '42501', null, 'Empresa arquivada: colaborador com envio de outra pessoa recusado');
+select tests.logout();
+update public.organizations set archived_at = null where id = tests.org('A');
+
+-- Obra cancelada: a foto publicada ainda pode ser retirada do cliente, mas não publicada de novo.
+update public.projects set status = 'cancelled' where id = tests.m4b(1);
+select tests.login('eng_a');
+select lives_ok($$ select public.set_photo_visibility(tests.m4b(101), false) $$, 'Obra cancelada: retirar foto do cliente funciona');
+select throws_ok($$ select public.set_photo_visibility(tests.m4b(101), true) $$, '23514', null,
+  'Obra cancelada: não publica foto');
+select tests.logout();
 
 select * from finish();
 rollback;

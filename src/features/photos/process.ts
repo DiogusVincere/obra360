@@ -1,7 +1,7 @@
 // Preparo da foto no aparelho (ADR-0004): hash do arquivo da câmera antes de qualquer compressão, leitura de
 // hora/GPS, e variantes recodificadas (display 1920 px e thumb 320 px). Recodificar pelo canvas descarta todo
 // o EXIF, inclusive GPS. O original só segue para o servidor quando a foto é de serviço oculto.
-import { detectImage, sha256Hex } from '../../../supabase/functions/_shared/image'
+import { detectImage, hasMetadata, sha256Hex } from '../../../supabase/functions/_shared/image'
 import { readCameraMeta, type CameraMeta } from './exif'
 
 export const MAX_PHOTO_BYTES = 15 * 1024 * 1024
@@ -36,6 +36,11 @@ export async function preparePhoto(file: Blob): Promise<PreparedPhoto> {
   try {
     const display = await encode(bitmap, DISPLAY_MAX, 0.75)
     const thumb = await encode(bitmap, THUMB_MAX, 0.7)
+    // Mesma checagem do servidor, antes de entrar na fila: um navegador que grave metadados no JPEG do canvas
+    // teria o envio recusado depois, com a foto já fora da câmera.
+    if (hasMetadata(new Uint8Array(display.bytes)) !== false || hasMetadata(new Uint8Array(thumb.bytes)) !== false) {
+      throw new Error('Este navegador grava dados extras na foto e o envio seria recusado. Use o Chrome ou avise o suporte.')
+    }
     return { ...meta, sha256Original, original: { bytes: original, type }, display, thumb,
       width: display.width, height: display.height }
   } finally {

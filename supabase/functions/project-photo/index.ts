@@ -24,6 +24,7 @@ const maxThumb = 512 * 1024
 const maxRequest = maxFile + maxDisplay + maxThumb + 65536
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const hex64 = /^[0-9a-f]{64}$/
+const isoTime = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:\d{2})$/
 const encoder = new TextEncoder()
 
 function corsHeaders(request: Request): Record<string, string> {
@@ -76,7 +77,8 @@ function parseMeta(raw: unknown): Meta | null {
   }
   if (!uuid.test(meta.attachmentId) || !uuid.test(meta.nodeId) || !hex64.test(meta.sha256Original)) return null
   if (Object.values(meta).some((v) => v === undefined)) return null
-  if (meta.capturedAt !== null && Number.isNaN(Date.parse(meta.capturedAt))) return null
+  // ISO 8601 com fuso (o que o aparelho envia): outros formatos que o JS aceita o Postgres recusa.
+  if (meta.capturedAt !== null && (!isoTime.test(meta.capturedAt) || Number.isNaN(Date.parse(meta.capturedAt)))) return null
   return meta as Meta
 }
 
@@ -209,6 +211,7 @@ async function storePhoto(request: Request, { server, bucket, userId, orgId, pro
   const size = imageSize(displayBytes)
   const thumbSize = imageSize(thumbBytes)
   if (!mime || !size || detectImage(thumbBytes) !== mime || !thumbSize) return fail('A foto precisa ser JPEG ou WebP', 400)
+  if (Math.min(size.width, size.height, thumbSize.width, thumbSize.height) < 1) return fail('Foto sem dimensões válidas', 400)
   // O que o cliente pode baixar nunca leva EXIF/XMP (GPS) — ADR-0004.
   if (hasMetadata(displayBytes) !== false || hasMetadata(thumbBytes) !== false) {
     return fail('A foto enviada ainda tem metadados de câmera', 400)
@@ -247,10 +250,12 @@ async function storePhoto(request: Request, { server, bucket, userId, orgId, pro
     p_latitude: meta.latitude, p_longitude: meta.longitude, p_accuracy: meta.accuracy,
   })
   if (error) {
-    const { data: existing } = await server.from('attachments').select('id').eq('id', meta.attachmentId).maybeSingle()
+    const { data: existing } = await server.from('attachments').select('id').eq('id', meta.attachmentId)
+      .eq('organization_id', orgId).eq('project_id', projectId).eq('created_by', userId).maybeSingle()
     if (existing) return { status: 200, body: { attachmentId: meta.attachmentId, status: 'done' } }
     if (/^[0-9A-Z]{5}$/.test(error.code)) await bucket.remove(uploads.map(([path]) => path))
-    if (error.code === '23514' || error.code === '23503') return fail(error.message, 409)
+    if (error.code === '23503') return fail('Serviço da EAP inexistente nesta obra', 409)
+    if (error.code === '23514') return fail('A foto não pôde ser registrada neste serviço (obra encerrada, serviço inativo ou arquivo incompleto)', 409)
     return fail('Falha ao registrar a foto na obra', error.code === '42501' ? 403 : 502)
   }
   return { status: 200, body: { attachmentId: meta.attachmentId, status: 'recorded' } }
