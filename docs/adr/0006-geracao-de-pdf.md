@@ -1,6 +1,6 @@
 # ADR-0006 — Geração de PDF
 
-**Status:** Aceito (04/12/2026) · **Data:** 04/12/2026 · **Insumo:** pesquisa do Gemini de 03/12/2026 (`docs/delegacao/revisoes/ADR-0006-pesquisa.md`, fora do repositório)
+**Status:** Aceito (04/12/2026) · **Data:** 04/12/2026 · **Insumo:** pesquisa de 03/12/2026 (`docs/delegacao/revisoes/ADR-0006-pesquisa.md`, fora do repositório)
 
 > **Aviso:** preços, cotas e limites de fornecedor foram consultados em 03/12/2026 e devem ser **conferidos na data** da contratação.
 
