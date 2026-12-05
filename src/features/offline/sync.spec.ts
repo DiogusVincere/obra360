@@ -115,6 +115,34 @@ describe('fila offline', () => {
     expect(await db.outbox.count()).toBe(0)
   })
 
+  it('envio independente (foto) recusado não segura o progresso do mesmo item', async () => {
+    const sent: string[] = []
+    registerHandler('t', async (p) => { sent.push((p as { label: string }).label) })
+    registerHandler('foto', async () => { throw rejected }, { ordered: false })
+    const t = Date.now()
+    const photo = await enqueue({ ...op('foto S'), type: 'foto', target_id: 'S' }, 'u1', t)
+    await enqueue({ ...op('S 80%'), target_id: 'S' }, 'u1', t + 1)
+    await flush({ force: true })
+    expect((await db.outbox.get(photo.op_id))?.status).toBe('error')
+    expect(sent).toEqual(['S 80%'])
+  })
+
+  it('upgrade do banco do aparelho (v1 → v2) mantém a fila e o cache', async () => {
+    const name = `upgrade-${Date.now()}`
+    const { default: Dexie } = await import('dexie')
+    // Banco como o 4a deixou no aparelho (só a versão 1).
+    const legacy = new Dexie(name)
+    legacy.version(1).stores({ outbox: 'op_id, user_id, [user_id+status], target_id', cache: 'key, user_id' })
+    await legacy.table('outbox').put({ op_id: 'velho', user_id: 'u1', status: 'pending' })
+    await legacy.table('cache').put({ key: 'k', user_id: 'u1', value: 1, saved_at: '' })
+    legacy.close()
+    const upgraded = new OfflineDb(name)
+    expect(await upgraded.outbox.get('velho')).toBeTruthy()
+    expect(await upgraded.cache.get('k')).toBeTruthy()
+    expect(await upgraded.files.count()).toBe(0)
+    upgraded.close()
+  })
+
   it('descartar o envio recusado libera os seguintes do mesmo item', async () => {
     const sent: string[] = []
     registerHandler('t', async (p) => {

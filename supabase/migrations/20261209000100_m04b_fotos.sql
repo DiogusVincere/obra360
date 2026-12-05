@@ -200,12 +200,15 @@ create table app.project_photo_uploads (
   upload_lease_until timestamptz,
   -- Quem tomou a trava (gerado por pedido na Edge Function): só ele a libera.
   upload_lease_token uuid,
+  -- Cota conta tentativas: cada pedido (reserva nova ou retomada) soma uma.
+  attempts integer not null default 1,
+  last_attempt_at timestamptz not null default now(),
   foreign key (organization_id, project_id) references public.projects(organization_id, id)
 );
 alter table app.project_photo_uploads enable row level security;
 revoke all on app.project_photo_uploads from public, anon, authenticated;
-create index project_photo_uploads_actor_idx on app.project_photo_uploads (created_by, created_at);
-create index project_photo_uploads_org_idx on app.project_photo_uploads (organization_id, created_at);
+create index project_photo_uploads_actor_idx on app.project_photo_uploads (created_by, last_attempt_at);
+create index project_photo_uploads_org_idx on app.project_photo_uploads (organization_id, last_attempt_at);
 
 -- Checagem rápida, com o JWT de quem envia, antes de a função ler os bytes.
 -- Volátil: project_open_for_wbs trava a obra (FOR SHARE), o que função "stable" não pode.
@@ -247,24 +250,42 @@ begin
   if not app.project_open_for_wbs(p_org, p_project) then
     raise exception 'Obra arquivada ou cancelada não recebe fotos' using errcode = '23514';
   end if;
-  select * into existing from app.project_photo_uploads where id = p_attachment;
+  -- for update: a limpeza (skip locked) não reclama a linha enquanto esta reserva decide.
+  select * into existing from app.project_photo_uploads where id = p_attachment for update;
   if found then
-    if existing.organization_id = p_org and existing.project_id = p_project and existing.created_by = p_actor
-      and existing.cleanup_claimed_at is null and existing.created_at >= clock_timestamp() - interval '7 days' then
-      if existing.upload_lease_until > clock_timestamp() then
-        raise exception 'Envio desta foto em andamento' using errcode = '55P03';
-      end if;
-      update app.project_photo_uploads set upload_lease_until = clock_timestamp() + interval '10 minutes',
-        upload_lease_token = p_lease
-      where id = p_attachment;
-      return 'reserved';
+    if existing.organization_id <> p_org or existing.project_id <> p_project or existing.created_by <> p_actor then
+      raise exception 'Identificador de envio inválido: gere um novo envio' using errcode = 'unique_violation';
     end if;
-    raise exception 'Identificador de envio inválido: gere um novo envio' using errcode = 'unique_violation';
+    -- Limpeza em andamento (reclamada há menos de 15 min): resposta transitória (503 na função); a foto fica na
+    -- fila do aparelho em vez de ser recusada.
+    if existing.cleanup_claimed_at > now() - interval '15 minutes' then
+      raise exception 'Envio antigo em limpeza. Tente de novo mais tarde.' using errcode = '55P03';
+    end if;
+    if existing.upload_lease_until > clock_timestamp() then
+      raise exception 'Envio desta foto em andamento' using errcode = '55P03';
+    end if;
   end if;
-  -- Campo: até 300 fotos/hora por pessoa e 1.500 por empresa (fila offline descarrega em rajada).
-  if (select count(*) from app.project_photo_uploads where created_by = p_actor and created_at > now() - interval '1 hour') >= 300
-    or (select count(*) from app.project_photo_uploads where organization_id = p_org and created_at > now() - interval '1 hour') >= 1500 then
+  -- Campo: até 300 tentativas/hora por pessoa e 1.500 por empresa (fila offline descarrega em rajada). Retomar a
+  -- mesma reserva também conta, para que repetir o mesmo id não escape da cota.
+  if (select coalesce(sum(u.attempts), 0) from app.project_photo_uploads u
+        where u.created_by = p_actor and u.last_attempt_at > now() - interval '1 hour') >= 300
+    or (select coalesce(sum(u.attempts), 0) from app.project_photo_uploads u
+        where u.organization_id = p_org and u.last_attempt_at > now() - interval '1 hour') >= 1500 then
     raise exception 'Limite de envios atingido. Tente mais tarde.' using errcode = 'P0429';
+  end if;
+  if existing.id is not null then
+    -- Reserva antiga (mais de 7 dias, ou reclamada por uma limpeza que não terminou) é reciclada: o envio sobe de
+    -- novo nos mesmos caminhos (upsert) e não depende de a limpeza estar agendada. O contador da cota recomeça
+    -- quando a última tentativa tem mais de 1 hora (a soma vale por hora).
+    update app.project_photo_uploads set upload_lease_until = clock_timestamp() + interval '10 minutes',
+      upload_lease_token = p_lease,
+      attempts = case when last_attempt_at < now() - interval '1 hour' then 1 else attempts + 1 end,
+      last_attempt_at = now(),
+      created_at = case when cleanup_claimed_at is not null or created_at < clock_timestamp() - interval '7 days'
+        then now() else created_at end,
+      cleanup_claimed_at = null
+    where id = p_attachment;
+    return 'reserved';
   end if;
   insert into app.project_photo_uploads (id, organization_id, project_id, created_by, upload_lease_until, upload_lease_token)
     values (p_attachment, p_org, p_project, p_actor, clock_timestamp() + interval '10 minutes', p_lease);
@@ -308,6 +329,10 @@ begin
   select * into node from public.wbs_nodes where id = p_node and organization_id = p_org and project_id = p_project;
   if not found or node.kind <> 'service' then
     raise exception 'Serviço da EAP inexistente nesta obra' using errcode = '23503';
+  end if;
+  -- Serviço oculto é evidência de algo que vai ser coberto: sem o local, a foto não serve para encontrar o ponto.
+  if p_hidden_work and coalesce(p_location_text, '') ~ '^\s*$' then
+    raise exception 'Em serviço oculto, informe o local (pavimento, cômodo, elemento)' using errcode = '23514';
   end if;
   -- Mesma regra do progresso (M03): serviço inativo, ou dentro de grupo inativo, não recebe foto nova.
   if not node.active or not app.wbs_chain_active(p_org, p_project, node.path) then

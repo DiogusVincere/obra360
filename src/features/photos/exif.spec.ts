@@ -64,6 +64,12 @@ describe('validação do servidor (Edge Function)', () => {
     ])('recusa %s', (_name, marker, payload) => {
       expect(hasMetadata(segment(marker, payload))).toBe(true)
     })
+    it('JFIF só com cabeçalho padrão, sem miniatura embutida', () => {
+      const jfif = (extra: number[]) => bytes('JFIF\0').concat([1, 1, 0, 0, 1, 0, 1], extra)
+      expect(hasMetadata(segment(0xe0, jfif([0, 0])))).toBe(false)
+      expect(hasMetadata(segment(0xe0, jfif([1, 1, 0xaa, 0xbb, 0xcc])))).toBe(true)
+      expect(hasMetadata(segment(0xe0, jfif([0, 0, 0x47, 0x50, 0x53])))).toBe(true)
+    })
     it('aceita perfil de cor ICC', () => {
       expect(hasMetadata(segment(0xe2, bytes('ICC_PROFILE\0\x01\x01')))).toBe(false)
     })

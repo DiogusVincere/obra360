@@ -1,7 +1,7 @@
 -- Módulo 4b — fotos de serviço: reserva e registro idempotentes, variantes, original restrito, GPS restrito,
 -- visibilidade ao cliente e matriz de isolamento. Os objetos do bucket são simulados em storage.objects.
 begin;
-select plan(115);
+select plan(123);
 \ir _fixtures.inc
 
 create function tests.m4b(p_n int) returns uuid language sql immutable as $$
@@ -79,8 +79,11 @@ select public.release_project_photo(tests.uid('col_a'), tests.m4b(101), tests.m4
 select throws_ok($$ select public.reserve_project_photo(tests.uid('col_a'), tests.org('A'), tests.m4b(1), tests.m4b(101), tests.m4b(402)) $$,
   '55P03', null, 'Liberação por outro pedido (token diferente) não solta a trava');
 select public.release_project_photo(tests.uid('col_a'), tests.m4b(101), tests.m4b(401));
+select is((select attempts from app.project_photo_uploads where id = tests.m4b(101)), 1, 'Primeira tentativa conta 1');
 select is(public.reserve_project_photo(tests.uid('col_a'), tests.org('A'), tests.m4b(1), tests.m4b(101)), 'reserved',
   'Depois de pedido que falhou, a reserva continua válida');
+select is((select attempts from app.project_photo_uploads where id = tests.m4b(101)), 2,
+  'Retomar a mesma reserva conta na cota (repetir o id não escapa do limite)');
 select throws_ok($$ select tests.m4b_record('col_a', 101) $$, '23514', 'Arquivo pendente de envio',
   'Registro sem os arquivos no bucket é recusado');
 select tests.m4b_objects(tests.org('A'), tests.m4b(1), tests.m4b(101));
@@ -125,9 +128,16 @@ select throws_ok($$ select tests.m4b_record('col_a', 103, p_node => 21) $$, '235
 select throws_ok($$ select tests.m4b_record('col_a', 103, p_hidden => true) $$, '23514', 'Arquivo pendente de envio',
   'Serviço oculto sem o original no bucket é recusado');
 select throws_ok($$ select public.record_project_photo(tests.uid('col_a'), tests.org('A'), tests.m4b(1), tests.m4b(103),
-    tests.m4b(11), 'image/jpeg', 1000, 1920, 1080, repeat('a', 64), repeat('b', 64), now(), null, null,
+    tests.m4b(11), 'image/jpeg', 1000, 1920, 1080, repeat('a', 64), repeat('b', 64), now(), null, 'Térreo DEMONSTRATIVO',
     true, false, false, 100, null, null, null, null) $$, '23514', 'Foto de serviço oculto precisa do arquivo original',
   'Serviço oculto exige o original');
+select throws_ok($$ select public.record_project_photo(tests.uid('col_a'), tests.org('A'), tests.m4b(1), tests.m4b(103),
+    tests.m4b(11), 'image/jpeg', 1000, 1920, 1080, repeat('a', 64), repeat('b', 64), now(), null, '  ',
+    true, false, true, 100, 5000, null, null, null) $$, '23514', 'Em serviço oculto, informe o local (pavimento, cômodo, elemento)',
+  'Serviço oculto sem local é recusado');
+select throws_ok($$ select public.record_project_photo(tests.uid('col_a'), tests.org('A'), tests.m4b(1), tests.m4b(103),
+    tests.m4b(11), 'image/jpeg', 1000, 1920, 1080, repeat('a', 64), repeat('b', 64), now(), null, E'\n\t',
+    true, false, true, 100, 5000, null, null, null) $$, '23514', null, 'Local só com quebra de linha ou tab também é recusado');
 select throws_ok($$ select public.record_project_photo(tests.uid('col_a'), tests.org('A'), tests.m4b(1), tests.m4b(103),
     tests.m4b(11), 'image/gif', 1000, 1920, 1080, repeat('a', 64), repeat('b', 64), now(), null, null,
     false, false, false, 100, null, null, null, null) $$, '23514', null, 'Tipo fora de JPEG/WebP é recusado');
@@ -371,6 +381,18 @@ select is((select array_agg(e.id::text || ':' || e.has_attachment order by e.id)
   array[tests.m4b(101)::text || ':true', tests.m4b(501)::text || ':false', tests.m4b(504)::text || ':false']::text,
   'Limpeza lista órfãs e foto registrada (marcada), nunca envio em andamento');
 select is((select count(*)::int from public.expired_project_photo_uploads()), 0, 'Reserva já reclamada não volta na mesma janela');
+select throws_ok($$ select public.reserve_project_photo(tests.uid('admin_a'), tests.org('A'), tests.m4b(1), tests.m4b(501), tests.m4b(602)) $$,
+  '55P03', 'Envio antigo em limpeza. Tente de novo mais tarde.',
+  'Reenvio de reserva em limpeza espera (503), não é recusado: a foto fica no aparelho');
+update app.project_photo_uploads set created_at = now() - interval '8 days', upload_lease_until = null,
+  attempts = 299, last_attempt_at = now() - interval '2 hours' where id = tests.m4b(503);
+select is(public.reserve_project_photo(tests.uid('admin_a'), tests.org('A'), tests.m4b(1), tests.m4b(503), tests.m4b(603)), 'reserved',
+  'Reserva com mais de 7 dias é reciclada (não depende de a limpeza estar agendada)');
+select is((select row(created_at > now() - interval '1 minute', attempts, cleanup_claimed_at)::text
+    from app.project_photo_uploads where id = tests.m4b(503)),
+  '(t,1,)', 'Reciclada: prazo recomeça e tentativas de mais de 1 hora não contam na cota');
+update app.project_photo_uploads set created_at = now() - interval '8 days', upload_lease_until = now() + interval '5 minutes'
+where id = tests.m4b(503);
 
 -- Foto registrada: arquivos são evidência, nem a service role apaga ou troca. A Storage API liga
 -- storage.allow_delete_query ao apagar; o teste faz o mesmo para que a recusa venha do gatilho de evidência.
@@ -396,6 +418,12 @@ select is((select array_agg(u.id order by u.id)::text from app.project_photo_upl
 select is((select count(*)::int from storage.objects where name like '%/' || tests.m4b(101) || '/%'), 2,
   'Arquivos da foto registrada continuam no bucket');
 select is((select count(*)::int from public.attachments where id = tests.m4b(101)), 1, 'Foto registrada continua');
+
+-- Cota soma tentativas: uma reserva retomada 300 vezes esgota a hora como 300 reservas.
+select set_config('request.jwt.claim.sub', '', true);
+update app.project_photo_uploads set attempts = 300, last_attempt_at = now() where id = tests.m4b(109);
+select throws_ok($$ select public.reserve_project_photo(tests.uid('admin_a'), tests.org('A'), tests.m4b(1), tests.m4b(110), tests.m4b(604)) $$,
+  'P0429', null, 'Tentativas repetidas contam na cota por pessoa');
 
 select * from finish();
 rollback;

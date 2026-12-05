@@ -27,8 +27,13 @@ export const syncState = reactive({
   persistDenied: false,
 })
 
-export function registerHandler(type: string, handler: Handler) {
+/** Tipos independentes (ex.: foto): não seguram nem são seguros por envio com erro do mesmo item. */
+const unordered = new Set<string>()
+
+export function registerHandler(type: string, handler: Handler, options: { ordered?: boolean } = {}) {
   handlers.set(type, handler)
+  if (options.ordered === false) unordered.add(type)
+  else unordered.delete(type)
 }
 
 export function setUserProvider(provider: () => Promise<string | null>) {
@@ -146,12 +151,12 @@ async function drain(force: boolean) {
 async function nextOp(userId: string): Promise<OutboxOp | undefined> {
   const firstError = new Map<string, string>()
   for (const e of await db.outbox.where('[user_id+status]').equals([userId, 'error']).toArray()) {
-    if (!e.target_id) continue
+    if (!e.target_id || unordered.has(e.type)) continue
     const prev = firstError.get(e.target_id)
     if (!prev || e.op_id < prev) firstError.set(e.target_id, e.op_id)
   }
   return db.outbox.where('[user_id+status]').equals([userId, 'pending']).filter((o) => {
-    const blocker = o.target_id ? firstError.get(o.target_id) : undefined
+    const blocker = o.target_id && !unordered.has(o.type) ? firstError.get(o.target_id) : undefined
     return !blocker || o.op_id < blocker
   }).first()
 }
@@ -209,6 +214,7 @@ export function startSync() {
 /** Somente para testes. */
 export function resetSyncForTests() {
   handlers.clear()
+  unordered.clear()
   rejections.clear()
   if (timer) clearTimeout(timer)
   timer = null

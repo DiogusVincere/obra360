@@ -59,6 +59,11 @@ Não mudam a decisão; registram escolhas de detalhe.
   metadados no JPEG do canvas falha na hora, com mensagem, em vez de ter a foto recusada depois.
 - Aparelho compartilhado: sair mantém a fila (com original e GPS) no IndexedDB; a tela avisa antes de sair.
 - Publicar exige obra aberta; retirar do cliente vale sempre (inclusive em obra cancelada).
+- Reserva com mais de 7 dias é reciclada no próximo envio (o upload regrava os mesmos caminhos): a foto não depende de
+  a limpeza estar agendada para subir. Limpeza em andamento responde "tente mais tarde" (503) e a foto fica na fila.
+- Cota soma tentativas por hora (reserva nova ou retomada); o contador da reserva recomeça após 1 hora sem tentativa.
+- Risco aceito: quem pode enviar em alguma obra consegue saber se um id de foto já existe (uuid escolhido pelo
+  próprio aparelho, sem conteúdo exposto).
 - A trava tem dono (token gerado por pedido na Edge Function): só quem a tomou a libera; o registro a encerra.
 - Evidência no storage: gatilho em `storage.objects` recusa apagar ou substituir (nome, bucket, versão, metadados)
   arquivo de foto registrada, inclusive pela service role. A limpeza só remove arquivos de envio não concluído.

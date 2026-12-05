@@ -67,7 +67,8 @@ const WEBP_ALLOWED = new Set(['VP8 ', 'VP8L', 'VP8X', 'ALPH', 'ANIM', 'ANMF', 'I
 
 function jpegSegmentAllowed(b: Uint8Array, s: JpegSegment): boolean {
   if (JPEG_ALLOWED.has(s.marker)) return true
-  if (s.marker === 0xe0) return ascii(b, s.start, 5) === 'JFIF\0'
+  // JFIF só com o cabeçalho padrão (14 bytes) e sem miniatura embutida: nada além disso cabe no segmento.
+  if (s.marker === 0xe0) return s.length === 14 && ascii(b, s.start, 5) === 'JFIF\0' && b[s.start + 12] === 0 && b[s.start + 13] === 0
   if (s.marker === 0xe2) return ascii(b, s.start, 12) === 'ICC_PROFILE\0'
   if (s.marker === 0xee) return ascii(b, s.start, 5) === 'Adobe'
   return false

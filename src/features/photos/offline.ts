@@ -34,8 +34,8 @@ export function registerPhotoHandlers() {
       }
     }
     if (!op.project_id) throw new Error('Foto sem obra.')
-    await photoStorage.put({ orgId: op.org_id, projectId: op.project_id, attachmentId: op.op_id, form })
-  })
+    await photoStorage.put({ orgId: op.org_id, projectId: op.project_id, attachmentId: op.op_id, userId: op.user_id, form })
+  }, { ordered: false })
 }
 
 export type PhotoInput = {

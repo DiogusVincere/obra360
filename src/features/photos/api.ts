@@ -20,12 +20,15 @@ export async function functionError(error: unknown): Promise<unknown> {
 }
 
 export interface PhotoStorageProvider {
-  put(input: { orgId: string; projectId: string; attachmentId: string; form: FormData }): Promise<void>
+  put(input: { orgId: string; projectId: string; attachmentId: string; userId: string; form: FormData }): Promise<void>
   getSignedUrl(attachmentId: string, variant: PhotoVariant, download?: boolean): Promise<string>
 }
 
 export const photoStorage: PhotoStorageProvider = {
-  async put({ orgId, projectId, attachmentId, form }) {
+  async put({ orgId, projectId, attachmentId, userId, form }) {
+    // A foto sai com a sessão de quem a tirou: troca de usuário no meio do envio vira "entre de novo" e a fila fica.
+    const { data: { session } } = await supabase.auth.getSession()
+    if (session?.user.id !== userId) throw { status: 401, message: 'Entre novamente para enviar as fotos pendentes.' }
     const { error } = await supabase.functions.invoke('project-photo', {
       body: form, headers: { 'X-Org-Id': orgId, 'X-Project-Id': projectId, 'X-Attachment-Id': attachmentId },
     })

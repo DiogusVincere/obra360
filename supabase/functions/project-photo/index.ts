@@ -77,6 +77,7 @@ function parseMeta(raw: unknown): Meta | null {
   }
   if (!uuid.test(meta.attachmentId) || !uuid.test(meta.nodeId) || !hex64.test(meta.sha256Original)) return null
   if (Object.values(meta).some((v) => v === undefined)) return null
+  if (meta.hiddenWork && !meta.locationText?.trim()) return null
   // ISO 8601 com fuso (o que o aparelho envia): outros formatos que o JS aceita o Postgres recusa.
   if (meta.capturedAt !== null && (!isoTime.test(meta.capturedAt) || Number.isNaN(Date.parse(meta.capturedAt)))) return null
   return meta as Meta
