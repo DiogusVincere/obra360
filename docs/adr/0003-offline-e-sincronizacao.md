@@ -41,3 +41,16 @@ Registros críticos precisam de hora do servidor e hash gerado no servidor.
 
 ## Custo
 Zero de infraestrutura adicional. Custo é de desenvolvimento/teste (maior risco técnico do MVP).
+
+## Notas de implementação (módulo 4a, 03/12/2026)
+Não mudam a decisão; registram escolhas de detalhe.
+- Fila e cache em `src/features/offline/` (Dexie). Envio em ordem de criação: nada passa na frente de um envio pendente.
+  Recusa do servidor com o usuário na tela sai da fila e mostra o erro; recusa em segundo plano fica como "erro"
+  (tentar de novo / descartar).
+- Mudança de status idempotente: `change_service_status(..., p_client_op_id)` e `status_history.client_op_id`
+  (migração `20261208000100`).
+- Aparelho compartilhado: fila e cache por `user_id`; pendência de uma pessoa nunca é enviada com a sessão de outra.
+- Retenção no aparelho **[RECOMENDAÇÃO, validar com advogado]**: cache de leitura vale 30 dias e é apagado ao sair
+  ou quando a sessão termina; a fila pendente fica até ser enviada (é dado de trabalho ainda não entregue) e sair com
+  pendências pede confirmação. IndexedDB não é cifrado: risco aceito no MVP, mitigado por prazo e limpeza.
+- `navigator.storage.persist()` é pedido na abertura do app; se negado, a tela avisa quando houver pendências.

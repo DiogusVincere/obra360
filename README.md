@@ -23,6 +23,7 @@ E-mails locais (link mágico): abra o Inbucket/Mailpit indicado por `npx supabas
 | `npm run lint` / `npm run typecheck` / `npm test` | ESLint, vue-tsc, Vitest |
 | `npm run db:reset` | Recria o banco local aplicando todas as migrações |
 | `npm run db:test` | Testes pgTAP (`supabase/tests`): sentinela de RLS, isolamento entre empresas, RPCs, imutabilidade |
+| `npm run test:e2e` | Playwright (`e2e/`): fluxo offline em celular emulado. Requer `npm run db:start`; na primeira vez, `npx playwright install chromium` |
 | `npm run db:types` | Regenera `src/shared/types/database.ts` a partir do schema (commitar o resultado) |
 
 ## Painel da plataforma (`/dev`)
