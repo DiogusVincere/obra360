@@ -1,0 +1,261 @@
+<script setup lang="ts">
+import { ref, watch } from 'vue'
+import { errorMessage } from '@/shared/lib/errors'
+import { formatDate } from '@/shared/lib/format'
+import PageStamp from '@/shared/ui/PageStamp.vue'
+import {
+  archiveTemplate, createTemplate, listTemplates, publishTemplate, qualityAccess, saveTemplateDraft, versionsOf,
+  type TemplateWithVersions,
+} from './api'
+import { templateItemsPayload } from './rules'
+
+const props = defineProps<{ orgId: string }>()
+const templates = ref<TemplateWithVersions[]>([])
+const manager = ref(false)
+const loading = ref(false)
+const busy = ref(false)
+const error = ref('')
+const notice = ref('')
+const newName = ref('')
+const newCategory = ref('')
+const editingId = ref<string | null>(null)
+const rows = ref<{ text: string; required: boolean }[]>([])
+
+watch(() => props.orgId, async () => {
+  loading.value = true
+  error.value = ''
+  try {
+    manager.value = (await qualityAccess(props.orgId)).manager
+    templates.value = await listTemplates(props.orgId)
+  } catch (err) { error.value = errorMessage(err) }
+  finally { loading.value = false }
+}, { immediate: true })
+
+async function run(action: () => Promise<unknown>, done: string) {
+  busy.value = true
+  error.value = ''
+  notice.value = ''
+  try {
+    await action()
+    templates.value = await listTemplates(props.orgId)
+    notice.value = done
+    return true
+  } catch (err) {
+    error.value = errorMessage(err)
+    return false
+  } finally { busy.value = false }
+}
+
+async function create() {
+  if (!newName.value.trim()) { error.value = 'Informe o nome do modelo.'; return }
+  let id = ''
+  if (await run(async () => { id = await createTemplate(props.orgId, newName.value.trim(), newCategory.value.trim()) }, 'Modelo criado.')) {
+    newName.value = ''
+    newCategory.value = ''
+    const t = templates.value.find((x) => x.id === id)
+    if (t) edit(t)
+  }
+}
+
+function edit(t: TemplateWithVersions) {
+  const { draft, published } = versionsOf(t)
+  const source = draft ?? published
+  rows.value = source?.items.length ? source.items.map((i) => ({ text: i.text, required: i.required })) : [{ text: '', required: true }]
+  editingId.value = t.id
+}
+
+function move(index: number, delta: number) {
+  const target = index + delta
+  if (target < 0 || target >= rows.value.length) return
+  const list = [...rows.value]
+  ;[list[index], list[target]] = [list[target]!, list[index]!]
+  rows.value = list
+}
+
+async function saveDraft(t: TemplateWithVersions) {
+  const items = templateItemsPayload(rows.value)
+  if (!items.length) { error.value = 'Inclua ao menos um item.'; return }
+  await run(() => saveTemplateDraft(t.id, items), 'Rascunho salvo. Publique para usar nas FVS.')
+}
+
+async function publish(t: TemplateWithVersions) {
+  let version = 0
+  if (await run(async () => { version = await publishTemplate(t.id) }, 'Modelo publicado.')) {
+    notice.value = `Versão ${version} publicada. FVS já concluídas continuam ligadas à versão em que foram feitas.`
+    editingId.value = null
+  }
+}
+
+async function archive(t: TemplateWithVersions) {
+  if (await run(() => archiveTemplate(t.id), 'Modelo arquivado.')) editingId.value = null
+}
+</script>
+
+<template>
+  <nav
+    class="crumbs"
+    aria-label="Localização"
+  >
+    <RouterLink :to="`/org/${orgId}`">Painel</RouterLink>
+  </nav>
+  <main class="page page-after-crumbs">
+    <PageStamp title="Modelos de FVS" />
+    <p>
+      Os itens são da empresa e editáveis pelo responsável técnico. O sistema não traz nem confere requisito normativo:
+      use como ponto de partida e valide com o RT.
+    </p>
+    <p>Publicar cria uma versão nova. FVS já feitas não mudam.</p>
+    <p
+      v-if="error"
+      class="error"
+      role="alert"
+    >
+      {{ error }}
+    </p>
+    <p
+      v-if="notice"
+      role="status"
+    >
+      {{ notice }}
+    </p>
+    <p
+      v-if="loading"
+      role="status"
+    >
+      Carregando modelos…
+    </p>
+    <template v-else>
+      <p v-if="!templates.length">
+        Nenhum modelo cadastrado.
+      </p>
+      <ul
+        v-else
+        class="list list-spaced"
+      >
+        <li
+          v-for="t in templates"
+          :key="t.id"
+        >
+          <div class="row-main">
+            <strong>{{ t.name }}</strong>
+            <span class="row-meta">
+              {{ t.service_category || 'Sem categoria' }}
+              <template v-if="versionsOf(t).published">
+                · versão {{ versionsOf(t).published!.version }} publicada em {{ formatDate(versionsOf(t).published!.published_at) }}
+                · {{ versionsOf(t).published!.items.length }} itens
+              </template>
+            </span>
+          </div>
+          <div class="row-aside">
+            <span
+              v-if="t.archived_at"
+              class="tag"
+            >Arquivado</span>
+            <span
+              v-else-if="versionsOf(t).draft"
+              class="tag"
+            >Rascunho em edição</span>
+            <button
+              v-if="manager && !t.archived_at"
+              class="button-secondary"
+              type="button"
+              :disabled="busy"
+              @click="edit(t)"
+            >
+              Editar itens
+            </button>
+          </div>
+          <form
+            v-if="editingId === t.id"
+            @submit.prevent="saveDraft(t)"
+          >
+            <fieldset :disabled="busy">
+              <legend>Itens de {{ t.name }}</legend>
+              <div
+                v-for="(row, index) in rows"
+                :key="index"
+                class="row-main"
+              >
+                <label>Item {{ index + 1 }} <input
+                  v-model="row.text"
+                  maxlength="500"
+                ></label>
+                <label><input
+                  v-model="row.required"
+                  type="checkbox"
+                > Obrigatório</label>
+                <button
+                  class="button-secondary"
+                  type="button"
+                  :aria-label="`Subir item ${index + 1}`"
+                  @click="move(index, -1)"
+                >
+                  ↑
+                </button>
+                <button
+                  class="button-secondary"
+                  type="button"
+                  :aria-label="`Descer item ${index + 1}`"
+                  @click="move(index, 1)"
+                >
+                  ↓
+                </button>
+                <button
+                  class="button-secondary"
+                  type="button"
+                  @click="rows.splice(index, 1)"
+                >
+                  Remover
+                </button>
+              </div>
+              <button
+                class="button-secondary"
+                type="button"
+                @click="rows.push({ text: '', required: true })"
+              >
+                Adicionar item
+              </button>
+              <p>Foto obrigatória por item chega com o módulo de fotos da FVS.</p>
+              <button>Salvar rascunho</button>
+              <button
+                v-if="versionsOf(t).draft"
+                type="button"
+                @click="publish(t)"
+              >
+                Publicar versão
+              </button>
+              <button
+                class="button-secondary"
+                type="button"
+                @click="archive(t)"
+              >
+                Arquivar modelo
+              </button>
+              <button
+                class="button-secondary"
+                type="button"
+                @click="editingId = null"
+              >
+                Fechar
+              </button>
+            </fieldset>
+          </form>
+        </li>
+      </ul>
+      <form
+        v-if="manager"
+        @submit.prevent="create"
+      >
+        <fieldset :disabled="busy">
+          <legend>Novo modelo</legend>
+          <label>Nome <input
+            v-model="newName"
+            required
+          ></label>
+          <label>Categoria do serviço (opcional) <input v-model="newCategory"></label>
+          <button>Criar modelo</button>
+        </fieldset>
+      </form>
+    </template>
+  </main>
+</template>

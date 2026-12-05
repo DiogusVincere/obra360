@@ -1,0 +1,171 @@
+// Acesso a dados da qualidade (módulo 7a): modelos de FVS, FVS e NC. Escrita só por RPC.
+import { supabase } from '@/services/supabase'
+import type { Database, Json } from '@/shared/types/database'
+import type { AnswerDraft, InspectionStatus, NcOrigin, NcSeverity, NcStatus, QualityStatus } from './rules'
+import { answersPayload } from './rules'
+
+type Tables = Database['public']['Tables']
+export type TemplateRow = Tables['inspection_templates']['Row']
+export type VersionRow = Tables['inspection_template_versions']['Row']
+export type ItemRow = Tables['inspection_template_items']['Row']
+export type InspectionRow = Tables['inspections']['Row']
+export type AnswerRow = Tables['inspection_answers']['Row']
+export type NcRow = Tables['nonconformities']['Row']
+export type ServiceRow = Pick<Tables['wbs_nodes']['Row'], 'id' | 'name' | 'op_status' | 'quality_status' | 'requires_inspection'>
+
+export type TemplateWithVersions = TemplateRow & { versions: (VersionRow & { items: ItemRow[] })[] }
+
+/** Versão publicada mais recente e rascunho em aberto, se houver. */
+export function versionsOf(t: TemplateWithVersions) {
+  const published = t.versions.filter((v) => v.published_at).sort((a, b) => b.version - a.version)
+  return { published: published[0] ?? null, draft: t.versions.find((v) => !v.published_at) ?? null }
+}
+
+/** Papel de quem está na tela, só para mostrar botões; o banco confere de novo em cada RPC. */
+export async function qualityAccess(orgId: string) {
+  const { data: { user }, error: userError } = await supabase.auth.getUser()
+  if (userError) throw userError
+  if (!user) return { userId: null, manager: false, field: false, canValidate: false }
+  const { data, error } = await supabase.from('organization_members').select('role, can_validate')
+    .eq('organization_id', orgId).eq('profile_id', user.id).eq('status', 'active').maybeSingle()
+  if (error) throw error
+  const manager = data?.role === 'admin' || data?.role === 'engineer'
+  return {
+    userId: user.id, manager, field: data?.role === 'collaborator',
+    canValidate: manager && !!data?.can_validate,
+  }
+}
+
+export async function listTemplates(orgId: string): Promise<TemplateWithVersions[]> {
+  const { data, error } = await supabase.from('inspection_templates')
+    .select('*, versions:inspection_template_versions!inspection_template_versions_organization_id_template_id_fkey(*, items:inspection_template_items(*))')
+    .eq('organization_id', orgId).order('name')
+  if (error) throw error
+  return (data as unknown as TemplateWithVersions[]).map((t) => ({
+    ...t, versions: t.versions.map((v) => ({ ...v, items: [...v.items].sort((a, b) => a.position - b.position) })),
+  }))
+}
+
+export async function createTemplate(orgId: string, name: string, category: string): Promise<string> {
+  const { data, error } = await supabase.rpc('create_inspection_template', { p_org: orgId, p_name: name, p_category: category || undefined })
+  if (error) throw error
+  return data
+}
+
+export async function saveTemplateDraft(templateId: string, items: { text: string; required: boolean }[]): Promise<void> {
+  const { error } = await supabase.rpc('save_inspection_template_draft', { p_template: templateId, p_items: items as Json })
+  if (error) throw error
+}
+
+export async function publishTemplate(templateId: string): Promise<number> {
+  const { data, error } = await supabase.rpc('publish_inspection_template', { p_template: templateId })
+  if (error) throw error
+  return data
+}
+
+export async function archiveTemplate(templateId: string): Promise<void> {
+  const { error } = await supabase.rpc('archive_inspection_template', { p_template: templateId })
+  if (error) throw error
+}
+
+export async function listServices(orgId: string, projectId: string): Promise<ServiceRow[]> {
+  const { data, error } = await supabase.from('wbs_nodes').select('id, name, op_status, quality_status, requires_inspection')
+    .eq('organization_id', orgId).eq('project_id', projectId).eq('kind', 'service').eq('active', true)
+    .order('position').order('created_at')
+  if (error) throw error
+  return data
+}
+
+export async function listInspections(orgId: string, projectId: string): Promise<(InspectionRow & { answers: AnswerRow[] })[]> {
+  const { data, error } = await supabase.from('inspections').select('*, answers:inspection_answers(*)')
+    .eq('organization_id', orgId).eq('project_id', projectId).order('created_at', { ascending: false })
+  if (error) throw error
+  return data as unknown as (InspectionRow & { answers: AnswerRow[] })[]
+}
+
+export async function startInspection(nodeId: string, templateId: string): Promise<string> {
+  const { data, error } = await supabase.rpc('start_inspection', { p_node: nodeId, p_template: templateId })
+  if (error) throw error
+  return data
+}
+
+export async function saveAnswers(inspectionId: string, answers: Record<string, AnswerDraft>, notes: string): Promise<void> {
+  const { error } = await supabase.rpc('save_inspection_answers', {
+    p_inspection: inspectionId, p_answers: answersPayload(answers) as Json, p_notes: notes.trim() || undefined,
+  })
+  if (error) throw error
+}
+
+export async function concludeInspection(inspectionId: string, result: Extract<InspectionStatus, 'approved' | 'rejected'>,
+  reason: string, severity: NcSeverity): Promise<string> {
+  const { data, error } = await supabase.rpc('conclude_inspection', {
+    p_inspection: inspectionId, p_result: result, p_reason: reason.trim() || undefined, p_severity: severity,
+  })
+  if (error) throw error
+  return data
+}
+
+export async function discardInspection(inspectionId: string, reason: string): Promise<void> {
+  const { error } = await supabase.rpc('discard_inspection', { p_inspection: inspectionId, p_reason: reason.trim() })
+  if (error) throw error
+}
+
+export async function changeQualityStatus(nodeId: string, to: QualityStatus, reason: string): Promise<void> {
+  const { error } = await supabase.rpc('change_quality_status', { p_node: nodeId, p_to: to, p_reason: reason.trim() || undefined })
+  if (error) throw error
+}
+
+export async function listNonconformities(orgId: string, projectId: string): Promise<NcRow[]> {
+  const { data, error } = await supabase.from('nonconformities').select('*')
+    .eq('organization_id', orgId).eq('project_id', projectId).order('created_at', { ascending: false })
+  if (error) throw error
+  return data
+}
+
+/** Quem pode ser responsável pela NC: gestores da empresa e colaboradores vinculados à obra (o banco confere). */
+export async function listResponsibles(orgId: string, projectId: string): Promise<{ id: string; name: string }[]> {
+  const [members, links] = await Promise.all([
+    supabase.from('organization_members').select('profile_id, role, profiles(full_name)')
+      .eq('organization_id', orgId).eq('status', 'active').in('role', ['admin', 'engineer', 'collaborator']),
+    supabase.from('project_members').select('profile_id').eq('organization_id', orgId).eq('project_id', projectId)
+      .is('archived_at', null),
+  ])
+  if (members.error) throw members.error
+  if (links.error) throw links.error
+  const linked = new Set(links.data.map((l) => l.profile_id))
+  return members.data.filter((m) => m.role !== 'collaborator' || linked.has(m.profile_id))
+    .map((m) => ({ id: m.profile_id, name: m.profiles?.full_name || 'Sem nome' }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
+}
+
+export type NcInput = {
+  title: string; description: string; severity: NcSeverity; origin: Exclude<NcOrigin, 'fvs'>; nodeId: string
+  responsibleId: string; dueOn: string; visibleToClient: boolean
+}
+
+export async function createNonconformity(projectId: string, f: NcInput): Promise<string> {
+  const { data, error } = await supabase.rpc('create_nonconformity', {
+    p_project: projectId, p_node: f.nodeId || (null as unknown as string), p_title: f.title.trim(),
+    p_description: f.description.trim() || undefined, p_severity: f.severity, p_origin: f.origin,
+    p_responsible: f.responsibleId || undefined, p_due_on: f.dueOn || undefined, p_visible_to_client: f.visibleToClient,
+  })
+  if (error) throw error
+  return data
+}
+
+/** Atualiza a NC inteira: a RPC recebe todos os campos editáveis. */
+export async function updateNonconformity(nc: NcRow, patch: Partial<Pick<NcRow, 'title' | 'description' | 'severity'
+  | 'probable_cause' | 'corrective_action' | 'responsible_id' | 'due_on' | 'visible_to_client'>>): Promise<void> {
+  const v = { ...nc, ...patch }
+  const { error } = await supabase.rpc('update_nonconformity', {
+    p_nc: nc.id, p_title: v.title, p_description: v.description as string, p_severity: v.severity,
+    p_probable_cause: v.probable_cause as string, p_corrective_action: v.corrective_action as string,
+    p_responsible: v.responsible_id as string, p_due_on: v.due_on as string, p_visible_to_client: v.visible_to_client,
+  })
+  if (error) throw error
+}
+
+export async function changeNcStatus(ncId: string, to: NcStatus, reason: string): Promise<void> {
+  const { error } = await supabase.rpc('change_nonconformity_status', { p_nc: ncId, p_to: to, p_reason: reason.trim() || undefined })
+  if (error) throw error
+}
