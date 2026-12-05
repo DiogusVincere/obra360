@@ -46,7 +46,7 @@ export async function readReport(orgId: string, projectId: string, date: string)
   return { report, workforce, addenda: addenda.data, suggestedFrom: null }
 }
 
-export async function saveDraft(input: {
+export type DraftInput = {
   orgId: string
   projectId: string
   id: string
@@ -60,13 +60,16 @@ export async function saveDraft(input: {
   afternoonNote: string
   noActivity: boolean
   workforce: Workforce[]
-}) {
+}
+
+export async function saveDraft(input: DraftInput, operationId?: string) {
   const { data, error } = await supabase.rpc('save_daily_report_draft', {
     p_org: input.orgId, p_project: input.projectId, p_report: input.id, p_date: input.date, p_revision: input.revision,
     p_morning: input.morning ?? undefined, p_afternoon: input.afternoon ?? undefined,
     p_workable_morning: input.workableMorning ?? undefined, p_workable_afternoon: input.workableAfternoon ?? undefined,
     p_workforce: input.workforce, p_no_activity: input.noActivity,
     p_morning_note: input.morningNote, p_afternoon_note: input.afternoonNote,
+    p_operation: operationId,
   })
   if (error) throw error
   return data

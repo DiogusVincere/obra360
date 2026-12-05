@@ -87,6 +87,21 @@ create trigger immutable before update or delete on app.daily_report_closure_pro
 create trigger immutable_truncate before truncate on app.daily_report_closure_proofs
   for each statement execute function app.prevent_change();
 
+-- Recibo privado da fila. O mesmo envio pode ser confirmado depois de perda de resposta ou de fechamento.
+create table app.daily_report_draft_operations (
+  id uuid primary key,
+  organization_id uuid not null,
+  project_id uuid not null,
+  daily_report_id uuid not null,
+  actor uuid not null references auth.users(id),
+  request_hash text not null,
+  revision integer not null,
+  foreign key (organization_id, project_id, daily_report_id) references public.daily_reports(organization_id, project_id, id)
+);
+alter table app.daily_report_draft_operations enable row level security;
+alter table app.daily_report_draft_operations force row level security;
+revoke all on app.daily_report_draft_operations from public, anon, authenticated, service_role;
+
 alter table public.daily_reports enable row level security;
 alter table public.daily_reports force row level security;
 alter table public.daily_report_entries enable row level security;
@@ -209,11 +224,14 @@ create function public.save_daily_report_draft(
   p_org uuid, p_project uuid, p_report uuid, p_date date, p_revision integer,
   p_morning public.daily_report_weather default null, p_afternoon public.daily_report_weather default null,
   p_workable_morning boolean default null, p_workable_afternoon boolean default null, p_workforce jsonb default '[]',
-  p_no_activity boolean default false, p_morning_note text default null, p_afternoon_note text default null
+  p_no_activity boolean default false, p_morning_note text default null, p_afternoon_note text default null,
+  p_operation uuid default null
 )
 returns integer language plpgsql security definer set search_path = '' as $$
 declare
   draft public.daily_reports;
+  receipt app.daily_report_draft_operations;
+  request_digest text;
   affected int;
 begin
   perform app.assert_rdo_project(p_org, p_project, false);
@@ -238,6 +256,18 @@ begin
     raise exception 'Já existe um RDO para esta data. Abra o registro existente.' using errcode = '23505';
   end if;
   perform app.assert_rdo_project(p_org, p_project, false);
+  if p_operation is not null then
+    request_digest := app.sha256_jsonb(jsonb_build_array(p_date, p_revision, p_morning, p_afternoon,
+      p_workable_morning, p_workable_afternoon, p_workforce, p_no_activity, p_morning_note, p_afternoon_note));
+    select * into receipt from app.daily_report_draft_operations where id = p_operation;
+    if found then
+      if (receipt.organization_id, receipt.project_id, receipt.daily_report_id, receipt.actor, receipt.request_hash)
+        is distinct from (p_org, p_project, p_report, auth.uid(), request_digest) then
+        raise exception 'Identificador de envio indisponível' using errcode = '42501';
+      end if;
+      return receipt.revision;
+    end if;
+  end if;
   if draft.status = 'closed' then
     raise exception 'RDO fechado. Use um adendo para corrigir.' using errcode = '42501';
   end if;
@@ -268,6 +298,14 @@ begin
     afternoon_note = nullif(regexp_replace(p_afternoon_note, '^[[:space:]]+|[[:space:]]+$', '', 'g'), ''),
     revision = revision + 1
   where id = draft.id returning revision into affected;
+  if p_operation is not null then
+    begin
+      insert into app.daily_report_draft_operations (id, organization_id, project_id, daily_report_id, actor, request_hash, revision)
+      values (p_operation, p_org, p_project, p_report, auth.uid(), request_digest, affected);
+    exception when unique_violation then
+      raise exception 'Identificador de envio indisponível' using errcode = '42501';
+    end;
+  end if;
   return affected;
 end;
 $$;
@@ -367,8 +405,8 @@ $$;
 revoke execute on function app.assert_rdo_project(uuid, uuid, boolean), app.rdo_guard_entry(), app.rdo_guard_identity(),
   app.rdo_close_payload(public.daily_reports, timestamptz, uuid) from public, anon, authenticated;
 revoke execute on function
-  public.save_daily_report_draft(uuid, uuid, uuid, date, integer, public.daily_report_weather, public.daily_report_weather, boolean, boolean, jsonb, boolean, text, text),
+  public.save_daily_report_draft(uuid, uuid, uuid, date, integer, public.daily_report_weather, public.daily_report_weather, boolean, boolean, jsonb, boolean, text, text, uuid),
   public.close_daily_report(uuid, integer), public.add_daily_report_addendum(uuid, text, uuid) from public, anon, authenticated, service_role;
 grant execute on function
-  public.save_daily_report_draft(uuid, uuid, uuid, date, integer, public.daily_report_weather, public.daily_report_weather, boolean, boolean, jsonb, boolean, text, text),
+  public.save_daily_report_draft(uuid, uuid, uuid, date, integer, public.daily_report_weather, public.daily_report_weather, boolean, boolean, jsonb, boolean, text, text, uuid),
   public.close_daily_report(uuid, integer), public.add_daily_report_addendum(uuid, text, uuid) to authenticated;

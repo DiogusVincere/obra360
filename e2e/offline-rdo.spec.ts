@@ -1,0 +1,85 @@
+import { createClient } from '@supabase/supabase-js'
+import { expect, test, type Page } from '@playwright/test'
+import { admin, fieldScenario, signIn, type FieldScenario } from './support'
+
+const api = /127\.0\.0\.1:\d+\/(rest|auth)\//
+const rdoPath = (s: FieldScenario) => `/org/${s.orgId}/obras/${s.projectId}/rdo`
+
+async function login(email: string, password: string) {
+  const client = createClient(process.env.E2E_SUPABASE_URL!, process.env.E2E_ANON_KEY!, { auth: { persistSession: false } })
+  const { error } = await client.auth.signInWithPassword({ email, password })
+  if (error) throw error
+  return client
+}
+
+async function openDraft(page: Page, scenario: FieldScenario) {
+  await page.goto(rdoPath(scenario))
+  await page.getByLabel('Clima · Manhã').selectOption('sun')
+  await page.getByLabel('Clima · Tarde').selectOption('rain')
+  await page.getByRole('button', { name: 'Adicionar função' }).click()
+  await page.getByLabel('Função', { exact: true }).fill('Equipe DEMONSTRATIVA')
+  await page.getByLabel('Pessoas', { exact: true }).fill('2')
+  await page.getByRole('button', { name: 'Salvar rascunho' }).click()
+  await expect(page.getByText('Rascunho salvo.', { exact: true })).toBeVisible()
+}
+
+async function saveOffline(page: Page) {
+  await page.getByLabel('Pessoas', { exact: true }).fill('4')
+  await page.getByRole('button', { name: 'Salvar rascunho' }).click()
+  await expect(page.getByText(/Rascunho salvo neste aparelho/)).toBeVisible()
+  await expect(page.getByTestId('sync-indicator')).toContainText('1 item salvo no aparelho')
+}
+
+test('rascunho de RDO reabre com o efetivo local e sincroniza a revisão uma vez', async ({ context, page }) => {
+  const scenario = await fieldScenario()
+  await signIn(context, scenario)
+  await openDraft(page, scenario)
+  await context.setOffline(true)
+  await saveOffline(page)
+  await page.close()
+
+  await context.setOffline(false)
+  const reopened = await context.newPage()
+  await reopened.route(api, (route) => route.abort('internetdisconnected'))
+  await reopened.goto(rdoPath(scenario))
+  await expect(reopened.getByLabel('Pessoas', { exact: true })).toHaveValue('4', { timeout: 25000 })
+  await expect(reopened.getByTestId('sync-indicator')).toContainText('1 item salvo no aparelho')
+  await reopened.unroute(api)
+  await reopened.evaluate("window.dispatchEvent(new Event('online'))")
+  await expect(reopened.getByTestId('sync-indicator')).toContainText('Tudo enviado')
+  const client = await login(scenario.email, scenario.password)
+  const { data, error } = await client.from('daily_reports').select('revision, daily_report_entries(quantity)')
+    .eq('project_id', scenario.projectId).single()
+  expect(error).toBeNull()
+  expect(data?.revision).toBe(2)
+  expect(data?.daily_report_entries).toEqual([{ quantity: 4 }])
+})
+
+test('RDO fechado enquanto o aparelho editava rejeita a fila e orienta adendo', async ({ context, page }) => {
+  const scenario = await fieldScenario()
+  await signIn(context, scenario)
+  await openDraft(page, scenario)
+  await context.setOffline(true)
+  await saveOffline(page)
+
+  const email = `engenharia-${scenario.userId}@teste.local`
+  const password = `Teste-${scenario.userId}`
+  const db = admin()
+  const { data: auth, error: userError } = await db.auth.admin.createUser({ email, password, email_confirm: true })
+  if (userError) throw userError
+  const { error: memberError } = await db.from('organization_members').insert({ organization_id: scenario.orgId,
+    profile_id: auth.user.id, role: 'engineer', created_by: scenario.userId })
+  if (memberError) throw memberError
+  const engineer = await login(email, password)
+  const { data: rdo, error: readError } = await engineer.from('daily_reports').select('id, revision')
+    .eq('project_id', scenario.projectId).single()
+  if (readError) throw readError
+  const { error: closeError } = await engineer.rpc('close_daily_report', { p_report: rdo.id, p_revision: rdo.revision })
+  if (closeError) throw closeError
+
+  await context.setOffline(false)
+  await expect(page.getByText(/RDO fechado\. Use um adendo para corrigir/).first()).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'RDO fechado' })).toBeVisible()
+  await expect(page.getByLabel('Pessoas', { exact: true })).toHaveValue('2')
+  await expect(page.getByRole('button', { name: 'Salvar rascunho' })).toBeHidden()
+})

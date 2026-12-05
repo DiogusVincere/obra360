@@ -1,14 +1,22 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useSessionStore } from '@/features/auth/session'
+import { cachedRead } from '@/features/offline/cache'
+import { classifyFailure } from '@/features/offline/errors'
+import { syncState } from '@/features/offline/sync'
+import { useOutbox } from '@/features/offline/useOutbox'
 import { workspaceAccess } from '@/features/projects/access'
 import { errorMessage } from '@/shared/lib/errors'
 import { formatDateTime } from '@/shared/lib/format'
 import { uuidv7 } from '@/shared/lib/uuid'
 import PageStamp from '@/shared/ui/PageStamp.vue'
-import { addAddendum, closeReport, listReportDates, readProject, readReport, saveDraft } from './api'
+import { addAddendum, closeReport, listReportDates, readProject, readReport } from './api'
+import { matchesRdo, pendingDraft, queueDraft } from './offline'
 import type { Addendum, Report, Weather, Workforce } from './api'
 
 const props = defineProps<{ orgId: string; projectId: string }>()
+const session = useSessionStore()
+const { pending, failed } = useOutbox(computed(() => session.user?.id))
 const climates: Record<Weather, string> = { sun: 'Ensolarado', cloud: 'Nublado', rain: 'Chuva', storm: 'Tempestade' }
 const shifts = [
   { label: 'Manhã', weather: 'morning', workable: 'workableMorning', note: 'morningNote' },
@@ -49,11 +57,17 @@ const error = ref('')
 const notice = ref('')
 const addendum = ref('')
 const addendumId = ref(uuidv7())
+const queuedHere = computed(() => pending.value.some((op) => matchesRdo(op, props.orgId, props.projectId, date.value)))
+const failedHere = computed(() => failed.value.find((op) => matchesRdo(op, props.orgId, props.projectId, date.value)))
 const writable = computed(() => !!project.value && !project.value.archived_at
   && !['archived', 'cancelled'].includes(project.value.status))
 let loadRequest = 0
 
 function updateOnline() { online.value = navigator.onLine }
+function readOverNetwork<T>(read: () => Promise<T>) {
+  if (!navigator.onLine) throw Object.assign(new Error('Sem conexão'), { status: 0 })
+  return read()
+}
 onMounted(() => {
   window.addEventListener('online', updateOnline)
   window.addEventListener('offline', updateOnline)
@@ -67,15 +81,25 @@ async function load() {
   const request = ++loadRequest
   const { orgId, projectId } = props
   const selected = date.value
+  const userId = session.user?.id ?? null
   loading.value = true
   error.value = ''
   project.value = null
   report.value = null
   try {
-    const [projectRow, access] = await Promise.all([readProject(orgId, projectId), workspaceAccess(orgId)])
-    if (request !== loadRequest) return
+    const [workspace, day] = await Promise.all([
+      cachedRead(`rdo:${orgId}:${projectId}`, userId, () => readOverNetwork(() =>
+        Promise.all([readProject(orgId, projectId), workspaceAccess(orgId), listReportDates(orgId, projectId)]))),
+      cachedRead(`rdo:${orgId}:${projectId}:${selected}`, userId, () => readOverNetwork(() =>
+        readReport(orgId, projectId, selected))).catch((err: unknown) => {
+        if (!userId || classifyFailure(err) !== 'network') throw err
+        return { value: { report: null, workforce: [], addenda: [], suggestedFrom: null } }
+      }),
+    ])
+    const [projectRow, access, dates] = workspace.value
+    const data = day.value
     if (!projectRow || !access.staff) throw new Error('Obra indisponível.')
-    const [data, dates] = await Promise.all([readReport(orgId, projectId, selected), listReportDates(orgId, projectId)])
+    const queued = userId && data.report?.status !== 'closed' ? await pendingDraft(userId, orgId, projectId, selected) : undefined
     if (request !== loadRequest) return
     project.value = projectRow
     canManage.value = access.edit
@@ -90,6 +114,14 @@ async function load() {
       workableMorning: row?.workable_morning ?? null, workableAfternoon: row?.workable_afternoon ?? null,
       morningNote: row?.morning_note ?? '', afternoonNote: row?.afternoon_note ?? '', noActivity: row?.no_activity ?? false,
       workforce: data.workforce.map((entry) => ({ ...entry, id: row ? entry.id : uuidv7() })),
+    }
+    if (queued) {
+      form.value = { id: queued.id, revision: queued.revision + 1,
+        morning: queued.morning, afternoon: queued.afternoon, workableMorning: queued.workableMorning,
+        workableAfternoon: queued.workableAfternoon, morningNote: queued.morningNote,
+        afternoonNote: queued.afternoonNote, noActivity: queued.noActivity, workforce: queued.workforce,
+      }
+      suggestedFrom.value = null
     }
     saved.value = JSON.stringify(form.value)
     addendum.value = ''
@@ -128,21 +160,46 @@ async function act(action: () => Promise<void>, message: string) {
 }
 
 function save() {
+  if (busy.value || !writable.value || closed.value) return
   if (form.value.workforce.some((entry) => !entry.role_name.trim() || !Number.isInteger(entry.quantity) || entry.quantity < 0)) {
     error.value = 'Informe a função e uma quantidade inteira não negativa em cada linha do efetivo.'
     return
   }
-  return act(async () => {
-    await saveDraft({ ...form.value, orgId: props.orgId, projectId: props.projectId, date: date.value,
+  return saveToQueue()
+}
+
+async function saveToQueue() {
+  busy.value = true
+  error.value = ''
+  notice.value = ''
+  const request = loadRequest
+  const values = form.value
+  const previous = JSON.parse(saved.value) as typeof values
+  const newEntries = values.workforce.length > previous.workforce.length
+    && JSON.stringify({ ...values, workforce: values.workforce.slice(0, previous.workforce.length) }) === saved.value
+  try {
+    const outcome = await queueDraft({ ...values, orgId: props.orgId, projectId: props.projectId, date: date.value,
       morningNote: form.value.workableMorning === false ? form.value.morningNote : '',
       afternoonNote: form.value.workableAfternoon === false ? form.value.afternoonNote : '',
-    })
-  }, 'Rascunho salvo.')
+      workforce: values.workforce.map((entry) => ({ ...entry })),
+    }, newEntries)
+    if (request !== loadRequest) return
+    if (outcome === 'sent') {
+      notice.value = 'Rascunho salvo.'
+      await load()
+    } else {
+      form.value = { ...values, revision: values.revision + 1 }
+      saved.value = JSON.stringify(form.value)
+      notice.value = 'Rascunho salvo neste aparelho. A fila envia quando houver conexão.'
+    }
+  } catch (err) { if (request === loadRequest) error.value = errorMessage(err) }
+  finally { busy.value = false }
 }
 
 function close() {
   const current = report.value
-  if (!current || dirty.value || !window.confirm(`Fechar o RDO? ${closureNotice}\n\nCorreções posteriores serão registradas por adendo.`)) return
+  if (!current || dirty.value || queuedHere.value || failedHere.value
+    || !window.confirm(`Fechar o RDO? ${closureNotice}\n\nCorreções posteriores serão registradas por adendo.`)) return
   return act(() => closeReport(current.id, current.revision), 'RDO fechado.')
 }
 
@@ -159,6 +216,10 @@ watch([() => props.orgId, () => props.projectId], () => {
   notice.value = ''
   return load()
 }, { immediate: true })
+watch([online, () => syncState.lastSentAt, failedHere], () => {
+  if (failedHere.value) notice.value = ''
+  if (online.value && !dirty.value && !busy.value) void load()
+})
 </script>
 
 <template>
@@ -244,7 +305,20 @@ watch([() => props.orgId, () => props.projectId], () => {
         v-if="!online"
         class="warning"
       >
-        Conecte-se à internet para salvar, fechar ou registrar adendos.
+        Você pode salvar o rascunho neste aparelho. Fechar e registrar adendos exigem conexão.
+      </p>
+      <p
+        v-if="queuedHere"
+        role="status"
+      >
+        Alterações do RDO aguardam envio.
+      </p>
+      <p
+        v-if="failedHere"
+        class="error"
+        role="alert"
+      >
+        {{ closed ? 'RDO fechado. Use um adendo para corrigir.' : failedHere.last_error }}
       </p>
       <form @submit.prevent="save">
         <fieldset :disabled="!writable || closed || busy">
@@ -353,14 +427,14 @@ watch([() => props.orgId, () => props.projectId], () => {
           v-if="!closed && writable"
           class="actions"
         >
-          <button :disabled="busy || !online">
+          <button :disabled="busy || !!failedHere">
             Salvar rascunho
           </button>
           <button
             v-if="report && canManage"
             type="button"
             class="button-secondary"
-            :disabled="busy || !online || dirty"
+            :disabled="busy || !online || dirty || queuedHere || !!failedHere"
             @click="close"
           >
             Fechar RDO

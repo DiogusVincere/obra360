@@ -1,6 +1,6 @@
 -- C-02: rascunho, isolamento, fechamento, trilha e adendo.
 begin;
-select plan(240);
+select plan(243);
 \ir _fixtures.inc
 
 create function tests.rdo_id(n int) returns uuid language sql immutable as $$
@@ -52,7 +52,8 @@ select throws_ok($$ select public.save_daily_report_draft(tests.org('A'), tests.
 select is((select revision from public.daily_reports where id = tests.rdo_id(10)), 1, 'Falha no efetivo preserva a revisão anterior');
 select is(public.save_daily_report_draft(tests.org('A'), tests.rdo_id(1), tests.rdo_id(10), date '2026-11-03',
   1, 'cloud', 'rain', true, false, tests.rdo_workforce(4),
-  p_afternoon_note => 'Chuva DEMONSTRATIVA interrompeu o serviço à tarde'), 2, 'Equipe atualiza rascunho com revisão atual');
+  p_afternoon_note => 'Chuva DEMONSTRATIVA interrompeu o serviço à tarde', p_operation => tests.rdo_id(90)), 2,
+  'Equipe atualiza rascunho com revisão atual');
 select is((select count(*)::int from public.daily_report_entries where daily_report_id = tests.rdo_id(10)), 1,
   'Editar quantidade preserva uma única linha por identificador');
 select throws_ok($$ select public.close_daily_report(tests.rdo_id(10), 2) $$, '42501', null, 'Colaborador não fecha RDO');
@@ -76,6 +77,19 @@ select is((select closed_by_name from public.daily_reports where id = tests.rdo_
   'Fechamento guarda o nome de autoria');
 select is(public.close_daily_report(tests.rdo_id(10), 2), (select content_hash from public.daily_reports where id = tests.rdo_id(10)),
   'Retentativa de fechamento retorna o hash já registrado');
+select tests.login('col_a');
+select is(public.save_daily_report_draft(tests.org('A'), tests.rdo_id(1), tests.rdo_id(10), date '2026-11-03',
+  1, 'cloud', 'rain', true, false, tests.rdo_workforce(4),
+  p_afternoon_note => 'Chuva DEMONSTRATIVA interrompeu o serviço à tarde', p_operation => tests.rdo_id(90)), 2,
+  'Reenvio da mesma operação após fechamento confirma a revisão já aplicada');
+select throws_ok($$ select public.save_daily_report_draft(tests.org('A'), tests.rdo_id(1), tests.rdo_id(10), date '2026-11-03',
+  1, 'cloud', 'rain', true, false, tests.rdo_workforce(5), p_operation => tests.rdo_id(90)) $$,
+  '42501', null, 'Uma operação confirmada não aceita outro conteúdo');
+select tests.login('eng_a');
+select throws_ok($$ select public.save_daily_report_draft(tests.org('A'), tests.rdo_id(1), tests.rdo_id(10), date '2026-11-03',
+  1, 'cloud', 'rain', true, false, tests.rdo_workforce(4),
+  p_afternoon_note => 'Chuva DEMONSTRATIVA interrompeu o serviço à tarde', p_operation => tests.rdo_id(90)) $$,
+  '42501', null, 'Outro ator autorizado na obra não reutiliza o recibo');
 
 select throws_ok($$ select ip from app.daily_report_closure_proofs where daily_report_id = tests.rdo_id(10) $$,
   '42501', null, 'Engenheiro não lê o comprovante privado');
@@ -303,7 +317,7 @@ select ok(p.prosecdef and owner_role.rolbypassrls and has_function_privilege('au
   p.proname || ' usa definidor com BYPASSRLS e execução só da equipe autenticada')
 from pg_proc p join pg_roles owner_role on owner_role.oid = p.proowner
 where p.oid in (
-  'public.save_daily_report_draft(uuid,uuid,uuid,date,integer,public.daily_report_weather,public.daily_report_weather,boolean,boolean,jsonb,boolean,text,text)'::regprocedure,
+  'public.save_daily_report_draft(uuid,uuid,uuid,date,integer,public.daily_report_weather,public.daily_report_weather,boolean,boolean,jsonb,boolean,text,text,uuid)'::regprocedure,
   'public.close_daily_report(uuid,integer)'::regprocedure,
   'public.add_daily_report_addendum(uuid,text,uuid)'::regprocedure
 );
