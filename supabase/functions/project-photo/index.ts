@@ -163,8 +163,10 @@ Deno.serve(async (request) => {
 
   // Reserva antes de ler o corpo: permissão, obra aberta e cota (300/h por pessoa, 1.500/h por empresa) valem
   // também para envios que depois forem recusados; e só um pedido por foto sobe arquivos de cada vez.
+  // Token da trava deste pedido: só ele a libera se falhar.
+  const lease = crypto.randomUUID()
   const { data: reservation, error: reservationError } = await server.rpc('reserve_project_photo', {
-    p_actor: user.id, p_org: orgId, p_project: projectId, p_attachment: attachmentId,
+    p_actor: user.id, p_org: orgId, p_project: projectId, p_attachment: attachmentId, p_lease: lease,
   })
   if (reservationError) {
     if (reservationError.code === 'P0429') return fail('Limite de envios atingido. Tente mais tarde.', 429)
@@ -178,10 +180,10 @@ Deno.serve(async (request) => {
   }
   try {
     const result = await storePhoto(request, { server, bucket, userId: user.id, orgId, projectId, attachmentId })
-    if (result.status >= 400) await server.rpc('release_project_photo', { p_actor: user.id, p_attachment: attachmentId })
+    if (result.status >= 400) await server.rpc('release_project_photo', { p_actor: user.id, p_attachment: attachmentId, p_lease: lease })
     return response(result.body, result.status)
   } catch {
-    await server.rpc('release_project_photo', { p_actor: user.id, p_attachment: attachmentId })
+    await server.rpc('release_project_photo', { p_actor: user.id, p_attachment: attachmentId, p_lease: lease })
     return fail('Falha ao enviar a foto', 502)
   }
 })

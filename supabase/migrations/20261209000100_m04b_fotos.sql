@@ -19,17 +19,17 @@
 -- na mesma transação em que foi criado).
 --
 -- Reversão (só em base sem fotos ou cópia descartável: com linhas kind='photo' os checks do C-01 não voltam):
---   drop function public.release_project_photo(uuid, uuid), public.record_project_photo(uuid, uuid, uuid, uuid, uuid, text, bigint, integer, integer, text,
+--   drop function public.release_project_photo(uuid, uuid, uuid), public.record_project_photo(uuid, uuid, uuid, uuid, uuid, text, bigint, integer, integer, text,
 --     text, timestamptz, text, text, boolean, boolean, boolean, bigint, bigint, numeric, numeric, numeric),
---     public.reserve_project_photo(uuid, uuid, uuid, uuid), public.expired_project_photo_uploads(),
+--     public.reserve_project_photo(uuid, uuid, uuid, uuid, uuid), public.expired_project_photo_uploads(),
 --     public.clear_expired_project_photo_upload(uuid), public.check_project_photo_upload(uuid, uuid),
 --     public.photo_object_key(uuid, text), public.set_photo_visibility(uuid, boolean),
 --     public.list_service_photos(uuid);
+--   drop trigger protect_photo_objects on storage.objects; drop function app.protect_photo_objects();
+--   drop function app.guard_attachment_link();
 --   drop table public.attachment_locations, public.attachment_links, app.project_photo_uploads;
---   revoke execute on function app.can_read_project_client(uuid, uuid) from authenticated (e tirar
---     'can_read_project_client' da allowlist de supabase/tests/01_sentinela_rls.sql);
 --   drop index public.attachments_project_kind_idx;
---   recriar app.guard_attachment_change() e a policy attachments_select como no C-01;
+--   recriar app.guard_attachment_change() como no C-01 (a policy attachments_select do C-01 não muda);
 --   alter table public.attachments drop constraint attachments_kind_variant_check, drop column thumb_key,
 --     drop column original_key, drop column width, drop column height, drop column captured_at,
 --     drop column description, drop column location_text, drop column is_hidden_work, drop column visible_to_client,
@@ -105,14 +105,9 @@ end;
 $$;
 
 -- Cliente vinculado lê só fotos marcadas como visíveis (US-17). Equipe lê tudo da obra.
-drop policy attachments_select on public.attachments;
-create policy attachments_select on public.attachments for select to authenticated using (
-  app.can_read_project_internal(organization_id, project_id)
-  or (kind::text = 'photo' and visible_to_client and upload_status = 'complete'
-    and app.can_read_project_client(organization_id, project_id))
-);
--- A política roda como quem consulta: o helper do cliente precisa ser executável (só responde sobre o próprio acesso).
-grant execute on function app.can_read_project_client(uuid, uuid) to authenticated;
+-- A policy attachments_select do C-01 (só equipe interna) não muda: o cliente nunca lê a tabela, onde estão
+-- original_key, is_hidden_work e autor. Fotos publicadas chegam a ele só por list_service_photos e photo_object_key,
+-- com as colunas que pode ver.
 create index attachments_project_kind_idx on public.attachments (organization_id, project_id, kind, created_at desc);
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -185,13 +180,8 @@ create trigger audit after insert or update or delete on public.attachment_links
   for each row execute function app.audit();
 -- attachment_locations não é auditada: a auditoria copiaria a coordenada para quem lê o log.
 
-create policy attachment_links_select on public.attachment_links for select to authenticated using (
-  app.can_read_project_internal(organization_id, project_id)
-  or exists (select 1 from public.attachments a
-    where a.organization_id = attachment_links.organization_id and a.id = attachment_links.attachment_id
-      and a.kind::text = 'photo' and a.visible_to_client and a.upload_status = 'complete'
-      and app.can_read_project_client(a.organization_id, a.project_id))
-);
+create policy attachment_links_select on public.attachment_links for select to authenticated
+  using (app.can_read_project_internal(organization_id, project_id));
 create policy attachment_locations_select on public.attachment_locations for select to authenticated
   using (app.can_manage_projects(organization_id));
 
@@ -208,6 +198,8 @@ create table app.project_photo_uploads (
   -- Envio em andamento: um reenvio do mesmo id espera, para não sobrescrever objetos de outro pedido (upsert).
   -- 10 min > tempo máximo de uma Edge Function; a função libera antes ao falhar.
   upload_lease_until timestamptz,
+  -- Quem tomou a trava (gerado por pedido na Edge Function): só ele a libera.
+  upload_lease_token uuid,
   foreign key (organization_id, project_id) references public.projects(organization_id, id)
 );
 alter table app.project_photo_uploads enable row level security;
@@ -230,7 +222,8 @@ end;
 $$;
 
 -- Devolve 'reserved' (pode enviar os arquivos), 'done' (a foto já foi registrada: reenvio confirmado).
-create function public.reserve_project_photo(p_actor uuid, p_org uuid, p_project uuid, p_attachment uuid)
+create function public.reserve_project_photo(p_actor uuid, p_org uuid, p_project uuid, p_attachment uuid,
+  p_lease uuid default null)
 returns text language plpgsql security definer set search_path = '' as $$
 declare existing app.project_photo_uploads;
 begin
@@ -261,7 +254,8 @@ begin
       if existing.upload_lease_until > clock_timestamp() then
         raise exception 'Envio desta foto em andamento' using errcode = '55P03';
       end if;
-      update app.project_photo_uploads set upload_lease_until = clock_timestamp() + interval '10 minutes'
+      update app.project_photo_uploads set upload_lease_until = clock_timestamp() + interval '10 minutes',
+        upload_lease_token = p_lease
       where id = p_attachment;
       return 'reserved';
     end if;
@@ -272,8 +266,8 @@ begin
     or (select count(*) from app.project_photo_uploads where organization_id = p_org and created_at > now() - interval '1 hour') >= 1500 then
     raise exception 'Limite de envios atingido. Tente mais tarde.' using errcode = 'P0429';
   end if;
-  insert into app.project_photo_uploads (id, organization_id, project_id, created_by, upload_lease_until)
-    values (p_attachment, p_org, p_project, p_actor, clock_timestamp() + interval '10 minutes');
+  insert into app.project_photo_uploads (id, organization_id, project_id, created_by, upload_lease_until, upload_lease_token)
+    values (p_attachment, p_org, p_project, p_actor, clock_timestamp() + interval '10 minutes', p_lease);
   return 'reserved';
 end;
 $$;
@@ -356,14 +350,18 @@ begin
     insert into public.attachment_locations (attachment_id, organization_id, project_id, latitude, longitude, accuracy_m)
       values (p_attachment, p_org, p_project, p_latitude, p_longitude, p_accuracy);
   end if;
+  -- Foto registrada: a trava do envio acaba aqui (a limpeza já pode tratar a reserva).
+  update app.project_photo_uploads set upload_lease_until = null, upload_lease_token = null where id = p_attachment;
   return p_attachment;
 end;
 $$;
 
 -- Pedido que falhou depois de reservar libera o reenvio na hora (sem esperar o fim da trava de 10 min).
-create function public.release_project_photo(p_actor uuid, p_attachment uuid)
+-- Só o pedido que tomou a trava a libera: um pedido atrasado (trava vencida e tomada por outro) não solta a do outro.
+create function public.release_project_photo(p_actor uuid, p_attachment uuid, p_lease uuid)
 returns void language sql security definer set search_path = '' as $$
-  update app.project_photo_uploads set upload_lease_until = null where id = p_attachment and created_by = p_actor;
+  update app.project_photo_uploads set upload_lease_until = null, upload_lease_token = null
+  where id = p_attachment and created_by = p_actor and upload_lease_token = p_lease;
 $$;
 
 create function public.expired_project_photo_uploads()
@@ -375,6 +373,8 @@ begin
     select u.id from app.project_photo_uploads u
     where u.created_at < now() - interval '7 days'
       and (u.cleanup_claimed_at is null or u.cleanup_claimed_at < now() - interval '15 minutes')
+      -- Envio em andamento não é limpo (a trava vale até 10 min).
+      and (u.upload_lease_until is null or u.upload_lease_until < now())
     order by u.created_at limit 200 for update skip locked
   ), claimed as (
     update app.project_photo_uploads u set cleanup_claimed_at = now()
@@ -392,6 +392,27 @@ create function public.clear_expired_project_photo_upload(p_id uuid)
 returns void language sql security definer set search_path = '' as $$
   delete from app.project_photo_uploads where id = p_id and cleanup_claimed_at is not null;
 $$;
+
+-- Evidência (ADR-0004: sem exclusão definitiva): objeto de foto registrada não é apagado nem trocado, nem pela
+-- service role (limpeza, upsert de reenvio). Só arquivos de envio não concluído podem sair.
+create function app.protect_photo_objects()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  -- UPDATE que não troca o conteúdo (ex.: last_accessed_at, owner) passa; mudar nome, bucket, versão ou metadados não.
+  if tg_op = 'UPDATE' and new.name is not distinct from old.name and new.bucket_id is not distinct from old.bucket_id
+      and new.version is not distinct from old.version and new.metadata is not distinct from old.metadata then
+    return new;
+  end if;
+  if exists (select 1 from public.attachments a
+      where a.kind::text = 'photo' and old.name in (a.storage_key, a.thumb_key, a.original_key)) then
+    raise exception 'Arquivo de foto registrada é evidência: não pode ser apagado nem substituído' using errcode = '42501';
+  end if;
+  return case tg_op when 'DELETE' then old else new end;
+end;
+$$;
+revoke execute on function app.protect_photo_objects() from public, anon, authenticated;
+create trigger protect_photo_objects before update or delete on storage.objects
+  for each row when (old.bucket_id = 'org-files') execute function app.protect_photo_objects();
 
 -- Chave do objeto que a pessoa pode abrir. Original: só admin/engenheiro. Cliente: só display de foto visível.
 create function public.photo_object_key(p_attachment uuid, p_variant text)
@@ -430,33 +451,47 @@ begin
 end;
 $$;
 
--- Fotos de um serviço, mais recentes primeiro (equipe vê todas; cliente, só as visíveis — pela RLS).
+-- Fotos de um serviço, mais recentes primeiro. Equipe interna: todas, com todos os campos. Cliente vinculado: só as
+-- publicadas, sem autor, sem "serviço oculto" e sem "tem original" (nulos): nada revela que existe um original.
 create function public.list_service_photos(p_node uuid)
 returns table (
   id uuid, captured_at timestamptz, uploaded_at timestamptz, author_id uuid, description text, location_text text,
   is_hidden_work boolean, visible_to_client boolean, width integer, height integer, has_original boolean
 )
-language sql stable security invoker set search_path = '' as $$
-  select a.id, a.captured_at, a.uploaded_at, a.author_id, a.description, a.location_text, a.is_hidden_work,
-    a.visible_to_client, a.width, a.height, a.original_key is not null
+language plpgsql stable security definer set search_path = '' as $$
+declare
+  n public.wbs_nodes;
+  internal boolean;
+begin
+  select * into n from public.wbs_nodes w where w.id = p_node;
+  if not found then return; end if;
+  internal := app.can_read_project_internal(n.organization_id, n.project_id);
+  if not internal and not app.can_read_project_client(n.organization_id, n.project_id) then return; end if;
+  return query
+  select a.id, a.captured_at, a.uploaded_at,
+    case when internal then a.author_id end, a.description, a.location_text,
+    case when internal then a.is_hidden_work end, a.visible_to_client, a.width, a.height,
+    case when internal then a.original_key is not null end
   from public.attachment_links l
   join public.attachments a on a.organization_id = l.organization_id and a.id = l.attachment_id
-  where l.target_type = 'wbs_node' and l.target_id = p_node and a.kind::text = 'photo' and a.upload_status = 'complete'
+  where l.organization_id = n.organization_id and l.target_type = 'wbs_node' and l.target_id = p_node
+    and a.kind::text = 'photo' and a.upload_status = 'complete' and (internal or a.visible_to_client)
   order by coalesce(a.captured_at, a.uploaded_at) desc, a.id desc;
+end;
 $$;
 
 revoke execute on function public.check_project_photo_upload(uuid, uuid), public.photo_object_key(uuid, text),
   public.set_photo_visibility(uuid, boolean), public.list_service_photos(uuid) from public, anon;
 grant execute on function public.check_project_photo_upload(uuid, uuid), public.photo_object_key(uuid, text),
   public.set_photo_visibility(uuid, boolean), public.list_service_photos(uuid) to authenticated;
-revoke execute on function public.reserve_project_photo(uuid, uuid, uuid, uuid),
+revoke execute on function public.reserve_project_photo(uuid, uuid, uuid, uuid, uuid),
   public.record_project_photo(uuid, uuid, uuid, uuid, uuid, text, bigint, integer, integer, text, text, timestamptz,
     text, text, boolean, boolean, boolean, bigint, bigint, numeric, numeric, numeric),
   public.expired_project_photo_uploads(), public.clear_expired_project_photo_upload(uuid),
-  public.release_project_photo(uuid, uuid)
+  public.release_project_photo(uuid, uuid, uuid)
   from public, anon, authenticated;
-grant execute on function public.reserve_project_photo(uuid, uuid, uuid, uuid),
+grant execute on function public.reserve_project_photo(uuid, uuid, uuid, uuid, uuid),
   public.record_project_photo(uuid, uuid, uuid, uuid, uuid, text, bigint, integer, integer, text, text, timestamptz,
     text, text, boolean, boolean, boolean, bigint, bigint, numeric, numeric, numeric),
   public.expired_project_photo_uploads(), public.clear_expired_project_photo_upload(uuid),
-  public.release_project_photo(uuid, uuid) to service_role;
+  public.release_project_photo(uuid, uuid, uuid) to service_role;

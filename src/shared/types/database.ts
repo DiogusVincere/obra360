@@ -890,13 +890,13 @@ isOneToOne: false
 { Args: { "p_accuracy": number,"p_actor": string,"p_attachment": string,"p_captured_at": string,"p_description": string,"p_has_original": boolean,"p_height": number,"p_hidden_work": boolean,"p_latitude": number,"p_location_text": string,"p_longitude": number,"p_mime": string,"p_node": string,"p_org": string,"p_original_size": number,"p_project": string,"p_sha256_original": string,"p_sha256_stored": string,"p_size": number,"p_thumb_size": number,"p_visible": boolean,"p_width": number }; Returns: string
                            },
 "release_project_photo":
-{ Args: { "p_actor": string,"p_attachment": string }; Returns: undefined
+{ Args: { "p_actor": string,"p_attachment": string,"p_lease": string }; Returns: undefined
                            },
 "reserve_project_pdf":
 { Args: { "p_actor": string,"p_org": string,"p_project": string }; Returns: string
                            },
 "reserve_project_photo":
-{ Args: { "p_actor": string,"p_attachment": string,"p_org": string,"p_project": string }; Returns: string
+{ Args: { "p_actor": string,"p_attachment": string,"p_lease"?: string,"p_org": string,"p_project": string }; Returns: string
                            },
 "restore_c01_project":
 { Args: { "p_org": string,"p_project": string }; Returns: undefined

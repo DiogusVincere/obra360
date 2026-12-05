@@ -1,7 +1,7 @@
 -- Módulo 4b — fotos de serviço: reserva e registro idempotentes, variantes, original restrito, GPS restrito,
 -- visibilidade ao cliente e matriz de isolamento. Os objetos do bucket são simulados em storage.objects.
 begin;
-select plan(91);
+select plan(115);
 \ir _fixtures.inc
 
 create function tests.m4b(p_n int) returns uuid language sql immutable as $$
@@ -57,12 +57,12 @@ values (tests.m4b(10), tests.org('A'), tests.m4b(1), 'group', 'Estrutura DEMONST
 -- =============================================================================================================
 -- 1. Grants: só a função de servidor reserva e registra
 -- =============================================================================================================
-select is(has_function_privilege('authenticated', 'public.reserve_project_photo(uuid, uuid, uuid, uuid)', 'execute'),
+select is(has_function_privilege('authenticated', 'public.reserve_project_photo(uuid, uuid, uuid, uuid, uuid)', 'execute'),
   false, 'Usuário não reserva envio direto');
 select is(has_function_privilege('authenticated', 'public.record_project_photo(uuid, uuid, uuid, uuid, uuid, text, bigint, integer, integer, text, text, timestamptz, text, text, boolean, boolean, boolean, bigint, bigint, numeric, numeric, numeric)', 'execute'),
   false, 'Usuário não registra foto direto');
 select is(has_function_privilege('anon', 'public.photo_object_key(uuid, text)', 'execute'), false, 'Visitante não pede arquivo');
-select is(has_function_privilege('authenticated', 'public.release_project_photo(uuid, uuid)', 'execute'), false,
+select is(has_function_privilege('authenticated', 'public.release_project_photo(uuid, uuid, uuid)', 'execute'), false,
   'Usuário não libera reserva direto');
 select is((select row(public, file_size_limit, allowed_mime_types)::text from storage.buckets where id = 'org-files'),
   '(f,15728640,"{application/pdf,image/jpeg,image/webp}")', 'Bucket continua privado e aceita JPEG/WebP');
@@ -70,11 +70,15 @@ select is((select row(public, file_size_limit, allowed_mime_types)::text from st
 -- =============================================================================================================
 -- 2. Envio pela fila: reserva, registro, reenvio
 -- =============================================================================================================
-select is(public.reserve_project_photo(tests.uid('col_a'), tests.org('A'), tests.m4b(1), tests.m4b(101)), 'reserved',
+select is(public.reserve_project_photo(tests.uid('col_a'), tests.org('A'), tests.m4b(1), tests.m4b(101), tests.m4b(401)), 'reserved',
   'Colaborador com permissão reserva o envio');
 select throws_ok($$ select public.reserve_project_photo(tests.uid('col_a'), tests.org('A'), tests.m4b(1), tests.m4b(101)) $$,
   '55P03', 'Envio desta foto em andamento', 'Reenvio simultâneo espera o pedido em andamento (não sobrescreve arquivos)');
-select public.release_project_photo(tests.uid('col_a'), tests.m4b(101));
+-- Pedido atrasado (outro token) não solta a trava de quem a tomou.
+select public.release_project_photo(tests.uid('col_a'), tests.m4b(101), tests.m4b(499));
+select throws_ok($$ select public.reserve_project_photo(tests.uid('col_a'), tests.org('A'), tests.m4b(1), tests.m4b(101), tests.m4b(402)) $$,
+  '55P03', null, 'Liberação por outro pedido (token diferente) não solta a trava');
+select public.release_project_photo(tests.uid('col_a'), tests.m4b(101), tests.m4b(401));
 select is(public.reserve_project_photo(tests.uid('col_a'), tests.org('A'), tests.m4b(1), tests.m4b(101)), 'reserved',
   'Depois de pedido que falhou, a reserva continua válida');
 select throws_ok($$ select tests.m4b_record('col_a', 101) $$, '23514', 'Arquivo pendente de envio',
@@ -88,6 +92,8 @@ select is((select row(kind::text, upload_status::text, sha256_original, sha256_s
   'Foto guarda hash do original, hash da variante, miniatura e hora do servidor');
 select is((select count(*)::int from public.attachment_links where attachment_id = tests.m4b(101)
   and target_type = 'wbs_node' and target_id = tests.m4b(11)), 1, 'Foto fica vinculada ao serviço');
+select is((select row(upload_lease_until, upload_lease_token)::text from app.project_photo_uploads where id = tests.m4b(101)),
+  '(,)', 'Registro encerra a trava do envio');
 select is(public.reserve_project_photo(tests.uid('col_a'), tests.org('A'), tests.m4b(1), tests.m4b(101)), 'done',
   'Reenvio depois do registro é confirmado sem novo envio');
 select is(tests.m4b_record('col_a', 101), tests.m4b(101), 'Registro repetido confirma a mesma foto');
@@ -183,6 +189,11 @@ select throws_ok($$ insert into public.attachment_links (organization_id, projec
 select throws_ok($$ insert into public.attachment_locations (attachment_id, organization_id, project_id, latitude, longitude)
     values (tests.m4b(102), tests.org('A'), tests.m4b(1), 0, 0) $$, '42501', null, 'Usuário não grava localização direto');
 select is((select count(*)::int from public.list_service_photos(tests.m4b(11))), 3, 'Lista do serviço traz as 3 fotos');
+select is((select row(author_id = tests.uid('col_a'), is_hidden_work, has_original)::text
+    from public.list_service_photos(tests.m4b(11)) where id = tests.m4b(105)),
+  '(t,t,t)', 'Equipe interna vê autor, serviço oculto e original');
+select is((select count(*)::int from public.list_service_photos(tests.m4b(999))), 0, 'Serviço inexistente: lista vazia');
+select is(has_function_privilege('anon', 'public.list_service_photos(uuid)', 'execute'), false, 'Visitante não lista fotos');
 
 select lives_ok($$ select public.check_project_photo_upload(tests.org('A'), tests.m4b(1)) $$,
   'Checagem prévia libera colaborador com permissão');
@@ -208,8 +219,14 @@ select lives_ok($$ select public.set_photo_visibility(tests.m4b(101), true) $$, 
 select lives_ok($$ select public.set_photo_visibility(tests.m4b(105), true) $$, 'Engenheiro publica foto de serviço oculto');
 
 select tests.login('cli_a');
-select is(tests.m4b_count('attachments'), 2, 'Cliente vê só as fotos publicadas');
-select is(tests.m4b_count('attachment_links'), 2, 'Cliente vê os vínculos das fotos publicadas');
+select is(tests.m4b_count('attachments'), 0, 'Cliente não lê a tabela de anexos (original_key, serviço oculto, autor)');
+select is(tests.m4b_count('attachment_links'), 0, 'Cliente não lê a tabela de vínculos');
+select is((select row(author_id, is_hidden_work, has_original, visible_to_client)::text
+    from public.list_service_photos(tests.m4b(11)) where id = tests.m4b(105)),
+  '(,,,t)', 'Serviço oculto publicado: cliente não vê autor, "serviço oculto" nem "tem original"');
+select is((select row(is_hidden_work, has_original)::text from public.list_service_photos(tests.m4b(11)) where id = tests.m4b(101)),
+  '(,)', 'Foto comum publicada: mesmos campos nulos (não dá para distinguir da oculta)');
+select is((select count(*)::int from public.list_service_photos(tests.m4b(21))), 0, 'Cliente não lista serviço de outra obra');
 select is(tests.m4b_count('attachment_locations'), 0, 'Cliente não lê localização');
 select ok(public.photo_object_key(tests.m4b(101), 'display') like '%/display', 'Cliente abre a display publicada');
 select is(public.photo_object_key(tests.m4b(101), 'original'), null, 'Cliente nunca abre original');
@@ -228,6 +245,7 @@ select tests.logout();
 delete from public.project_clients where project_id = tests.m4b(1) and client_id = tests.m4b(90);
 select tests.login('cli_a');
 select is(tests.m4b_count('attachments'), 0, 'Cliente sem vínculo com a obra não vê fotos publicadas');
+select is((select count(*)::int from public.list_service_photos(tests.m4b(11))), 0, 'Cliente sem vínculo: lista vazia');
 select is(public.photo_object_key(tests.m4b(101), 'display'), null, 'Cliente sem vínculo não abre a foto');
 
 -- Colaborador fora da obra não lê as fotos.
@@ -235,9 +253,11 @@ select tests.logout();
 delete from public.project_members where project_id = tests.m4b(1) and profile_id = tests.uid('col_a');
 select tests.login('col_a');
 select is(tests.m4b_count('attachments'), 0, 'Colaborador fora da obra não lê as fotos');
+select is((select count(*)::int from public.list_service_photos(tests.m4b(11))), 0, 'Colaborador fora da obra: lista vazia');
 
 select tests.login('admin_b');
 select is(tests.m4b_count('attachments'), 0, 'Outra empresa não lê as fotos');
+select is((select count(*)::int from public.list_service_photos(tests.m4b(11))), 0, 'Outra empresa: lista vazia');
 select is(public.photo_object_key(tests.m4b(101), 'display'), null, 'Outra empresa não abre a foto');
 select throws_ok($$ select public.set_photo_visibility(tests.m4b(101), false) $$, '42501', null,
   'Outra empresa não muda visibilidade');
@@ -322,6 +342,60 @@ select lives_ok($$ select public.set_photo_visibility(tests.m4b(101), false) $$,
 select throws_ok($$ select public.set_photo_visibility(tests.m4b(101), true) $$, '23514', null,
   'Obra cancelada: não publica foto');
 select tests.logout();
+
+-- =============================================================================================================
+-- 8. Limpeza de envios não concluídos sem apagar evidência (ADR-0004)
+-- =============================================================================================================
+select set_config('request.jwt.claim.sub', '', true);
+update public.projects set status = 'in_progress' where id = tests.m4b(1);
+-- Falha no meio do upload: só a display chegou; o registro é recusado e a trava é liberada pelo próprio pedido.
+select public.reserve_project_photo(tests.uid('admin_a'), tests.org('A'), tests.m4b(1), tests.m4b(504), tests.m4b(601));
+insert into storage.objects (bucket_id, name, metadata)
+values ('org-files', 'org/' || tests.org('A') || '/project/' || tests.m4b(1) || '/' || tests.m4b(504) || '/display',
+  '{"size": "1000"}');
+select throws_ok($$ select tests.m4b_record('admin_a', 504) $$, '23514', 'Arquivo pendente de envio',
+  'Upload interrompido (só display) não vira foto');
+select set_config('request.jwt.claim.sub', '', true);
+select public.release_project_photo(tests.uid('admin_a'), tests.m4b(504), tests.m4b(601));
+select lives_ok($$ update storage.objects set metadata = '{"size": "1000"}' where name like '%/' || tests.m4b(504) || '/display' $$,
+  'Reenvio pode substituir arquivo de envio não concluído (upsert)');
+
+-- Reservas com mais de 7 dias: órfã com arquivos, foto registrada e envio em andamento.
+insert into app.project_photo_uploads (id, organization_id, project_id, created_by, created_at, upload_lease_until)
+values (tests.m4b(501), tests.org('A'), tests.m4b(1), tests.uid('admin_a'), now() - interval '8 days', null),
+       (tests.m4b(503), tests.org('A'), tests.m4b(1), tests.uid('admin_a'), now() - interval '8 days', now() + interval '5 minutes');
+update app.project_photo_uploads set created_at = now() - interval '8 days' where id in (tests.m4b(101), tests.m4b(504));
+select tests.m4b_objects(tests.org('A'), tests.m4b(1), tests.m4b(501));
+create temp table m4b_expired as select * from public.expired_project_photo_uploads();
+select is((select array_agg(e.id::text || ':' || e.has_attachment order by e.id) from m4b_expired e)::text,
+  array[tests.m4b(101)::text || ':true', tests.m4b(501)::text || ':false', tests.m4b(504)::text || ':false']::text,
+  'Limpeza lista órfãs e foto registrada (marcada), nunca envio em andamento');
+select is((select count(*)::int from public.expired_project_photo_uploads()), 0, 'Reserva já reclamada não volta na mesma janela');
+
+-- Foto registrada: arquivos são evidência, nem a service role apaga ou troca. A Storage API liga
+-- storage.allow_delete_query ao apagar; o teste faz o mesmo para que a recusa venha do gatilho de evidência.
+select set_config('storage.allow_delete_query', 'true', true);
+select throws_ok($$ delete from storage.objects where name like '%/' || tests.m4b(101) || '/display' $$, '42501',
+  'Arquivo de foto registrada é evidência: não pode ser apagado nem substituído', 'Arquivo de foto registrada não é apagado');
+select throws_ok($$ update storage.objects set metadata = '{"size": "1"}' where name like '%/' || tests.m4b(101) || '/thumb' $$,
+  '42501', 'Arquivo de foto registrada é evidência: não pode ser apagado nem substituído', 'Arquivo de foto registrada não é substituído');
+select throws_ok($$ delete from storage.objects where name like '%/' || tests.m4b(105) || '/original' $$, '42501',
+  'Arquivo de foto registrada é evidência: não pode ser apagado nem substituído', 'Original de serviço oculto não é apagado');
+-- Órfãos (envio que nunca virou foto) saem.
+select lives_ok($$ delete from storage.objects where name like '%/' || tests.m4b(501) || '/%' or name like '%/' || tests.m4b(504) || '/%' $$,
+  'Arquivos de envio não concluído são apagados');
+select is((select count(*)::int from storage.objects where name like '%/' || tests.m4b(501) || '/%' or name like '%/' || tests.m4b(504) || '/%'), 0,
+  'Nenhum arquivo órfão sobra');
+select lives_ok($$ update storage.objects set last_accessed_at = now() where name like '%/' || tests.m4b(101) || '/display' $$,
+  'Atualização que não troca o conteúdo (acesso) passa na foto registrada');
+select public.clear_expired_project_photo_upload(e.id) from m4b_expired e;
+select public.clear_expired_project_photo_upload(tests.m4b(503));
+select is((select array_agg(u.id order by u.id)::text from app.project_photo_uploads u
+    where u.id in (tests.m4b(101), tests.m4b(501), tests.m4b(503), tests.m4b(504))),
+  array[tests.m4b(503)]::text, 'Reservas limpas saem; envio em andamento (não reclamado) fica');
+select is((select count(*)::int from storage.objects where name like '%/' || tests.m4b(101) || '/%'), 2,
+  'Arquivos da foto registrada continuam no bucket');
+select is((select count(*)::int from public.attachments where id = tests.m4b(101)), 1, 'Foto registrada continua');
 
 select * from finish();
 rollback;

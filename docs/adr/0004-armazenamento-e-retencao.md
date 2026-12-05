@@ -59,7 +59,12 @@ Não mudam a decisão; registram escolhas de detalhe.
   metadados no JPEG do canvas falha na hora, com mensagem, em vez de ter a foto recusada depois.
 - Aparelho compartilhado: sair mantém a fila (com original e GPS) no IndexedDB; a tela avisa antes de sair.
 - Publicar exige obra aberta; retirar do cliente vale sempre (inclusive em obra cancelada).
-- Pendente (risco baixo): a liberação da trava não confere qual pedido a tomou; um pedido que passe de 10 min pode
-  liberar a trava de outro.
-- Cliente: vê descrição, local e autor (id) das fotos publicadas. Decisão de produto pendente se descrição interna deve
-  ficar fora do portal (view própria).
+- A trava tem dono (token gerado por pedido na Edge Function): só quem a tomou a libera; o registro a encerra.
+- Evidência no storage: gatilho em `storage.objects` recusa apagar ou substituir (nome, bucket, versão, metadados)
+  arquivo de foto registrada, inclusive pela service role. A limpeza só remove arquivos de envio não concluído.
+  Pendente: caminho controlado (ADR futuro) para encerramento de tenant e descarte após o prazo de retenção.
+- Cliente: não lê as tabelas `attachments`/`attachment_links` (policy do C-01, só equipe). Recebe fotos publicadas só
+  por `list_service_photos` (autor, "serviço oculto" e "tem original" vêm nulos) e `photo_object_key` (original
+  responde nulo, igual a foto inexistente): nada revela que existe um original. Descrição e local continuam visíveis
+  na foto publicada; decisão de produto pendente se devem ficar internos.
+- Cota de URL assinada: pendente, fica para o C-03 junto do ADR-0006 (PDF).
