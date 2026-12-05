@@ -611,6 +611,58 @@ isOneToOne: false
       referencedColumns: ["organization_id","profile_id"]
     }
                   ]
+                },"wbs_template_nodes": {
+                  Row: {
+                    "created_at": string,"created_by": string | null,"default_weight": number,"description": string | null,"id": string,"is_hidden_work": boolean | null,"kind": Database["public"]['Enums']["wbs_node_kind"],"name": string,"organization_id": string,"parent_id": string | null,"position": number,"requires_inspection": boolean | null,"template_id": string,"unit": string | null,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string | null,"default_weight"?: number,"description"?: string | null,"id"?: string,"is_hidden_work"?: boolean | null,"kind": Database["public"]['Enums']["wbs_node_kind"],"name": string,"organization_id": string,"parent_id"?: string | null,"position"?: number,"requires_inspection"?: boolean | null,"template_id": string,"unit"?: string | null,"updated_at"?: string
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string | null,"default_weight"?: number,"description"?: string | null,"id"?: string,"is_hidden_work"?: boolean | null,"kind"?: Database["public"]['Enums']["wbs_node_kind"],"name"?: string,"organization_id"?: string,"parent_id"?: string | null,"position"?: number,"requires_inspection"?: boolean | null,"template_id"?: string,"unit"?: string | null,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "wbs_template_nodes_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "wbs_template_nodes_organization_id_template_id_fkey"
+      columns: ["organization_id","template_id"]
+isOneToOne: false
+      referencedRelation: "wbs_templates"
+      referencedColumns: ["organization_id","id"]
+    },{
+      foreignKeyName: "wbs_template_nodes_organization_id_template_id_parent_id_fkey"
+      columns: ["organization_id","template_id","parent_id"]
+isOneToOne: false
+      referencedRelation: "wbs_template_nodes"
+      referencedColumns: ["organization_id","template_id","id"]
+    }
+                  ]
+                },"wbs_templates": {
+                  Row: {
+                    "archived_at": string | null,"created_at": string,"created_by": string | null,"description": string | null,"id": string,"is_demo": boolean,"name": string,"organization_id": string,"project_type": Database["public"]['Enums']["project_type"] | null,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "archived_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"id"?: string,"is_demo"?: boolean,"name": string,"organization_id": string,"project_type"?: Database["public"]['Enums']["project_type"] | null,"updated_at"?: string
+                  }
+                  Update: {
+                    "archived_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"id"?: string,"is_demo"?: boolean,"name"?: string,"organization_id"?: string,"project_type"?: Database["public"]['Enums']["project_type"] | null,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "wbs_templates_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"weight_changes": {
                   Row: {
                     "created_at": string,"created_by": string,"id": string,"organization_id": string,"project_id": string,"reason": string,"updated_at": string,"wbs_node_id": string,"weight_after": number,"weight_before": number
@@ -659,6 +711,9 @@ isOneToOne: false
           Functions: {
             "accept_invitation":
 { Args: { "p_document_ids": (string)[],"p_token": string }; Returns: string
+                           },
+"apply_wbs_template":
+{ Args: { "p_parent"?: string,"p_project": string,"p_template": string }; Returns: number
                            },
 "can_download_project_pdf":
 { Args: { "p_attachment": string,"p_staff_only"?: boolean }; Returns: boolean
@@ -762,6 +817,9 @@ isOneToOne: false
                            },
 "save_client":
 { Args: { "p_client"?: string,"p_document"?: string,"p_email"?: string,"p_name": string,"p_notes"?: string,"p_org": string,"p_phone"?: string,"p_type": Database["public"]['Enums']["person_type"] }; Returns: string
+                           },
+"save_wbs_as_template":
+{ Args: { "p_description"?: string,"p_name": string,"p_project": string }; Returns: string
                            },
 "set_client_document":
 { Args: { "p_client": string,"p_document": string,"p_org": string }; Returns: undefined
