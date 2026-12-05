@@ -839,6 +839,7 @@ onScopeDispose(() => {
         :groups="groups.filter((g) => !inactive.has(g.id))"
         :has-items="nodes.some((n) => !inactive.has(n.id))"
         :reload="refresh"
+        :offline="offline"
       />
 
       <form
