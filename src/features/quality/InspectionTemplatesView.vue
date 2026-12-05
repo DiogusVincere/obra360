@@ -20,15 +20,26 @@ const newName = ref('')
 const newCategory = ref('')
 const editingId = ref<string | null>(null)
 const rows = ref<{ text: string; required: boolean }[]>([])
+// updated_at do rascunho quando a edição abriu; '-infinity' se não havia rascunho.
+const draftBase = ref('-infinity')
+
+// Troca de empresa invalida cargas anteriores: resposta atrasada de outra empresa não entra na tela.
+let generation = 0
 
 watch(() => props.orgId, async () => {
+  const gen = ++generation
+  templates.value = []
+  editingId.value = null
   loading.value = true
   error.value = ''
   try {
-    manager.value = (await qualityAccess(props.orgId)).manager
-    templates.value = await listTemplates(props.orgId)
-  } catch (err) { error.value = errorMessage(err) }
-  finally { loading.value = false }
+    const who = await qualityAccess(props.orgId)
+    const list = await listTemplates(props.orgId)
+    if (gen !== generation) return
+    manager.value = who.manager
+    templates.value = list
+  } catch (err) { if (gen === generation) error.value = errorMessage(err) }
+  finally { if (gen === generation) loading.value = false }
 }, { immediate: true })
 
 async function run(action: () => Promise<unknown>, done: string) {
@@ -37,13 +48,21 @@ async function run(action: () => Promise<unknown>, done: string) {
   notice.value = ''
   try {
     await action()
-    templates.value = await listTemplates(props.orgId)
-    notice.value = done
-    return true
   } catch (err) {
     error.value = errorMessage(err)
+    busy.value = false
     return false
+  }
+  // A ação já gravou: falha ao recarregar não pode parecer falha da ação (e convidar a repetir).
+  const gen = generation
+  try {
+    const list = await listTemplates(props.orgId)
+    if (gen === generation) templates.value = list
+    notice.value = done
+  } catch {
+    notice.value = `${done} A lista não foi atualizada; recarregue a página.`
   } finally { busy.value = false }
+  return true
 }
 
 async function create() {
@@ -61,6 +80,7 @@ function edit(t: TemplateWithVersions) {
   const { draft, published } = versionsOf(t)
   const source = draft ?? published
   rows.value = source?.items.length ? source.items.map((i) => ({ text: i.text, required: i.required })) : [{ text: '', required: true }]
+  draftBase.value = draft?.updated_at ?? '-infinity'
   editingId.value = t.id
 }
 
@@ -75,7 +95,10 @@ function move(index: number, delta: number) {
 async function saveDraft(t: TemplateWithVersions) {
   const items = templateItemsPayload(rows.value)
   if (!items.length) { error.value = 'Inclua ao menos um item.'; return }
-  await run(() => saveTemplateDraft(t.id, items), 'Rascunho salvo. Publique para usar nas FVS.')
+  if (await run(() => saveTemplateDraft(t.id, items, draftBase.value), 'Rascunho salvo. Publique para usar nas FVS.')) {
+    const fresh = templates.value.find((x) => x.id === t.id)
+    if (fresh) draftBase.value = versionsOf(fresh).draft?.updated_at ?? '-infinity'
+  }
 }
 
 async function publish(t: TemplateWithVersions) {

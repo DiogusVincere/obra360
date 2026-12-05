@@ -52,7 +52,11 @@ describe('passos da NC', () => {
 
 describe('payloads', () => {
   it('respostas vazias não vão; justificativa vazia vira null', () => {
-    expect(answersPayload({ a: { answer: 'conforming', justification: ' ' }, b: { answer: '', justification: '' } }))
+    expect(answersPayload({ a: { answer: 'not_applicable', justification: ' ' }, b: { answer: '', justification: '' } }))
+      .toEqual([{ item_id: 'a', answer: 'not_applicable', justification: null }])
+  })
+  it('item conforme descarta a justificativa que sobrou', () => {
+    expect(answersPayload({ a: { answer: 'conforming', justification: 'era não conforme' } }))
       .toEqual([{ item_id: 'a', answer: 'conforming', justification: null }])
   })
   it('itens do modelo sem linhas vazias', () => {

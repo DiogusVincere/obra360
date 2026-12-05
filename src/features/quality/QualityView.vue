@@ -3,9 +3,10 @@ import { computed, ref, watch } from 'vue'
 import { supabase } from '@/services/supabase'
 import { errorMessage } from '@/shared/lib/errors'
 import { formatDate, formatDateTime } from '@/shared/lib/format'
+import { uuidv7 } from '@/shared/lib/uuid'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 import {
-  changeNcStatus, changeQualityStatus, concludeInspection, createNonconformity, discardInspection, listInspections,
+  changeNcStatus, changeQualityStatus, concludeInspection, createNonconformity, discardInspection, inspectionStatus, listInspections,
   listNonconformities, listResponsibles, listServices, listTemplates, qualityAccess, saveAnswers, startInspection,
   updateNonconformity, versionsOf,
   type AnswerRow, type InspectionRow, type NcInput, type NcRow, type ServiceRow, type TemplateWithVersions,
@@ -46,6 +47,7 @@ const emptyNc = (): NcInput => ({
   visibleToClient: false,
 })
 const ncForm = ref<NcInput>(emptyNc())
+const ncRequestId = ref(uuidv7())
 const showNcForm = ref(false)
 
 const published = computed(() => templates.value.filter((t) => !t.archived_at && versionsOf(t).published))
@@ -71,11 +73,15 @@ const activeTemplateLabel = computed(() => {
   return t && v ? `${t.name} · versão ${v.version}` : ''
 })
 
-async function load() {
+// Cada troca de obra invalida as cargas anteriores: resposta atrasada de outra obra não entra na tela.
+let generation = 0
+
+async function load(gen = generation) {
   const [s, i, n, t] = await Promise.all([
     listServices(props.orgId, props.projectId), listInspections(props.orgId, props.projectId),
     listNonconformities(props.orgId, props.projectId), listTemplates(props.orgId),
   ])
+  if (gen !== generation) return
   services.value = s
   inspections.value = i
   ncs.value = n
@@ -83,23 +89,28 @@ async function load() {
 }
 
 watch([() => props.orgId, () => props.projectId], async () => {
+  const gen = ++generation
   project.value = null
   activeId.value = null
+  services.value = []
+  inspections.value = []
+  ncs.value = []
   error.value = ''
   loading.value = true
   try {
     const { data, error: e } = await supabase.from('projects').select('name, status, archived_at')
       .eq('organization_id', props.orgId).eq('id', props.projectId).maybeSingle()
     if (e) throw e
+    const who = await qualityAccess(props.orgId, props.projectId)
+    const team = data ? await listResponsibles(props.orgId, props.projectId) : []
+    if (data) await load(gen)
+    if (gen !== generation) return
     project.value = data?.name ?? null
     open.value = !!data && !data.archived_at && !['archived', 'cancelled'].includes(data.status)
-    access.value = await qualityAccess(props.orgId)
-    if (data) {
-      await load()
-      people.value = await listResponsibles(props.orgId, props.projectId)
-    }
-  } catch (err) { error.value = errorMessage(err) }
-  finally { loading.value = false }
+    access.value = who
+    people.value = team
+  } catch (err) { if (gen === generation) error.value = errorMessage(err) }
+  finally { if (gen === generation) loading.value = false }
 }, { immediate: true })
 
 async function run(action: () => Promise<unknown>, done: string) {
@@ -108,13 +119,19 @@ async function run(action: () => Promise<unknown>, done: string) {
   notice.value = ''
   try {
     await action()
-    await load()
-    notice.value = done
-    return true
   } catch (err) {
     error.value = errorMessage(err)
+    busy.value = false
     return false
+  }
+  // A ação já gravou: falha ao recarregar a lista não pode parecer falha da ação (e convidar a repetir).
+  try {
+    await load()
+    notice.value = done
+  } catch {
+    notice.value = `${done} A lista não foi atualizada; recarregue a página.`
   } finally { busy.value = false }
+  return true
 }
 
 function openInspection(ins: Inspection) {
@@ -151,7 +168,12 @@ async function conclude(result: 'approved' | 'rejected') {
   const problem = conclusionProblem(activeItems.value, answers.value, result, reason.value)
   if (problem) { error.value = problem; return }
   const ok = await run(async () => {
-    await saveAnswers(ins.id, answers.value, notes.value)
+    try {
+      await saveAnswers(ins.id, answers.value, notes.value)
+    } catch (err) {
+      // Tentativa anterior já concluiu (a resposta se perdeu): a conclusão repetida devolve o mesmo hash.
+      if (await inspectionStatus(ins.id) !== result) throw err
+    }
     await concludeInspection(ins.id, result, reason.value, severity.value)
   }, result === 'approved' ? 'FVS aprovada e registrada.' : 'FVS reprovada. A NC foi aberta.')
   if (ok) activeId.value = null
@@ -180,8 +202,9 @@ async function saveAction(nc: NcRow) {
 
 async function createNc() {
   if (!ncForm.value.title.trim()) { error.value = 'Informe o título da NC.'; return }
-  if (await run(() => createNonconformity(props.projectId, ncForm.value), 'NC registrada.')) {
+  if (await run(() => createNonconformity(props.projectId, ncForm.value, ncRequestId.value), 'NC registrada.')) {
     ncForm.value = emptyNc()
+    ncRequestId.value = uuidv7()
     showNcForm.value = false
   }
 }

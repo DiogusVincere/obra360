@@ -86,7 +86,11 @@ export function conclusionProblem(items: ItemLike[], answers: Record<string, Ans
 /** Respostas preenchidas no formato de save_inspection_answers. */
 export function answersPayload(answers: Record<string, AnswerDraft>) {
   return Object.entries(answers).filter(([, a]) => a.answer)
-    .map(([itemId, a]) => ({ item_id: itemId, answer: a.answer, justification: a.justification.trim() || null }))
+    .map(([itemId, a]) => ({
+      item_id: itemId, answer: a.answer,
+      // Conforme não leva justificativa: texto que sobrou de outra resposta não entra na FVS.
+      justification: a.answer === 'conforming' ? null : a.justification.trim() || null,
+    }))
 }
 
 /** Itens do editor de modelo, na ordem da tela (o banco numera); linhas vazias saem. */

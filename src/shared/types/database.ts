@@ -277,14 +277,14 @@ isOneToOne: false
                   ]
                 },"inspections": {
                   Row: {
-                    "attempt": number,"chain_hash": string | null,"content_hash": string | null,"created_at": string,"created_by": string,"id": string,"notes": string | null,"organization_id": string,"previous_inspection_id": string | null,"project_id": string,"reason": string | null,"result_at": string | null,"result_by": string | null,"status": Database["public"]['Enums']["inspection_status"],"template_version_id": string,"updated_at": string,"wbs_node_id": string
+                    "attempt": number,"chain_hash": string | null,"content_hash": string | null,"created_at": string,"created_by": string,"id": string,"notes": string | null,"organization_id": string,"payload": Json | null,"previous_inspection_id": string | null,"project_id": string,"reason": string | null,"result_at": string | null,"result_by": string | null,"status": Database["public"]['Enums']["inspection_status"],"template_version_id": string,"updated_at": string,"wbs_node_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "attempt": number,"chain_hash"?: string | null,"content_hash"?: string | null,"created_at"?: string,"created_by"?: string,"id"?: string,"notes"?: string | null,"organization_id": string,"previous_inspection_id"?: string | null,"project_id": string,"reason"?: string | null,"result_at"?: string | null,"result_by"?: string | null,"status"?: Database["public"]['Enums']["inspection_status"],"template_version_id": string,"updated_at"?: string,"wbs_node_id": string
+                    "attempt": number,"chain_hash"?: string | null,"content_hash"?: string | null,"created_at"?: string,"created_by"?: string,"id"?: string,"notes"?: string | null,"organization_id": string,"payload"?: Json | null,"previous_inspection_id"?: string | null,"project_id": string,"reason"?: string | null,"result_at"?: string | null,"result_by"?: string | null,"status"?: Database["public"]['Enums']["inspection_status"],"template_version_id": string,"updated_at"?: string,"wbs_node_id": string
                   }
                   Update: {
-                    "attempt"?: number,"chain_hash"?: string | null,"content_hash"?: string | null,"created_at"?: string,"created_by"?: string,"id"?: string,"notes"?: string | null,"organization_id"?: string,"previous_inspection_id"?: string | null,"project_id"?: string,"reason"?: string | null,"result_at"?: string | null,"result_by"?: string | null,"status"?: Database["public"]['Enums']["inspection_status"],"template_version_id"?: string,"updated_at"?: string,"wbs_node_id"?: string
+                    "attempt"?: number,"chain_hash"?: string | null,"content_hash"?: string | null,"created_at"?: string,"created_by"?: string,"id"?: string,"notes"?: string | null,"organization_id"?: string,"payload"?: Json | null,"previous_inspection_id"?: string | null,"project_id"?: string,"reason"?: string | null,"result_at"?: string | null,"result_by"?: string | null,"status"?: Database["public"]['Enums']["inspection_status"],"template_version_id"?: string,"updated_at"?: string,"wbs_node_id"?: string
                   }
                   Relationships: [
                     {
@@ -887,7 +887,7 @@ isOneToOne: false
             }[]
                            },
 "create_nonconformity":
-{ Args: { "p_description"?: string,"p_due_on"?: string,"p_node": string,"p_origin"?: Database["public"]['Enums']["nc_origin"],"p_project": string,"p_responsible"?: string,"p_severity"?: Database["public"]['Enums']["nc_severity"],"p_title": string,"p_visible_to_client"?: boolean }; Returns: string
+{ Args: { "p_description"?: string,"p_due_on"?: string,"p_id"?: string,"p_node": string,"p_origin"?: Database["public"]['Enums']["nc_origin"],"p_project": string,"p_responsible"?: string,"p_severity"?: Database["public"]['Enums']["nc_severity"],"p_title": string,"p_visible_to_client"?: boolean }; Returns: string
                            },
 "create_organization":
 { Args: { "p_cnpj"?: string,"p_document_ids": (string)[],"p_full_name"?: string,"p_legal_name"?: string,"p_name": string }; Returns: string
@@ -977,7 +977,7 @@ isOneToOne: false
 { Args: { "p_answers": Json,"p_inspection": string,"p_notes"?: string }; Returns: undefined
                            },
 "save_inspection_template_draft":
-{ Args: { "p_items": Json,"p_template": string }; Returns: string
+{ Args: { "p_base"?: string,"p_items": Json,"p_template": string }; Returns: string
                            },
 "set_client_document":
 { Args: { "p_client": string,"p_document": string,"p_org": string }; Returns: undefined

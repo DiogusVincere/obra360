@@ -8,7 +8,8 @@ type Tables = Database['public']['Tables']
 export type TemplateRow = Tables['inspection_templates']['Row']
 export type VersionRow = Tables['inspection_template_versions']['Row']
 export type ItemRow = Tables['inspection_template_items']['Row']
-export type InspectionRow = Tables['inspections']['Row']
+// Sem o payload congelado (Json recursivo): a tela não o usa e ele pesa na lista.
+export type InspectionRow = Omit<Tables['inspections']['Row'], 'payload'>
 export type AnswerRow = Tables['inspection_answers']['Row']
 export type NcRow = Tables['nonconformities']['Row']
 export type ServiceRow = Pick<Tables['wbs_nodes']['Row'], 'id' | 'name' | 'op_status' | 'quality_status' | 'requires_inspection'>
@@ -21,8 +22,11 @@ export function versionsOf(t: TemplateWithVersions) {
   return { published: published[0] ?? null, draft: t.versions.find((v) => !v.published_at) ?? null }
 }
 
-/** Papel de quem está na tela, só para mostrar botões; o banco confere de novo em cada RPC. */
-export async function qualityAccess(orgId: string) {
+/**
+ * Papel de quem está na tela, só para mostrar botões; o banco confere de novo em cada RPC. Equipe de campo é o
+ * colaborador com permissão de atualizar serviços nesta obra.
+ */
+export async function qualityAccess(orgId: string, projectId?: string) {
   const { data: { user }, error: userError } = await supabase.auth.getUser()
   if (userError) throw userError
   if (!user) return { userId: null, manager: false, field: false, canValidate: false }
@@ -30,8 +34,15 @@ export async function qualityAccess(orgId: string) {
     .eq('organization_id', orgId).eq('profile_id', user.id).eq('status', 'active').maybeSingle()
   if (error) throw error
   const manager = data?.role === 'admin' || data?.role === 'engineer'
+  let field = false
+  if (data?.role === 'collaborator' && projectId) {
+    const link = await supabase.from('project_members').select('can_update_services').eq('organization_id', orgId)
+      .eq('project_id', projectId).eq('profile_id', user.id).is('archived_at', null).maybeSingle()
+    if (link.error) throw link.error
+    field = !!link.data?.can_update_services
+  }
   return {
-    userId: user.id, manager, field: data?.role === 'collaborator',
+    userId: user.id, manager, field,
     canValidate: manager && !!data?.can_validate,
   }
 }
@@ -52,8 +63,9 @@ export async function createTemplate(orgId: string, name: string, category: stri
   return data
 }
 
-export async function saveTemplateDraft(templateId: string, items: { text: string; required: boolean }[]): Promise<void> {
-  const { error } = await supabase.rpc('save_inspection_template_draft', { p_template: templateId, p_items: items as Json })
+/** base: updated_at do rascunho carregado, ou '-infinity' se não havia; o banco recusa salvar sobre edição de outra pessoa. */
+export async function saveTemplateDraft(templateId: string, items: { text: string; required: boolean }[], base: string): Promise<void> {
+  const { error } = await supabase.rpc('save_inspection_template_draft', { p_template: templateId, p_items: items as Json, p_base: base })
   if (error) throw error
 }
 
@@ -77,7 +89,9 @@ export async function listServices(orgId: string, projectId: string): Promise<Se
 }
 
 export async function listInspections(orgId: string, projectId: string): Promise<(InspectionRow & { answers: AnswerRow[] })[]> {
-  const { data, error } = await supabase.from('inspections').select('*, answers:inspection_answers(*)')
+  const { data, error } = await supabase.from('inspections').select('id, organization_id, project_id, wbs_node_id, '
+    + 'template_version_id, attempt, status, notes, reason, result_at, result_by, content_hash, chain_hash, '
+    + 'previous_inspection_id, created_at, created_by, updated_at, answers:inspection_answers(*)')
     .eq('organization_id', orgId).eq('project_id', projectId).order('created_at', { ascending: false })
   if (error) throw error
   return data as unknown as (InspectionRow & { answers: AnswerRow[] })[]
@@ -91,7 +105,8 @@ export async function startInspection(nodeId: string, templateId: string): Promi
 
 export async function saveAnswers(inspectionId: string, answers: Record<string, AnswerDraft>, notes: string): Promise<void> {
   const { error } = await supabase.rpc('save_inspection_answers', {
-    p_inspection: inspectionId, p_answers: answersPayload(answers) as Json, p_notes: notes.trim() || undefined,
+    // Texto vazio limpa as observações; null manteria as anteriores.
+    p_inspection: inspectionId, p_answers: answersPayload(answers) as Json, p_notes: notes.trim(),
   })
   if (error) throw error
 }
@@ -103,6 +118,13 @@ export async function concludeInspection(inspectionId: string, result: Extract<I
   })
   if (error) throw error
   return data
+}
+
+/** Situação atual da FVS: usada para reconhecer uma conclusão que gravou mas cuja resposta se perdeu. */
+export async function inspectionStatus(inspectionId: string): Promise<InspectionStatus | null> {
+  const { data, error } = await supabase.from('inspections').select('status').eq('id', inspectionId).maybeSingle()
+  if (error) throw error
+  return data?.status ?? null
 }
 
 export async function discardInspection(inspectionId: string, reason: string): Promise<void> {
@@ -143,11 +165,13 @@ export type NcInput = {
   responsibleId: string; dueOn: string; visibleToClient: boolean
 }
 
-export async function createNonconformity(projectId: string, f: NcInput): Promise<string> {
+/** id gerado no aparelho por formulário: reenviar o mesmo pedido devolve a mesma NC. */
+export async function createNonconformity(projectId: string, f: NcInput, id: string): Promise<string> {
   const { data, error } = await supabase.rpc('create_nonconformity', {
     p_project: projectId, p_node: f.nodeId || (null as unknown as string), p_title: f.title.trim(),
     p_description: f.description.trim() || undefined, p_severity: f.severity, p_origin: f.origin,
     p_responsible: f.responsibleId || undefined, p_due_on: f.dueOn || undefined, p_visible_to_client: f.visibleToClient,
+    p_id: id,
   })
   if (error) throw error
   return data

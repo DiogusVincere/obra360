@@ -1,6 +1,6 @@
 -- Módulo 7a — FVS e não conformidades: RLS, máquina de estados, imutabilidade e versões.
 begin;
-select plan(90);
+select plan(101);
 \ir _fixtures.inc
 
 create function tests.m7_id(p_n int) returns uuid language sql immutable as $$
@@ -114,6 +114,12 @@ select throws_ok(format('select public.conclude_inspection(%L, %L, %L)', current
 select public.save_inspection_answers(current_setting('tests.m7_ins1')::uuid, (select jsonb_agg(jsonb_build_object('item_id', id,
   'answer', 'non_conforming', 'justification', 'Juntas abertas no trecho 2')) from public.inspection_template_items
   where version_id = current_setting('tests.m7_v1')::uuid and position = 2));
+select public.save_inspection_answers(current_setting('tests.m7_ins1')::uuid, (select jsonb_agg(jsonb_build_object('item_id', id,
+  'answer', 'conforming', 'justification', 'Texto que sobrou de outra resposta')) from public.inspection_template_items
+  where version_id = current_setting('tests.m7_v1')::uuid and position = 1));
+select is((select a.justification from public.inspection_answers a join public.inspection_template_items it on it.id = a.item_id
+  where a.inspection_id = current_setting('tests.m7_ins1')::uuid and it.position = 1), null,
+  'Item conforme não guarda justificativa');
 select throws_ok(format('select public.conclude_inspection(%L, %L)', current_setting('tests.m7_ins1'), 'approved'),
   '23514', null, 'Não aprova com item não conforme');
 select throws_ok(format('select public.conclude_inspection(%L, %L)', current_setting('tests.m7_ins1'), 'rejected'),
@@ -136,8 +142,12 @@ select is((select count(*)::int from public.integrity_ledger where entity = 'ins
 select ok((select (content_hash, chain_hash) = (select l.content_hash, l.chain_hash from public.integrity_ledger l
   where l.entity_id = i.id) from public.inspections i where i.id = current_setting('tests.m7_ins1')::uuid),
   'Hash e encadeamento da FVS conferem com o ledger');
-select ok((select content_hash = app.sha256_jsonb(app.inspection_payload(id, result_at, status, reason))
-  from public.inspections where id = current_setting('tests.m7_ins1')::uuid), 'Hash recalculado confere');
+select ok((select content_hash = app.sha256_jsonb(payload) from public.inspections
+  where id = current_setting('tests.m7_ins1')::uuid), 'Hash recalculado do conteúdo congelado confere');
+update public.wbs_nodes set name = 'Alvenaria renomeada DEMONSTRATIVO' where id = tests.m7_id(11);
+select ok((select content_hash = app.sha256_jsonb(payload) and payload ->> 'service_name' = 'Alvenaria DEMONSTRATIVO'
+  from public.inspections where id = current_setting('tests.m7_ins1')::uuid),
+  'Renomear o serviço não muda o conteúdo nem o hash da FVS concluída');
 select tests.login('eng_a');
 select is(public.conclude_inspection(current_setting('tests.m7_ins1')::uuid, 'rejected', 'de novo'),
   (select content_hash from public.inspections where id = current_setting('tests.m7_ins1')::uuid),
@@ -165,6 +175,12 @@ select lives_ok(format('select public.change_quality_status(%L, %L)', tests.m7_i
 -- Nova versão do modelo depois da primeira FVS.
 select tests.login('eng_a');
 select public.save_inspection_template_draft(current_setting('tests.m7_tpl')::uuid, '[{"text":"Prumo conferido"},{"text":"Juntas refeitas"}]');
+select throws_ok($$ select public.save_inspection_template_draft(current_setting('tests.m7_tpl')::uuid,
+  '[{"text":"Edição velha"}]', '-infinity') $$, '23514', null, 'Salvar sobre rascunho alterado por outra pessoa é recusado');
+select lives_ok($$ select public.save_inspection_template_draft(current_setting('tests.m7_tpl')::uuid,
+  '[{"text":"Prumo conferido"},{"text":"Juntas refeitas"}]', (select updated_at from public.inspection_template_versions
+  where template_id = current_setting('tests.m7_tpl')::uuid and published_at is null)) $$,
+  'Salvar sobre o rascunho atual funciona');
 select is(public.publish_inspection_template(current_setting('tests.m7_tpl')::uuid), 2, 'Editar o modelo publica a versão 2');
 select set_config('tests.m7_ins2', public.start_inspection(tests.m7_id(11), current_setting('tests.m7_tpl')::uuid)::text, true);
 select is((select array[attempt::text, (previous_inspection_id = current_setting('tests.m7_ins1')::uuid)::text,
@@ -192,6 +208,8 @@ select public.update_nonconformity(current_setting('tests.m7_nc_fvs')::uuid, 'Re
 select throws_ok(format('select public.change_nonconformity_status(%L, %L)', current_setting('tests.m7_nc_fvs'), 'resolved'),
   '23514', null, 'NC de FVS só resolve depois da reinspeção aprovada');
 select matches(public.conclude_inspection(current_setting('tests.m7_ins2')::uuid, 'approved'), '^[0-9a-f]{64}$', 'Reinspeção aprovada');
+select throws_ok(format('select public.change_nonconformity_status(%L, %L, %L)', current_setting('tests.m7_nc_fvs'), 'correcting',
+  'Voltou'), '23514', null, 'NC de FVS não volta à correção depois da reinspeção aprovada');
 select lives_ok(format('select public.change_nonconformity_status(%L, %L)', current_setting('tests.m7_nc_fvs'), 'resolved'),
   'NC de FVS resolvida depois da reinspeção');
 select is((select quality_status::text from public.wbs_nodes where id = tests.m7_id(11)), 'approved', 'Serviço aprovado');
@@ -213,6 +231,22 @@ select lives_ok(format('select public.discard_inspection(%L, %L)', current_setti
 select is(public.start_inspection(tests.m7_id(21), current_setting('tests.m7_tpl')::uuid) <> current_setting('tests.m7_ins3')::uuid
   and (select status::text from public.inspections where id = current_setting('tests.m7_ins3')::uuid) = 'discarded', true,
   'Depois do descarte, nova FVS começa e a descartada fica registrada');
+select set_config('tests.m7_ins4', (select id::text from public.inspections where wbs_node_id = tests.m7_id(21)
+  and status = 'draft'), true);
+-- Serviço reaberto e concluído de novo depois do início da FVS (horário posterior simulado no histórico).
+select tests.logout();
+insert into public.status_history (organization_id, project_id, entity, entity_id, field, from_value, to_value, reason, created_by,
+  created_at)
+values (tests.org('A'), tests.m7_id(2), 'wbs_node', tests.m7_id(21), 'op_status', 'finished', 'in_progress', 'Retrabalho',
+  tests.uid('admin_a'), now() + interval '1 minute');
+select tests.login('admin_a');
+select throws_ok(format('select public.conclude_inspection(%L, %L)', current_setting('tests.m7_ins4'), 'approved'),
+  '23514', null, 'FVS iniciada antes da reabertura do serviço não conclui');
+select isnt(public.start_inspection(tests.m7_id(21), current_setting('tests.m7_tpl')::uuid),
+  current_setting('tests.m7_ins4')::uuid, 'Depois da reabertura, iniciar cria uma FVS nova');
+select is((select status::text || ':' || reason || ':' || (content_hash is not null)::text from public.inspections
+  where id = current_setting('tests.m7_ins4')::uuid), 'discarded:Serviço reaberto depois do início desta FVS:true',
+  'A FVS velha fica descartada com motivo e hash');
 select tests.login('eng_a');
 
 -- ---------------------------------------------------------------- NC
@@ -227,6 +261,14 @@ select throws_ok(format('select public.create_nonconformity(%L, null, %L, null, 
 select throws_ok(format('select public.create_nonconformity(%L, null, %L, null, %L, %L, %L)', tests.m7_id(2), 'X', 'low',
   'other', tests.uid('col_a')), '23514', null, 'Colaborador sem vínculo com a obra não é responsável');
 select set_config('tests.m7_nc_x', public.create_nonconformity(tests.m7_id(1), null, 'Registrada por engano')::text, true);
+select is(public.create_nonconformity(p_project => tests.m7_id(2), p_node => null, p_title => 'Reenvio', p_id => tests.m7_id(500)),
+  public.create_nonconformity(p_project => tests.m7_id(2), p_node => null, p_title => 'Reenvio', p_id => tests.m7_id(500)),
+  'Reenvio da mesma NC devolve a mesma');
+select is((select count(*)::int from public.nonconformities where id = tests.m7_id(500)), 1, 'Reenvio não duplica NC');
+select tests.login('admin_a');
+select throws_ok(format('select public.create_nonconformity(p_project => %L, p_node => null, p_title => %L, p_id => %L)',
+  tests.m7_id(2), 'Outra', tests.m7_id(500)), '23505', null, 'Identificador de NC de outra pessoa é recusado');
+select tests.login('eng_a');
 select throws_ok(format('select public.change_nonconformity_status(%L, %L)', current_setting('tests.m7_nc_x'), 'cancelled'),
   '23514', null, 'Cancelar NC exige motivo');
 select lives_ok(format('select public.change_nonconformity_status(%L, %L, %L)', current_setting('tests.m7_nc_x'), 'cancelled',
@@ -274,7 +316,8 @@ select is((select count(*)::int from public.inspections) + (select count(*)::int
   'Cliente não lê FVS, respostas, NC nem modelos');
 select tests.login('admin_b');
 select is((select count(*)::int from public.inspections) + (select count(*)::int from public.nonconformities)
-  + (select count(*)::int from public.inspection_templates) + (select count(*)::int from public.inspection_answers), 0,
+  + (select count(*)::int from public.inspection_templates) + (select count(*)::int from public.inspection_answers)
+  + (select count(*)::int from public.inspection_template_versions) + (select count(*)::int from public.inspection_template_items), 0,
   'Outra empresa não lê nada');
 select throws_ok(format('select public.change_nonconformity_status(%L, %L)', current_setting('tests.m7_nc'), 'closed'),
   '42501', null, 'Outra empresa não altera NC');

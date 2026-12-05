@@ -16,15 +16,15 @@
 -- Escrita somente por RPC (security definer); leitura pela equipe interna da obra. Cliente não lê nada daqui.
 --
 -- Reversão (base vazia ou cópia descartável):
---   drop function public.create_inspection_template(uuid, text, text), public.save_inspection_template_draft(uuid, jsonb),
+--   drop function public.create_inspection_template(uuid, text, text), public.save_inspection_template_draft(uuid, jsonb, timestamptz),
 --     public.publish_inspection_template(uuid), public.archive_inspection_template(uuid),
 --     public.start_inspection(uuid, uuid), public.save_inspection_answers(uuid, jsonb, text),
 --     public.conclude_inspection(uuid, public.inspection_status, text, public.nc_severity),
 --     public.discard_inspection(uuid, text), public.change_quality_status(uuid, public.service_quality_status, text),
---     public.create_nonconformity(uuid, uuid, text, text, public.nc_severity, public.nc_origin, uuid, date, boolean),
+--     public.create_nonconformity(uuid, uuid, text, text, public.nc_severity, public.nc_origin, uuid, date, boolean, uuid),
 --     public.update_nonconformity(uuid, text, text, public.nc_severity, uuid, date, text, text, boolean),
 --     public.change_nonconformity_status(uuid, public.nc_status, text);
---   drop function app.can_validate_quality(uuid), app.assert_nc_responsible(uuid, uuid, uuid), app.inspection_payload(uuid, timestamptz, public.inspection_status, text), app.guard_inspection_template_version(), app.guard_inspection_template_item(),
+--   drop function app.can_validate_quality(uuid), app.assert_nc_responsible(uuid, uuid, uuid), app.inspection_payload(uuid, timestamptz, public.inspection_status, text), app.inspection_stale(public.inspections), app.close_inspection(uuid, public.inspection_status, text), app.guard_inspection_template_version(), app.guard_inspection_template_item(),
 --     app.guard_inspection(), app.guard_inspection_answer(), app.guard_nonconformity();
 --   drop table public.nonconformities, public.inspection_answers, public.inspections, public.inspection_template_items,
 --     public.inspection_template_versions, public.inspection_templates;
@@ -126,12 +126,15 @@ create table public.inspections (
   result_by uuid references auth.users(id),
   content_hash text,
   chain_hash text,
+  -- Conteúdo exato que gerou o content_hash (nome do serviço, modelo, papel e respostas no momento do resultado).
+  payload jsonb,
   previous_inspection_id uuid references public.inspections(id),
   unique (organization_id, id),
   unique (organization_id, wbs_node_id, attempt),
   foreign key (organization_id, project_id, wbs_node_id) references public.wbs_nodes(organization_id, project_id, id),
   foreign key (organization_id, template_version_id) references public.inspection_template_versions(organization_id, id),
-  check ((status = 'draft') = (result_at is null and content_hash is null and chain_hash is null and result_by is null))
+  check ((status = 'draft') = (result_at is null and content_hash is null and chain_hash is null and result_by is null
+    and payload is null))
 );
 create index inspections_node_idx on public.inspections (organization_id, project_id, wbs_node_id, attempt);
 -- Uma FVS em andamento por serviço.
@@ -382,11 +385,13 @@ end;
 $$;
 
 -- Substitui os itens do rascunho (cria o rascunho da próxima versão se não houver). p_items: [{text, requires_photo, required}].
-create function public.save_inspection_template_draft(p_template uuid, p_items jsonb)
+-- p_base: updated_at do rascunho que a tela carregou ('epoch' se não havia rascunho). Diferente do atual = edição velha.
+create function public.save_inspection_template_draft(p_template uuid, p_items jsonb, p_base timestamptz default null)
 returns uuid language plpgsql security definer set search_path = '' as $$
 declare
   t public.inspection_templates;
   v uuid;
+  v_updated timestamptz;
   n int;
 begin
   select * into t from public.inspection_templates where id = p_template for update;
@@ -416,8 +421,12 @@ begin
       using errcode = 'feature_not_supported';
   end if;
 
-  select tv.id into v from public.inspection_template_versions tv
+  select tv.id, tv.updated_at into v, v_updated from public.inspection_template_versions tv
   where tv.organization_id = t.organization_id and tv.template_id = t.id and tv.published_at is null;
+  if found and p_base is not null and v_updated is distinct from p_base then
+    raise exception 'O rascunho foi alterado por outra pessoa. Recarregue a página antes de salvar.'
+      using errcode = 'check_violation';
+  end if;
   if not found then
     insert into public.inspection_template_versions (organization_id, template_id, version)
     select t.organization_id, t.id, coalesce(max(tv.version), 0) + 1 from public.inspection_template_versions tv
@@ -429,6 +438,7 @@ begin
   select t.organization_id, v, e.ord::int, trim(e.item ->> 'text'),
     coalesce((e.item ->> 'requires_photo')::boolean, false), coalesce((e.item ->> 'required')::boolean, true)
   from jsonb_array_elements(p_items) with ordinality as e(item, ord);
+  update public.inspection_template_versions set updated_at = clock_timestamp() where id = v;
   return v;
 end;
 $$;
@@ -483,13 +493,46 @@ $$;
 -- ---------------------------------------------------------------------------------------------------------------
 -- RPCs: inspeção
 -- ---------------------------------------------------------------------------------------------------------------
+-- Serviço reaberto (status operacional ou exigência de inspeção mudou) depois que a FVS começou: a FVS ficou velha.
+create function app.inspection_stale(p_inspection public.inspections)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.status_history h
+    where h.organization_id = p_inspection.organization_id and h.entity = 'wbs_node' and h.entity_id = p_inspection.wbs_node_id
+      and h.field in ('op_status', 'requires_inspection') and h.created_at > p_inspection.created_at);
+$$;
+revoke execute on function app.inspection_stale(public.inspections) from public, anon, authenticated;
+
+-- Fecha a FVS em andamento (aprovada, reprovada ou descartada): congela o conteúdo, calcula o hash e encadeia.
+-- Só é chamada pelas RPCs abaixo, depois das travas e das checagens de permissão.
+create function app.close_inspection(p_inspection uuid, p_result public.inspection_status, p_reason text)
+returns text language plpgsql security definer set search_path = '' as $$
+declare
+  stamp timestamptz := clock_timestamp();
+  snap jsonb;
+  digest text;
+  org uuid;
+begin
+  snap := app.inspection_payload(p_inspection, stamp, p_result, p_reason);
+  digest := app.sha256_jsonb(snap);
+  select organization_id into org from public.inspections where id = p_inspection;
+  update public.inspections
+  set status = p_result, reason = p_reason, result_at = stamp, result_by = auth.uid(), content_hash = digest,
+      payload = snap, chain_hash = app.chain_append(org, 'inspection', p_inspection, digest)
+  where id = p_inspection;
+  return digest;
+end;
+$$;
+revoke execute on function app.close_inspection(uuid, public.inspection_status, text) from public, anon, authenticated;
+
 -- Inicia a FVS do serviço com a última versão publicada do modelo. Já existe uma em andamento: devolve a mesma.
+-- FVS em andamento de serviço reaberto depois dela é descartada aqui, com motivo, e uma nova começa.
 create function public.start_inspection(p_node uuid, p_template uuid)
 returns uuid language plpgsql security definer set search_path = '' as $$
 declare
   n public.wbs_nodes;
   v public.inspection_template_versions;
   existing uuid;
+  old public.inspections;
   last public.inspections;
   new_id uuid := app.uuid_v7();
 begin
@@ -504,6 +547,12 @@ begin
   if n.kind <> 'service' or not app.wbs_chain_active(n.organization_id, n.project_id, n.path) then
     raise exception 'Só serviço ativo recebe inspeção' using errcode = 'check_violation';
   end if;
+  for old in select * from public.inspections i
+      where i.organization_id = n.organization_id and i.wbs_node_id = n.id and i.status = 'draft' for update loop
+    if app.inspection_stale(old) then
+      perform app.close_inspection(old.id, 'discarded', 'Serviço reaberto depois do início desta FVS');
+    end if;
+  end loop;
   select i.id into existing from public.inspections i
   where i.organization_id = n.organization_id and i.wbs_node_id = n.id and i.status = 'draft'
     and i.created_by = auth.uid();
@@ -520,10 +569,14 @@ begin
     raise exception 'O serviço não está aguardando inspeção. Se foi reprovado, peça a reinspeção depois da correção.'
       using errcode = 'check_violation';
   end if;
+  -- Trava o modelo (o arquivamento trava a mesma linha) antes de conferir se está ativo.
+  perform 1 from public.inspection_templates t
+  where t.id = p_template and t.organization_id = n.organization_id and t.archived_at is null for share;
+  if not found then
+    raise exception 'Modelo de FVS publicado não encontrado nesta empresa' using errcode = 'foreign_key_violation';
+  end if;
   select tv.* into v from public.inspection_template_versions tv
-  join public.inspection_templates t on t.id = tv.template_id
-  where t.id = p_template and t.organization_id = n.organization_id and t.archived_at is null
-    and tv.published_at is not null
+  where tv.template_id = p_template and tv.organization_id = n.organization_id and tv.published_at is not null
   order by tv.version desc limit 1
   for share of tv;
   if not found then
@@ -577,7 +630,7 @@ begin
   end if;
   insert into public.inspection_answers (organization_id, inspection_id, item_id, answer, justification)
   select ins.organization_id, ins.id, (e ->> 'item_id')::uuid, (e ->> 'answer')::public.inspection_answer,
-    nullif(trim(e ->> 'justification'), '')
+    case when e ->> 'answer' = 'conforming' then null else nullif(trim(e ->> 'justification'), '') end
   from jsonb_array_elements(p_answers) e
   on conflict (inspection_id, item_id) do update
     set answer = excluded.answer, justification = excluded.justification;
@@ -643,8 +696,9 @@ begin
     raise exception 'Obra arquivada ou cancelada não recebe inspeção' using errcode = 'check_violation';
   end if;
   if not app.wbs_chain_active(n.organization_id, n.project_id, n.path) or not n.requires_inspection
-     or n.op_status <> 'finished' or n.quality_status not in ('awaiting_inspection', 'awaiting_reinspection') then
-    raise exception 'O serviço não está mais aguardando inspeção (foi reaberto ou alterado). Descarte esta FVS.'
+     or n.op_status <> 'finished' or n.quality_status not in ('awaiting_inspection', 'awaiting_reinspection')
+     or app.inspection_stale(ins) then
+    raise exception 'O serviço foi reaberto ou alterado depois do início desta FVS. Descarte-a e inicie outra.'
       using errcode = 'check_violation';
   end if;
   if p_result not in ('approved', 'rejected') then
@@ -685,12 +739,7 @@ begin
     raise exception 'Sem permissão para concluir esta FVS' using errcode = 'insufficient_privilege';
   end if;
 
-  stamp := clock_timestamp();
-  digest := app.sha256_jsonb(app.inspection_payload(ins.id, stamp, p_result, why));
-  update public.inspections
-  set status = p_result, reason = why, result_at = stamp, result_by = auth.uid(), content_hash = digest,
-      chain_hash = app.chain_append(ins.organization_id, 'inspection', ins.id, digest)
-  where id = ins.id;
+  digest := app.close_inspection(ins.id, p_result, why);
 
   perform set_config('app.status_reason', coalesce(why, 'FVS aprovada'), true);
   update public.wbs_nodes
@@ -737,12 +786,7 @@ begin
      and not app.can_manage_projects(ins.organization_id) then
     raise exception 'Sem permissão para descartar esta FVS' using errcode = 'insufficient_privilege';
   end if;
-  stamp := clock_timestamp();
-  digest := app.sha256_jsonb(app.inspection_payload(ins.id, stamp, 'discarded', why));
-  update public.inspections
-  set status = 'discarded', reason = why, result_at = stamp, result_by = auth.uid(), content_hash = digest,
-      chain_hash = app.chain_append(ins.organization_id, 'inspection', ins.id, digest)
-  where id = ins.id;
+  perform app.close_inspection(ins.id, 'discarded', why);
 end;
 $$;
 
@@ -795,11 +839,13 @@ revoke execute on function app.assert_nc_responsible(uuid, uuid, uuid) from publ
 
 create function public.create_nonconformity(p_project uuid, p_node uuid, p_title text, p_description text default null,
   p_severity public.nc_severity default 'medium', p_origin public.nc_origin default 'inspection_visit',
-  p_responsible uuid default null, p_due_on date default null, p_visible_to_client boolean default false)
+  p_responsible uuid default null, p_due_on date default null, p_visible_to_client boolean default false,
+  p_id uuid default null)
 returns uuid language plpgsql security definer set search_path = '' as $$
 declare
   p public.projects;
-  new_id uuid := app.uuid_v7();
+  new_id uuid := coalesce(p_id, app.uuid_v7());
+  prior public.nonconformities;
 begin
   select * into p from public.projects where id = p_project;
   if not found or not app.can_manage_projects(p.organization_id) then
@@ -810,6 +856,12 @@ begin
   end if;
   if p_origin = 'fvs' then
     raise exception 'NC de FVS nasce da reprovação da inspeção' using errcode = 'check_violation';
+  end if;
+  -- Reenvio do mesmo pedido (p_id gerado no aparelho): devolve a NC já criada por esta pessoa nesta obra.
+  select * into prior from public.nonconformities where id = new_id;
+  if found then
+    if prior.project_id = p.id and prior.created_by = auth.uid() then return prior.id; end if;
+    raise exception 'Identificador de NC já usado' using errcode = 'unique_violation';
   end if;
   if p_node is not null and not exists (select 1 from public.wbs_nodes w
       where w.organization_id = p.organization_id and w.project_id = p.id and w.id = p_node) then
@@ -887,6 +939,12 @@ begin
       or (p_to = 'cancelled' and nc.status not in ('closed', 'cancelled'))) then
     raise exception 'Mudança de status da NC inválida para a etapa atual' using errcode = 'check_violation';
   end if;
+  if nc.origin = 'fvs' and (nc.status, p_to) = ('awaiting_reinspection', 'correcting') and exists (
+      select 1 from public.inspections i where i.organization_id = nc.organization_id and i.wbs_node_id = nc.wbs_node_id
+        and i.status = 'approved' and i.result_at > nc.created_at) then
+    raise exception 'O serviço já foi aprovado na reinspeção. Registre uma nova NC se houver outro problema.'
+      using errcode = 'check_violation';
+  end if;
   if p_to = 'resolved' and nc.corrective_action is null then
     raise exception 'Registre a ação corretiva antes de resolver' using errcode = 'check_violation';
   end if;
@@ -913,21 +971,21 @@ begin
 end;
 $$;
 
-revoke execute on function public.create_inspection_template(uuid, text, text), public.save_inspection_template_draft(uuid, jsonb),
+revoke execute on function public.create_inspection_template(uuid, text, text), public.save_inspection_template_draft(uuid, jsonb, timestamptz),
   public.publish_inspection_template(uuid), public.archive_inspection_template(uuid),
   public.start_inspection(uuid, uuid), public.save_inspection_answers(uuid, jsonb, text),
   public.conclude_inspection(uuid, public.inspection_status, text, public.nc_severity),
   public.discard_inspection(uuid, text), public.change_quality_status(uuid, public.service_quality_status, text),
-  public.create_nonconformity(uuid, uuid, text, text, public.nc_severity, public.nc_origin, uuid, date, boolean),
+  public.create_nonconformity(uuid, uuid, text, text, public.nc_severity, public.nc_origin, uuid, date, boolean, uuid),
   public.update_nonconformity(uuid, text, text, public.nc_severity, uuid, date, text, text, boolean),
   public.change_nonconformity_status(uuid, public.nc_status, text)
   from public, anon;
-grant execute on function public.create_inspection_template(uuid, text, text), public.save_inspection_template_draft(uuid, jsonb),
+grant execute on function public.create_inspection_template(uuid, text, text), public.save_inspection_template_draft(uuid, jsonb, timestamptz),
   public.publish_inspection_template(uuid), public.archive_inspection_template(uuid),
   public.start_inspection(uuid, uuid), public.save_inspection_answers(uuid, jsonb, text),
   public.conclude_inspection(uuid, public.inspection_status, text, public.nc_severity),
   public.discard_inspection(uuid, text), public.change_quality_status(uuid, public.service_quality_status, text),
-  public.create_nonconformity(uuid, uuid, text, text, public.nc_severity, public.nc_origin, uuid, date, boolean),
+  public.create_nonconformity(uuid, uuid, text, text, public.nc_severity, public.nc_origin, uuid, date, boolean, uuid),
   public.update_nonconformity(uuid, text, text, public.nc_severity, uuid, date, text, text, boolean),
   public.change_nonconformity_status(uuid, public.nc_status, text)
   to authenticated;
