@@ -154,11 +154,12 @@ async function run(action: () => Promise<unknown>, done = '') {
   // A ação já foi gravada (no servidor ou no aparelho): falha ao recarregar não pode sugerir repetir a ação.
   const saved = result === ('queued' satisfies SubmitResult)
     ? 'Salvo no aparelho. Será enviado quando a internet voltar (com o app aberto).' : done
-  notice.value = saved
   try {
     await refresh()
     // O servidor pode ter mudado o item (ex.: concluir leva a 100%): os campos voltam ao valor gravado.
     if (selected.value) syncValues(selected.value)
+    // Só avisa depois de recarregar: quem digita após o aviso não tem o campo sobrescrito pelo valor antigo.
+    notice.value = saved
   } catch (err) {
     error.value = `${saved} Não foi possível atualizar a tela: ${errorMessage(err)} Recarregue a página antes de repetir.`
     notice.value = ''
@@ -543,6 +544,7 @@ onScopeDispose(() => window.removeEventListener('online', onOnline))
               v-model="progressForm.value"
               inputmode="decimal"
               required
+              :disabled="busy"
             >
           </label>
           <label
@@ -554,6 +556,7 @@ onScopeDispose(() => window.removeEventListener('online', onOnline))
               v-model="progressForm.justification"
               required
               maxlength="1000"
+              :disabled="busy"
             >
           </label>
           <button
