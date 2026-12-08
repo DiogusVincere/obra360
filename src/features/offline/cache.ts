@@ -1,0 +1,42 @@
+// Cache de leitura (ADR-0003): última versão vista de cada tela de campo, por usuário, para abrir sem rede.
+import { db } from './db'
+import { classifyFailure } from './errors'
+
+/** Cache de leitura vale 30 dias; depois disso a tela pede conexão (minimização de dados no aparelho). */
+export const CACHE_TTL_MS = 30 * 24 * 60 * 60_000
+
+export type Cached<T> = { value: T; fromCache: boolean; savedAt: string | null }
+
+export async function cachedRead<T>(key: string, userId: string | null, fetcher: () => Promise<T>,
+  pack: (v: T) => unknown = (v) => v, unpack: (v: unknown) => T = (v) => v as T): Promise<Cached<T>> {
+  try {
+    const value = await fetcher()
+    if (userId) await db.cache.put({ key: `${userId}:${key}`, user_id: userId, value: pack(value), saved_at: new Date().toISOString() })
+    return { value, fromCache: false, savedAt: null }
+  } catch (err) {
+    if (!userId || classifyFailure(err) !== 'network') throw err
+    const hit = await db.cache.get(`${userId}:${key}`)
+    if (!hit || Date.now() - Date.parse(hit.saved_at) > CACHE_TTL_MS) throw err
+    return { value: unpack(hit.value), fromCache: true, savedAt: hit.saved_at }
+  }
+}
+
+/** Ao sair, apaga o cache do usuário (dados da empresa não ficam no aparelho). A fila pendente fica. */
+export async function clearUserCache(userId: string) {
+  await db.cache.where('user_id').equals(userId).delete()
+}
+
+/** Sessão encerrada sem saber de quem (ex.: token vencido ao abrir o app): sai todo o cache. A fila fica. */
+export async function clearAllCache() {
+  await db.cache.clear()
+}
+
+/** No login: cache de outra pessoa e cache vencido saem do aparelho. */
+export async function pruneCache(currentUserId: string, now = Date.now()) {
+  await db.cache.filter((c) => c.user_id !== currentUserId || now - Date.parse(c.saved_at) > CACHE_TTL_MS).delete()
+}
+
+/** Quantos envios pendentes de outras pessoas estão guardados neste aparelho. */
+export async function foreignPendingCount(currentUserId: string): Promise<number> {
+  return db.outbox.filter((o) => o.user_id !== currentUserId).count()
+}

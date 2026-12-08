@@ -1,0 +1,42 @@
+import { describe, expect, it } from 'vitest'
+import { backoffMs, classifyFailure } from './errors'
+
+describe('classifyFailure', () => {
+  it('sem rede é sempre falha de rede', () => {
+    expect(classifyFailure({ code: '23514', message: 'x' }, false)).toBe('network')
+  })
+  it('falha de fetch do PostgREST (code vazio, status 0) é rede', () => {
+    expect(classifyFailure({ code: '', message: 'TypeError: Failed to fetch' }, true)).toBe('network')
+    expect(classifyFailure({ name: 'AuthRetryableFetchError', status: 0, message: 'x' }, true)).toBe('network')
+  })
+  it('JWT expirado pede novo login', () => {
+    expect(classifyFailure({ code: 'PGRST303', message: 'JWT expired' }, true)).toBe('session')
+    expect(classifyFailure({ name: 'AuthSessionMissingError', message: 'Auth session missing!' }, true)).toBe('session')
+  })
+  it('erro de regra do banco é recusa definitiva', () => {
+    expect(classifyFailure({ code: '23514', message: 'Transição inválida' }, true)).toBe('rejected')
+    expect(classifyFailure({ code: '42501', message: 'Sem permissão' }, true)).toBe('rejected')
+  })
+  it('falha passageira do banco é tratada como rede', () => {
+    expect(classifyFailure({ code: '40001', message: 'serialization' }, true)).toBe('network')
+    expect(classifyFailure({ code: '57P01', message: 'shutdown' }, true)).toBe('network')
+  })
+  it('HTTP 408, 429 e 5xx sem código SQL ficam na fila', () => {
+    for (const status of [408, 429, 500, 502, 503, 504]) {
+      expect(classifyFailure({ code: '', message: 'Bad Gateway', status }, true)).toBe('network')
+    }
+    expect(classifyFailure({ code: 'XX000', message: 'erro interno', status: 500 }, true)).toBe('network')
+  })
+  it('HTTP 4xx com regra do banco continua recusa', () => {
+    expect(classifyFailure({ code: '23514', message: 'Transição inválida', status: 400 }, true)).toBe('rejected')
+    expect(classifyFailure({ code: '', message: 'Bad Request', status: 400 }, true)).toBe('rejected')
+  })
+})
+
+describe('backoffMs', () => {
+  it('dobra a cada tentativa e para em 5 minutos', () => {
+    expect(backoffMs(1)).toBe(2000)
+    expect(backoffMs(3)).toBe(8000)
+    expect(backoffMs(30)).toBe(300_000)
+  })
+})

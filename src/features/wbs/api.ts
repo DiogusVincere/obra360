@@ -77,7 +77,7 @@ export type ProgressUpdate = {
 }
 
 export async function updateProgress(u: ProgressUpdate): Promise<string> {
-  const { data, error } = await supabase.rpc('update_service_progress', {
+  const { data, error, status } = await supabase.rpc('update_service_progress', {
     p_node: u.nodeId,
     p_percent: u.percent ?? undefined,
     p_executed_qty: u.executedQty ?? undefined,
@@ -86,13 +86,20 @@ export async function updateProgress(u: ProgressUpdate): Promise<string> {
     p_client_created_at: u.clientCreatedAt ?? undefined,
     p_client_entry_id: u.clientEntryId ?? undefined,
   })
-  if (error) throw error
+  if (error) throw withStatus(error, status)
   return data
 }
 
-export async function changeStatus(nodeId: string, to: OpStatus, reason?: string): Promise<void> {
-  const { error } = await supabase.rpc('change_service_status', { p_node: nodeId, p_to: to, p_reason: reason || undefined })
-  if (error) throw error
+export async function changeStatus(nodeId: string, to: OpStatus, reason?: string, clientOpId?: string): Promise<void> {
+  const { error, status } = await supabase.rpc('change_service_status', {
+    p_node: nodeId, p_to: to, p_reason: reason || undefined, p_client_op_id: clientOpId,
+  })
+  if (error) throw withStatus(error, status)
+}
+
+// Envios da fila: o status HTTP separa falha passageira (502, 503, 429) de recusa do banco (classifyFailure).
+function withStatus<T extends object>(error: T, status: number): T & { status: number } {
+  return Object.assign(error, { status })
 }
 
 export async function convertToGroup(nodeId: string): Promise<void> {
@@ -130,5 +137,38 @@ export async function takeSnapshot(projectId: string): Promise<string> {
 
 export async function publishSnapshot(snapshotId: string): Promise<void> {
   const { error } = await supabase.rpc('publish_progress_snapshot', { p_snapshot: snapshotId })
+  if (error) throw error
+}
+
+// Templates de EAP (US-09/11). Aplicar e salvar só por RPC; nós de template são imutáveis.
+export type TemplateRow = Tables['wbs_templates']['Row']
+
+export async function listTemplates(orgId: string): Promise<TemplateRow[]> {
+  const { data, error } = await supabase.from('wbs_templates').select('*')
+    .eq('organization_id', orgId).is('archived_at', null).order('is_demo', { ascending: false }).order('name')
+  if (error) throw error
+  return data
+}
+
+export async function applyTemplate(projectId: string, templateId: string, parentId: string | null): Promise<number> {
+  const { data, error } = await supabase.rpc('apply_wbs_template', {
+    p_project: projectId, p_template: templateId, ...(parentId ? { p_parent: parentId } : {}),
+  })
+  if (error) throw error
+  return data
+}
+
+export async function saveAsTemplate(projectId: string, name: string, description: string): Promise<string> {
+  const { data, error } = await supabase.rpc('save_wbs_as_template', {
+    p_project: projectId, p_name: name, ...(description.trim() ? { p_description: description } : {}),
+  })
+  if (error) throw error
+  return data
+}
+
+export async function archiveTemplate(orgId: string, templateId: string): Promise<void> {
+  // .single(): nenhuma linha alterada (sem permissão ou já arquivado) vira erro, não sucesso silencioso.
+  const { error } = await supabase.from('wbs_templates').update({ archived_at: new Date().toISOString() })
+    .eq('organization_id', orgId).eq('id', templateId).is('archived_at', null).select('id').single()
   if (error) throw error
 }
