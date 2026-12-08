@@ -139,7 +139,8 @@ async function refresh(request = loadRequest) {
   progress.value = live
   snapshots.value = shots
 }
-async function run(action: () => Promise<unknown>, done = '') {
+// fields: campos que esta ação grava; depois do sucesso a recarga põe neles o valor do servidor.
+async function run(action: () => Promise<unknown>, done = '', fields: Partial<typeof synced> = {}) {
   busy.value = true
   error.value = ''
   notice.value = ''
@@ -151,6 +152,7 @@ async function run(action: () => Promise<unknown>, done = '') {
     busy.value = false
     return false
   }
+  Object.assign(synced, fields)
   // A ação já foi gravada (no servidor ou no aparelho): falha ao recarregar não pode sugerir repetir a ação.
   const saved = result === ('queued' satisfies SubmitResult)
     ? 'Salvo no aparelho. Será enviado quando a internet voltar (com o app aberto).' : done
@@ -174,11 +176,25 @@ function blockedByError(n: WbsRow) {
   return true
 }
 
-function syncValues(node: WbsRow) {
-  progressForm.value.value = String(node.measurement_method === 'quantity' ? node.executed_qty ?? 0 : node.percent ?? 0)
-  weightForm.value.value = String(node.weight)
-  planForm.value.planned = String(node.planned_qty ?? '')
-  editForm.value = { name: node.name, parentId: node.parent_id ?? '' }
+// Último valor que a tela pôs em cada campo. Campo diferente disso foi digitado e não é sobrescrito por
+// recarga, fila ou ação em outro campo; só ao trocar de item (force) ou depois de gravar o próprio campo.
+const synced = { progress: '', weight: '', planned: '', name: '', parentId: '' }
+
+function syncValues(node: WbsRow, force = false) {
+  const next = {
+    progress: String(node.measurement_method === 'quantity' ? node.executed_qty ?? 0 : node.percent ?? 0),
+    weight: String(node.weight), planned: String(node.planned_qty ?? ''), name: node.name, parentId: node.parent_id ?? '',
+  }
+  const current = {
+    progress: progressForm.value.value, weight: weightForm.value.value, planned: planForm.value.planned,
+    name: editForm.value.name, parentId: editForm.value.parentId,
+  }
+  const keep = (k: keyof typeof synced) => !force && current[k] !== synced[k]
+  const value = (k: keyof typeof synced) => (keep(k) ? current[k] : (synced[k] = next[k]))
+  progressForm.value.value = value('progress')
+  weightForm.value.value = value('weight')
+  planForm.value.planned = value('planned')
+  editForm.value = { name: value('name'), parentId: value('parentId') }
 }
 
 function select(node: WbsRow) {
@@ -187,7 +203,7 @@ function select(node: WbsRow) {
   statusReason.value = ''
   weightForm.value.reason = ''
   planForm.value.reason = ''
-  syncValues(node)
+  syncValues(node, true)
 }
 
 async function savePlan() {
@@ -196,7 +212,8 @@ async function savePlan() {
   if (!planForm.value.reason.trim()) { error.value = 'Escreva o motivo da mudança.'; return }
   const planned = parseDecimal(planForm.value.planned)
   if (planned === null || planned <= 0) { error.value = 'A quantidade planejada precisa ser maior que zero.'; return }
-  if (await run(() => setPlannedQuantity(n.id, planned, planForm.value.reason), 'Quantidade planejada atualizada.')) {
+  if (await run(() => setPlannedQuantity(n.id, planned, planForm.value.reason), 'Quantidade planejada atualizada.',
+    { planned: planForm.value.planned })) {
     planForm.value.reason = ''
   }
 }
@@ -242,7 +259,7 @@ async function saveProgress() {
   const ok = await run(() => submit({
     type: PROGRESS_OP, payload, org_id: props.orgId, project_id: props.projectId, target_id: n.id,
     label: `Progresso: ${n.name} → ${formatNumber(value)}${quantity ? ` ${n.unit ?? ''}` : '%'}`,
-  }), 'Progresso salvo.')
+  }), 'Progresso salvo.', { progress: progressForm.value.value })
   if (ok) progressForm.value.justification = ''
 }
 
@@ -291,7 +308,7 @@ async function saveWeight() {
   const value = parseDecimal(weightForm.value.value)
   if (value === null || value < 0) { error.value = 'Informe um peso igual ou maior que zero.'; return }
   if (!weightForm.value.reason.trim()) { error.value = 'Escreva o motivo da mudança de peso.'; return }
-  if (await run(() => setWeight(n.id, value, weightForm.value.reason), 'Peso atualizado.')) weightForm.value.reason = ''
+  if (await run(() => setWeight(n.id, value, weightForm.value.reason), 'Peso atualizado.', { weight: weightForm.value.value })) weightForm.value.reason = ''
 }
 
 async function saveEdit() {
@@ -305,7 +322,8 @@ async function saveEdit() {
     ...(parentId !== n.parent_id ? { parent_id: parentId, position: nextPosition(parentId) } : {}),
   }
   if (!Object.keys(patch).length) return
-  await run(() => updateNode(props.orgId, n.id, patch), parentId !== n.parent_id ? 'Item movido.' : 'Nome atualizado.')
+  await run(() => updateNode(props.orgId, n.id, patch), parentId !== n.parent_id ? 'Item movido.' : 'Nome atualizado.',
+    { name: editForm.value.name, parentId: editForm.value.parentId })
 }
 
 async function toggleVisibility() {
