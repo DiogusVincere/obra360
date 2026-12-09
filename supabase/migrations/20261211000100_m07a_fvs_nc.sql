@@ -579,6 +579,10 @@ begin
       perform app.close_inspection(old.id, 'discarded', 'Serviço reaberto depois do início desta FVS');
     end if;
   end loop;
+  -- Papel conferido depois da trava do serviço, antes de devolver a FVS em andamento.
+  if not app.can_validate_quality(n.organization_id) then
+    raise exception 'Sem permissão para inspecionar este serviço' using errcode = 'insufficient_privilege';
+  end if;
   select i.id into existing from public.inspections i
   where i.organization_id = n.organization_id and i.wbs_node_id = n.id and i.status = 'draft'
     and i.created_by = auth.uid();
@@ -897,6 +901,9 @@ begin
   -- Reenvio do mesmo pedido (p_id gerado no aparelho): devolve a NC já criada por esta pessoa nesta obra.
   select * into prior from public.nonconformities where id = new_id and organization_id = p.organization_id;
   if found then
+    if not app.can_manage_projects(p.organization_id) then
+      raise exception 'Sem permissão para registrar NC nesta obra' using errcode = 'insufficient_privilege';
+    end if;
     if prior.project_id = p.id and prior.created_by = auth.uid() then return prior.id; end if;
     raise exception 'Identificador de NC já usado' using errcode = 'unique_violation';
   end if;

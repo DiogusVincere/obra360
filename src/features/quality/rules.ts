@@ -62,23 +62,22 @@ export function ncSteps(
   return steps
 }
 
-export type NcReinspectionLike = { origin: NcOrigin; wbs_node_id: string | null; created_at: string }
-export type InspectionResultLike = { wbs_node_id: string; status: InspectionStatus; result_at: string | null }
+export type NcReinspectionLike = { origin: NcOrigin; wbs_node_id: string | null; inspection_id: string | null }
+export type InspectionResultLike = { id: string; wbs_node_id: string; status: InspectionStatus; attempt: number }
 
-/** Há FVS aprovada do mesmo serviço depois da criação da NC de FVS (espelha change_nonconformity_status). */
+/**
+ * Há FVS aprovada do mesmo serviço em tentativa posterior à FVS que abriu a NC. Espelha change_nonconformity_status,
+ * que compara a tentativa (não o horário).
+ */
 export function hasApprovedInspectionAfterNc(
   nc: NcReinspectionLike,
   inspections: readonly InspectionResultLike[],
 ): boolean {
-  if (nc.origin !== 'fvs' || !nc.wbs_node_id) return false
-  const ncCreatedAt = Date.parse(nc.created_at)
-  if (Number.isNaN(ncCreatedAt)) return false
+  if (nc.origin !== 'fvs' || !nc.wbs_node_id || !nc.inspection_id) return false
+  const origin = inspections.find((i) => i.id === nc.inspection_id)
+  if (!origin) return false
   return inspections.some((i) =>
-    i.wbs_node_id === nc.wbs_node_id
-    && i.status === 'approved'
-    && i.result_at !== null
-    && Date.parse(i.result_at) > ncCreatedAt,
-  )
+    i.wbs_node_id === nc.wbs_node_id && i.status === 'approved' && i.attempt > origin.attempt)
 }
 
 export type FvsNcLike = { id: string; title: string; origin: NcOrigin; wbs_node_id: string | null; status: NcStatus }

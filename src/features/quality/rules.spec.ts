@@ -82,13 +82,15 @@ describe('payloads', () => {
 
 describe('reinspeção e vínculo NC↔FVS', () => {
   const manager = { manager: true, field: false }
-  const fvsNc = { id: 'nc1', title: 'Prumo fora', origin: 'fvs' as const, wbs_node_id: 's1', created_at: '2026-12-05T10:00:00Z' }
+  const fvsNc = { id: 'nc1', title: 'Prumo fora', origin: 'fvs' as const, wbs_node_id: 's1', inspection_id: 'i1',
+    created_at: '2026-12-05T10:00:00Z' }
+  const rejected = { id: 'i1', wbs_node_id: 's1', status: 'rejected' as const, attempt: 1 }
 
-  it('detecta FVS aprovada posterior à NC de FVS e esconde "Voltar para correção"', () => {
-    const approvedAfter = [{ wbs_node_id: 's1', status: 'approved' as const, result_at: '2026-12-05T11:00:00Z' }]
-    const approvedBefore = [{ wbs_node_id: 's1', status: 'approved' as const, result_at: '2026-12-05T09:00:00Z' }]
-    const rejectedAfter = [{ wbs_node_id: 's1', status: 'rejected' as const, result_at: '2026-12-05T11:00:00Z' }]
-    const otherService = [{ wbs_node_id: 's2', status: 'approved' as const, result_at: '2026-12-05T11:00:00Z' }]
+  it('detecta FVS aprovada em tentativa posterior à que abriu a NC e esconde "Voltar para correção"', () => {
+    const approvedAfter = [rejected, { id: 'i2', wbs_node_id: 's1', status: 'approved' as const, attempt: 2 }]
+    const approvedBefore = [{ id: 'i0', wbs_node_id: 's1', status: 'approved' as const, attempt: 0 }, rejected]
+    const rejectedAfter = [rejected, { id: 'i2', wbs_node_id: 's1', status: 'rejected' as const, attempt: 2 }]
+    const otherService = [rejected, { id: 'i9', wbs_node_id: 's2', status: 'approved' as const, attempt: 5 }]
     expect(hasApprovedInspectionAfterNc(fvsNc, approvedAfter)).toBe(true)
     expect(hasApprovedInspectionAfterNc(fvsNc, approvedBefore)).toBe(false)
     expect(hasApprovedInspectionAfterNc(fvsNc, rejectedAfter)).toBe(false)
