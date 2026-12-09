@@ -1,6 +1,6 @@
 -- C-02: rascunho, isolamento, fechamento, trilha e adendo.
 begin;
-select plan(243);
+select plan(252);
 \ir _fixtures.inc
 
 create function tests.rdo_id(n int) returns uuid language sql immutable as $$
@@ -199,10 +199,10 @@ select throws_ok($$ select public.add_daily_report_addendum(tests.rdo_id(10), 'C
   '23514', null, 'Adendo rejeita número formatado como CPF');
 select tests.logout();
 
-create function tests.rdo_select_matrix(p_actor text, p_project uuid, p_expected integer)
+create function tests.rdo_select_matrix(p_actor text, p_project uuid, p_expected integer, p_expected_reports integer default null)
 returns setof text language plpgsql as $$
 begin
-  return next is((select count(*)::int from public.daily_reports where project_id = p_project), p_expected, p_actor || ' lê RDO');
+  return next is((select count(*)::int from public.daily_reports where project_id = p_project), coalesce(p_expected_reports, p_expected), p_actor || ' lê RDO');
   return next is((select count(*)::int from public.daily_report_entries where project_id = p_project), p_expected, p_actor || ' lê efetivo');
   return next is((select count(*)::int from public.daily_report_addenda where project_id = p_project), p_expected, p_actor || ' lê adendo');
 end;
@@ -244,7 +244,7 @@ begin
     '42501', null, p_actor || ' não cria adendo');
 end;
 $$;
-grant execute on function tests.rdo_select_matrix(text, uuid, integer) to authenticated;
+grant execute on function tests.rdo_select_matrix(text, uuid, integer, integer) to authenticated;
 grant execute on function tests.rdo_direct_dml(text, uuid, uuid), tests.rdo_rpc_denied(text, uuid, uuid, integer) to anon, authenticated;
 select tests.login('eng_a');
 select tests.rdo_select_matrix('Engenheiro da segunda obra', tests.rdo_id(2), 1);
@@ -274,6 +274,16 @@ select tests.login('outsider');
 select tests.rdo_select_matrix('Usuário sem vínculo', tests.rdo_id(1), 0);
 select tests.rdo_direct_dml('Usuário sem vínculo', tests.rdo_id(1), tests.rdo_id(10));
 select tests.rdo_rpc_denied('Usuário sem vínculo', tests.rdo_id(1), tests.rdo_id(10), 2);
+
+select tests.login('col_a');
+-- A obra tem dois RDOs (10 e 40); o dia sem atividade (40) não tem efetivo nem adendo.
+select tests.rdo_select_matrix('Colaborador com vínculo ativo', tests.rdo_id(1), 1, p_expected_reports => 2);
+select tests.logout();
+update public.project_members set archived_at = now()
+where organization_id = tests.org('A') and project_id = tests.rdo_id(1) and profile_id = tests.uid('col_a');
+select tests.login('col_a');
+select tests.rdo_select_matrix('Colaborador com vínculo arquivado', tests.rdo_id(1), 0);
+select tests.rdo_rpc_denied('Colaborador com vínculo arquivado', tests.rdo_id(1), tests.rdo_id(10), 2);
 
 select tests.logout();
 update public.projects set archived_at = now() where id = tests.rdo_id(1);

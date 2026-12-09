@@ -27,10 +27,11 @@ export async function readReport(orgId: string, projectId: string, date: string)
     .order('id', { referencedTable: 'daily_report_entries' }).maybeSingle()
   if (result.error) throw result.error
   if (!result.data) {
+    const previousDay = new Date(`${date}T00:00:00Z`)
+    previousDay.setUTCDate(previousDay.getUTCDate() - 1)
     const previous = await supabase.from('daily_reports').select('report_date, daily_report_entries(id, role_name, own_or_third, quantity)')
-      .eq('organization_id', orgId).eq('project_id', projectId).lt('report_date', date)
-      .order('report_date', { ascending: false }).order('id', { referencedTable: 'daily_report_entries' })
-      .limit(1).maybeSingle()
+      .eq('organization_id', orgId).eq('project_id', projectId).eq('report_date', previousDay.toISOString().slice(0, 10))
+      .order('id', { referencedTable: 'daily_report_entries' }).maybeSingle()
     if (previous.error) throw previous.error
     const workforce = previous.data?.daily_report_entries ?? []
     return {

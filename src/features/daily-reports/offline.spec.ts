@@ -1,0 +1,87 @@
+import 'fake-indexeddb/auto'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { db } from '@/features/offline/db'
+import { discard, enqueue, flush, resetSyncForTests, setUserProvider } from '@/features/offline/sync'
+import { saveDraft, type DraftInput } from './api'
+import { confirmedDraft, pendingDraft, queueDraft, RDO_DRAFT_OP, registerRdoHandlers } from './offline'
+
+vi.mock('./api', () => ({ saveDraft: vi.fn() }))
+
+const network = { onLine: false }
+const draft: DraftInput = {
+  id: 'rdo', date: '2026-11-03', orgId: 'org', projectId: 'obra', revision: 1,
+  morning: 'sun', afternoon: 'rain', workableMorning: true, workableAfternoon: false,
+  morningNote: '', afternoonNote: 'Chuva na obra', noActivity: false,
+  workforce: [{ id: 'entry', role_name: 'Equipe DEMONSTRATIVA', own_or_third: 'own', quantity: 2 }],
+}
+const newer = { ...draft, workforce: draft.workforce.map((entry) => ({ ...entry, quantity: 4 })) }
+const stored = () => pendingDraft('user', draft.orgId, draft.projectId, draft.date)
+const confirmed = (user = 'user') => confirmedDraft(user, draft.orgId, draft.projectId, draft.date)
+
+beforeEach(async () => {
+  resetSyncForTests()
+  vi.mocked(saveDraft).mockReset()
+  network.onLine = false
+  vi.stubGlobal('navigator', network)
+  setUserProvider(async () => 'user')
+  registerRdoHandlers()
+  await db.outbox.clear()
+  await db.cache.clear()
+})
+
+afterEach(() => {
+  resetSyncForTests()
+  vi.unstubAllGlobals()
+})
+
+it('coalesce gravações offline sobre a revisão base e guarda a revisão confirmada após o envio', async () => {
+  expect(await queueDraft(draft, false)).toBe('queued')
+  const first = (await db.outbox.toArray())[0]
+  expect(await queueDraft(newer, false)).toBe('queued')
+  expect(await db.outbox.count()).toBe(1)
+  expect(await stored()).toMatchObject(newer)
+  expect(saveDraft).not.toHaveBeenCalled()
+
+  network.onLine = true
+  vi.mocked(saveDraft).mockResolvedValue(2)
+  await flush({ force: true })
+  expect(saveDraft).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(newer), first?.op_id)
+  expect(await stored()).toBeUndefined()
+  expect(await confirmed()).toMatchObject({ ...newer, revision: 2 })
+  expect(await confirmed('outra-pessoa')).toBeUndefined()
+})
+
+it('preserva o conteúdo e a chave de uma tentativa com resposta perdida', async () => {
+  network.onLine = true
+  vi.mocked(saveDraft).mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce(2)
+  expect(await queueDraft(draft, false)).toBe('queued')
+  await expect(queueDraft(newer, false)).rejects.toMatchObject({ status: 409 })
+  expect(await stored()).toMatchObject(draft)
+  await flush({ force: true })
+  expect(saveDraft).toHaveBeenCalledTimes(2)
+  expect(vi.mocked(saveDraft).mock.calls[1]).toEqual([
+    expect.objectContaining(draft), vi.mocked(saveDraft).mock.calls[0]?.[1],
+  ])
+})
+
+it('mantém a edição rejeitada na fila para recuperação explícita', async () => {
+  network.onLine = true
+  vi.mocked(saveDraft).mockRejectedValueOnce({ code: '40001' })
+  await expect(queueDraft(draft, false)).rejects.toMatchObject({ status: 409 })
+  const [rejected] = await db.outbox.toArray()
+  expect(rejected).toMatchObject({ status: 'error', payload: draft })
+  await expect(queueDraft(newer, false)).rejects.toMatchObject({ status: 409 })
+  expect(await confirmed()).toBeUndefined()
+})
+
+it('descartar o primeiro envio legado não autoriza uma revisão especulativa seguinte', async () => {
+  const previous = { type: RDO_DRAFT_OP, org_id: draft.orgId, project_id: draft.projectId, target_id: draft.id, label: 'RDO' }
+  const first = await enqueue({ ...previous, payload: draft }, 'user', 1000)
+  const speculative = { ...newer, revision: 2 }
+  const second = await enqueue({ ...previous, payload: speculative }, 'user', 2000)
+  network.onLine = true
+  await flush({ force: true })
+  await discard(first.op_id)
+  expect(saveDraft).not.toHaveBeenCalled()
+  expect(await db.outbox.get(second.op_id)).toMatchObject({ status: 'error', payload: speculative })
+})

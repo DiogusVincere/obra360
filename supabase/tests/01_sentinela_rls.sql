@@ -1,6 +1,6 @@
 -- Sentinela: falha o CI se qualquer tabela/função nova violar as regras globais de segurança (AGENTS.md §6).
 begin;
-select plan(13);
+select plan(15);
 
 select is(
   (select coalesce(string_agg(tablename, ', '), '') from pg_tables
@@ -107,6 +107,17 @@ select is(
 );
 
 select is(
+  (select coalesce(string_agg(c.oid::regclass::text, ', '), '')
+   from pg_class c
+   where c.oid in (
+     'public.daily_reports'::regclass, 'public.daily_report_entries'::regclass, 'public.daily_report_addenda'::regclass,
+     'app.daily_report_closure_proofs'::regclass, 'app.daily_report_draft_operations'::regclass
+   ) and (not c.relrowsecurity or not c.relforcerowsecurity)),
+  '',
+  'Tabelas públicas e internas do C-02 usam FORCE ROW LEVEL SECURITY'
+);
+
+select is(
   (select coalesce(string_agg(c.relname, ', '), '')
    from pg_class c join pg_namespace n on n.oid = c.relnamespace
    where n.nspname = 'public' and c.relkind = 'v'
@@ -129,6 +140,18 @@ select ok(
   (select r.rolbypassrls from pg_proc f join pg_roles r on r.oid = f.proowner
    where f.oid = 'public.restore_c01_project(uuid, uuid)'::regprocedure),
   'Dono de restore_c01_project tem BYPASSRLS'
+);
+
+select is(
+  (select coalesce(string_agg(f.proname, ', '), '')
+   from pg_proc f join pg_roles r on r.oid = f.proowner
+   where f.oid in (
+     'public.save_daily_report_draft(uuid,uuid,uuid,date,integer,public.daily_report_weather,public.daily_report_weather,boolean,boolean,jsonb,boolean,text,text,uuid)'::regprocedure,
+     'public.close_daily_report(uuid,integer)'::regprocedure,
+     'public.add_daily_report_addendum(uuid,text,uuid)'::regprocedure
+   ) and (not f.prosecdef or not r.rolbypassrls)),
+  '',
+  'RPCs do C-02 usam SECURITY DEFINER com BYPASSRLS'
 );
 
 select * from finish();

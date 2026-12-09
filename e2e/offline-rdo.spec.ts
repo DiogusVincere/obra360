@@ -23,8 +23,8 @@ async function openDraft(page: Page, scenario: FieldScenario) {
   await expect(page.getByText('Rascunho salvo.', { exact: true })).toBeVisible()
 }
 
-async function saveOffline(page: Page) {
-  await page.getByLabel('Pessoas', { exact: true }).fill('4')
+async function saveOffline(page: Page, quantity = 4) {
+  await page.getByLabel('Pessoas', { exact: true }).fill(String(quantity))
   await page.getByRole('button', { name: 'Salvar rascunho' }).click()
   await expect(page.getByText(/Rascunho salvo neste aparelho/)).toBeVisible()
   await expect(page.getByTestId('sync-indicator')).toContainText('1 item salvo no aparelho')
@@ -35,6 +35,7 @@ test('rascunho de RDO reabre com o efetivo local e sincroniza a revisão uma vez
   await signIn(context, scenario)
   await openDraft(page, scenario)
   await context.setOffline(true)
+  await saveOffline(page, 3)
   await saveOffline(page)
   await page.close()
 
@@ -44,6 +45,8 @@ test('rascunho de RDO reabre com o efetivo local e sincroniza a revisão uma vez
   await reopened.goto(rdoPath(scenario))
   await expect(reopened.getByLabel('Pessoas', { exact: true })).toHaveValue('4', { timeout: 25000 })
   await expect(reopened.getByTestId('sync-indicator')).toContainText('1 item salvo no aparelho')
+  await reopened.getByRole('link', { name: 'Voltar à obra' }).click()
+  await expect(reopened.getByLabel('Pessoas', { exact: true })).toBeHidden()
   await reopened.unroute(api)
   await reopened.evaluate("window.dispatchEvent(new Event('online'))")
   await expect(reopened.getByTestId('sync-indicator')).toContainText('Tudo enviado')
@@ -53,6 +56,13 @@ test('rascunho de RDO reabre com o efetivo local e sincroniza a revisão uma vez
   expect(error).toBeNull()
   expect(data?.revision).toBe(2)
   expect(data?.daily_report_entries).toEqual([{ quantity: 4 }])
+
+  // Volta pela SPA, com a tela já carregada no navegador e sem rede para consultar o Supabase.
+  await context.setOffline(true)
+  await reopened.evaluate('history.back()')
+  await expect(reopened).toHaveURL(rdoPath(scenario))
+  await expect(reopened.getByText(/Você pode salvar o rascunho neste aparelho/)).toBeVisible()
+  await expect(reopened.getByLabel('Pessoas', { exact: true })).toHaveValue('4')
 })
 
 test('RDO fechado enquanto o aparelho editava rejeita a fila e orienta adendo', async ({ context, page }) => {
@@ -78,8 +88,11 @@ test('RDO fechado enquanto o aparelho editava rejeita a fila e orienta adendo', 
   if (closeError) throw closeError
 
   await context.setOffline(false)
-  await expect(page.getByText(/RDO fechado\. Use um adendo para corrigir/).first()).toBeVisible()
   await expect(page.getByRole('heading', { name: 'RDO fechado' })).toBeVisible()
   await expect(page.getByLabel('Pessoas', { exact: true })).toHaveValue('2')
+  const local = page.getByRole('region', { name: 'Dados locais do envio recusado' })
+  await expect(local).toContainText('Copie os dados locais para encaminhar ao responsável pelo adendo.')
+  await expect(local).toContainText('Equipe DEMONSTRATIVA · Própria · 4 pessoa(s)')
+  await expect(local.getByRole('button', { name: 'Descartar dados locais' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Salvar rascunho' })).toBeHidden()
 })

@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { useSessionStore } from '@/features/auth/session'
 import { cachedRead } from '@/features/offline/cache'
 import { classifyFailure } from '@/features/offline/errors'
-import { syncState } from '@/features/offline/sync'
+import { discard, syncState } from '@/features/offline/sync'
 import { useOutbox } from '@/features/offline/useOutbox'
 import { workspaceAccess } from '@/features/projects/access'
 import { errorMessage } from '@/shared/lib/errors'
@@ -11,11 +12,12 @@ import { formatDateTime } from '@/shared/lib/format'
 import { uuidv7 } from '@/shared/lib/uuid'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 import { addAddendum, closeReport, listReportDates, readProject, readReport } from './api'
-import { matchesRdo, pendingDraft, queueDraft } from './offline'
-import type { Addendum, Report, Weather, Workforce } from './api'
+import { confirmedDraft, matchesRdo, pendingDraft, queueDraft } from './offline'
+import type { Addendum, DraftInput, Report, Weather, Workforce } from './api'
 
 const props = defineProps<{ orgId: string; projectId: string }>()
 const session = useSessionStore()
+const route = useRoute()
 const { pending, failed } = useOutbox(computed(() => session.user?.id))
 const climates: Record<Weather, string> = { sun: 'Ensolarado', cloud: 'Nublado', rain: 'Chuva', storm: 'Tempestade' }
 const shifts = [
@@ -29,6 +31,10 @@ function today() {
   }).formatToParts(new Date())
   return ['year', 'month', 'day'].map((role) => parts.find((part) => part.type === role)?.value).join('-')
 }
+function weatherLabel(weather: Weather | null) {
+  return weather ? climates[weather] : 'Clima não informado'
+}
+
 function displayDay(value: string) {
   const [year, month, day] = value.split('-')
   return `${day}/${month}/${year}`
@@ -51,6 +57,7 @@ const conflictingWorkforce = computed(() => form.value.noActivity && form.value.
 const closed = computed(() => report.value?.status === 'closed')
 const canManage = ref(false)
 const loading = ref(false)
+const refreshRequired = ref(false)
 const busy = ref(false)
 const online = ref(navigator.onLine)
 const error = ref('')
@@ -59,6 +66,7 @@ const addendum = ref('')
 const addendumId = ref(uuidv7())
 const queuedHere = computed(() => pending.value.some((op) => matchesRdo(op, props.orgId, props.projectId, date.value)))
 const failedHere = computed(() => failed.value.find((op) => matchesRdo(op, props.orgId, props.projectId, date.value)))
+const rejectedDraft = computed(() => failedHere.value?.payload as DraftInput | undefined)
 const writable = computed(() => !!project.value && !project.value.archived_at
   && !['archived', 'cancelled'].includes(project.value.status))
 let loadRequest = 0
@@ -77,66 +85,102 @@ onUnmounted(() => {
   window.removeEventListener('offline', updateOnline)
 })
 
-async function load() {
+function applyDraft(input: DraftInput, base: Pick<DraftInput, 'id' | 'revision'> = input) {
+  form.value = { id: base.id, revision: base.revision, morning: input.morning, afternoon: input.afternoon,
+    workableMorning: input.workableMorning, workableAfternoon: input.workableAfternoon,
+    morningNote: input.morningNote, afternoonNote: input.afternoonNote, noActivity: input.noActivity,
+    workforce: input.workforce.map((entry) => ({ ...entry })),
+  }
+  suggestedFrom.value = null
+}
+
+function resetAddendum() {
+  addendum.value = ''
+  addendumId.value = uuidv7()
+}
+
+async function load(requireFresh = false) {
   const request = ++loadRequest
   const { orgId, projectId } = props
   const selected = date.value
   const userId = session.user?.id ?? null
+  if (!userId) {
+    loading.value = false
+    return false
+  }
   loading.value = true
   error.value = ''
-  project.value = null
-  report.value = null
   try {
     const [workspace, day] = await Promise.all([
       cachedRead(`rdo:${orgId}:${projectId}`, userId, () => readOverNetwork(() =>
         Promise.all([readProject(orgId, projectId), workspaceAccess(orgId), listReportDates(orgId, projectId)]))),
       cachedRead(`rdo:${orgId}:${projectId}:${selected}`, userId, () => readOverNetwork(() =>
         readReport(orgId, projectId, selected))).catch((err: unknown) => {
-        if (!userId || classifyFailure(err) !== 'network') throw err
-        return { value: { report: null, workforce: [], addenda: [], suggestedFrom: null } }
+        if (requireFresh || classifyFailure(err) !== 'network') throw err
+        return { fromCache: true, value: { report: null, workforce: [], addenda: [], suggestedFrom: null } }
       }),
     ])
+    if (requireFresh && (workspace.fromCache || day.fromCache)) throw new Error('Conexão indisponível.')
     const [projectRow, access, dates] = workspace.value
     const data = day.value
     if (!projectRow || !access.staff) throw new Error('Obra indisponível.')
-    const queued = userId && data.report?.status !== 'closed' ? await pendingDraft(userId, orgId, projectId, selected) : undefined
-    if (request !== loadRequest) return
+    const [queued, confirmed] = data.report?.status !== 'closed' ? await Promise.all([
+      pendingDraft(userId, orgId, projectId, selected), confirmedDraft(userId, orgId, projectId, selected),
+    ]) : []
+    if (request !== loadRequest) return false
     project.value = projectRow
     canManage.value = access.edit
     report.value = data.report
     reportDates.value = dates
     addenda.value = data.addenda
-    suggestedFrom.value = data.suggestedFrom
+    const source = data.suggestedFrom
+    suggestedFrom.value = source && Date.parse(selected) - Date.parse(source) === 86_400_000 ? source : null
     const row = data.report
+    const workforce = row || suggestedFrom.value ? data.workforce : []
     form.value = {
       id: row?.id ?? uuidv7(), revision: row?.revision ?? 0,
       morning: row?.weather_morning ?? null, afternoon: row?.weather_afternoon ?? null,
       workableMorning: row?.workable_morning ?? null, workableAfternoon: row?.workable_afternoon ?? null,
       morningNote: row?.morning_note ?? '', afternoonNote: row?.afternoon_note ?? '', noActivity: row?.no_activity ?? false,
-      workforce: data.workforce.map((entry) => ({ ...entry, id: row ? entry.id : uuidv7() })),
+      workforce: workforce.map((entry) => ({ ...entry, id: row ? entry.id : uuidv7() })),
     }
-    if (queued) {
-      form.value = { id: queued.id, revision: queued.revision + 1,
-        morning: queued.morning, afternoon: queued.afternoon, workableMorning: queued.workableMorning,
-        workableAfternoon: queued.workableAfternoon, morningNote: queued.morningNote,
-        afternoonNote: queued.afternoonNote, noActivity: queued.noActivity, workforce: queued.workforce,
-      }
-      suggestedFrom.value = null
-    }
+    if (day.fromCache && confirmed && (!row || (row.id === confirmed.id && row.revision < confirmed.revision))) applyDraft(confirmed)
+    if (queued && (!confirmed || confirmed.id !== queued.id || confirmed.revision <= queued.revision)) applyDraft(queued)
     saved.value = JSON.stringify(form.value)
-    addendum.value = ''
-    addendumId.value = uuidv7()
-  } catch (err) { if (request === loadRequest) error.value = errorMessage(err) }
+    if (requireFresh) refreshRequired.value = false
+    return true
+  } catch (err) {
+    if (request === loadRequest) {
+      if (refreshRequired.value) error.value = 'A gravação foi confirmada. Atualize o RDO antes de continuar.'
+      else {
+        error.value = errorMessage(err)
+        if (classifyFailure(err) !== 'network') {
+          project.value = null
+          report.value = null
+        }
+      }
+    }
+    return false
+  }
   finally { if (request === loadRequest) loading.value = false }
 }
 
-function chooseDay(value: string) {
-  if (!value || value > today() || busy.value) return
-  if (dirty.value && project.value && !window.confirm('Abrir outro dia e descartar as alterações locais?')) return
+function openDay(value: string) {
+  project.value = null
+  report.value = null
+  refreshRequired.value = false
+  resetAddendum()
   date.value = value
   dateInput.value = value
   notice.value = ''
-  void load()
+  return load()
+}
+
+function chooseDay(value: string) {
+  if (!value || value === date.value || value > today() || busy.value) return
+  if ((dirty.value || addendum.value) && project.value
+    && !window.confirm('Abrir outro dia e descartar as alterações locais?')) return
+  void openDay(value)
 }
 
 function addWorker() {
@@ -144,8 +188,14 @@ function addWorker() {
   form.value.workforce.push({ id: uuidv7(), role_name: '', own_or_third: 'own', quantity: 1 })
 }
 
-async function act(action: () => Promise<void>, message: string) {
-  if (!online.value || busy.value) return
+async function refreshAfterWrite(message: string) {
+  notice.value = message
+  refreshRequired.value = true
+  await load(true)
+}
+
+async function act(action: () => Promise<void>, message: string, onConfirmed?: () => void) {
+  if (!online.value || busy.value || loading.value || refreshRequired.value) return
   busy.value = true
   error.value = ''
   notice.value = ''
@@ -153,14 +203,14 @@ async function act(action: () => Promise<void>, message: string) {
     const request = loadRequest
     await action()
     if (request !== loadRequest) return
-    notice.value = message
-    await load()
+    onConfirmed?.()
+    await refreshAfterWrite(message)
   } catch (err) { error.value = errorMessage(err) }
   finally { busy.value = false }
 }
 
 function save() {
-  if (busy.value || !writable.value || closed.value) return
+  if (busy.value || loading.value || refreshRequired.value || failedHere.value || !writable.value || closed.value) return
   if (form.value.workforce.some((entry) => !entry.role_name.trim() || !Number.isInteger(entry.quantity) || entry.quantity < 0)) {
     error.value = 'Informe a função e uma quantidade inteira não negativa em cada linha do efetivo.'
     return
@@ -185,15 +235,35 @@ async function saveToQueue() {
     }, newEntries)
     if (request !== loadRequest) return
     if (outcome === 'sent') {
-      notice.value = 'Rascunho salvo.'
-      await load()
+      await refreshAfterWrite('Rascunho salvo.')
     } else {
-      form.value = { ...values, revision: values.revision + 1 }
       saved.value = JSON.stringify(form.value)
       notice.value = 'Rascunho salvo neste aparelho. A fila envia quando houver conexão.'
     }
   } catch (err) { if (request === loadRequest) error.value = errorMessage(err) }
   finally { busy.value = false }
+}
+
+async function recoverDraft() {
+  const op = failedHere.value
+  const local = rejectedDraft.value
+  if (!op || !local || !online.value || busy.value || loading.value) return
+  busy.value = true
+  const request = loadRequest + 1
+  try {
+    const loaded = await load(true)
+    if (!loaded || closed.value || !writable.value || queuedHere.value) return
+    applyDraft(local, form.value)
+    await discard(op.op_id)
+    if (request === loadRequest) notice.value = 'Revise os dados recuperados antes de salvar o rascunho.'
+  } catch (err) { if (request === loadRequest) error.value = errorMessage(err) }
+  finally { busy.value = false }
+}
+
+async function discardDraft() {
+  if (failedHere.value && window.confirm('Descartar os dados locais deste envio do RDO?')) {
+    await discard(failedHere.value.op_id)
+  }
 }
 
 function close() {
@@ -207,18 +277,22 @@ function append() {
   const id = report.value?.id
   const text = addendum.value.trim()
   if (!id || !text) return
-  return act(() => addAddendum(id, addendumId.value, text), 'Adendo registrado.')
+  return act(() => addAddendum(id, addendumId.value, text), 'Adendo registrado.', resetAddendum)
 }
 
-watch([() => props.orgId, () => props.projectId], () => {
-  date.value = today()
-  dateInput.value = date.value
-  notice.value = ''
-  return load()
-}, { immediate: true })
-watch([online, () => syncState.lastSentAt, failedHere], () => {
+function requestedDay() {
+  const value = route.query.date
+  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
+    && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value
+    && value <= today() ? value : today()
+}
+
+watch([() => props.orgId, () => props.projectId, () => session.user?.id],
+  () => openDay(requestedDay()), { immediate: true })
+watch(() => route.query.date, () => { if (route.query.date) chooseDay(requestedDay()) })
+watch([online, () => syncState.sentCount, failedHere], () => {
   if (failedHere.value) notice.value = ''
-  if (online.value && !dirty.value && !busy.value) void load()
+  if (online.value && !dirty.value && !busy.value) void load(refreshRequired.value)
 })
 </script>
 
@@ -242,10 +316,10 @@ watch([online, () => syncState.lastSentAt, failedHere], () => {
       {{ error }}
     </p>
     <button
-      v-if="error && !loading && !project"
+      v-if="error && !loading && (!project || refreshRequired)"
       type="button"
       class="button-secondary"
-      @click="load"
+      @click="load(refreshRequired)"
     >
       Tentar carregar novamente
     </button>
@@ -318,10 +392,57 @@ watch([online, () => syncState.lastSentAt, failedHere], () => {
         class="error"
         role="alert"
       >
-        {{ closed ? 'RDO fechado. Use um adendo para corrigir.' : failedHere.last_error }}
+        {{ failedHere.last_error }}
       </p>
+      <section
+        v-if="rejectedDraft"
+        aria-label="Dados locais do envio recusado"
+      >
+        <h2>Dados locais do envio recusado</h2>
+        <p v-if="closed">
+          Copie os dados locais para encaminhar ao responsável pelo adendo.
+        </p>
+        <p v-if="rejectedDraft.noActivity">
+          Sem atividade no dia.
+        </p>
+        <ul>
+          <li
+            v-for="shift in shifts"
+            :key="shift.label"
+          >
+            {{ shift.label }} · {{ weatherLabel(rejectedDraft[shift.weather]) }}
+            · {{ rejectedDraft[shift.workable] === null ? 'Condição não informada' : rejectedDraft[shift.workable] ? 'Praticável' : 'Impraticável' }}
+            <p v-if="rejectedDraft[shift.note]">
+              {{ rejectedDraft[shift.note] }}
+            </p>
+          </li>
+          <li
+            v-for="entry in rejectedDraft.workforce"
+            :key="entry.id"
+          >
+            {{ entry.role_name }} · {{ entry.own_or_third === 'own' ? 'Própria' : 'Terceirizada' }} · {{ entry.quantity }} pessoa(s)
+          </li>
+        </ul>
+        <button
+          v-if="!closed && writable && !queuedHere"
+          type="button"
+          class="button-secondary"
+          :disabled="!online || busy || loading"
+          @click="recoverDraft"
+        >
+          Recuperar para revisar
+        </button>
+        <button
+          type="button"
+          class="button-secondary"
+          :disabled="busy || loading"
+          @click="discardDraft"
+        >
+          Descartar dados locais
+        </button>
+      </section>
       <form @submit.prevent="save">
-        <fieldset :disabled="!writable || closed || busy">
+        <fieldset :disabled="!writable || closed || busy || loading || refreshRequired">
           <legend>Clima e condição de trabalho</legend>
           <div
             v-for="shift in shifts"
@@ -354,7 +475,7 @@ watch([online, () => syncState.lastSentAt, failedHere], () => {
           </div>
         </fieldset>
 
-        <fieldset :disabled="!writable || closed || busy">
+        <fieldset :disabled="!writable || closed || busy || loading || refreshRequired">
           <legend>Efetivo</legend>
           <label><input
             v-model="form.noActivity"
@@ -427,14 +548,14 @@ watch([online, () => syncState.lastSentAt, failedHere], () => {
           v-if="!closed && writable"
           class="actions"
         >
-          <button :disabled="busy || !!failedHere">
+          <button :disabled="busy || loading || refreshRequired || !!failedHere">
             Salvar rascunho
           </button>
           <button
             v-if="report && canManage"
             type="button"
             class="button-secondary"
-            :disabled="busy || !online || dirty || queuedHere || !!failedHere"
+            :disabled="busy || loading || refreshRequired || !online || dirty || queuedHere || !!failedHere"
             @click="close"
           >
             Fechar RDO
@@ -477,10 +598,11 @@ watch([online, () => syncState.lastSentAt, failedHere], () => {
           <p>O adendo registra uma assinatura eletrônica simples com autoria, data e hora do servidor e hash SHA-256.</p>
           <label>Texto do adendo <textarea
             v-model="addendum"
+            :disabled="busy || loading || refreshRequired"
             maxlength="4000"
             required
           /></label>
-          <button :disabled="busy || !online">
+          <button :disabled="busy || loading || refreshRequired || !online">
             Registrar adendo
           </button>
         </form>
