@@ -16,6 +16,7 @@ export const router = createRouter({
     { path: '/org/:orgId/obras/nova', component: () => import('@/features/projects/ProjectView.vue'), props: true },
     { path: '/org/:orgId/obras/:projectId', component: () => import('@/features/projects/ProjectView.vue'), props: true },
     { path: '/org/:orgId/obras/:projectId/eap', component: () => import('@/features/wbs/WbsView.vue'), props: true },
+    { path: '/org/:orgId/obras/:projectId/rdo', component: () => import('@/features/daily-reports/DailyReportView.vue'), props: true },
     { path: '/org/:orgId/obras/:projectId/qualidade', component: () => import('@/features/quality/QualityView.vue'), props: true },
     { path: '/org/:orgId/modelos-fvs', component: () => import('@/features/quality/InspectionTemplatesView.vue'), props: true },
     { path: '/org/:orgId/obras/:projectId/responsabilidade-tecnica', component: () => import('@/features/technical-responsibility/TechnicalResponsibilitiesView.vue'), props: true },

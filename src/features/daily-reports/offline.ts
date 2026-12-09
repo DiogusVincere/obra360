@@ -1,0 +1,106 @@
+import { db, type OutboxOp } from '@/features/offline/db'
+import { CACHE_TTL_MS } from '@/features/offline/cache'
+import { enqueue, registerHandler, submit, type Handler, type NewOp } from '@/features/offline/sync'
+import { saveDraft, type DraftInput } from './api'
+
+export const RDO_DRAFT_OP = 'daily_report.upsert_draft'
+export const RDO_ENTRY_OP = 'daily_report_entry.create'
+
+type DraftPayload = DraftInput & { confirmedBase?: true; started?: true }
+
+export function isRdoOp(op: OutboxOp) {
+  return op.type === RDO_DRAFT_OP || op.type === RDO_ENTRY_OP
+}
+
+function conflict(message: string) {
+  return Object.assign(new Error(message), { status: 409 })
+}
+
+function confirmationKey(userId: string, orgId: string, projectId: string, date: string) {
+  return `${userId}:rdo-confirmed:${orgId}:${projectId}:${date}`
+}
+
+export async function confirmedDraft(userId: string, orgId: string, projectId: string, date: string) {
+  const hit = await db.cache.get(confirmationKey(userId, orgId, projectId, date))
+  if (hit && Date.now() - Date.parse(hit.saved_at) <= CACHE_TTL_MS) return hit.value as DraftInput
+}
+
+export function registerRdoHandlers() {
+  const save: Handler = async (_payload, op, isCurrent) => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      throw Object.assign(new Error('Sem conexão'), { status: 0 })
+    }
+    const payload = await db.transaction('rw', db.outbox, async () => {
+      const current = await db.outbox.get(op.op_id)
+      if (current?.status !== 'pending') return
+      const input = current.payload as DraftPayload
+      if (!input.confirmedBase) {
+        throw conflict('Este envio usa uma revisão antiga da fila. Abra o RDO para recuperar os dados locais.')
+      }
+      // A partir daqui o conteúdo fica fixo para reenvio com o mesmo op_id.
+      if (!input.started) await db.outbox.update(op.op_id, { payload: { ...input, started: true } })
+      return input
+    })
+    if (!payload) return
+    if (!await isCurrent()) throw Object.assign(new Error('Sessão alterada.'), { status: 401 })
+    try {
+      const revision = await saveDraft(payload, op.op_id)
+      if (!await isCurrent()) return
+      const key = confirmationKey(op.user_id, payload.orgId, payload.projectId, payload.date)
+      await db.transaction('rw', db.cache, async () => {
+        const previous = await db.cache.get(key)
+        if (previous && (previous.value as DraftInput).revision >= revision) return
+        const value = { ...payload, revision, workforce: payload.workforce.map((entry) =>
+          ({ ...entry, role_name: entry.role_name.replace(/^ +| +$/g, '') })),
+        morningNote: payload.morningNote.trim(), afternoonNote: payload.afternoonNote.trim() }
+        await db.cache.put({ key, user_id: op.user_id, value, saved_at: new Date().toISOString() })
+      })
+    } catch (error) {
+      // A revisão obsoleta é um conflito de edição. Repetir a mesma base não resolve.
+      if (error && typeof error === 'object' && 'code' in error && error.code === '40001') {
+        throw conflict('O RDO mudou no servidor. Abra a revisão atual antes de editar.')
+      }
+      throw error
+    }
+  }
+  registerHandler(RDO_DRAFT_OP, save)
+  registerHandler(RDO_ENTRY_OP, save)
+}
+
+export function queueDraft(input: DraftInput, onlyNewEntries: boolean) {
+  return submit({
+    type: onlyNewEntries ? RDO_ENTRY_OP : RDO_DRAFT_OP,
+    org_id: input.orgId, project_id: input.projectId, target_id: input.id,
+    payload: { ...input, confirmedBase: true } satisfies DraftPayload,
+    label: `RDO · ${input.date.split('-').reverse().join('/')}`,
+  }, undefined, { save: saveQueuedDraft, keepRejected: true })
+}
+
+function saveQueuedDraft(input: NewOp, userId: string) {
+  const draft = input.payload as DraftPayload
+  return db.transaction('rw', db.outbox, db.files, async () => {
+    const ops = await db.outbox.where('user_id').equals(userId)
+      .filter((op) => matchesRdo(op, draft.orgId, draft.projectId, draft.date)).toArray()
+    const [op] = ops
+    if (!op) return enqueue(input, userId)
+    const previous = op.payload as DraftPayload
+    if (ops.length !== 1 || op.status !== 'pending' || previous.started || !previous.confirmedBase
+      || draft.id !== previous.id || draft.revision !== previous.revision) {
+      throw conflict('Resolva o envio anterior do RDO antes de salvar novas alterações.')
+    }
+    const updated = { ...op, type: op.type === RDO_DRAFT_OP ? op.type : input.type,
+      payload: input.payload }
+    await db.outbox.put(updated)
+    return updated
+  })
+}
+
+export function matchesRdo(op: OutboxOp, orgId: string, projectId: string, date: string) {
+  return isRdoOp(op) && op.org_id === orgId && op.project_id === projectId && (op.payload as DraftInput).date === date
+}
+
+export async function pendingDraft(userId: string, orgId: string, projectId: string, date: string) {
+  const ops = await db.outbox.where('[user_id+status]').equals([userId, 'pending'])
+    .filter((op) => matchesRdo(op, orgId, projectId, date)).toArray()
+  return ops.at(-1)?.payload as DraftInput | undefined
+}

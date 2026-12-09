@@ -2,6 +2,8 @@
 // Pendências de envio do aparelho (ADR-0003): salvo no aparelho · enviando · enviado · erro (tentar de novo).
 import { computed, onScopeDispose, ref, watch } from 'vue'
 import { useSessionStore } from '@/features/auth/session'
+import { isRdoOp } from '@/features/daily-reports/offline'
+import type { DraftInput } from '@/features/daily-reports/api'
 import { formatDateTime } from '@/shared/lib/format'
 import { foreignPendingCount } from './cache'
 import { discard, flush, retry, syncState } from './sync'
@@ -11,6 +13,9 @@ const session = useSessionStore()
 const { pending, failed, stale } = useOutbox(computed(() => session.user?.id))
 const online = ref(typeof navigator === 'undefined' ? true : navigator.onLine)
 const open = ref(false)
+function discardRdo(opId: string) {
+  if (window.confirm('Descartar os dados locais deste envio do RDO?')) void discard(opId)
+}
 // Pendências de outra pessoa neste aparelho: não são enviadas com esta sessão; só avisamos.
 const foreign = ref(0)
 watch(() => session.user?.id, async (uid) => { foreign.value = uid ? await foreignPendingCount(uid) : 0 }, { immediate: true })
@@ -92,20 +97,37 @@ const visible = computed(() => !online.value || !!status.value || syncState.sess
         <span class="muted"> · salvo em {{ formatDateTime(op.created_at_device) }}</span>
         <template v-if="op.status === 'error'">
           <span class="sync-motivo"> · erro: {{ op.last_error }}</span>
+          <RouterLink
+            v-if="isRdoOp(op)"
+            class="link"
+            :to="{ path: `/org/${op.org_id}/obras/${op.project_id}/rdo`, query: { date: (op.payload as DraftInput).date } }"
+          >
+            Ver dados locais do RDO
+          </RouterLink>
           <button
+            v-if="isRdoOp(op)"
             type="button"
             class="link"
-            @click="retry(op.op_id)"
+            @click="discardRdo(op.op_id)"
           >
-            Tentar de novo
+            Descartar dados locais
           </button>
-          <button
-            type="button"
-            class="link"
-            @click="discard(op.op_id)"
-          >
-            Descartar
-          </button>
+          <template v-else>
+            <button
+              type="button"
+              class="link"
+              @click="retry(op.op_id)"
+            >
+              Tentar de novo
+            </button>
+            <button
+              type="button"
+              class="link"
+              @click="discard(op.op_id)"
+            >
+              Descartar
+            </button>
+          </template>
         </template>
       </li>
     </ul>

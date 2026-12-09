@@ -1,0 +1,612 @@
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { useSessionStore } from '@/features/auth/session'
+import { cachedRead } from '@/features/offline/cache'
+import { classifyFailure } from '@/features/offline/errors'
+import { discard, syncState } from '@/features/offline/sync'
+import { useOutbox } from '@/features/offline/useOutbox'
+import { workspaceAccess } from '@/features/projects/access'
+import { errorMessage } from '@/shared/lib/errors'
+import { formatDateTime } from '@/shared/lib/format'
+import { uuidv7 } from '@/shared/lib/uuid'
+import PageStamp from '@/shared/ui/PageStamp.vue'
+import { addAddendum, closeReport, listReportDates, readProject, readReport } from './api'
+import { confirmedDraft, matchesRdo, pendingDraft, queueDraft } from './offline'
+import type { Addendum, DraftInput, Report, Weather, Workforce } from './api'
+
+const props = defineProps<{ orgId: string; projectId: string }>()
+const session = useSessionStore()
+const route = useRoute()
+const { pending, failed } = useOutbox(computed(() => session.user?.id))
+const climates: Record<Weather, string> = { sun: 'Ensolarado', cloud: 'Nublado', rain: 'Chuva', storm: 'Tempestade' }
+const shifts = [
+  { label: 'Manhã', weather: 'morning', workable: 'workableMorning', note: 'morningNote' },
+  { label: 'Tarde', weather: 'afternoon', workable: 'workableAfternoon', note: 'afternoonNote' },
+] as const
+const closureNotice = 'O fechamento registra uma assinatura eletrônica simples (Lei 14.063/2020), com autoria, data e hora do servidor e hash SHA-256. A validação técnica do conteúdo cabe ao responsável técnico. O registro tem finalidade documental e a responsabilidade técnica continua vinculada à ART, RRT ou TRT aplicável.'
+function today() {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(new Date())
+  return ['year', 'month', 'day'].map((role) => parts.find((part) => part.type === role)?.value).join('-')
+}
+function weatherLabel(weather: Weather | null) {
+  return weather ? climates[weather] : 'Clima não informado'
+}
+
+function displayDay(value: string) {
+  const [year, month, day] = value.split('-')
+  return `${day}/${month}/${year}`
+}
+const dateInput = ref(today())
+const date = ref(dateInput.value)
+const project = ref<Awaited<ReturnType<typeof readProject>>>(null)
+const report = ref<Report | null>(null)
+const reportDates = ref<Awaited<ReturnType<typeof listReportDates>>>([])
+const addenda = ref<Addendum[]>([])
+const suggestedFrom = ref<string | null>(null)
+const form = ref({
+  id: uuidv7(), revision: 0, morning: null as Weather | null, afternoon: null as Weather | null,
+  workableMorning: null as boolean | null, workableAfternoon: null as boolean | null, workforce: [] as Workforce[],
+  morningNote: '', afternoonNote: '', noActivity: false,
+})
+const saved = ref('')
+const dirty = computed(() => JSON.stringify(form.value) !== saved.value)
+const conflictingWorkforce = computed(() => form.value.noActivity && form.value.workforce.some((entry) => entry.quantity > 0))
+const closed = computed(() => report.value?.status === 'closed')
+const canManage = ref(false)
+const loading = ref(false)
+const refreshRequired = ref(false)
+const busy = ref(false)
+const online = ref(navigator.onLine)
+const error = ref('')
+const notice = ref('')
+const addendum = ref('')
+const addendumId = ref(uuidv7())
+const queuedHere = computed(() => pending.value.some((op) => matchesRdo(op, props.orgId, props.projectId, date.value)))
+const failedHere = computed(() => failed.value.find((op) => matchesRdo(op, props.orgId, props.projectId, date.value)))
+const rejectedDraft = computed(() => failedHere.value?.payload as DraftInput | undefined)
+const writable = computed(() => !!project.value && !project.value.archived_at
+  && !['archived', 'cancelled'].includes(project.value.status))
+let loadRequest = 0
+
+function updateOnline() { online.value = navigator.onLine }
+function readOverNetwork<T>(read: () => Promise<T>) {
+  if (!navigator.onLine) throw Object.assign(new Error('Sem conexão'), { status: 0 })
+  return read()
+}
+onMounted(() => {
+  window.addEventListener('online', updateOnline)
+  window.addEventListener('offline', updateOnline)
+})
+onUnmounted(() => {
+  window.removeEventListener('online', updateOnline)
+  window.removeEventListener('offline', updateOnline)
+})
+
+function applyDraft(input: DraftInput, base: Pick<DraftInput, 'id' | 'revision'> = input) {
+  form.value = { id: base.id, revision: base.revision, morning: input.morning, afternoon: input.afternoon,
+    workableMorning: input.workableMorning, workableAfternoon: input.workableAfternoon,
+    morningNote: input.morningNote, afternoonNote: input.afternoonNote, noActivity: input.noActivity,
+    workforce: input.workforce.map((entry) => ({ ...entry })),
+  }
+  suggestedFrom.value = null
+}
+
+function resetAddendum() {
+  addendum.value = ''
+  addendumId.value = uuidv7()
+}
+
+async function load(requireFresh = false) {
+  const request = ++loadRequest
+  const { orgId, projectId } = props
+  const selected = date.value
+  const userId = session.user?.id ?? null
+  if (!userId) {
+    loading.value = false
+    return false
+  }
+  loading.value = true
+  error.value = ''
+  try {
+    const [workspace, day] = await Promise.all([
+      cachedRead(`rdo:${orgId}:${projectId}`, userId, () => readOverNetwork(() =>
+        Promise.all([readProject(orgId, projectId), workspaceAccess(orgId), listReportDates(orgId, projectId)]))),
+      cachedRead(`rdo:${orgId}:${projectId}:${selected}`, userId, () => readOverNetwork(() =>
+        readReport(orgId, projectId, selected))).catch((err: unknown) => {
+        if (requireFresh || classifyFailure(err) !== 'network') throw err
+        return { fromCache: true, value: { report: null, workforce: [], addenda: [], suggestedFrom: null } }
+      }),
+    ])
+    if (requireFresh && (workspace.fromCache || day.fromCache)) throw new Error('Conexão indisponível.')
+    const [projectRow, access, dates] = workspace.value
+    const data = day.value
+    if (!projectRow || !access.staff) throw new Error('Obra indisponível.')
+    const [queued, confirmed] = data.report?.status !== 'closed' ? await Promise.all([
+      pendingDraft(userId, orgId, projectId, selected), confirmedDraft(userId, orgId, projectId, selected),
+    ]) : []
+    if (request !== loadRequest) return false
+    project.value = projectRow
+    canManage.value = access.edit
+    report.value = data.report
+    reportDates.value = dates
+    addenda.value = data.addenda
+    const source = data.suggestedFrom
+    suggestedFrom.value = source && Date.parse(selected) - Date.parse(source) === 86_400_000 ? source : null
+    const row = data.report
+    const workforce = row || suggestedFrom.value ? data.workforce : []
+    form.value = {
+      id: row?.id ?? uuidv7(), revision: row?.revision ?? 0,
+      morning: row?.weather_morning ?? null, afternoon: row?.weather_afternoon ?? null,
+      workableMorning: row?.workable_morning ?? null, workableAfternoon: row?.workable_afternoon ?? null,
+      morningNote: row?.morning_note ?? '', afternoonNote: row?.afternoon_note ?? '', noActivity: row?.no_activity ?? false,
+      workforce: workforce.map((entry) => ({ ...entry, id: row ? entry.id : uuidv7() })),
+    }
+    if (day.fromCache && confirmed && (!row || (row.id === confirmed.id && row.revision < confirmed.revision))) applyDraft(confirmed)
+    if (queued && (!confirmed || confirmed.id !== queued.id || confirmed.revision <= queued.revision)) applyDraft(queued)
+    saved.value = JSON.stringify(form.value)
+    if (requireFresh) refreshRequired.value = false
+    return true
+  } catch (err) {
+    if (request === loadRequest) {
+      if (refreshRequired.value) error.value = 'A gravação foi confirmada. Atualize o RDO antes de continuar.'
+      else {
+        error.value = errorMessage(err)
+        if (classifyFailure(err) !== 'network') {
+          project.value = null
+          report.value = null
+        }
+      }
+    }
+    return false
+  }
+  finally { if (request === loadRequest) loading.value = false }
+}
+
+function openDay(value: string) {
+  project.value = null
+  report.value = null
+  refreshRequired.value = false
+  resetAddendum()
+  date.value = value
+  dateInput.value = value
+  notice.value = ''
+  return load()
+}
+
+function chooseDay(value: string) {
+  if (!value || value === date.value || value > today() || busy.value) return
+  if ((dirty.value || addendum.value) && project.value
+    && !window.confirm('Abrir outro dia e descartar as alterações locais?')) return
+  void openDay(value)
+}
+
+function addWorker() {
+  if (form.value.workforce.length >= 200) return
+  form.value.workforce.push({ id: uuidv7(), role_name: '', own_or_third: 'own', quantity: 1 })
+}
+
+async function refreshAfterWrite(message: string) {
+  notice.value = message
+  refreshRequired.value = true
+  await load(true)
+}
+
+async function act(action: () => Promise<void>, message: string, onConfirmed?: () => void) {
+  if (!online.value || busy.value || loading.value || refreshRequired.value) return
+  busy.value = true
+  error.value = ''
+  notice.value = ''
+  try {
+    const request = loadRequest
+    await action()
+    if (request !== loadRequest) return
+    onConfirmed?.()
+    await refreshAfterWrite(message)
+  } catch (err) { error.value = errorMessage(err) }
+  finally { busy.value = false }
+}
+
+function save() {
+  if (busy.value || loading.value || refreshRequired.value || failedHere.value || !writable.value || closed.value) return
+  if (form.value.workforce.some((entry) => !entry.role_name.trim() || !Number.isInteger(entry.quantity) || entry.quantity < 0)) {
+    error.value = 'Informe a função e uma quantidade inteira não negativa em cada linha do efetivo.'
+    return
+  }
+  return saveToQueue()
+}
+
+async function saveToQueue() {
+  busy.value = true
+  error.value = ''
+  notice.value = ''
+  const request = loadRequest
+  const values = form.value
+  const previous = JSON.parse(saved.value) as typeof values
+  const newEntries = values.workforce.length > previous.workforce.length
+    && JSON.stringify({ ...values, workforce: values.workforce.slice(0, previous.workforce.length) }) === saved.value
+  try {
+    const outcome = await queueDraft({ ...values, orgId: props.orgId, projectId: props.projectId, date: date.value,
+      morningNote: form.value.workableMorning === false ? form.value.morningNote : '',
+      afternoonNote: form.value.workableAfternoon === false ? form.value.afternoonNote : '',
+      workforce: values.workforce.map((entry) => ({ ...entry })),
+    }, newEntries)
+    if (request !== loadRequest) return
+    if (outcome === 'sent') {
+      await refreshAfterWrite('Rascunho salvo.')
+    } else {
+      saved.value = JSON.stringify(form.value)
+      notice.value = 'Rascunho salvo neste aparelho. A fila envia quando houver conexão.'
+    }
+  } catch (err) { if (request === loadRequest) error.value = errorMessage(err) }
+  finally { busy.value = false }
+}
+
+async function recoverDraft() {
+  const op = failedHere.value
+  const local = rejectedDraft.value
+  if (!op || !local || !online.value || busy.value || loading.value) return
+  busy.value = true
+  const request = loadRequest + 1
+  try {
+    const loaded = await load(true)
+    if (!loaded || closed.value || !writable.value || queuedHere.value) return
+    applyDraft(local, form.value)
+    await discard(op.op_id)
+    if (request === loadRequest) notice.value = 'Revise os dados recuperados antes de salvar o rascunho.'
+  } catch (err) { if (request === loadRequest) error.value = errorMessage(err) }
+  finally { busy.value = false }
+}
+
+async function discardDraft() {
+  if (failedHere.value && window.confirm('Descartar os dados locais deste envio do RDO?')) {
+    await discard(failedHere.value.op_id)
+  }
+}
+
+function close() {
+  const current = report.value
+  if (!current || dirty.value || queuedHere.value || failedHere.value
+    || !window.confirm(`Fechar o RDO? ${closureNotice}\n\nCorreções posteriores serão registradas por adendo.`)) return
+  return act(() => closeReport(current.id, current.revision), 'RDO fechado.')
+}
+
+function append() {
+  const id = report.value?.id
+  const text = addendum.value.trim()
+  if (!id || !text) return
+  return act(() => addAddendum(id, addendumId.value, text), 'Adendo registrado.', resetAddendum)
+}
+
+function requestedDay() {
+  const value = route.query.date
+  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
+    && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value
+    && value <= today() ? value : today()
+}
+
+watch([() => props.orgId, () => props.projectId, () => session.user?.id],
+  () => openDay(requestedDay()), { immediate: true })
+watch(() => route.query.date, () => { if (route.query.date) chooseDay(requestedDay()) })
+watch([online, () => syncState.sentCount, failedHere], () => {
+  if (failedHere.value) notice.value = ''
+  if (online.value && !dirty.value && !busy.value) void load(refreshRequired.value)
+})
+</script>
+
+<template>
+  <nav
+    class="crumbs"
+    aria-label="Localização"
+  >
+    <RouterLink :to="`/org/${orgId}/obras/${projectId}`">Voltar à obra</RouterLink>
+  </nav>
+  <main class="page page-after-crumbs">
+    <PageStamp
+      title="Relatório Diário de Obra"
+      :cells="project ? [{ label: 'Obra', value: project.name }, { label: 'Data', value: displayDay(date) }] : []"
+    />
+    <p
+      v-if="error"
+      class="error"
+      role="alert"
+    >
+      {{ error }}
+    </p>
+    <button
+      v-if="error && !loading && (!project || refreshRequired)"
+      type="button"
+      class="button-secondary"
+      @click="load(refreshRequired)"
+    >
+      Tentar carregar novamente
+    </button>
+    <p
+      v-if="notice"
+      role="status"
+    >
+      {{ notice }}
+    </p>
+    <p
+      v-if="loading"
+      role="status"
+    >
+      Carregando RDO…
+    </p>
+    <template v-if="project">
+      <form @submit.prevent="chooseDay(dateInput)">
+        <label>Data do RDO <input
+          v-model="dateInput"
+          type="date"
+          lang="pt-BR"
+          :max="today()"
+          required
+        ></label>
+        <button
+          class="button-secondary"
+          :disabled="busy"
+        >
+          Abrir dia
+        </button>
+      </form>
+      <p v-if="date < today()">
+        Registro de data anterior.
+      </p>
+      <ul
+        v-if="reportDates.length"
+        class="list list-spaced"
+        aria-label="RDOs recentes"
+      >
+        <li
+          v-for="item in reportDates"
+          :key="item.report_date"
+        >
+          <span class="row-main">{{ displayDay(item.report_date) }} · {{ item.status === 'closed' ? 'Fechado' : 'Rascunho' }}</span>
+          <button
+            type="button"
+            class="button-secondary"
+            :disabled="busy || item.report_date === date"
+            @click="chooseDay(item.report_date)"
+          >
+            Abrir
+          </button>
+        </li>
+      </ul>
+
+      <p
+        v-if="!online"
+        class="warning"
+      >
+        Você pode salvar o rascunho neste aparelho. Fechar e registrar adendos exigem conexão.
+      </p>
+      <p
+        v-if="queuedHere"
+        role="status"
+      >
+        Alterações do RDO aguardam envio.
+      </p>
+      <p
+        v-if="failedHere"
+        class="error"
+        role="alert"
+      >
+        {{ failedHere.last_error }}
+      </p>
+      <section
+        v-if="rejectedDraft"
+        aria-label="Dados locais do envio recusado"
+      >
+        <h2>Dados locais do envio recusado</h2>
+        <p v-if="closed">
+          Copie os dados locais para encaminhar ao responsável pelo adendo.
+        </p>
+        <p v-if="rejectedDraft.noActivity">
+          Sem atividade no dia.
+        </p>
+        <ul>
+          <li
+            v-for="shift in shifts"
+            :key="shift.label"
+          >
+            {{ shift.label }} · {{ weatherLabel(rejectedDraft[shift.weather]) }}
+            · {{ rejectedDraft[shift.workable] === null ? 'Condição não informada' : rejectedDraft[shift.workable] ? 'Praticável' : 'Impraticável' }}
+            <p v-if="rejectedDraft[shift.note]">
+              {{ rejectedDraft[shift.note] }}
+            </p>
+          </li>
+          <li
+            v-for="entry in rejectedDraft.workforce"
+            :key="entry.id"
+          >
+            {{ entry.role_name }} · {{ entry.own_or_third === 'own' ? 'Própria' : 'Terceirizada' }} · {{ entry.quantity }} pessoa(s)
+          </li>
+        </ul>
+        <button
+          v-if="!closed && writable && !queuedHere"
+          type="button"
+          class="button-secondary"
+          :disabled="!online || busy || loading"
+          @click="recoverDraft"
+        >
+          Recuperar para revisar
+        </button>
+        <button
+          type="button"
+          class="button-secondary"
+          :disabled="busy || loading"
+          @click="discardDraft"
+        >
+          Descartar dados locais
+        </button>
+      </section>
+      <form @submit.prevent="save">
+        <fieldset :disabled="!writable || closed || busy || loading || refreshRequired">
+          <legend>Clima e condição de trabalho</legend>
+          <div
+            v-for="shift in shifts"
+            :key="shift.label"
+          >
+            <label>Clima · {{ shift.label }}
+              <select v-model="form[shift.weather]">
+                <option :value="null">Não informado</option>
+                <option
+                  v-for="(label, value) in climates"
+                  :key="value"
+                  :value="value"
+                >{{ label }}</option>
+              </select>
+            </label>
+            <label v-if="form[shift.workable] === false">Motivo do turno impraticável · {{ shift.label }}
+              <textarea
+                v-model="form[shift.note]"
+                maxlength="500"
+              />
+              <small>Descreva a condição da obra sem identificar trabalhadores ou incluir dados de saúde.</small>
+            </label>
+            <label>Condição de trabalho · {{ shift.label }}
+              <select v-model="form[shift.workable]">
+                <option :value="null">Não informada</option>
+                <option :value="true">Praticável</option>
+                <option :value="false">Impraticável</option>
+              </select>
+            </label>
+          </div>
+        </fieldset>
+
+        <fieldset :disabled="!writable || closed || busy || loading || refreshRequired">
+          <legend>Efetivo</legend>
+          <label><input
+            v-model="form.noActivity"
+            type="checkbox"
+          > Sem atividade no dia</label>
+          <p
+            v-if="conflictingWorkforce"
+            class="warning"
+          >
+            Remova o efetivo positivo ou desmarque Sem atividade no dia antes de fechar.
+          </p>
+          <p v-if="!closed && writable">
+            Informe as funções e quantidades da equipe, sem nomes de trabalhadores.
+          </p>
+          <p v-if="suggestedFrom">
+            Revise o efetivo copiado do RDO de {{ displayDay(suggestedFrom) }}.
+          </p>
+          <div
+            v-for="(entry, index) in form.workforce"
+            :key="entry.id"
+          >
+            <label>Função <input
+              v-model="entry.role_name"
+              maxlength="120"
+              list="rdo-workforce-roles"
+              required
+            ></label>
+            <label>Origem
+              <select v-model="entry.own_or_third">
+                <option value="own">Própria</option>
+                <option value="third">Terceirizada</option>
+              </select>
+            </label>
+            <label>Pessoas <input
+              v-model.number="entry.quantity"
+              type="number"
+              min="0"
+              step="1"
+              required
+            ></label>
+            <button
+              v-if="!closed && writable"
+              type="button"
+              class="button-secondary"
+              @click="form.workforce.splice(index, 1)"
+            >
+              Remover linha
+            </button>
+          </div>
+          <datalist id="rdo-workforce-roles">
+            <option value="Pedreiro" />
+            <option value="Servente" />
+            <option value="Carpinteiro" />
+            <option value="Armador" />
+            <option value="Eletricista" />
+            <option value="Encanador" />
+          </datalist>
+          <button
+            v-if="!closed && writable"
+            type="button"
+            class="button-secondary"
+            :disabled="form.workforce.length >= 200"
+            @click="addWorker"
+          >
+            Adicionar função
+          </button>
+        </fieldset>
+
+        <div
+          v-if="!closed && writable"
+          class="actions"
+        >
+          <button :disabled="busy || loading || refreshRequired || !!failedHere">
+            Salvar rascunho
+          </button>
+          <button
+            v-if="report && canManage"
+            type="button"
+            class="button-secondary"
+            :disabled="busy || loading || refreshRequired || !online || dirty || queuedHere || !!failedHere"
+            @click="close"
+          >
+            Fechar RDO
+          </button>
+        </div>
+        <template v-if="report && canManage && writable && !closed">
+          <p>{{ closureNotice }}</p>
+          <p v-if="dirty">
+            Salve as alterações do rascunho antes de fechar.
+          </p>
+        </template>
+      </form>
+
+      <section v-if="closed && report">
+        <h2>RDO fechado</h2>
+        <p>Fechado por {{ report.closed_by_name ?? 'usuário autenticado' }} em {{ formatDateTime(report.closed_at) }}.</p>
+        <p>{{ closureNotice }}</p>
+        <p>SHA-256 <code style="overflow-wrap: anywhere">{{ report.content_hash }}</code></p>
+        <h2>Adendos</h2>
+        <ul
+          v-if="addenda.length"
+          class="list"
+        >
+          <li
+            v-for="item in addenda"
+            :key="item.id"
+          >
+            <div class="row-main">
+              <p>{{ item.text }}</p>
+              <span class="row-meta">{{ item.author_name ?? 'Usuário autenticado' }} · {{ formatDateTime(item.created_at) }}</span>
+              <p>SHA-256 <code style="overflow-wrap: anywhere">{{ item.content_hash }}</code></p>
+            </div>
+          </li>
+        </ul>
+        <form
+          v-if="canManage && writable"
+          @submit.prevent="append"
+        >
+          <p>Descreva a correção sem incluir nomes de trabalhadores, dados de saúde ou relatos identificáveis de acidentes.</p>
+          <p>O adendo registra uma assinatura eletrônica simples com autoria, data e hora do servidor e hash SHA-256.</p>
+          <label>Texto do adendo <textarea
+            v-model="addendum"
+            :disabled="busy || loading || refreshRequired"
+            maxlength="4000"
+            required
+          /></label>
+          <button :disabled="busy || loading || refreshRequired || !online">
+            Registrar adendo
+          </button>
+        </form>
+      </section>
+    </template>
+  </main>
+</template>

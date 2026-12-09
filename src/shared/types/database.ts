@@ -165,6 +165,78 @@ isOneToOne: true
       referencedColumns: ["organization_id","profile_id"]
     }
                   ]
+                },"daily_report_addenda": {
+                  Row: {
+                    "author_name": string | null,"content_hash": string,"created_at": string,"created_by": string,"daily_report_id": string,"id": string,"organization_id": string,"project_id": string,"text": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "author_name"?: string | null,"content_hash": string,"created_at"?: string,"created_by"?: string,"daily_report_id": string,"id"?: string,"organization_id": string,"project_id": string,"text": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "author_name"?: string | null,"content_hash"?: string,"created_at"?: string,"created_by"?: string,"daily_report_id"?: string,"id"?: string,"organization_id"?: string,"project_id"?: string,"text"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "daily_report_addenda_organization_id_project_id_daily_repo_fkey"
+      columns: ["organization_id","project_id","daily_report_id"]
+isOneToOne: false
+      referencedRelation: "daily_reports"
+      referencedColumns: ["organization_id","project_id","id"]
+    }
+                  ]
+                },"daily_report_entries": {
+                  Row: {
+                    "created_at": string,"created_by": string,"daily_report_id": string,"id": string,"organization_id": string,"own_or_third": Database["public"]['Enums']["daily_report_workforce_kind"],"project_id": string,"quantity": number,"role_name": string,"type": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string,"daily_report_id": string,"id"?: string,"organization_id": string,"own_or_third": Database["public"]['Enums']["daily_report_workforce_kind"],"project_id": string,"quantity": number,"role_name": string,"type"?: string,"updated_at"?: string
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string,"daily_report_id"?: string,"id"?: string,"organization_id"?: string,"own_or_third"?: Database["public"]['Enums']["daily_report_workforce_kind"],"project_id"?: string,"quantity"?: number,"role_name"?: string,"type"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "daily_report_entries_organization_id_project_id_daily_repo_fkey"
+      columns: ["organization_id","project_id","daily_report_id"]
+isOneToOne: false
+      referencedRelation: "daily_reports"
+      referencedColumns: ["organization_id","project_id","id"]
+    }
+                  ]
+                },"daily_reports": {
+                  Row: {
+                    "afternoon_note": string | null,"closed_at": string | null,"closed_by": string | null,"closed_by_name": string | null,"content_hash": string | null,"created_at": string,"created_by": string,"id": string,"morning_note": string | null,"no_activity": boolean,"organization_id": string,"prev_chain_hash": string | null,"project_id": string,"report_date": string,"revision": number,"status": Database["public"]['Enums']["daily_report_status"],"updated_at": string,"weather_afternoon": Database["public"]['Enums']["daily_report_weather"] | null,"weather_morning": Database["public"]['Enums']["daily_report_weather"] | null,"workable_afternoon": boolean | null,"workable_morning": boolean | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "afternoon_note"?: string | null,"closed_at"?: string | null,"closed_by"?: string | null,"closed_by_name"?: string | null,"content_hash"?: string | null,"created_at"?: string,"created_by"?: string,"id"?: string,"morning_note"?: string | null,"no_activity"?: boolean,"organization_id": string,"prev_chain_hash"?: string | null,"project_id": string,"report_date": string,"revision"?: number,"status"?: Database["public"]['Enums']["daily_report_status"],"updated_at"?: string,"weather_afternoon"?: Database["public"]['Enums']["daily_report_weather"] | null,"weather_morning"?: Database["public"]['Enums']["daily_report_weather"] | null,"workable_afternoon"?: boolean | null,"workable_morning"?: boolean | null
+                  }
+                  Update: {
+                    "afternoon_note"?: string | null,"closed_at"?: string | null,"closed_by"?: string | null,"closed_by_name"?: string | null,"content_hash"?: string | null,"created_at"?: string,"created_by"?: string,"id"?: string,"morning_note"?: string | null,"no_activity"?: boolean,"organization_id"?: string,"prev_chain_hash"?: string | null,"project_id"?: string,"report_date"?: string,"revision"?: number,"status"?: Database["public"]['Enums']["daily_report_status"],"updated_at"?: string,"weather_afternoon"?: Database["public"]['Enums']["daily_report_weather"] | null,"weather_morning"?: Database["public"]['Enums']["daily_report_weather"] | null,"workable_afternoon"?: boolean | null,"workable_morning"?: boolean | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "daily_reports_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "daily_reports_organization_id_project_id_fkey"
+      columns: ["organization_id","project_id"]
+isOneToOne: false
+      referencedRelation: "project_indicators"
+      referencedColumns: ["organization_id","project_id"]
+    },{
+      foreignKeyName: "daily_reports_organization_id_project_id_fkey"
+      columns: ["organization_id","project_id"]
+isOneToOne: false
+      referencedRelation: "projects"
+      referencedColumns: ["organization_id","id"]
+    }
+                  ]
                 },"document_versions": {
                   Row: {
                     "attachment_id": string,"created_at": string,"created_by": string,"document_id": string,"id": string,"notes": string | null,"organization_id": string,"project_id": string,"updated_at": string,"version": number
@@ -962,6 +1034,9 @@ isOneToOne: false
             "accept_invitation":
 { Args: { "p_document_ids": (string)[],"p_token": string }; Returns: string
                            },
+"add_daily_report_addendum":
+{ Args: { "p_id"?: string,"p_report": string,"p_text": string }; Returns: string
+                           },
 "apply_wbs_template":
 { Args: { "p_parent"?: string,"p_project": string,"p_template": string }; Returns: number
                            },
@@ -991,6 +1066,9 @@ isOneToOne: false
                            },
 "clear_expired_project_photo_upload":
 { Args: { "p_id": string }; Returns: undefined
+                           },
+"close_daily_report":
+{ Args: { "p_report": string,"p_revision": number }; Returns: string
                            },
 "conclude_inspection":
 { Args: { "p_inspection": string,"p_reason"?: string,"p_result": Database["public"]['Enums']["inspection_status"],"p_severity"?: Database["public"]['Enums']["nc_severity"] }; Returns: string
@@ -1120,6 +1198,9 @@ isOneToOne: false
 "save_client":
 { Args: { "p_client"?: string,"p_document"?: string,"p_email"?: string,"p_name": string,"p_notes"?: string,"p_org": string,"p_phone"?: string,"p_type": Database["public"]['Enums']["person_type"] }; Returns: string
                            },
+"save_daily_report_draft":
+{ Args: { "p_afternoon"?: Database["public"]['Enums']["daily_report_weather"],"p_afternoon_note"?: string,"p_date": string,"p_morning"?: Database["public"]['Enums']["daily_report_weather"],"p_morning_note"?: string,"p_no_activity"?: boolean,"p_operation"?: string,"p_org": string,"p_project": string,"p_report": string,"p_revision": number,"p_workable_afternoon"?: boolean,"p_workable_morning"?: boolean,"p_workforce"?: Json }; Returns: number
+                           },
 "save_inspection_answers":
 { Args: { "p_answers": Json,"p_inspection": string,"p_notes"?: string }; Returns: undefined
                            },
@@ -1161,7 +1242,7 @@ isOneToOne: false
                            }
           }
           Enums: {
-            "attachment_kind": "document"|"photo","attachment_upload_status": "pending"|"complete"|"failed","contract_mode": "administration"|"lump_sum"|"unit_price"|"labor_only"|"consulting","document_category": "design"|"technical_responsibility"|"legal"|"contract"|"memorial"|"report_test"|"safety"|"manual"|"other","inspection_answer": "conforming"|"non_conforming"|"not_applicable","inspection_status": "draft"|"approved"|"rejected"|"discarded","legal_document_kind": "terms"|"privacy"|"dpa","measurement_method": "percent"|"quantity"|"milestones","member_role": "admin"|"engineer"|"collaborator"|"client","member_status": "active"|"suspended"|"revoked","nc_origin": "fvs"|"inspection_visit"|"client"|"other","nc_severity": "low"|"medium"|"high"|"critical","nc_status": "open"|"analysis"|"correcting"|"awaiting_reinspection"|"resolved"|"closed"|"cancelled","person_type": "PF"|"PJ","professional_council": "CREA"|"CAU"|"CFT"|"CRT","progress_snapshot_kind": "weekly"|"manual"|"report","progress_source": "field"|"admin"|"sync","project_status": "planning"|"awaiting_start"|"in_progress"|"suspended"|"completed"|"in_warranty"|"archived"|"cancelled","project_type": "residential_new"|"renovation"|"extension"|"commercial"|"condominium"|"other","service_op_status": "not_started"|"in_progress"|"finished"|"suspended"|"cancelled"|"not_applicable","service_quality_status": "not_applicable"|"awaiting_inspection"|"approved"|"rejected"|"in_correction"|"awaiting_reinspection","technical_activity": "design_architecture"|"design_structure"|"design_installations"|"execution"|"supervision"|"technical_direction"|"report"|"consulting","technical_responsibility_status": "active"|"closed"|"replaced"|"cancelled","technical_responsibility_type": "ART"|"RRT"|"TRT","wbs_node_kind": "group"|"service"
+            "attachment_kind": "document"|"photo","attachment_upload_status": "pending"|"complete"|"failed","contract_mode": "administration"|"lump_sum"|"unit_price"|"labor_only"|"consulting","daily_report_status": "draft"|"closed","daily_report_weather": "sun"|"cloud"|"rain"|"storm","daily_report_workforce_kind": "own"|"third","document_category": "design"|"technical_responsibility"|"legal"|"contract"|"memorial"|"report_test"|"safety"|"manual"|"other","inspection_answer": "conforming"|"non_conforming"|"not_applicable","inspection_status": "draft"|"approved"|"rejected"|"discarded","legal_document_kind": "terms"|"privacy"|"dpa","measurement_method": "percent"|"quantity"|"milestones","member_role": "admin"|"engineer"|"collaborator"|"client","member_status": "active"|"suspended"|"revoked","nc_origin": "fvs"|"inspection_visit"|"client"|"other","nc_severity": "low"|"medium"|"high"|"critical","nc_status": "open"|"analysis"|"correcting"|"awaiting_reinspection"|"resolved"|"closed"|"cancelled","person_type": "PF"|"PJ","professional_council": "CREA"|"CAU"|"CFT"|"CRT","progress_snapshot_kind": "weekly"|"manual"|"report","progress_source": "field"|"admin"|"sync","project_status": "planning"|"awaiting_start"|"in_progress"|"suspended"|"completed"|"in_warranty"|"archived"|"cancelled","project_type": "residential_new"|"renovation"|"extension"|"commercial"|"condominium"|"other","service_op_status": "not_started"|"in_progress"|"finished"|"suspended"|"cancelled"|"not_applicable","service_quality_status": "not_applicable"|"awaiting_inspection"|"approved"|"rejected"|"in_correction"|"awaiting_reinspection","technical_activity": "design_architecture"|"design_structure"|"design_installations"|"execution"|"supervision"|"technical_direction"|"report"|"consulting","technical_responsibility_status": "active"|"closed"|"replaced"|"cancelled","technical_responsibility_type": "ART"|"RRT"|"TRT","wbs_node_kind": "group"|"service"
           }
           CompositeTypes: {
             [_ in never]: never
@@ -1281,7 +1362,7 @@ export const Constants = {
           }
         },"public": {
           Enums: {
-            "attachment_kind": ["document", "photo"],"attachment_upload_status": ["pending", "complete", "failed"],"contract_mode": ["administration", "lump_sum", "unit_price", "labor_only", "consulting"],"document_category": ["design", "technical_responsibility", "legal", "contract", "memorial", "report_test", "safety", "manual", "other"],"inspection_answer": ["conforming", "non_conforming", "not_applicable"],"inspection_status": ["draft", "approved", "rejected", "discarded"],"legal_document_kind": ["terms", "privacy", "dpa"],"measurement_method": ["percent", "quantity", "milestones"],"member_role": ["admin", "engineer", "collaborator", "client"],"member_status": ["active", "suspended", "revoked"],"nc_origin": ["fvs", "inspection_visit", "client", "other"],"nc_severity": ["low", "medium", "high", "critical"],"nc_status": ["open", "analysis", "correcting", "awaiting_reinspection", "resolved", "closed", "cancelled"],"person_type": ["PF", "PJ"],"professional_council": ["CREA", "CAU", "CFT", "CRT"],"progress_snapshot_kind": ["weekly", "manual", "report"],"progress_source": ["field", "admin", "sync"],"project_status": ["planning", "awaiting_start", "in_progress", "suspended", "completed", "in_warranty", "archived", "cancelled"],"project_type": ["residential_new", "renovation", "extension", "commercial", "condominium", "other"],"service_op_status": ["not_started", "in_progress", "finished", "suspended", "cancelled", "not_applicable"],"service_quality_status": ["not_applicable", "awaiting_inspection", "approved", "rejected", "in_correction", "awaiting_reinspection"],"technical_activity": ["design_architecture", "design_structure", "design_installations", "execution", "supervision", "technical_direction", "report", "consulting"],"technical_responsibility_status": ["active", "closed", "replaced", "cancelled"],"technical_responsibility_type": ["ART", "RRT", "TRT"],"wbs_node_kind": ["group", "service"]
+            "attachment_kind": ["document", "photo"],"attachment_upload_status": ["pending", "complete", "failed"],"contract_mode": ["administration", "lump_sum", "unit_price", "labor_only", "consulting"],"daily_report_status": ["draft", "closed"],"daily_report_weather": ["sun", "cloud", "rain", "storm"],"daily_report_workforce_kind": ["own", "third"],"document_category": ["design", "technical_responsibility", "legal", "contract", "memorial", "report_test", "safety", "manual", "other"],"inspection_answer": ["conforming", "non_conforming", "not_applicable"],"inspection_status": ["draft", "approved", "rejected", "discarded"],"legal_document_kind": ["terms", "privacy", "dpa"],"measurement_method": ["percent", "quantity", "milestones"],"member_role": ["admin", "engineer", "collaborator", "client"],"member_status": ["active", "suspended", "revoked"],"nc_origin": ["fvs", "inspection_visit", "client", "other"],"nc_severity": ["low", "medium", "high", "critical"],"nc_status": ["open", "analysis", "correcting", "awaiting_reinspection", "resolved", "closed", "cancelled"],"person_type": ["PF", "PJ"],"professional_council": ["CREA", "CAU", "CFT", "CRT"],"progress_snapshot_kind": ["weekly", "manual", "report"],"progress_source": ["field", "admin", "sync"],"project_status": ["planning", "awaiting_start", "in_progress", "suspended", "completed", "in_warranty", "archived", "cancelled"],"project_type": ["residential_new", "renovation", "extension", "commercial", "condominium", "other"],"service_op_status": ["not_started", "in_progress", "finished", "suspended", "cancelled", "not_applicable"],"service_quality_status": ["not_applicable", "awaiting_inspection", "approved", "rejected", "in_correction", "awaiting_reinspection"],"technical_activity": ["design_architecture", "design_structure", "design_installations", "execution", "supervision", "technical_direction", "report", "consulting"],"technical_responsibility_status": ["active", "closed", "replaced", "cancelled"],"technical_responsibility_type": ["ART", "RRT", "TRT"],"wbs_node_kind": ["group", "service"]
           }
         }
 } as const

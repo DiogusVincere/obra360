@@ -7,7 +7,7 @@ import { db, type OutboxFiles, type OutboxOp } from './db'
 import { errorMessage } from '@/shared/lib/errors'
 import { backoffMs, classifyFailure } from './errors'
 
-export type Handler = (payload: unknown, op: OutboxOp) => Promise<void>
+export type Handler = (payload: unknown, op: OutboxOp, isCurrent: () => Promise<boolean>) => Promise<void>
 export type SubmitResult = 'sent' | 'queued'
 export type NewOp = Pick<OutboxOp, 'type' | 'payload' | 'org_id' | 'label'> &
   Partial<Pick<OutboxOp, 'project_id' | 'target_id' | 'op_id'>>
@@ -17,6 +17,7 @@ export const STALE_MS = 24 * 60 * 60_000
 const handlers = new Map<string, Handler>()
 const rejections = new Map<string, unknown>()
 let currentUser: () => Promise<string | null> = async () => null
+let sessionVersion = 0
 let running: Promise<void> | null = null
 let timer: ReturnType<typeof setTimeout> | null = null
 
@@ -78,19 +79,22 @@ async function removeOp(opId: string) {
 
 /**
  * Salva no aparelho e tenta enviar na hora. "sent": o servidor aplicou. "queued": fica na fila (sem rede ou
- * sessão expirada). Recusa do servidor com o usuário presente: a operação sai da fila e o erro sobe para a tela.
+ * sessão expirada). Recusa do servidor com o usuário presente: o erro sobe para a tela e, por padrão, a operação sai da fila.
  */
-export async function submit(input: NewOp, files?: FilesInput): Promise<SubmitResult> {
+export async function submit(input: NewOp, files?: FilesInput, options: {
+  save?: typeof enqueue
+  keepRejected?: boolean
+} = {}): Promise<SubmitResult> {
   const userId = await currentUser()
   if (!userId) throw new Error('Entre novamente para salvar.')
-  const op = await enqueue(input, userId, Date.now(), files)
+  const op = await (options.save ?? enqueue)(input, userId, Date.now(), files)
   await flush({ force: true })
   const after = await db.outbox.get(op.op_id)
   if (!after) return 'sent'
   if (after.status === 'error') {
     const err = rejections.get(op.op_id) ?? new Error(after.last_error ?? 'Envio recusado.')
     rejections.delete(op.op_id)
-    await removeOp(op.op_id)
+    if (!options.keepRejected) await removeOp(op.op_id)
     throw err
   }
   return 'queued'
@@ -112,7 +116,9 @@ async function drain(force: boolean) {
     if (!op) return
     if (!force && op.next_attempt_at > Date.now()) { schedule(op.next_attempt_at - Date.now()); return }
     // Troca de usuário no meio do envio: nada sai com a sessão de outra pessoa.
-    if ((await currentUser()) !== op.user_id) return
+    const version = sessionVersion
+    const isCurrent = async () => (await currentUser()) === op.user_id && sessionVersion === version
+    if (!await isCurrent()) return
     const handler = handlers.get(op.type)
     if (!handler) {
       await db.outbox.update(op.op_id, { status: 'error', last_error: 'Envio não reconhecido por esta versão do app.' })
@@ -120,7 +126,7 @@ async function drain(force: boolean) {
     }
     syncState.sending = true
     try {
-      await handler(op.payload, op)
+      await handler(op.payload, op, isCurrent)
       await removeOp(op.op_id)
       rejections.delete(op.op_id)
       syncState.lastSentAt = Date.now()
@@ -195,6 +201,7 @@ export async function discard(opId: string) {
 
 /** Ao sair: o estado de envio da sessão anterior não aparece para quem entrar no aparelho. */
 export function resetSyncState() {
+  sessionVersion++
   rejections.clear()
   Object.assign(syncState, { sending: false, sessionExpired: false, lastSentAt: 0, sentCount: 0, lastSent: null })
 }
