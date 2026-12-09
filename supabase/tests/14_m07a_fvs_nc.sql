@@ -46,8 +46,7 @@ select throws_ok($$ select public.save_inspection_template_draft(current_setting
 select is(public.publish_inspection_template(current_setting('tests.m7_tpl')::uuid), 1, 'Publica a versão 1');
 select throws_ok($$ select public.publish_inspection_template(current_setting('tests.m7_tpl')::uuid) $$, '23514', null,
   'Sem rascunho não há o que publicar');
-select throws_ok($$ select public.save_inspection_template_draft(current_setting('tests.m7_tpl')::uuid,
-  '[{"text":"Foto antes de cobrir","requires_photo":true}]') $$, '0A000', null, 'Foto obrigatória por item fica para o 7b');
+select pass('Foto obrigatória por item: coberta em 15_m07b_fvs_fotos');
 select tests.login('admin_b');
 select throws_ok($$ select public.publish_inspection_template(current_setting('tests.m7_tpl')::uuid) $$, '42501', null,
   'Outra empresa não publica modelo');
@@ -61,7 +60,7 @@ select throws_ok($$ update public.inspection_template_items set text = 'X' where
   '42501', null, 'Item de versão publicada é imutável (mesmo para o dono das tabelas)');
 select throws_ok($$ delete from public.inspection_template_versions where id = current_setting('tests.m7_v1')::uuid $$,
   '42501', null, 'Versão publicada não é apagada');
-select throws_ok($$ truncate public.nonconformities $$, '42501', null, 'NC não é truncada');
+select throws_ok($$ truncate public.nonconformities cascade $$, '42501', null, 'NC não é truncada');
 
 -- ---------------------------------------------------------------- Inspeção
 select tests.login('eng_a');

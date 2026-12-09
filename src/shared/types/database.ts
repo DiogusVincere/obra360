@@ -339,6 +339,44 @@ isOneToOne: false
       referencedColumns: ["organization_id","id"]
     }
                   ]
+                },"inspection_photos": {
+                  Row: {
+                    "attachment_id": string,"created_at": string,"created_by": string,"id": string,"inspection_id": string,"item_id": string | null,"organization_id": string,"project_id": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "attachment_id": string,"created_at"?: string,"created_by"?: string,"id"?: string,"inspection_id": string,"item_id"?: string | null,"organization_id": string,"project_id": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "attachment_id"?: string,"created_at"?: string,"created_by"?: string,"id"?: string,"inspection_id"?: string,"item_id"?: string | null,"organization_id"?: string,"project_id"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "inspection_photos_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "inspection_photos_organization_id_inspection_id_fkey"
+      columns: ["organization_id","inspection_id"]
+isOneToOne: false
+      referencedRelation: "inspections"
+      referencedColumns: ["organization_id","id"]
+    },{
+      foreignKeyName: "inspection_photos_organization_id_item_id_fkey"
+      columns: ["organization_id","item_id"]
+isOneToOne: false
+      referencedRelation: "inspection_template_items"
+      referencedColumns: ["organization_id","id"]
+    },{
+      foreignKeyName: "inspection_photos_organization_id_project_id_attachment_id_fkey"
+      columns: ["organization_id","project_id","attachment_id"]
+isOneToOne: false
+      referencedRelation: "attachments"
+      referencedColumns: ["organization_id","project_id","id"]
+    }
+                  ]
                 },"inspection_template_items": {
                   Row: {
                     "created_at": string,"created_by": string | null,"id": string,"organization_id": string,"position": number,"required": boolean,"requires_photo": boolean,"text": string,"updated_at": string,"version_id": string
@@ -550,6 +588,38 @@ isOneToOne: false
       columns: ["organization_id","project_id","wbs_node_id"]
 isOneToOne: false
       referencedRelation: "wbs_nodes"
+      referencedColumns: ["organization_id","project_id","id"]
+    }
+                  ]
+                },"nonconformity_photos": {
+                  Row: {
+                    "attachment_id": string,"created_at": string,"created_by": string,"id": string,"nonconformity_id": string,"organization_id": string,"project_id": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "attachment_id": string,"created_at"?: string,"created_by"?: string,"id"?: string,"nonconformity_id": string,"organization_id": string,"project_id": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "attachment_id"?: string,"created_at"?: string,"created_by"?: string,"id"?: string,"nonconformity_id"?: string,"organization_id"?: string,"project_id"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "nonconformity_photos_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "nonconformity_photos_organization_id_nonconformity_id_fkey"
+      columns: ["organization_id","nonconformity_id"]
+isOneToOne: false
+      referencedRelation: "nonconformities"
+      referencedColumns: ["organization_id","id"]
+    },{
+      foreignKeyName: "nonconformity_photos_organization_id_project_id_attachment_fkey"
+      columns: ["organization_id","project_id","attachment_id"]
+isOneToOne: false
+      referencedRelation: "attachments"
       referencedColumns: ["organization_id","project_id","id"]
     }
                   ]
@@ -1037,6 +1107,12 @@ isOneToOne: false
 "add_daily_report_addendum":
 { Args: { "p_id"?: string,"p_report": string,"p_text": string }; Returns: string
                            },
+"add_inspection_photo":
+{ Args: { "p_attachment": string,"p_inspection": string,"p_item": string }; Returns: undefined
+                           },
+"add_nonconformity_photo":
+{ Args: { "p_attachment": string,"p_nc": string }; Returns: undefined
+                           },
 "apply_wbs_template":
 { Args: { "p_parent"?: string,"p_project": string,"p_template": string }; Returns: number
                            },
@@ -1179,6 +1255,9 @@ isOneToOne: false
                            },
 "release_project_photo":
 { Args: { "p_actor": string,"p_attachment": string,"p_lease": string }; Returns: undefined
+                           },
+"remove_inspection_photo":
+{ Args: { "p_attachment": string,"p_inspection": string,"p_item": string }; Returns: undefined
                            },
 "reserve_project_pdf":
 { Args: { "p_actor": string,"p_org": string,"p_project": string }; Returns: string

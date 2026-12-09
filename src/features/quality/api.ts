@@ -2,7 +2,7 @@
 import { supabase } from '@/services/supabase'
 import type { Database, Json } from '@/shared/types/database'
 import type {
-  AnswerDraft, FrozenInspectionPayload, InspectionStatus, NcOrigin, NcSeverity, NcStatus, QualityStatus,
+  AnswerDraft, EvidenceLink, FrozenInspectionPayload, InspectionStatus, NcOrigin, NcSeverity, NcStatus, QualityStatus,
 } from './rules'
 import { activeChainServices, answersPayload, parseInspectionPayload } from './rules'
 
@@ -14,7 +14,8 @@ export type ItemRow = Tables['inspection_template_items']['Row']
 export type InspectionRow = Omit<Tables['inspections']['Row'], 'payload'>
 export type AnswerRow = Tables['inspection_answers']['Row']
 export type NcRow = Tables['nonconformities']['Row']
-export type ServiceRow = Pick<Tables['wbs_nodes']['Row'], 'id' | 'name' | 'op_status' | 'quality_status' | 'requires_inspection'>
+export type ServiceRow = Pick<Tables['wbs_nodes']['Row'], 'id' | 'name' | 'op_status' | 'quality_status' | 'requires_inspection'
+  | 'is_hidden_work'>
 
 export type TemplateWithVersions = TemplateRow & { versions: (VersionRow & { items: ItemRow[] })[] }
 
@@ -66,7 +67,8 @@ export async function createTemplate(orgId: string, name: string, category: stri
 }
 
 /** base: updated_at do rascunho carregado, ou '-infinity' se não havia; o banco recusa salvar sobre edição de outra pessoa. */
-export async function saveTemplateDraft(templateId: string, items: { text: string; required: boolean }[], base: string): Promise<void> {
+export async function saveTemplateDraft(templateId: string, items: { text: string; required: boolean; requires_photo: boolean }[],
+  base: string): Promise<void> {
   const { error } = await supabase.rpc('save_inspection_template_draft', { p_template: templateId, p_items: items as Json, p_base: base })
   if (error) throw error
 }
@@ -84,12 +86,12 @@ export async function archiveTemplate(templateId: string): Promise<void> {
 
 export async function listServices(orgId: string, projectId: string): Promise<ServiceRow[]> {
   const { data, error } = await supabase.from('wbs_nodes')
-    .select('id, parent_id, kind, active, name, op_status, quality_status, requires_inspection')
+    .select('id, parent_id, kind, active, name, op_status, quality_status, requires_inspection, is_hidden_work')
     .eq('organization_id', orgId).eq('project_id', projectId)
     .order('position').order('created_at')
   if (error) throw error
-  return activeChainServices(data).map(({ id, name, op_status, quality_status, requires_inspection }) => ({
-    id, name, op_status, quality_status, requires_inspection,
+  return activeChainServices(data).map(({ id, name, op_status, quality_status, requires_inspection, is_hidden_work }) => ({
+    id, name, op_status, quality_status, requires_inspection, is_hidden_work,
   }))
 }
 
@@ -224,5 +226,41 @@ export async function updateNonconformity(nc: NcRow, patch: Partial<Pick<NcRow, 
 
 export async function changeNcStatus(ncId: string, to: NcStatus, reason: string): Promise<void> {
   const { error } = await supabase.rpc('change_nonconformity_status', { p_nc: ncId, p_to: to, p_reason: reason.trim() || undefined })
+  if (error) throw error
+}
+
+// ---------------------------------------------------------------- Fotos como evidência (módulo 7b)
+export async function listInspectionPhotos(inspectionId: string): Promise<EvidenceLink[]> {
+  const { data, error } = await supabase.from('inspection_photos').select('item_id, attachment_id')
+    .eq('inspection_id', inspectionId).order('created_at')
+  if (error) throw error
+  return data
+}
+
+/** itemId nulo: foto geral da FVS. */
+export async function addInspectionPhoto(inspectionId: string, itemId: string | null, attachmentId: string): Promise<void> {
+  // O tipo gerado não marca p_item como anulável; o banco aceita nulo (foto geral).
+  const { error } = await supabase.rpc('add_inspection_photo', {
+    p_inspection: inspectionId, p_item: itemId as string, p_attachment: attachmentId,
+  })
+  if (error) throw error
+}
+
+export async function removeInspectionPhoto(inspectionId: string, itemId: string | null, attachmentId: string): Promise<void> {
+  const { error } = await supabase.rpc('remove_inspection_photo', {
+    p_inspection: inspectionId, p_item: itemId as string, p_attachment: attachmentId,
+  })
+  if (error) throw error
+}
+
+export async function listNcPhotos(orgId: string, projectId: string) {
+  const { data, error } = await supabase.from('nonconformity_photos').select('nonconformity_id, attachment_id')
+    .eq('organization_id', orgId).eq('project_id', projectId).order('created_at')
+  if (error) throw error
+  return data
+}
+
+export async function addNcPhoto(ncId: string, attachmentId: string): Promise<void> {
+  const { error } = await supabase.rpc('add_nonconformity_photo', { p_nc: ncId, p_attachment: attachmentId })
   if (error) throw error
 }

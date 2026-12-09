@@ -135,6 +135,22 @@ export function conclusionProblem(items: ItemLike[], answers: Record<string, Ans
   return null
 }
 
+export type EvidenceLink = { item_id: string | null; attachment_id: string }
+
+/**
+ * Item que exige foto, respondido (exceto "não se aplica"), sem foto anexada: mesma regra do gatilho require_photos.
+ * Serviço oculto sem foto fica com o banco, que conhece a configuração da empresa.
+ */
+export function photoProblem(items: readonly (ItemLike & { requires_photo?: boolean })[],
+  answers: Record<string, AnswerDraft>, photos: readonly EvidenceLink[]): string | null {
+  const withPhoto = new Set(photos.map((p) => p.item_id))
+  const missing = [...items].sort((a, b) => a.position - b.position)
+    .filter((i) => i.requires_photo && answers[i.id]?.answer && answers[i.id]?.answer !== 'not_applicable'
+      && !withPhoto.has(i.id))
+    .map((i) => i.position)
+  return missing.length ? `Anexe foto aos itens que exigem foto (itens ${missing.join(', ')}).` : null
+}
+
 /** Respostas preenchidas no formato de save_inspection_answers. */
 export function answersPayload(answers: Record<string, AnswerDraft>) {
   return Object.entries(answers).filter(([, a]) => a.answer)
@@ -145,11 +161,12 @@ export function answersPayload(answers: Record<string, AnswerDraft>) {
     }))
 }
 
-export type TemplateItemDraft = { text: string; required: boolean }
+export type TemplateItemDraft = { text: string; required: boolean; requires_photo?: boolean }
 
 /** Itens do editor de modelo, na ordem da tela (o banco numera); linhas vazias saem. */
 export function templateItemsPayload(rows: readonly TemplateItemDraft[]) {
-  return rows.map((r) => ({ text: r.text.trim(), required: r.required })).filter((r) => r.text)
+  return rows.map((r) => ({ text: r.text.trim(), required: r.required, requires_photo: r.requires_photo ?? false }))
+    .filter((r) => r.text)
 }
 
 /** Indica se a lista editada na tela diverge dos itens já salvos no rascunho. */
@@ -162,6 +179,7 @@ export function templateItemsChanged(
   return current.some((item, index) => {
     const prev = saved[index]
     return !prev || prev.text !== item.text || prev.required !== item.required
+      || (prev.requires_photo ?? false) !== item.requires_photo
   })
 }
 

@@ -5,18 +5,20 @@ import { errorMessage } from '@/shared/lib/errors'
 import { formatDate, formatDateTime } from '@/shared/lib/format'
 import { uuidv7 } from '@/shared/lib/uuid'
 import PageStamp from '@/shared/ui/PageStamp.vue'
+import type { CaptureStatus } from '@/features/photos/useCapture'
+import EvidencePhotos from './EvidencePhotos.vue'
 import {
-  changeNcStatus, changeQualityStatus, concludeInspection, createNonconformity, discardInspection, getInspectionDetail,
+  addInspectionPhoto, addNcPhoto, changeNcStatus, changeQualityStatus, concludeInspection, createNonconformity, discardInspection, getInspectionDetail,
   inspectionStatus, listInspections, listNonconformities, listResponsibles, listServices, listTemplates, qualityAccess,
-  saveAnswers, startInspection, updateNonconformity, versionsOf,
+  listInspectionPhotos, listNcPhotos, removeInspectionPhoto, saveAnswers, startInspection, updateNonconformity, versionsOf,
   type AnswerRow, type InspectionDetail, type InspectionRow, type NcInput, type NcRow, type ServiceRow,
   type TemplateWithVersions,
 } from './api'
 import {
   LGPD_FIELD_HINT, answerLabels, blockingFvsNcs, conclusionProblem, hasApprovedInspectionAfterNc,
-  inspectionConfirmMessage, inspectionLabels, linkedFvsNcs, ncLabels, ncSteps, originLabels, qualityLabels,
+  inspectionConfirmMessage, inspectionLabels, linkedFvsNcs, ncLabels, ncSteps, originLabels, photoProblem, qualityLabels,
   severityLabels,
-  type AnswerDraft, type FrozenInspectionAnswer, type NcSeverity, type NcStep,
+  type AnswerDraft, type EvidenceLink, type FrozenInspectionAnswer, type NcSeverity, type NcStep,
 } from './rules'
 
 const props = defineProps<{ orgId: string; projectId: string }>()
@@ -60,6 +62,8 @@ const ncEdit = ref<NcEditDraft>({
   responsible_id: '', due_on: '', visible_to_client: false,
 })
 const detail = ref<InspectionDetail | null>(null)
+const inspectionPhotos = ref<EvidenceLink[]>([])
+const ncPhotos = ref<{ nonconformity_id: string; attachment_id: string }[]>([])
 const loadingDetail = ref(false)
 
 const emptyNc = (): NcInput => ({
@@ -90,6 +94,10 @@ function templateLabelOf(versionId: string) {
   return t && v ? `${t.name} · versão ${v.version}` : ''
 }
 const activeItems = computed(() => (active.value ? itemsOf(active.value.template_version_id) : []))
+const activeHidden = computed(() => !!services.value.find((s) => s.id === active.value?.wbs_node_id)?.is_hidden_work)
+const photosOf = (itemId: string | null) =>
+  inspectionPhotos.value.filter((p) => p.item_id === itemId).map((p) => p.attachment_id)
+const ncPhotosOf = (ncId: string) => ncPhotos.value.filter((p) => p.nonconformity_id === ncId).map((p) => p.attachment_id)
 const activeTemplateLabel = computed(() => (active.value ? templateLabelOf(active.value.template_version_id) : ''))
 const fvsNcsOf = (nodeId: string) => linkedFvsNcs(ncs.value, nodeId)
 const activeFvsNcs = computed(() => (active.value ? linkedFvsNcs(ncs.value, active.value.wbs_node_id) : []))
@@ -140,11 +148,12 @@ let generation = 0
 let detailGeneration = 0
 
 async function load(gen = generation) {
-  const [s, i, n, t] = await Promise.all([
+  const [s, i, n, t, np] = await Promise.all([
     listServices(props.orgId, props.projectId), listInspections(props.orgId, props.projectId),
-    listNonconformities(props.orgId, props.projectId), listTemplates(props.orgId),
+    listNonconformities(props.orgId, props.projectId), listTemplates(props.orgId), listNcPhotos(props.orgId, props.projectId),
   ])
   if (gen !== generation) return
+  ncPhotos.value = np
   services.value = s
   inspections.value = i
   ncs.value = n
@@ -252,6 +261,7 @@ async function conclude(result: 'approved' | 'rejected') {
   const ins = active.value
   if (!ins) return
   const problem = conclusionProblem(activeItems.value, answers.value, result, reason.value)
+    ?? photoProblem(activeItems.value, answers.value, inspectionPhotos.value)
   if (problem) { error.value = problem; return }
   if (result === 'approved') {
     const blocker = blockingFvsNcs(ncs.value, ins.wbs_node_id)[0]
@@ -271,6 +281,32 @@ async function conclude(result: 'approved' | 'rejected') {
     await concludeInspection(ins.id, result, reason.value, severity.value)
   }, result === 'approved' ? 'FVS aprovada e registrada.' : 'FVS reprovada. A NC foi aberta.')
   if (ok) activeId.value = null
+}
+
+// Fotos da FVS em andamento: recarregadas a cada troca de ficha; resposta atrasada de outra ficha não entra.
+watch(activeId, async (id) => {
+  inspectionPhotos.value = []
+  if (!id) return
+  try {
+    const rows = await listInspectionPhotos(id)
+    if (activeId.value === id) inspectionPhotos.value = rows
+  } catch (err) { error.value = errorMessage(err) }
+})
+
+async function changePhoto(itemId: string | null, attachmentId: string, add: boolean) {
+  const ins = active.value
+  if (!ins) return
+  const ok = await run(() => (add ? addInspectionPhoto : removeInspectionPhoto)(ins.id, itemId, attachmentId),
+    add ? 'Foto anexada à FVS.' : 'Foto retirada da FVS. Ela continua no serviço.')
+  if (ok && activeId.value === ins.id) inspectionPhotos.value = await listInspectionPhotos(ins.id).catch(() => inspectionPhotos.value)
+}
+
+async function attachNcPhoto(nc: NcRow, attachmentId: string) {
+  await run(() => addNcPhoto(nc.id, attachmentId), 'Foto anexada à NC.')
+}
+
+function onCapture(status: CaptureStatus) {
+  if (status.kind === 'error') { error.value = status.text; notice.value = '' } else { notice.value = status.text; error.value = '' }
 }
 
 async function discard() {
@@ -567,7 +603,9 @@ async function createNc() {
             v-for="item in activeItems"
             :key="item.id"
           >
-            <legend>{{ item.position }}. {{ item.text }}{{ item.required ? '' : ' (opcional)' }}</legend>
+            <legend>
+              {{ item.position }}. {{ item.text }}{{ item.required ? '' : ' (opcional)' }}{{ item.requires_photo ? ' · foto obrigatória' : '' }}
+            </legend>
             <label
               v-for="(label, value) in answerLabels"
               :key="value"
@@ -589,7 +627,40 @@ async function createNc() {
                 {{ LGPD_FIELD_HINT }}
               </p>
             </template>
+            <EvidencePhotos
+              v-if="item.requires_photo || photosOf(item.id).length || answerOf(item.id).answer === 'non_conforming'"
+              :org-id="orgId"
+              :project-id="projectId"
+              :node-id="active.wbs_node_id"
+              :node-name="nodeName(active.wbs_node_id)"
+              label="Fotos do item"
+              :selected="photosOf(item.id)"
+              :editable="open"
+              removable
+              @add="changePhoto(item.id, $event, true)"
+              @remove="changePhoto(item.id, $event, false)"
+              @status="onCapture"
+            />
           </fieldset>
+          <p
+            v-if="activeHidden"
+            class="hint"
+          >
+            Serviço oculto: a aprovação exige ao menos uma foto na FVS, se a empresa mantiver essa regra ligada.
+          </p>
+          <EvidencePhotos
+            :org-id="orgId"
+            :project-id="projectId"
+            :node-id="active.wbs_node_id"
+            :node-name="nodeName(active.wbs_node_id)"
+            label="Fotos gerais da FVS"
+            :selected="photosOf(null)"
+            :editable="open"
+            removable
+            @add="changePhoto(null, $event, true)"
+            @remove="changePhoto(null, $event, false)"
+            @status="onCapture"
+          />
           <label>Observações <textarea
             v-model="notes"
             rows="2"
@@ -809,6 +880,19 @@ async function createNc() {
                 v-if="['high', 'critical'].includes(nc.severity) && !nc.visible_to_client"
                 class="tag"
               >Gravidade alta e oculta do cliente: avalie informar</span>
+              <EvidencePhotos
+                v-if="nc.wbs_node_id && (ncPhotosOf(nc.id).length || (open && access.manager && !['closed', 'cancelled'].includes(nc.status)))"
+                :org-id="orgId"
+                :project-id="projectId"
+                :node-id="nc.wbs_node_id"
+                :node-name="nodeName(nc.wbs_node_id)"
+                label="Fotos da NC"
+                :selected="ncPhotosOf(nc.id)"
+                :editable="open && access.manager && !['closed', 'cancelled'].includes(nc.status)"
+                :removable="false"
+                @add="attachNcPhoto(nc, $event)"
+                @status="onCapture"
+              />
               <template v-if="open && access.manager && !['closed', 'cancelled'].includes(nc.status)">
                 <form
                   v-if="editingNcId === nc.id"
