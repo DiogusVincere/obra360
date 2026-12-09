@@ -4,10 +4,12 @@ import { computed, ref, watch } from 'vue'
 import { errorMessage } from '@/shared/lib/errors'
 import { applyTemplate, archiveTemplate, listTemplates, saveAsTemplate, type TemplateRow, type WbsRow } from './api'
 
-// groups: só grupos ativos na cadeia; hasItems: há itens ativos para salvar; reload: recarrega a EAP na tela.
+// groups: só grupos ativos na cadeia; hasItems: há itens ativos para salvar; reload: recarrega a EAP na tela;
+// offline: sem rede (ou EAP vinda do aparelho), aplicar, salvar e arquivar template ficam desabilitados.
 const props = defineProps<{
-  orgId: string; projectId: string; groups: WbsRow[]; hasItems: boolean; reload: () => Promise<unknown>
+  orgId: string; projectId: string; groups: WbsRow[]; hasItems: boolean; reload: () => Promise<unknown>; offline?: boolean
 }>()
+const NEEDS_NETWORK = 'Precisa de internet para aplicar, salvar ou arquivar template.'
 
 const templates = ref<TemplateRow[]>([])
 const applyForm = ref({ templateId: '', parentId: '' })
@@ -30,6 +32,7 @@ async function load() {
 }
 
 async function act(action: () => Promise<string>) {
+  if (props.offline) { error.value = NEEDS_NETWORK; return }
   busy.value = true
   error.value = ''
   notice.value = ''
@@ -157,7 +160,9 @@ watch(() => props.groups, (groups) => {
       <button
         class="button"
         type="submit"
-        :disabled="busy || !selected"
+        :disabled="busy || !selected || offline"
+        :title="offline ? NEEDS_NETWORK : undefined"
+        data-testid="aplicar-template"
       >
         Aplicar
       </button>
@@ -191,7 +196,8 @@ watch(() => props.groups, (groups) => {
       <button
         class="button-secondary"
         type="submit"
-        :disabled="busy"
+        :disabled="busy || offline"
+        :title="offline ? NEEDS_NETWORK : undefined"
       >
         Salvar template
       </button>
@@ -217,7 +223,8 @@ watch(() => props.groups, (groups) => {
           <button
             class="button-secondary"
             type="button"
-            :disabled="busy"
+            :disabled="busy || offline"
+            :title="offline ? NEEDS_NETWORK : undefined"
             @click="archive(t)"
           >
             Arquivar

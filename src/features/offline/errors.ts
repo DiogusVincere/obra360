@@ -17,6 +17,7 @@ export function classifyFailure(err: unknown, online = typeof navigator === 'und
   if (name === 'AuthSessionMissingError') return 'session'
   // Resposta HTTP do gateway ou do PostgREST: 408, 429 e 5xx passam sozinhos (a operação fica na fila).
   if (typeof e.status === 'number' && (e.status === 408 || e.status === 429 || e.status >= 500)) return 'network'
+  if (typeof e.status === 'number' && e.status >= 400) return 'rejected'
   if (TRANSIENT_SQLSTATE.test(code) || code === 'PGRST000' || code === 'PGRST001' || code === 'PGRST002') return 'network'
   if (code) return 'rejected'
   if (e.status === 0 || /fetch|network|load failed|timeout|abort/i.test(`${name} ${message}`)) return 'network'
