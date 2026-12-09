@@ -294,6 +294,11 @@ async function save(archive?: boolean) {
             :to="`/org/${orgId}/obras/${project.id}/rdo`"
           >Diário de obra (RDO)</RouterLink>
           <RouterLink
+            v-if="staff"
+            class="button button-secondary"
+            :to="`/org/${orgId}/obras/${project.id}/qualidade`"
+          >Qualidade (FVS e NC)</RouterLink>
+          <RouterLink
             class="button button-secondary"
             :to="`/org/${orgId}/obras/${project.id}/responsabilidade-tecnica`"
           >ART, RRT e TRT</RouterLink>
