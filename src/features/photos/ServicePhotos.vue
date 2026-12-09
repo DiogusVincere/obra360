@@ -31,6 +31,13 @@ const localThumbs = ref(new Map<string, string>())
 const loadError = ref('')
 const loading = ref(false)
 const offline = ref(false)
+// Publicar/ocultar e abrir o original falam com o servidor: sem rede ficam desabilitados.
+const online = ref(typeof navigator === 'undefined' || navigator.onLine)
+const NEEDS_NETWORK = 'Precisa de internet.'
+const setOnline = () => { online.value = true }
+const setOffline = () => { online.value = false }
+window.addEventListener('online', setOnline)
+window.addEventListener('offline', setOffline)
 
 const pending = computed(() => (byTarget.value.get(props.nodeId) ?? []).filter((o) => o.type === PHOTO_OP))
 
@@ -55,15 +62,18 @@ async function load() {
     }
   } catch (err) {
     if (!navigator.onLine) offline.value = true
-    else loadError.value = errorMessage(err)
-  } finally { loading.value = false }
+    else if (current()) loadError.value = errorMessage(err)
+  } finally { if (current()) loading.value = false }
 }
 
 watch(() => props.nodeId, () => { photos.value = []; thumbs.value = new Map(); thumbAt.clear(); void load() }, { immediate: true })
 // Galeria aberta por muito tempo: renova as miniaturas antes de a URL vencer.
 const refreshTimer = setInterval(() => { if (photos.value.length && !loading.value) void load() }, THUMB_TTL)
-// Uma foto da fila acabou de subir: atualiza a galeria.
-watch(() => syncState.sentCount, () => void load())
+// Uma foto deste serviço acabou de subir: atualiza a galeria (progresso e fotos de outro serviço não recarregam).
+watch(() => syncState.sentCount, () => {
+  const sent = syncState.lastSent
+  if (sent?.type === PHOTO_OP && sent.target_id === props.nodeId) void load()
+})
 watch(pending, async (list) => {
   // Foto que saiu da fila (enviada ou descartada): libera a miniatura local da memória.
   const live = new Set(list.map((o) => o.op_id))
@@ -79,13 +89,24 @@ watch(pending, async (list) => {
 }, { immediate: true })
 onBeforeUnmount(() => {
   clearInterval(refreshTimer)
+  window.removeEventListener('online', setOnline)
+  window.removeEventListener('offline', setOffline)
   for (const url of localThumbs.value.values()) URL.revokeObjectURL(url)
 })
 
+const MISSING_LOCATION = 'Em serviço oculto, informe o local (pavimento, cômodo, elemento).'
+const missingLocation = () => form.value.hiddenWork && !form.value.locationText.trim()
+
+// Confere o formulário antes de abrir a câmera: a foto tirada não se perde por falta do local.
+function pick() {
+  if (missingLocation()) { emit('status', { kind: 'error', text: MISSING_LOCATION }); return }
+  input.value?.click()
+}
+
 async function onFile(event: Event) {
   const target = event.target as HTMLInputElement
-  if (form.value.hiddenWork && !form.value.locationText.trim()) {
-    emit('status', { kind: 'error', text: 'Em serviço oculto, informe o local (pavimento, cômodo, elemento).' })
+  if (missingLocation()) {
+    emit('status', { kind: 'error', text: MISSING_LOCATION })
     target.value = ''
     return
   }
@@ -132,13 +153,15 @@ async function toggleVisible(photo: ServicePhoto) {
     <form
       v-if="canCapture"
       class="inline-form"
-      @submit.prevent="input?.click()"
+      @submit.prevent="pick"
     >
       <label class="field">
-        Local (pavimento, cômodo, elemento)
+        Local (pavimento, cômodo, elemento){{ form.hiddenWork ? ' — obrigatório em serviço oculto' : '' }}
         <input
           v-model="form.locationText"
           maxlength="200"
+          :required="form.hiddenWork"
+          :aria-required="form.hiddenWork"
           placeholder="Ex.: 2º pavimento · banheiro · parede hidráulica"
         >
       </label>
@@ -242,6 +265,8 @@ async function toggleVisible(photo: ServicePhoto) {
           v-if="manage"
           type="button"
           class="link"
+          :disabled="!online"
+          :title="online ? undefined : NEEDS_NETWORK"
           @click="toggleVisible(p)"
         >
           {{ p.visible_to_client ? 'Ocultar do cliente' : 'Mostrar ao cliente' }}
@@ -250,6 +275,8 @@ async function toggleVisible(photo: ServicePhoto) {
           v-if="manage && p.has_original"
           type="button"
           class="link"
+          :disabled="!online"
+          :title="online ? undefined : NEEDS_NETWORK"
           @click="open(p, 'original')"
         >
           Original

@@ -1,5 +1,5 @@
 // Apoio a testes: insere um bloco EXIF (data de captura e GPS) num JPEG. Dados DEMONSTRATIVOS.
-export function withExif(jpeg: Uint8Array, opts: { dateTime: string; lat: number; lon: number }): Uint8Array {
+export function withExif(jpeg: Uint8Array, opts: { dateTime: string; lat: number; lon: number; noRef?: boolean }): Uint8Array {
   const parts: number[] = []
   const u16 = (v: number) => parts.push((v >> 8) & 0xff, v & 0xff)
   const u32 = (v: number) => parts.push((v >>> 24) & 0xff, (v >>> 16) & 0xff, (v >>> 8) & 0xff, v & 0xff)
@@ -18,9 +18,9 @@ export function withExif(jpeg: Uint8Array, opts: { dateTime: string; lat: number
   u32(0)
   u16(1); u16(0x9003); u16(2); u32(20); u32(dateAt); u32(0)
   u16(4)
-  u16(1); u16(2); u32(2); parts.push(opts.lat < 0 ? 0x53 : 0x4e, 0, 0, 0)
+  u16(1); u16(2); u32(2); parts.push(opts.noRef ? 0 : opts.lat < 0 ? 0x53 : 0x4e, 0, 0, 0)
   u16(2); u16(5); u32(3); u32(latAt)
-  u16(3); u16(2); u32(2); parts.push(opts.lon < 0 ? 0x57 : 0x45, 0, 0, 0)
+  u16(3); u16(2); u32(2); parts.push(opts.noRef ? 0 : opts.lon < 0 ? 0x57 : 0x45, 0, 0, 0)
   u16(4); u16(5); u32(3); u32(lonAt)
   u32(0)
   for (const c of opts.dateTime.padEnd(19).slice(0, 19)) parts.push(c.charCodeAt(0))

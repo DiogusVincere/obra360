@@ -26,6 +26,7 @@ describe('fila offline', () => {
     expect(await db.outbox.count()).toBe(0)
     expect(seen).toHaveLength(1)
     expect(syncState.sentCount).toBe(1)
+    expect(syncState.lastSent).toEqual({ type: 't', target_id: null })
   })
 
   it('sem rede salva no aparelho e reenvia depois com o mesmo op_id', async () => {

@@ -121,8 +121,14 @@ test('serviço oculto preserva o original (restrito) e o cliente baixa foto publ
   await signIn(context, engineer)
   await openWbs(page, s)
   await page.getByRole('button', { name: 'Alvenaria DEMONSTRATIVO', exact: true }).click()
-  await page.getByLabel(/Local \(pavimento/).fill('Térreo · banheiro · parede hidráulica')
+  // Serviço oculto sem local: a câmera nem abre (a foto não se perde depois de tirada).
+  let chooser = 0
+  page.on('filechooser', () => { chooser++ })
   await page.getByLabel(/Serviço oculto/).check()
+  await page.getByRole('region', { name: 'Fotos do serviço' }).getByRole('button', { name: 'Tirar foto', exact: true }).click()
+  await expect(page.getByLabel(/Local \(pavimento/)).toBeFocused()
+  expect(chooser).toBe(0)
+  await page.getByLabel(/Local \(pavimento/).fill('Térreo · banheiro · parede hidráulica')
   await page.getByLabel('Visível ao cliente', { exact: true }).check()
   const file = await cameraJpeg(page, 9)
   await page.getByTestId('foto-detalhada').setInputFiles(file)
@@ -136,6 +142,13 @@ test('serviço oculto preserva o original (restrito) e o cliente baixa foto publ
 
   // Cliente: abre a display publicada (sem EXIF/GPS) e não consegue o original.
   const portal = await userClient(client)
+  const hidden = await portal.functions.invoke('project-photo', {
+    body: { attachmentId: photo?.id, variant: 'display' }, headers: { Origin: 'http://localhost:5183' },
+  })
+  // Serviço ainda não visível ao cliente: a foto publicada não abre.
+  expect((hidden.error as { context?: Response })?.context?.status).toBe(404)
+  const shown = await admin().from('wbs_nodes').update({ visible_to_client: true }).eq('id', s.nodeId)
+  expect(shown.error).toBeNull()
   const { data: link, error } = await portal.functions.invoke<{ path: string }>('project-photo', {
     body: { attachmentId: photo?.id, variant: 'display', download: true }, headers: { Origin: 'http://localhost:5183' },
   })

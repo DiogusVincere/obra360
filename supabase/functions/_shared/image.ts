@@ -70,7 +70,8 @@ function jpegSegmentAllowed(b: Uint8Array, s: JpegSegment): boolean {
   // JFIF só com o cabeçalho padrão (14 bytes) e sem miniatura embutida: nada além disso cabe no segmento.
   if (s.marker === 0xe0) return s.length === 14 && ascii(b, s.start, 5) === 'JFIF\0' && b[s.start + 12] === 0 && b[s.start + 13] === 0
   if (s.marker === 0xe2) return ascii(b, s.start, 12) === 'ICC_PROFILE\0'
-  if (s.marker === 0xee) return ascii(b, s.start, 5) === 'Adobe'
+  // APP14 Adobe tem tamanho fixo (12 bytes: assinatura, versão, flags e transformação de cor).
+  if (s.marker === 0xee) return s.length === 12 && ascii(b, s.start, 5) === 'Adobe'
   return false
 }
 
@@ -101,6 +102,8 @@ export function imageSize(b: Uint8Array): { width: number; height: number } | nu
     const chunk = webpChunks(b)?.[0]
     if (!chunk) return null
     const s = chunk.start
+    // Cabeçalho menor que o necessário: arquivo malformado (não lê bytes de outro chunk).
+    if (chunk.length < ({ VP8X: 10, VP8L: 5, 'VP8 ': 10 } as Record<string, number>)[chunk.id]!) return null
     if (chunk.id === 'VP8X') return { width: u24le(b, s + 4) + 1, height: u24le(b, s + 7) + 1 }
     if (chunk.id === 'VP8L') {
       const bits = u32le(b, s + 1)

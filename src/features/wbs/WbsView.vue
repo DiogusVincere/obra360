@@ -186,9 +186,13 @@ async function run(action: () => Promise<unknown>, done = '', fields: Partial<ty
   return true
 }
 
+// Só progresso e status andam em ordem na fila; foto do serviço é independente (não trava nem é travada).
+const ORDERED_OPS = new Set([PROGRESS_OP, STATUS_OP])
+const orderedOps = (id: string) => (byTarget.value.get(id) ?? []).filter((o) => ORDERED_OPS.has(o.type))
+
 // Envio recusado deste item espera decisão: um novo lançamento ficaria preso atrás dele na fila.
 function blockedByError(n: WbsRow) {
-  if (!byTarget.value.get(n.id)?.some((o) => o.status === 'error')) return false
+  if (!orderedOps(n.id).some((o) => o.status === 'error')) return false
   error.value = 'Este item tem um envio com erro. Na barra de envios, tente de novo ou descarte antes de lançar outro.'
   return true
 }
@@ -415,7 +419,8 @@ async function resync() {
 watch(() => syncState.lastSentAt, () => void resync())
 // A fila do aparelho (liveQuery) chega depois do refresh: quando entra um envio novo do item aberto, o campo
 // passa a mostrar o valor provisório (base para a próxima redução ou transição).
-watch(() => byTarget.value.get(selectedId.value ?? '')?.filter((o) => o.status === 'pending').length ?? 0, (now, before) => {
+// Foto tirada sem rede não mexe nos campos (o usuário pode estar digitando o progresso).
+watch(() => orderedOps(selectedId.value ?? '').filter((o) => o.status === 'pending').length, (now, before) => {
   if (now > before && selected.value) syncValues(selected.value)
 })
 const onOnline = () => { online.value = true; if (cachedAt.value || !projectName.value) void resync() }

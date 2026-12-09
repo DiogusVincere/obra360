@@ -48,7 +48,12 @@ function parseTiff(b: Uint8Array, base: number): CameraMeta {
   const rationals = (entry?: { count: number; value: number }) => {
     if (!entry || entry.count < 3) return null
     const at = u32(entry.value)
-    return [0, 1, 2].map((k) => u32(at + k * 8) / (u32(at + k * 8 + 4) || 1))
+    // Denominador 0 é valor inválido: a coordenada inteira é descartada (não vira um número inventado).
+    const parts = [0, 1, 2].map((k) => {
+      const den = u32(at + k * 8 + 4)
+      return den ? u32(at + k * 8) / den : NaN
+    })
+    return parts.every(Number.isFinite) ? parts : null
   }
 
   const ifd0 = entries(u32(4))
@@ -58,8 +63,12 @@ function parseTiff(b: Uint8Array, base: number): CameraMeta {
     const exif = entries(u32(exifPointer.value))
     const raw = ascii(exif.get(0x9003)) ?? ascii(ifd0.get(0x0132))
     const m = raw?.match(/^(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2}):(\d{2})/)
-    // EXIF não traz fuso: a hora é a do relógio do aparelho. Guardada como horário de Brasília (UTC−3).
-    if (m) capturedAt = new Date(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}-03:00`).toISOString()
+    // Fuso: OffsetTimeOriginal (0x9011) quando a câmera grava; sem ele, horário de Brasília (UTC−3).
+    const offset = ascii(exif.get(0x9011))
+    const zone = offset && /^[+-]\d{2}:\d{2}$/.test(offset) ? offset : '-03:00'
+    // Data zerada ou impossível ("0000:00:00") fica sem hora de captura; o GPS segue valendo.
+    const date = m && m[1] !== '0000' ? new Date(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}${zone}`) : null
+    if (date && !Number.isNaN(date.getTime())) capturedAt = date.toISOString()
   }
   let latitude: number | null = null
   let longitude: number | null = null
@@ -70,9 +79,14 @@ function parseTiff(b: Uint8Array, base: number): CameraMeta {
     const lon = rationals(gps.get(4))
     if (lat && lon) {
       const toDeg = (d: number[]) => (d[0] ?? 0) + (d[1] ?? 0) / 60 + (d[2] ?? 0) / 3600
-      latitude = toDeg(lat) * (ascii(gps.get(1)) === 'S' ? -1 : 1)
-      longitude = toDeg(lon) * (ascii(gps.get(3)) === 'W' ? -1 : 1)
-      if (Math.abs(latitude) > 90 || Math.abs(longitude) > 180) latitude = longitude = null
+      // Sem o hemisfério (N/S, L/O) a coordenada é ambígua: não guarda.
+      const latRef = ascii(gps.get(1))
+      const lonRef = ascii(gps.get(3))
+      if ((latRef === 'N' || latRef === 'S') && (lonRef === 'E' || lonRef === 'W')) {
+        latitude = toDeg(lat) * (latRef === 'S' ? -1 : 1)
+        longitude = toDeg(lon) * (lonRef === 'W' ? -1 : 1)
+        if (Math.abs(latitude) > 90 || Math.abs(longitude) > 180) latitude = longitude = null
+      }
     }
   }
   return { capturedAt, latitude, longitude }

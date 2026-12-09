@@ -1,7 +1,7 @@
 -- Módulo 4b — fotos de serviço: reserva e registro idempotentes, variantes, original restrito, GPS restrito,
 -- visibilidade ao cliente e matriz de isolamento. Os objetos do bucket são simulados em storage.objects.
 begin;
-select plan(123);
+select plan(129);
 \ir _fixtures.inc
 
 create function tests.m4b(p_n int) returns uuid language sql immutable as $$
@@ -153,6 +153,10 @@ select throws_ok($$ select public.reserve_project_photo(tests.uid('admin_b'), te
 update public.project_members set can_update_services = false where project_id = tests.m4b(1) and profile_id = tests.uid('col_a');
 select throws_ok($$ select public.reserve_project_photo(tests.uid('col_a'), tests.org('A'), tests.m4b(1), tests.m4b(107)) $$,
   '42501', null, 'Colaborador sem permissão de serviços não envia foto');
+select throws_ok($$ select tests.m4b_record('col_a', 101) $$, '42501', null,
+  'Sem permissão, nem o reenvio de foto já registrada é confirmado');
+select throws_ok($$ select public.reserve_project_photo(tests.uid('col_a'), tests.org('A'), tests.m4b(1), tests.m4b(101)) $$,
+  '42501', null, 'Sem permissão, a reserva de foto já registrada também é recusada');
 update public.project_members set can_update_services = true where project_id = tests.m4b(1) and profile_id = tests.uid('col_a');
 
 -- Serviço oculto: original preservado, com localização da câmera (só equipe de gestão lê).
@@ -227,6 +231,19 @@ select is(public.photo_object_key(tests.m4b(101), 'display'), null, 'Cliente nã
 select tests.login('eng_a');
 select lives_ok($$ select public.set_photo_visibility(tests.m4b(101), true) $$, 'Engenheiro publica a foto ao cliente');
 select lives_ok($$ select public.set_photo_visibility(tests.m4b(105), true) $$, 'Engenheiro publica foto de serviço oculto');
+
+-- Foto publicada de serviço que o cliente não vê: nada aparece nem abre (mesma regra do snapshot, M03).
+select tests.login('cli_a');
+select is((select count(*)::int from public.list_service_photos(tests.m4b(11))), 0,
+  'Serviço não visível ao cliente: lista vazia mesmo com foto publicada');
+select is(public.photo_object_key(tests.m4b(101), 'display'), null, 'Serviço não visível ao cliente: foto publicada não abre');
+select tests.logout();
+update public.wbs_nodes set active = false, visible_to_client = true where id = tests.m4b(11);
+select tests.login('cli_a');
+select is((select count(*)::int from public.list_service_photos(tests.m4b(11))), 0, 'Serviço inativo: lista vazia ao cliente');
+select is(public.photo_object_key(tests.m4b(101), 'display'), null, 'Serviço inativo: foto publicada não abre ao cliente');
+select tests.logout();
+update public.wbs_nodes set active = true where id = tests.m4b(11);
 
 select tests.login('cli_a');
 select is(tests.m4b_count('attachments'), 0, 'Cliente não lê a tabela de anexos (original_key, serviço oculto, autor)');

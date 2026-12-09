@@ -15,6 +15,15 @@ describe('dados da câmera', () => {
   it('JPEG sem EXIF não tem dados de câmera', () => {
     expect(readCameraMeta(TINY_JPEG)).toEqual({ capturedAt: null, latitude: null, longitude: null })
   })
+  it('data zerada fica sem hora de captura e mantém o GPS', () => {
+    const meta = readCameraMeta(withExif(TINY_JPEG, { dateTime: '0000:00:00 00:00:00', lat: -23.5505, lon: -46.6333 }))
+    expect(meta.capturedAt).toBeNull()
+    expect(meta.latitude).toBeCloseTo(-23.5505, 3)
+  })
+  it('GPS sem hemisfério (N/S, L/O) não é guardado', () => {
+    const meta = readCameraMeta(withExif(TINY_JPEG, { dateTime: '2026:12:03 14:30:00', lat: -23.5505, lon: -46.6333, noRef: true }))
+    expect(meta).toMatchObject({ latitude: null, longitude: null, capturedAt: '2026-12-03T17:30:00.000Z' })
+  })
   it('arquivo corrompido não quebra a captura', () => {
     expect(readCameraMeta(photo.subarray(0, 30))).toEqual({ capturedAt: null, latitude: null, longitude: null })
   })
@@ -70,6 +79,11 @@ describe('validação do servidor (Edge Function)', () => {
       expect(hasMetadata(segment(0xe0, jfif([1, 1, 0xaa, 0xbb, 0xcc])))).toBe(true)
       expect(hasMetadata(segment(0xe0, jfif([0, 0, 0x47, 0x50, 0x53])))).toBe(true)
     })
+    it('APP14 Adobe só com o tamanho padrão (12 bytes)', () => {
+      const adobe = (extra: number[]) => bytes('Adobe').concat([0, 100, 0, 0, 0, 0, 1], extra)
+      expect(hasMetadata(segment(0xee, adobe([])))).toBe(false)
+      expect(hasMetadata(segment(0xee, adobe([0x47, 0x50, 0x53])))).toBe(true)
+    })
     it('aceita perfil de cor ICC', () => {
       expect(hasMetadata(segment(0xe2, bytes('ICC_PROFILE\0\x01\x01')))).toBe(false)
     })
@@ -86,6 +100,11 @@ describe('validação do servidor (Edge Function)', () => {
       expect(hasMetadata(webp([vp8x, ['ALPH', [1, 2]]]))).toBe(false)
       expect(hasMetadata(webp([vp8x, ['XMP ', [1]]]))).toBe(true)
       expect(hasMetadata(webp([vp8x, ['ABCD', [1]]]))).toBe(true)
+    })
+    it('WebP: cabeçalho de imagem curto demais não tem dimensões', () => {
+      expect(imageSize(webp([['VP8X', [0, 0, 0, 0]]]))).toBeNull()
+      expect(imageSize(webp([['VP8L', [0x2f, 1]]]))).toBeNull()
+      expect(imageSize(webp([['VP8 ', [0, 0, 0, 0]]]))).toBeNull()
     })
     it('WebP: tamanho do RIFF precisa bater com o arquivo', () => {
       expect(hasMetadata(webp([vp8x], 8))).toBeNull()

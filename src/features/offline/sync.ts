@@ -23,6 +23,8 @@ let timer: ReturnType<typeof setTimeout> | null = null
 /** Estado em memória para a tela; a lista de pendências vem do IndexedDB (useOutbox). */
 export const syncState = reactive({
   sending: false, sessionExpired: false, lastSentAt: 0, sentCount: 0,
+  /** Tipo e item do último envio confirmado (a tela só recarrega o que mudou). */
+  lastSent: null as { type: string; target_id: string | null } | null,
   /** O navegador pode apagar o armazenamento local (ex.: Safari após dias sem uso). */
   persistDenied: false,
 })
@@ -122,6 +124,7 @@ async function drain(force: boolean) {
       await removeOp(op.op_id)
       rejections.delete(op.op_id)
       syncState.lastSentAt = Date.now()
+      syncState.lastSent = { type: op.type, target_id: op.target_id ?? null }
       syncState.sentCount++
     } catch (err) {
       const kind = classifyFailure(err)
@@ -193,7 +196,7 @@ export async function discard(opId: string) {
 /** Ao sair: o estado de envio da sessão anterior não aparece para quem entrar no aparelho. */
 export function resetSyncState() {
   rejections.clear()
-  Object.assign(syncState, { sending: false, sessionExpired: false, lastSentAt: 0, sentCount: 0 })
+  Object.assign(syncState, { sending: false, sessionExpired: false, lastSentAt: 0, sentCount: 0, lastSent: null })
 }
 
 let started = false
@@ -220,5 +223,5 @@ export function resetSyncForTests() {
   timer = null
   running = null
   started = false
-  Object.assign(syncState, { sending: false, sessionExpired: false, lastSentAt: 0, sentCount: 0, persistDenied: false })
+  Object.assign(syncState, { sending: false, sessionExpired: false, lastSentAt: 0, sentCount: 0, lastSent: null, persistDenied: false })
 }

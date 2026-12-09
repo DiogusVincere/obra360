@@ -24,7 +24,7 @@
 --     public.reserve_project_photo(uuid, uuid, uuid, uuid, uuid), public.expired_project_photo_uploads(),
 --     public.clear_expired_project_photo_upload(uuid), public.check_project_photo_upload(uuid, uuid),
 --     public.photo_object_key(uuid, text), public.set_photo_visibility(uuid, boolean),
---     public.list_service_photos(uuid);
+--     public.list_service_photos(uuid), app.wbs_node_client_visible(uuid, uuid, uuid);
 --   drop trigger protect_photo_objects on storage.objects; drop function app.protect_photo_objects();
 --   drop function app.guard_attachment_link();
 --   drop table public.attachment_locations, public.attachment_links, app.project_photo_uploads;
@@ -233,7 +233,9 @@ begin
   perform set_config('request.jwt.claim.sub', p_actor::text, true);
   perform set_config('request.jwt.claims', jsonb_build_object('sub', p_actor)::text, true);
   -- Permissão antes de olhar o id: só quem pode enviar nesta obra chega às respostas abaixo.
-  if not app.can_update_project_services(p_org, p_project) then
+  if not app.can_update_project_services(p_org, p_project)
+    or not exists (select 1 from public.organizations o where o.id = p_org and o.suspended_at is null
+      and o.archived_at is null) then
     raise exception 'Obra indisponível para envio' using errcode = '42501';
   end if;
   if exists (select 1 from public.attachments a where a.id = p_attachment) then
@@ -245,7 +247,7 @@ begin
   end if;
   perform pg_advisory_xact_lock(hashtextextended('project-photo:org:' || p_org, 0));
   perform pg_advisory_xact_lock(hashtextextended('project-photo:actor:' || p_actor, 0));
-  perform 1 from public.organizations where id = p_org and suspended_at is null for share;
+  perform 1 from public.organizations where id = p_org and suspended_at is null and archived_at is null for share;
   if not found then raise exception 'Obra indisponível para envio' using errcode = '42501'; end if;
   if not app.project_open_for_wbs(p_org, p_project) then
     raise exception 'Obra arquivada ou cancelada não recebe fotos' using errcode = '23514';
@@ -306,16 +308,18 @@ declare
 begin
   perform set_config('request.jwt.claim.sub', p_actor::text, true);
   perform set_config('request.jwt.claims', jsonb_build_object('sub', p_actor)::text, true);
+  -- Permissão e empresa ativa antes de tudo, inclusive da confirmação de reenvio: quem perdeu o acesso não
+  -- confirma nada.
+  if not app.can_update_project_services(p_org, p_project) then
+    raise exception 'Sem permissão para enviar fotos' using errcode = '42501';
+  end if;
+  perform 1 from public.organizations where id = p_org and suspended_at is null and archived_at is null for share;
+  if not found then raise exception 'Sem permissão para enviar fotos' using errcode = '42501'; end if;
   -- Reenvio: a foto já registrada pelo mesmo autor confirma sem gravar de novo.
   if exists (select 1 from public.attachments a where a.id = p_attachment and a.organization_id = p_org
       and a.project_id = p_project and a.created_by = p_actor and a.kind::text = 'photo') then
     return p_attachment;
   end if;
-  if not app.can_update_project_services(p_org, p_project) then
-    raise exception 'Sem permissão para enviar fotos' using errcode = '42501';
-  end if;
-  perform 1 from public.organizations where id = p_org and suspended_at is null for share;
-  if not found then raise exception 'Sem permissão para enviar fotos' using errcode = '42501'; end if;
   if not app.project_open_for_wbs(p_org, p_project) then
     raise exception 'Obra arquivada ou cancelada não recebe fotos' using errcode = '23514';
   end if;
@@ -439,6 +443,18 @@ revoke execute on function app.protect_photo_objects() from public, anon, authen
 create trigger protect_photo_objects before update or delete on storage.objects
   for each row when (old.bucket_id = 'org-files') execute function app.protect_photo_objects();
 
+-- Serviço que o cliente pode ver (mesma regra do snapshot publicado, M03): marcado visível, ativo, fora de grupo
+-- inativo, nem cancelado nem "não se aplica". Foto publicada de serviço oculto ao cliente não aparece nem abre.
+create function app.wbs_node_client_visible(p_org uuid, p_project uuid, p_node uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.wbs_nodes n
+    where n.organization_id = p_org and n.project_id = p_project and n.id = p_node
+      and n.visible_to_client and n.active
+      and coalesce(n.op_status::text, '') not in ('cancelled', 'not_applicable')
+      and app.wbs_chain_active(p_org, p_project, n.path));
+$$;
+revoke execute on function app.wbs_node_client_visible(uuid, uuid, uuid) from public, anon, authenticated;
+
 -- Chave do objeto que a pessoa pode abrir. Original: só admin/engenheiro. Cliente: só display de foto visível.
 create function public.photo_object_key(p_attachment uuid, p_variant text)
 returns text language plpgsql stable security definer set search_path = '' as $$
@@ -451,7 +467,10 @@ begin
   end if;
   if p_variant not in ('display', 'thumb') then return null; end if;
   if app.can_read_project_internal(a.organization_id, a.project_id)
-    or (a.visible_to_client and app.can_read_project_client(a.organization_id, a.project_id)) then
+    or (a.visible_to_client and app.can_read_project_client(a.organization_id, a.project_id)
+      and exists (select 1 from public.attachment_links l
+        where l.organization_id = a.organization_id and l.attachment_id = a.id and l.target_type = 'wbs_node'
+          and app.wbs_node_client_visible(a.organization_id, a.project_id, l.target_id))) then
     return case p_variant when 'display' then a.storage_key else a.thumb_key end;
   end if;
   return null;
@@ -491,7 +510,8 @@ begin
   select * into n from public.wbs_nodes w where w.id = p_node;
   if not found then return; end if;
   internal := app.can_read_project_internal(n.organization_id, n.project_id);
-  if not internal and not app.can_read_project_client(n.organization_id, n.project_id) then return; end if;
+  if not internal and not (app.can_read_project_client(n.organization_id, n.project_id)
+    and app.wbs_node_client_visible(n.organization_id, n.project_id, n.id)) then return; end if;
   return query
   select a.id, a.captured_at, a.uploaded_at,
     case when internal then a.author_id end, a.description, a.location_text,
