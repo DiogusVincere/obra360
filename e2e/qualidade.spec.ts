@@ -42,6 +42,8 @@ async function qualityScenario(): Promise<FieldScenario & { templateName: string
 
 test('FVS reprovada pela tela abre uma NC vinculada e fica com hash', async ({ context, page }) => {
   const s = await qualityScenario()
+  // Aprovar e reprovar pedem confirmação (registro imutável).
+  page.on('dialog', (d) => void d.accept())
   await signIn(context, s)
   await page.goto(`/org/${s.orgId}/obras/${s.projectId}/qualidade`)
 
@@ -60,7 +62,8 @@ test('FVS reprovada pela tela abre uma NC vinculada e fica com hash', async ({ c
   await expect(page.getByText('FVS reprovada. A NC foi aberta.')).toBeVisible()
   await expect(page.getByText('Reprovado na FVS')).toBeVisible()
   await expect(page.getByText(/^Hash [0-9a-f]{12}…$/)).toBeVisible()
-  await expect(page.getByText('Reprovação na FVS: Alvenaria DEMONSTRATIVO')).toBeVisible()
+  // O título aparece na lista de NC e no vínculo com o serviço.
+  await expect(page.getByText('Reprovação na FVS: Alvenaria DEMONSTRATIVO').first()).toBeVisible()
   await expect(page.getByText(/Juntas preenchidas: Juntas abertas no trecho 2/)).toBeVisible()
 
   const db = admin()
@@ -76,6 +79,8 @@ test('FVS reprovada pela tela abre uma NC vinculada e fica com hash', async ({ c
 
 test('FVS aprovada não guarda justificativa de item que voltou a conforme', async ({ context, page }) => {
   const s = await qualityScenario()
+  // Aprovar e reprovar pedem confirmação (registro imutável).
+  page.on('dialog', (d) => void d.accept())
   await signIn(context, s)
   await page.goto(`/org/${s.orgId}/obras/${s.projectId}/qualidade`)
   await page.getByLabel('Modelo').selectOption({ label: `${s.templateName} (versão 1)` })

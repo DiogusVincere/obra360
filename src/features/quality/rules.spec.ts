@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { answersPayload, conclusionProblem, ncSteps, templateItemsPayload } from './rules'
+import {
+  activeChainServices, answersPayload, blockingFvsNcs, conclusionProblem, hasApprovedInspectionAfterNc,
+  inspectionConfirmMessage, linkedFvsNcs, ncSteps, parseInspectionPayload, templateItemsChanged, templateItemsPayload,
+} from './rules'
 
 const items = [
   { id: 'a', text: 'Prumo', required: true, position: 1 },
@@ -62,5 +65,117 @@ describe('payloads', () => {
   it('itens do modelo sem linhas vazias', () => {
     expect(templateItemsPayload([{ text: ' Prumo ', required: true }, { text: '  ', required: true }]))
       .toEqual([{ text: 'Prumo', required: true }])
+  })
+  it('detecta alterações não salvas nos itens do modelo', () => {
+    const saved = [{ text: 'Prumo', required: true }, { text: 'Juntas', required: false }]
+    expect(templateItemsChanged([{ text: ' Prumo ', required: true }, { text: 'Juntas', required: false }, { text: '  ', required: true }], saved))
+      .toBe(false)
+    expect(templateItemsChanged([{ text: 'Prumo ajustado', required: true }, { text: 'Juntas', required: false }], saved))
+      .toBe(true)
+    expect(templateItemsChanged([{ text: 'Prumo', required: false }, { text: 'Juntas', required: false }], saved))
+      .toBe(true)
+    expect(templateItemsChanged([{ text: 'Juntas', required: false }, { text: 'Prumo', required: true }], saved))
+      .toBe(true)
+    expect(templateItemsChanged([{ text: 'Prumo', required: true }], saved)).toBe(true)
+  })
+})
+
+describe('reinspeção e vínculo NC↔FVS', () => {
+  const manager = { manager: true, field: false }
+  const fvsNc = { id: 'nc1', title: 'Prumo fora', origin: 'fvs' as const, wbs_node_id: 's1', created_at: '2026-12-05T10:00:00Z' }
+
+  it('detecta FVS aprovada posterior à NC de FVS e esconde "Voltar para correção"', () => {
+    const approvedAfter = [{ wbs_node_id: 's1', status: 'approved' as const, result_at: '2026-12-05T11:00:00Z' }]
+    const approvedBefore = [{ wbs_node_id: 's1', status: 'approved' as const, result_at: '2026-12-05T09:00:00Z' }]
+    const rejectedAfter = [{ wbs_node_id: 's1', status: 'rejected' as const, result_at: '2026-12-05T11:00:00Z' }]
+    const otherService = [{ wbs_node_id: 's2', status: 'approved' as const, result_at: '2026-12-05T11:00:00Z' }]
+    expect(hasApprovedInspectionAfterNc(fvsNc, approvedAfter)).toBe(true)
+    expect(hasApprovedInspectionAfterNc(fvsNc, approvedBefore)).toBe(false)
+    expect(hasApprovedInspectionAfterNc(fvsNc, rejectedAfter)).toBe(false)
+    expect(hasApprovedInspectionAfterNc(fvsNc, otherService)).toBe(false)
+    expect(hasApprovedInspectionAfterNc({ ...fvsNc, origin: 'inspection_visit' }, approvedAfter)).toBe(false)
+
+    expect(ncSteps('awaiting_reinspection', manager, { canReturnToCorrection: false }).map((s) => s.to))
+      .toEqual(['resolved', 'cancelled'])
+  })
+
+  it('filtra NCs de FVS vinculadas e bloqueadoras da aprovação', () => {
+    const list = [
+      { id: '1', title: 'Aberta', origin: 'fvs' as const, wbs_node_id: 's1', status: 'open' as const },
+      { id: '2', title: 'Em análise', origin: 'fvs' as const, wbs_node_id: 's1', status: 'analysis' as const },
+      { id: '3', title: 'Em correção', origin: 'fvs' as const, wbs_node_id: 's1', status: 'correcting' as const },
+      { id: '4', title: 'Pronta', origin: 'fvs' as const, wbs_node_id: 's1', status: 'awaiting_reinspection' as const },
+      { id: '5', title: 'Resolvida', origin: 'fvs' as const, wbs_node_id: 's1', status: 'resolved' as const },
+      { id: '6', title: 'Encerrada', origin: 'fvs' as const, wbs_node_id: 's1', status: 'closed' as const },
+      { id: '7', title: 'Vistoria', origin: 'inspection_visit' as const, wbs_node_id: 's1', status: 'open' as const },
+      { id: '8', title: 'Outro serviço', origin: 'fvs' as const, wbs_node_id: 's2', status: 'open' as const },
+    ]
+    expect(linkedFvsNcs(list, 's1').map((n) => n.id)).toEqual(['1', '2', '3', '4', '5'])
+    expect(blockingFvsNcs(list, 's1').map((n) => n.id)).toEqual(['1', '2', '3'])
+  })
+})
+
+describe('cadeia ativa da EAP', () => {
+  it('filtra serviços com próprio nó ou qualquer grupo ancestral inativo', () => {
+    const nodes = [
+      { id: 'g-ativo', parent_id: null, kind: 'group' as const, active: true },
+      { id: 'g-inativo', parent_id: null, kind: 'group' as const, active: false },
+      { id: 'sub-ativo-em-inativo', parent_id: 'g-inativo', kind: 'group' as const, active: true },
+      { id: 'sub-ativo-em-ativo', parent_id: 'g-ativo', kind: 'group' as const, active: true },
+      { id: 's-raiz', parent_id: null, kind: 'service' as const, active: true },
+      { id: 's-ok', parent_id: 'sub-ativo-em-ativo', kind: 'service' as const, active: true },
+      { id: 's-inativo', parent_id: 'sub-ativo-em-ativo', kind: 'service' as const, active: false },
+      { id: 's-pai-inativo', parent_id: 'g-inativo', kind: 'service' as const, active: true },
+      { id: 's-avo-inativo', parent_id: 'sub-ativo-em-inativo', kind: 'service' as const, active: true },
+      { id: 's-orfao', parent_id: 'inexistente', kind: 'service' as const, active: true },
+    ]
+    expect(activeChainServices(nodes).map((n) => n.id)).toEqual(['s-raiz', 's-ok'])
+  })
+
+  it('protege contra ciclo em parent_id', () => {
+    const cyclic = [
+      { id: 'g1', parent_id: 'g2', kind: 'group' as const, active: true },
+      { id: 'g2', parent_id: 'g1', kind: 'group' as const, active: true },
+      { id: 's1', parent_id: 'g1', kind: 'service' as const, active: true },
+    ]
+    expect(activeChainServices(cyclic)).toEqual([])
+  })
+})
+
+describe('confirmação e payload congelado da FVS', () => {
+  it('mensagem de confirmação cita imutabilidade, hash, Lei 14.063/2020 e ART/RRT', () => {
+    for (const action of ['approved', 'rejected', 'discarded'] as const) {
+      const msg = inspectionConfirmMessage(action)
+      expect(msg).toMatch(/imutável/)
+      expect(msg).toMatch(/hash/)
+      expect(msg).toMatch(/Lei 14\.063\/2020/)
+      expect(msg).toMatch(/ART/)
+      expect(msg).toMatch(/RRT/)
+    }
+  })
+
+  it('interpreta payload congelado da FVS e ordena itens por posição', () => {
+    const parsed = parseInspectionPayload({
+      format: 1,
+      service_name: 'Alvenaria',
+      attempt: 2,
+      template_name: 'Alvenaria padrão',
+      template_version: 3,
+      result: 'approved',
+      reason: null,
+      notes: 'Verificado em campo',
+      result_at: '2026-12-05T14:30:00Z',
+      answers: [
+        { position: 2, item_id: 'i2', text: 'Juntas', required: true, answer: 'not_applicable', justification: 'Bloco estrutural' },
+        { position: 1, item_id: 'i1', text: 'Prumo', required: true, answer: 'conforming', justification: null },
+      ],
+    })
+    expect(parsed).not.toBeNull()
+    expect(parsed?.template_name).toBe('Alvenaria padrão')
+    expect(parsed?.template_version).toBe(3)
+    expect(parsed?.answers.map((a) => a.position)).toEqual([1, 2])
+    expect(parsed?.answers[1]?.justification).toBe('Bloco estrutural')
+    expect(parseInspectionPayload(null)).toBeNull()
+    expect(parseInspectionPayload({ format: 1 })).toBeNull()
   })
 })

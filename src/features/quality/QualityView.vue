@@ -6,18 +6,31 @@ import { formatDate, formatDateTime } from '@/shared/lib/format'
 import { uuidv7 } from '@/shared/lib/uuid'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 import {
-  changeNcStatus, changeQualityStatus, concludeInspection, createNonconformity, discardInspection, inspectionStatus, listInspections,
-  listNonconformities, listResponsibles, listServices, listTemplates, qualityAccess, saveAnswers, startInspection,
-  updateNonconformity, versionsOf,
-  type AnswerRow, type InspectionRow, type NcInput, type NcRow, type ServiceRow, type TemplateWithVersions,
+  changeNcStatus, changeQualityStatus, concludeInspection, createNonconformity, discardInspection, getInspectionDetail,
+  inspectionStatus, listInspections, listNonconformities, listResponsibles, listServices, listTemplates, qualityAccess,
+  saveAnswers, startInspection, updateNonconformity, versionsOf,
+  type AnswerRow, type InspectionDetail, type InspectionRow, type NcInput, type NcRow, type ServiceRow,
+  type TemplateWithVersions,
 } from './api'
 import {
-  answerLabels, conclusionProblem, inspectionLabels, ncLabels, ncSteps, originLabels, qualityLabels, severityLabels,
-  type AnswerDraft, type NcSeverity, type NcStep,
+  LGPD_FIELD_HINT, answerLabels, blockingFvsNcs, conclusionProblem, hasApprovedInspectionAfterNc,
+  inspectionConfirmMessage, inspectionLabels, linkedFvsNcs, ncLabels, ncSteps, originLabels, qualityLabels,
+  severityLabels,
+  type AnswerDraft, type FrozenInspectionAnswer, type NcSeverity, type NcStep,
 } from './rules'
 
 const props = defineProps<{ orgId: string; projectId: string }>()
 type Inspection = InspectionRow & { answers: AnswerRow[] }
+type NcEditDraft = {
+  title: string
+  description: string
+  severity: NcSeverity
+  probable_cause: string
+  corrective_action: string
+  responsible_id: string
+  due_on: string
+  visible_to_client: boolean
+}
 
 const project = ref<string | null>(null)
 const open = ref(false)
@@ -41,6 +54,13 @@ const severity = ref<NcSeverity>('medium')
 const qualityReason = ref<Record<string, string>>({})
 const ncReason = ref<Record<string, string>>({})
 const ncAction = ref<Record<string, string>>({})
+const editingNcId = ref<string | null>(null)
+const ncEdit = ref<NcEditDraft>({
+  title: '', description: '', severity: 'medium', probable_cause: '', corrective_action: '',
+  responsible_id: '', due_on: '', visible_to_client: false,
+})
+const detail = ref<InspectionDetail | null>(null)
+const loadingDetail = ref(false)
 
 const emptyNc = (): NcInput => ({
   title: '', description: '', severity: 'medium', origin: 'inspection_visit', nodeId: '', responsibleId: '', dueOn: '',
@@ -57,24 +77,67 @@ const inspected = computed(() => services.value.filter((s) => s.requires_inspect
 const draftOf = (nodeId: string) => inspections.value.find((i) => i.wbs_node_id === nodeId && i.status === 'draft')
 const history = computed(() => inspections.value.filter((i) => i.status !== 'draft'))
 const active = computed(() => inspections.value.find((i) => i.id === activeId.value) ?? null)
-const activeItems = computed(() => {
-  const ins = active.value
-  if (!ins) return []
+function itemsOf(versionId: string) {
   for (const t of templates.value) {
-    const v = t.versions.find((x) => x.id === ins.template_version_id)
+    const v = t.versions.find((x) => x.id === versionId)
     if (v) return v.items
   }
   return []
-})
-const activeTemplateLabel = computed(() => {
-  const ins = active.value
-  const t = templates.value.find((x) => x.versions.some((v) => v.id === ins?.template_version_id))
-  const v = t?.versions.find((x) => x.id === ins?.template_version_id)
+}
+function templateLabelOf(versionId: string) {
+  const t = templates.value.find((x) => x.versions.some((v) => v.id === versionId))
+  const v = t?.versions.find((x) => x.id === versionId)
   return t && v ? `${t.name} · versão ${v.version}` : ''
+}
+const activeItems = computed(() => (active.value ? itemsOf(active.value.template_version_id) : []))
+const activeTemplateLabel = computed(() => (active.value ? templateLabelOf(active.value.template_version_id) : ''))
+const fvsNcsOf = (nodeId: string) => linkedFvsNcs(ncs.value, nodeId)
+const activeFvsNcs = computed(() => (active.value ? linkedFvsNcs(ncs.value, active.value.wbs_node_id) : []))
+const activeBlockingNcs = computed(() => (active.value ? blockingFvsNcs(ncs.value, active.value.wbs_node_id) : []))
+const stepsForNc = (nc: NcRow) => ncSteps(nc.status, access.value, {
+  canReturnToCorrection: !hasApprovedInspectionAfterNc(nc, inspections.value),
+})
+
+const detailServiceName = computed(() => {
+  const d = detail.value
+  if (!d) return '—'
+  return d.payload?.service_name || nodeName(d.wbs_node_id)
+})
+const detailTemplateLabel = computed(() => {
+  const d = detail.value
+  if (!d) return ''
+  return d.payload ? `${d.payload.template_name} · versão ${d.payload.template_version}` : templateLabelOf(d.template_version_id)
+})
+const detailAuthorName = computed(() => {
+  const d = detail.value
+  if (!d) return '—'
+  return d.resultByName || (d.result_by ? personName(d.result_by) : '—')
+})
+const detailResultAt = computed(() => formatDateTime(detail.value?.payload?.result_at ?? detail.value?.result_at))
+const detailNotes = computed(() => (detail.value?.payload ? detail.value.payload.notes : detail.value?.notes ?? null))
+const detailReason = computed(() => (detail.value?.payload ? detail.value.payload.reason : detail.value?.reason ?? null))
+const detailAnswers = computed<FrozenInspectionAnswer[]>(() => {
+  const d = detail.value
+  if (!d) return []
+  if (d.payload) return d.payload.answers
+  const raw = inspections.value.find((i) => i.id === d.id)?.answers ?? []
+  const byItem = new Map(raw.map((a) => [a.item_id, a]))
+  return itemsOf(d.template_version_id).map((item) => {
+    const a = byItem.get(item.id)
+    return {
+      position: item.position,
+      item_id: item.id,
+      text: item.text,
+      required: item.required,
+      answer: a?.answer ?? null,
+      justification: a?.justification ?? null,
+    }
+  })
 })
 
 // Cada troca de obra invalida as cargas anteriores: resposta atrasada de outra obra não entra na tela.
 let generation = 0
+let detailGeneration = 0
 
 async function load(gen = generation) {
   const [s, i, n, t] = await Promise.all([
@@ -90,8 +153,15 @@ async function load(gen = generation) {
 
 watch([() => props.orgId, () => props.projectId], async () => {
   const gen = ++generation
+  detailGeneration++
   project.value = null
   activeId.value = null
+  detail.value = null
+  loadingDetail.value = false
+  editingNcId.value = null
+  ncAction.value = {}
+  ncReason.value = {}
+  qualityReason.value = {}
   services.value = []
   inspections.value = []
   ncs.value = []
@@ -162,11 +232,35 @@ async function save() {
   if (ins) await run(() => saveAnswers(ins.id, answers.value, notes.value), 'Respostas salvas.')
 }
 
+async function openHistory(ins: Inspection) {
+  const gen = ++detailGeneration
+  const projectGen = generation
+  loadingDetail.value = true
+  error.value = ''
+  try {
+    const loaded = await getInspectionDetail(props.orgId, ins.id)
+    if (gen !== detailGeneration || projectGen !== generation) return
+    detail.value = loaded
+  } catch (err) {
+    if (gen === detailGeneration && projectGen === generation) error.value = errorMessage(err)
+  } finally {
+    if (gen === detailGeneration && projectGen === generation) loadingDetail.value = false
+  }
+}
+
 async function conclude(result: 'approved' | 'rejected') {
   const ins = active.value
   if (!ins) return
   const problem = conclusionProblem(activeItems.value, answers.value, result, reason.value)
   if (problem) { error.value = problem; return }
+  if (result === 'approved') {
+    const blocker = blockingFvsNcs(ncs.value, ins.wbs_node_id)[0]
+    if (blocker) {
+      error.value = `A NC "${blocker.title}" precisa estar Aguardando reinspeção para aprovar.`
+      return
+    }
+  }
+  if (!window.confirm(inspectionConfirmMessage(result))) return
   const ok = await run(async () => {
     try {
       await saveAnswers(ins.id, answers.value, notes.value)
@@ -183,6 +277,7 @@ async function discard() {
   const ins = active.value
   if (!ins) return
   if (!reason.value.trim()) { error.value = 'Escreva o motivo do descarte.'; return }
+  if (!window.confirm(inspectionConfirmMessage('discarded'))) return
   if (await run(() => discardInspection(ins.id, reason.value), 'FVS descartada. Ela continua no histórico.')) activeId.value = null
 }
 
@@ -190,14 +285,87 @@ async function moveQuality(node: ServiceRow, to: 'in_correction' | 'awaiting_rei
   await run(() => changeQualityStatus(node.id, to, qualityReason.value[node.id] ?? ''), `Serviço: ${qualityLabels[to]}.`)
 }
 
+function startEditNc(nc: NcRow) {
+  editingNcId.value = nc.id
+  ncEdit.value = {
+    title: nc.title,
+    description: nc.description ?? '',
+    severity: nc.severity,
+    probable_cause: nc.probable_cause ?? '',
+    corrective_action: ncAction.value[nc.id] ?? nc.corrective_action ?? '',
+    responsible_id: nc.responsible_id ?? '',
+    due_on: nc.due_on ?? '',
+    visible_to_client: nc.visible_to_client,
+  }
+}
+
+async function saveEditNc(nc: NcRow) {
+  if (!ncEdit.value.title.trim()) { error.value = 'Informe o título da NC.'; return }
+  const ok = await run(() => updateNonconformity(nc, {
+    title: ncEdit.value.title.trim(),
+    description: ncEdit.value.description.trim() || null,
+    severity: ncEdit.value.severity,
+    probable_cause: ncEdit.value.probable_cause.trim() || null,
+    corrective_action: ncEdit.value.corrective_action.trim() || null,
+    responsible_id: ncEdit.value.responsible_id || null,
+    due_on: ncEdit.value.due_on || null,
+    visible_to_client: ncEdit.value.visible_to_client,
+  }), 'NC atualizada.')
+  if (ok) {
+    delete ncAction.value[nc.id]
+    editingNcId.value = null
+  }
+}
+
 async function stepNc(nc: NcRow, step: NcStep) {
   const why = ncReason.value[nc.id] ?? ''
   if (step.needsReason && !why.trim()) { error.value = 'Escreva o motivo desta mudança.'; return }
-  if (await run(() => changeNcStatus(nc.id, step.to, why), `NC: ${ncLabels[step.to]}.`)) ncReason.value[nc.id] = ''
+  let saveBefore: (() => Promise<void>) | null = null
+  if (step.to === 'resolved' && access.value.manager) {
+    if (editingNcId.value === nc.id) {
+      if (!ncEdit.value.title.trim()) { error.value = 'Informe o título da NC.'; return }
+      if (!ncEdit.value.corrective_action.trim()) {
+        error.value = 'Registre a ação corretiva antes de resolver.'
+        return
+      }
+      saveBefore = () => updateNonconformity(nc, {
+        title: ncEdit.value.title.trim(),
+        description: ncEdit.value.description.trim() || null,
+        severity: ncEdit.value.severity,
+        probable_cause: ncEdit.value.probable_cause.trim() || null,
+        corrective_action: ncEdit.value.corrective_action.trim(),
+        responsible_id: ncEdit.value.responsible_id || null,
+        due_on: ncEdit.value.due_on || null,
+        visible_to_client: ncEdit.value.visible_to_client,
+      })
+    } else {
+      const draftAction = ncAction.value[nc.id]
+      const effectiveAction = (draftAction ?? nc.corrective_action ?? '').trim()
+      if (!effectiveAction) {
+        error.value = 'Registre a ação corretiva antes de resolver.'
+        return
+      }
+      if (draftAction !== undefined && effectiveAction !== (nc.corrective_action ?? '').trim()) {
+        saveBefore = () => updateNonconformity(nc, { corrective_action: effectiveAction })
+      }
+    }
+  }
+  const ok = await run(async () => {
+    if (saveBefore) await saveBefore()
+    await changeNcStatus(nc.id, step.to, why)
+  }, `NC: ${ncLabels[step.to]}.`)
+  if (ok) {
+    ncReason.value[nc.id] = ''
+    delete ncAction.value[nc.id]
+    if (editingNcId.value === nc.id) editingNcId.value = null
+  }
 }
 
 async function saveAction(nc: NcRow) {
-  await run(() => updateNonconformity(nc, { corrective_action: ncAction.value[nc.id] ?? nc.corrective_action }), 'Ação corretiva salva.')
+  const action = (ncAction.value[nc.id] ?? nc.corrective_action ?? '').trim() || null
+  if (await run(() => updateNonconformity(nc, { corrective_action: action }), 'Ação corretiva salva.')) {
+    delete ncAction.value[nc.id]
+  }
 }
 
 async function createNc() {
@@ -272,6 +440,11 @@ async function createNc() {
             <div class="row-main">
               <strong>{{ s.name }}</strong>
               <span class="row-meta">{{ s.op_status === 'finished' ? 'Execução finalizada' : 'Execução em aberto' }}</span>
+              <span
+                v-for="nc in fvsNcsOf(s.id)"
+                :key="nc.id"
+                class="row-meta"
+              >NC vinculada: {{ nc.title }} ({{ ncLabels[nc.status] }})</span>
             </div>
             <div class="row-aside">
               <span
@@ -324,7 +497,12 @@ async function createNc() {
                 Ver FVS em andamento
               </button>
               <template v-if="open && (access.manager || access.field) && ['rejected', 'in_correction'].includes(s.quality_status ?? '')">
-                <label>Observação (opcional) <input v-model="qualityReason[s.id]"></label>
+                <div>
+                  <label>Observação (opcional) <input v-model="qualityReason[s.id]"></label>
+                  <p class="hint">
+                    {{ LGPD_FIELD_HINT }}
+                  </p>
+                </div>
                 <button
                   v-if="s.quality_status === 'rejected'"
                   class="button-secondary"
@@ -362,6 +540,29 @@ async function createNc() {
             FVS: {{ nodeName(active.wbs_node_id) }} · tentativa {{ active.attempt }}
           </legend>
           <p>{{ activeTemplateLabel }}. Checklist editável pela empresa: ponto de partida, validar com o RT.</p>
+          <div
+            v-if="activeFvsNcs.length"
+            class="notice"
+          >
+            <p
+              v-for="nc in activeFvsNcs"
+              :key="nc.id"
+            >
+              NC vinculada ao serviço {{ nodeName(active.wbs_node_id) }}: <strong>{{ nc.title }}</strong> — {{ ncLabels[nc.status] }}.
+            </p>
+          </div>
+          <div
+            v-if="activeBlockingNcs.length"
+            class="warning"
+            role="status"
+          >
+            <p
+              v-for="nc in activeBlockingNcs"
+              :key="nc.id"
+            >
+              A NC "{{ nc.title }}" precisa estar Aguardando reinspeção para aprovar.
+            </p>
+          </div>
           <fieldset
             v-for="item in activeItems"
             :key="item.id"
@@ -376,20 +577,27 @@ async function createNc() {
               :name="`item-${item.id}`"
               :value="value"
             > {{ label }}</label>
-            <label v-if="answerOf(item.id).answer && answerOf(item.id).answer !== 'conforming'">
-              {{ answerOf(item.id).answer === 'non_conforming' ? 'Descreva o problema' : 'Por que não se aplica' }}
-              <input
-                v-model="answerOf(item.id).justification"
-                required
-              >
-            </label>
+            <template v-if="answerOf(item.id).answer && answerOf(item.id).answer !== 'conforming'">
+              <label>
+                {{ answerOf(item.id).answer === 'non_conforming' ? 'Descreva o problema' : 'Por que não se aplica' }}
+                <input
+                  v-model="answerOf(item.id).justification"
+                  required
+                >
+              </label>
+              <p class="hint">
+                {{ LGPD_FIELD_HINT }}
+              </p>
+            </template>
           </fieldset>
           <label>Observações <textarea
             v-model="notes"
             rows="2"
           /></label>
+          <p class="hint">
+            {{ LGPD_FIELD_HINT }}
+          </p>
           <button>Salvar respostas</button>
-          <label>Motivo (obrigatório para reprovar ou descartar) <input v-model="reason"></label>
           <label>Gravidade da NC, se reprovar
             <select v-model="severity">
               <option
@@ -399,6 +607,17 @@ async function createNc() {
               >{{ label }}</option>
             </select>
           </label>
+        </fieldset>
+        <fieldset
+          v-if="active.created_by === access.userId || access.manager"
+          :disabled="busy"
+        >
+          <label>Motivo (obrigatório para reprovar ou descartar) <input v-model="reason"></label>
+          <p class="hint">
+            {{ LGPD_FIELD_HINT }}
+          </p>
+        </fieldset>
+        <fieldset :disabled="busy || active.created_by !== access.userId">
           <p>
             Ao concluir, você registra o resultado com assinatura eletrônica simples (Lei 14.063/2020), com data, hora
             e hash. Não é assinatura qualificada, laudo nem substitui ART, RRT ou TRT.
@@ -462,9 +681,95 @@ async function createNc() {
                 class="tag"
                 :class="{ 'tag-ok': i.status === 'approved' }"
               >{{ inspectionLabels[i.status] }}</span>
+              <button
+                class="button-secondary"
+                type="button"
+                :disabled="busy || loadingDetail"
+                @click="openHistory(i)"
+              >
+                Ver FVS
+              </button>
             </div>
           </li>
         </ul>
+        <p
+          v-if="loadingDetail"
+          role="status"
+        >
+          Carregando FVS…
+        </p>
+        <section
+          v-if="detail && !loadingDetail"
+          class="notice"
+          aria-labelledby="hist-detail-title"
+        >
+          <h3 id="hist-detail-title">
+            FVS: {{ detailServiceName }} · tentativa {{ detail.attempt }} ({{ inspectionLabels[detail.status] }})
+          </h3>
+          <dl class="detail-meta">
+            <div>
+              <dt>Modelo e versão</dt>
+              <dd>{{ detailTemplateLabel || '—' }}</dd>
+            </div>
+            <div>
+              <dt>Autor do resultado</dt>
+              <dd>{{ detailAuthorName }}</dd>
+            </div>
+            <div>
+              <dt>Data e hora</dt>
+              <dd>{{ detailResultAt }}</dd>
+            </div>
+            <div>
+              <dt>Observações</dt>
+              <dd>{{ detailNotes || '—' }}</dd>
+            </div>
+            <div>
+              <dt>Motivo</dt>
+              <dd>{{ detailReason || '—' }}</dd>
+            </div>
+            <div>
+              <dt>Hash SHA-256</dt>
+              <dd><code class="hash-full">{{ detail.content_hash || '—' }}</code></dd>
+            </div>
+          </dl>
+          <h4>Itens verificados</h4>
+          <p v-if="!detailAnswers.length">
+            Nenhum item registrado nesta FVS.
+          </p>
+          <ul
+            v-else
+            class="list"
+          >
+            <li
+              v-for="item in detailAnswers"
+              :key="item.item_id"
+            >
+              <div class="row-main">
+                <strong>{{ item.position }}. {{ item.text }}{{ item.required ? '' : ' (opcional)' }}</strong>
+                <span
+                  v-if="item.justification"
+                  class="row-meta"
+                >Justificativa: {{ item.justification }}</span>
+              </div>
+              <div class="row-aside">
+                <span
+                  class="tag"
+                  :class="{
+                    'tag-ok': item.answer === 'conforming',
+                    'tag-alerta': item.answer === 'non_conforming',
+                  }"
+                >{{ item.answer ? answerLabels[item.answer] : 'Não respondido' }}</span>
+              </div>
+            </li>
+          </ul>
+          <button
+            class="button-secondary"
+            type="button"
+            @click="detail = null"
+          >
+            Fechar consulta
+          </button>
+        </section>
       </section>
 
       <section aria-labelledby="nc-title">
@@ -493,21 +798,116 @@ async function createNc() {
                 class="row-meta"
               >{{ nc.description }}</span>
               <span
+                v-if="nc.probable_cause"
+                class="row-meta"
+              >Causa provável: {{ nc.probable_cause }}</span>
+              <span
+                v-if="nc.visible_to_client"
+                class="tag"
+              >Visível ao cliente</span>
+              <span
                 v-if="['high', 'critical'].includes(nc.severity) && !nc.visible_to_client"
                 class="tag"
               >Gravidade alta e oculta do cliente: avalie informar</span>
-              <label v-if="open && access.manager && !['closed', 'cancelled'].includes(nc.status)">Ação corretiva
-                <input
-                  :value="ncAction[nc.id] ?? nc.corrective_action ?? ''"
-                  @input="ncAction[nc.id] = ($event.target as HTMLInputElement).value"
+              <template v-if="open && access.manager && !['closed', 'cancelled'].includes(nc.status)">
+                <form
+                  v-if="editingNcId === nc.id"
+                  class="inline-form"
+                  @submit.prevent="saveEditNc(nc)"
                 >
-                <button
-                  class="button-secondary"
-                  type="button"
-                  :disabled="busy"
-                  @click="saveAction(nc)"
-                >Salvar ação</button>
-              </label>
+                  <fieldset :disabled="busy">
+                    <legend>Editar não conformidade</legend>
+                    <label>Título <input
+                      v-model="ncEdit.title"
+                      required
+                    ></label>
+                    <label>Descrição <textarea
+                      v-model="ncEdit.description"
+                      rows="2"
+                    /></label>
+                    <p class="hint">
+                      Descreva o problema técnico. {{ LGPD_FIELD_HINT }}
+                    </p>
+                    <label>Gravidade
+                      <select v-model="ncEdit.severity">
+                        <option
+                          v-for="(label, value) in severityLabels"
+                          :key="value"
+                          :value="value"
+                        >{{ label }}</option>
+                      </select>
+                    </label>
+                    <label>Causa provável <textarea
+                      v-model="ncEdit.probable_cause"
+                      rows="2"
+                    /></label>
+                    <p class="hint">
+                      {{ LGPD_FIELD_HINT }}
+                    </p>
+                    <label>Ação corretiva <textarea
+                      v-model="ncEdit.corrective_action"
+                      rows="2"
+                    /></label>
+                    <p class="hint">
+                      {{ LGPD_FIELD_HINT }}
+                    </p>
+                    <label>Responsável
+                      <select v-model="ncEdit.responsible_id">
+                        <option value="">Sem responsável</option>
+                        <option
+                          v-for="p in people"
+                          :key="p.id"
+                          :value="p.id"
+                        >{{ p.name }}</option>
+                      </select>
+                    </label>
+                    <label>Prazo <input
+                      v-model="ncEdit.due_on"
+                      type="date"
+                      lang="pt-BR"
+                    ></label>
+                    <label class="check"><input
+                      v-model="ncEdit.visible_to_client"
+                      type="checkbox"
+                    > Visível ao cliente</label>
+                    <div class="actions">
+                      <button>Salvar alterações</button>
+                      <button
+                        class="button-secondary"
+                        type="button"
+                        @click="editingNcId = null"
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  </fieldset>
+                </form>
+                <template v-else>
+                  <label>Ação corretiva
+                    <input
+                      :value="ncAction[nc.id] ?? nc.corrective_action ?? ''"
+                      @input="ncAction[nc.id] = ($event.target as HTMLInputElement).value"
+                    >
+                    <button
+                      class="button-secondary"
+                      type="button"
+                      :disabled="busy"
+                      @click="saveAction(nc)"
+                    >Salvar ação</button>
+                  </label>
+                  <p class="hint">
+                    {{ LGPD_FIELD_HINT }}
+                  </p>
+                  <button
+                    class="button-secondary"
+                    type="button"
+                    :disabled="busy"
+                    @click="startEditNc(nc)"
+                  >
+                    Editar NC
+                  </button>
+                </template>
+              </template>
               <span
                 v-else-if="nc.corrective_action"
                 class="row-meta"
@@ -518,10 +918,15 @@ async function createNc() {
                 class="tag"
                 :class="{ 'tag-ok': ['resolved', 'closed'].includes(nc.status) }"
               >{{ ncLabels[nc.status] }}</span>
-              <template v-if="open && ncSteps(nc.status, access).length">
-                <label>Motivo <input v-model="ncReason[nc.id]"></label>
+              <template v-if="open && stepsForNc(nc).length">
+                <div>
+                  <label>Motivo <input v-model="ncReason[nc.id]"></label>
+                  <p class="hint">
+                    {{ LGPD_FIELD_HINT }}
+                  </p>
+                </div>
                 <button
-                  v-for="step in ncSteps(nc.status, access)"
+                  v-for="step in stepsForNc(nc)"
                   :key="step.to"
                   class="button-secondary"
                   type="button"
@@ -556,7 +961,9 @@ async function createNc() {
               v-model="ncForm.description"
               rows="2"
             /></label>
-            <p>Descreva o problema técnico. Evite nomes e dados pessoais de trabalhadores.</p>
+            <p class="hint">
+              Descreva o problema técnico. {{ LGPD_FIELD_HINT }}
+            </p>
             <label>Serviço (opcional)
               <select v-model="ncForm.nodeId">
                 <option value="">Obra em geral</option>
@@ -609,3 +1016,24 @@ async function createNc() {
     </template>
   </main>
 </template>
+
+<style scoped>
+.detail-meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 0.75rem 1.25rem;
+  margin: 0.75rem 0 1.25rem;
+}
+.detail-meta dt {
+  font-size: 0.8125rem;
+  color: var(--texto-2);
+}
+.detail-meta dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.hash-full {
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+</style>

@@ -7,7 +7,7 @@ import {
   archiveTemplate, createTemplate, listTemplates, publishTemplate, qualityAccess, saveTemplateDraft, versionsOf,
   type TemplateWithVersions,
 } from './api'
-import { templateItemsPayload } from './rules'
+import { templateItemsChanged, templateItemsPayload } from './rules'
 
 const props = defineProps<{ orgId: string }>()
 const templates = ref<TemplateWithVersions[]>([])
@@ -102,8 +102,15 @@ async function saveDraft(t: TemplateWithVersions) {
 }
 
 async function publish(t: TemplateWithVersions) {
+  const draft = versionsOf(t).draft
+  const dirty = !draft || templateItemsChanged(rows.value, draft.items)
+  const items = dirty ? templateItemsPayload(rows.value) : []
+  if (dirty && !items.length) { error.value = 'Inclua ao menos um item.'; return }
   let version = 0
-  if (await run(async () => { version = await publishTemplate(t.id) }, 'Modelo publicado.')) {
+  if (await run(async () => {
+    if (dirty) await saveTemplateDraft(t.id, items, draftBase.value)
+    version = await publishTemplate(t.id)
+  }, 'Modelo publicado.')) {
     notice.value = `Versão ${version} publicada. FVS já concluídas continuam ligadas à versão em que foram feitas.`
     editingId.value = null
   }
@@ -170,6 +177,10 @@ async function archive(t: TemplateWithVersions) {
             </span>
           </div>
           <div class="row-aside">
+            <span
+              v-if="t.is_demo"
+              class="tag tag-alerta"
+            >Sugestão — validar com o RT</span>
             <span
               v-if="t.archived_at"
               class="tag"

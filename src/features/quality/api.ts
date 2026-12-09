@@ -1,8 +1,10 @@
 // Acesso a dados da qualidade (módulo 7a): modelos de FVS, FVS e NC. Escrita só por RPC.
 import { supabase } from '@/services/supabase'
 import type { Database, Json } from '@/shared/types/database'
-import type { AnswerDraft, InspectionStatus, NcOrigin, NcSeverity, NcStatus, QualityStatus } from './rules'
-import { answersPayload } from './rules'
+import type {
+  AnswerDraft, FrozenInspectionPayload, InspectionStatus, NcOrigin, NcSeverity, NcStatus, QualityStatus,
+} from './rules'
+import { activeChainServices, answersPayload, parseInspectionPayload } from './rules'
 
 type Tables = Database['public']['Tables']
 export type TemplateRow = Tables['inspection_templates']['Row']
@@ -81,11 +83,14 @@ export async function archiveTemplate(templateId: string): Promise<void> {
 }
 
 export async function listServices(orgId: string, projectId: string): Promise<ServiceRow[]> {
-  const { data, error } = await supabase.from('wbs_nodes').select('id, name, op_status, quality_status, requires_inspection')
-    .eq('organization_id', orgId).eq('project_id', projectId).eq('kind', 'service').eq('active', true)
+  const { data, error } = await supabase.from('wbs_nodes')
+    .select('id, parent_id, kind, active, name, op_status, quality_status, requires_inspection')
+    .eq('organization_id', orgId).eq('project_id', projectId)
     .order('position').order('created_at')
   if (error) throw error
-  return data
+  return activeChainServices(data).map(({ id, name, op_status, quality_status, requires_inspection }) => ({
+    id, name, op_status, quality_status, requires_inspection,
+  }))
 }
 
 export async function listInspections(orgId: string, projectId: string): Promise<(InspectionRow & { answers: AnswerRow[] })[]> {
@@ -95,6 +100,28 @@ export async function listInspections(orgId: string, projectId: string): Promise
     .eq('organization_id', orgId).eq('project_id', projectId).order('created_at', { ascending: false })
   if (error) throw error
   return data as unknown as (InspectionRow & { answers: AnswerRow[] })[]
+}
+
+export type InspectionDetail = InspectionRow & {
+  payload: FrozenInspectionPayload | null
+  resultByName: string | null
+}
+
+/** Lê uma FVS específica do histórico com o payload congelado e o nome de quem registrou o resultado. */
+export async function getInspectionDetail(orgId: string, inspectionId: string): Promise<InspectionDetail | null> {
+  const { data, error } = await supabase.from('inspections').select('*')
+    .eq('organization_id', orgId).eq('id', inspectionId).maybeSingle()
+  if (error) throw error
+  if (!data) return null
+  let resultByName: string | null = null
+  if (data.result_by) {
+    const member = await supabase.from('organization_members').select('profiles(full_name)')
+      .eq('organization_id', orgId).eq('profile_id', data.result_by).maybeSingle()
+    if (member.error) throw member.error
+    resultByName = member.data?.profiles?.full_name || null
+  }
+  const { payload, ...row } = data
+  return { ...row, payload: parseInspectionPayload(payload), resultByName }
 }
 
 export async function startInspection(nodeId: string, templateId: string): Promise<string> {
@@ -182,9 +209,15 @@ export async function updateNonconformity(nc: NcRow, patch: Partial<Pick<NcRow, 
   | 'probable_cause' | 'corrective_action' | 'responsible_id' | 'due_on' | 'visible_to_client'>>): Promise<void> {
   const v = { ...nc, ...patch }
   const { error } = await supabase.rpc('update_nonconformity', {
-    p_nc: nc.id, p_title: v.title, p_description: v.description as string, p_severity: v.severity,
-    p_probable_cause: v.probable_cause as string, p_corrective_action: v.corrective_action as string,
-    p_responsible: v.responsible_id as string, p_due_on: v.due_on as string, p_visible_to_client: v.visible_to_client,
+    p_nc: nc.id,
+    p_title: v.title.trim(),
+    p_description: (v.description?.trim() || null) as unknown as string,
+    p_severity: v.severity,
+    p_probable_cause: (v.probable_cause?.trim() || null) as unknown as string,
+    p_corrective_action: (v.corrective_action?.trim() || null) as unknown as string,
+    p_responsible: (v.responsible_id || null) as unknown as string,
+    p_due_on: (v.due_on || null) as unknown as string,
+    p_visible_to_client: v.visible_to_client,
   })
   if (error) throw error
 }
