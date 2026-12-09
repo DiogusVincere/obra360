@@ -11,6 +11,9 @@ import { cachedRead } from '@/features/offline/cache'
 import { submit, syncState, type SubmitResult } from '@/features/offline/sync'
 import { useOutbox } from '@/features/offline/useOutbox'
 import { PROGRESS_OP, STATUS_OP, withPending, type StatusPayload } from './offline'
+import PhotoButton from '@/features/photos/PhotoButton.vue'
+import ServicePhotos from '@/features/photos/ServicePhotos.vue'
+import type { CaptureStatus } from '@/features/photos/useCapture'
 import { formatProgress, validateProgressChange } from './progress'
 import { buildTree, flatten, inactiveChain, orderedSiblings, subtreeIds } from './tree'
 import { parseDecimal, serviceStatus, transitionLabel } from './labels'
@@ -41,6 +44,15 @@ const session = useSessionStore()
 const { byTarget } = useOutbox(computed(() => session.user?.id))
 // Sem rede: a tela mostra a última versão salva no aparelho, com a data.
 const cachedAt = ref<string | null>(null)
+// Sem rede (ou mostrando a cópia do aparelho): só progresso, status e foto de serviço seguem pela fila.
+// O resto da EAP (peso, planejado, inspeção, estrutura, visibilidade, fotografia de progresso) precisa do servidor.
+const online = ref(typeof navigator === 'undefined' || navigator.onLine)
+const offline = computed(() => !!cachedAt.value || !online.value)
+const NEEDS_NETWORK = 'Precisa de internet. Progresso, status e fotos de serviço continuam sendo salvos no aparelho.'
+function photoStatus(s: CaptureStatus) {
+  error.value = s.kind === 'error' ? s.text : ''
+  notice.value = s.kind === 'notice' ? s.text : ''
+}
 let loadRequest = 0
 const loading = ref(false)
 const busy = ref(false)
@@ -139,6 +151,11 @@ async function refresh(request = loadRequest) {
   progress.value = live
   snapshots.value = shots
 }
+/** Ação que só o servidor executa: sem rede, avisa em vez de tentar (o botão já fica desabilitado). */
+async function runOnline(action: () => Promise<unknown>, done = '', fields: Partial<typeof synced> = {}) {
+  if (offline.value) { error.value = NEEDS_NETWORK; return false }
+  return run(action, done, fields)
+}
 // fields: campos que esta ação grava; depois do sucesso a recarga põe neles o valor do servidor.
 async function run(action: () => Promise<unknown>, done = '', fields: Partial<typeof synced> = {}) {
   busy.value = true
@@ -169,9 +186,13 @@ async function run(action: () => Promise<unknown>, done = '', fields: Partial<ty
   return true
 }
 
+// Só progresso e status andam em ordem na fila; foto do serviço é independente (não trava nem é travada).
+const ORDERED_OPS = new Set([PROGRESS_OP, STATUS_OP])
+const orderedOps = (id: string) => (byTarget.value.get(id) ?? []).filter((o) => ORDERED_OPS.has(o.type))
+
 // Envio recusado deste item espera decisão: um novo lançamento ficaria preso atrás dele na fila.
 function blockedByError(n: WbsRow) {
-  if (!byTarget.value.get(n.id)?.some((o) => o.status === 'error')) return false
+  if (!orderedOps(n.id).some((o) => o.status === 'error')) return false
   error.value = 'Este item tem um envio com erro. Na barra de envios, tente de novo ou descarte antes de lançar outro.'
   return true
 }
@@ -212,7 +233,7 @@ async function savePlan() {
   if (!planForm.value.reason.trim()) { error.value = 'Escreva o motivo da mudança.'; return }
   const planned = parseDecimal(planForm.value.planned)
   if (planned === null || planned <= 0) { error.value = 'A quantidade planejada precisa ser maior que zero.'; return }
-  if (await run(() => setPlannedQuantity(n.id, planned, planForm.value.reason), 'Quantidade planejada atualizada.',
+  if (await runOnline(() => setPlannedQuantity(n.id, planned, planForm.value.reason), 'Quantidade planejada atualizada.',
     { planned: planForm.value.planned })) {
     planForm.value.reason = ''
   }
@@ -222,7 +243,7 @@ async function toggleInspection() {
   const n = selected.value
   if (!n) return
   if (!planForm.value.reason.trim()) { error.value = 'Escreva o motivo da mudança.'; return }
-  if (await run(() => setRequiresInspection(n.id, !n.requires_inspection, planForm.value.reason),
+  if (await runOnline(() => setRequiresInspection(n.id, !n.requires_inspection, planForm.value.reason),
     n.requires_inspection ? 'Inspeção deixou de ser exigida.' : 'Inspeção passou a ser exigida.')) {
     planForm.value.reason = ''
   }
@@ -308,7 +329,7 @@ async function saveWeight() {
   const value = parseDecimal(weightForm.value.value)
   if (value === null || value < 0) { error.value = 'Informe um peso igual ou maior que zero.'; return }
   if (!weightForm.value.reason.trim()) { error.value = 'Escreva o motivo da mudança de peso.'; return }
-  if (await run(() => setWeight(n.id, value, weightForm.value.reason), 'Peso atualizado.', { weight: weightForm.value.value })) weightForm.value.reason = ''
+  if (await runOnline(() => setWeight(n.id, value, weightForm.value.reason), 'Peso atualizado.', { weight: weightForm.value.value })) weightForm.value.reason = ''
 }
 
 async function saveEdit() {
@@ -322,14 +343,14 @@ async function saveEdit() {
     ...(parentId !== n.parent_id ? { parent_id: parentId, position: nextPosition(parentId) } : {}),
   }
   if (!Object.keys(patch).length) return
-  await run(() => updateNode(props.orgId, n.id, patch), parentId !== n.parent_id ? 'Item movido.' : 'Nome atualizado.',
+  await runOnline(() => updateNode(props.orgId, n.id, patch), parentId !== n.parent_id ? 'Item movido.' : 'Nome atualizado.',
     { name: editForm.value.name, parentId: editForm.value.parentId })
 }
 
 async function toggleVisibility() {
   const n = selected.value
   if (!n) return
-  await run(() => updateNode(props.orgId, n.id, { visible_to_client: !n.visible_to_client }),
+  await runOnline(() => updateNode(props.orgId, n.id, { visible_to_client: !n.visible_to_client }),
     n.visible_to_client ? 'Item oculto do cliente.' : 'Item visível ao cliente na próxima fotografia publicada.')
 }
 
@@ -345,7 +366,7 @@ async function moveBy(step: -1 | 1) {
   const other = list[list.findIndex((x) => x.id === n.id) + step]
   if (!other) return
   const [a, b] = other.position === n.position ? [n.position + step, n.position] : [other.position, n.position]
-  await run(async () => {
+  await runOnline(async () => {
     await updateNode(props.orgId, n.id, { position: a })
     await updateNode(props.orgId, other.id, { position: b })
   }, 'Ordem atualizada.')
@@ -362,7 +383,7 @@ async function addNode() {
     return
   }
   const siblings = nodes.value.filter((n) => (n.parent_id ?? '') === f.parentId)
-  const ok = await run(() => createNode({
+  const ok = await runOnline(() => createNode({
     organization_id: props.orgId,
     project_id: props.projectId,
     parent_id: f.parentId || null,
@@ -398,12 +419,18 @@ async function resync() {
 watch(() => syncState.lastSentAt, () => void resync())
 // A fila do aparelho (liveQuery) chega depois do refresh: quando entra um envio novo do item aberto, o campo
 // passa a mostrar o valor provisório (base para a próxima redução ou transição).
-watch(() => byTarget.value.get(selectedId.value ?? '')?.filter((o) => o.status === 'pending').length ?? 0, (now, before) => {
+// Foto tirada sem rede não mexe nos campos (o usuário pode estar digitando o progresso).
+watch(() => orderedOps(selectedId.value ?? '').filter((o) => o.status === 'pending').length, (now, before) => {
   if (now > before && selected.value) syncValues(selected.value)
 })
-const onOnline = () => { if (cachedAt.value || !projectName.value) void resync() }
+const onOnline = () => { online.value = true; if (cachedAt.value || !projectName.value) void resync() }
+const onOffline = () => { online.value = false }
 window.addEventListener('online', onOnline)
-onScopeDispose(() => window.removeEventListener('online', onOnline))
+window.addEventListener('offline', onOffline)
+onScopeDispose(() => {
+  window.removeEventListener('online', onOnline)
+  window.removeEventListener('offline', onOffline)
+})
 </script>
 
 <template>
@@ -505,6 +532,14 @@ onScopeDispose(() => window.removeEventListener('online', onOnline))
             >Pesos não definidos: média simples</span>
           </div>
           <div class="row-aside">
+            <PhotoButton
+              v-if="item.node.kind === 'service' && canUpdate && !inactive.has(item.node.id)"
+              :org-id="orgId"
+              :project-id="projectId"
+              :node-id="item.node.id"
+              :node-name="item.node.name"
+              @status="photoStatus"
+            />
             <span
               v-if="!item.node.active"
               class="tag"
@@ -618,6 +653,15 @@ onScopeDispose(() => window.removeEventListener('online', onOnline))
         </div>
 
         <template v-if="manage">
+          <p
+            v-if="offline"
+            class="hint"
+            role="status"
+            data-testid="precisa-internet"
+          >
+            Precisa de internet para editar a estrutura, peso, planejado, inspeção, ordem e visibilidade.
+            Progresso, status e fotos seguem salvos no aparelho.
+          </p>
           <form
             class="inline-form"
             @submit.prevent="saveEdit"
@@ -644,7 +688,8 @@ onScopeDispose(() => window.removeEventListener('online', onOnline))
             <button
               class="button-secondary"
               type="submit"
-              :disabled="busy"
+              :disabled="busy || offline"
+              :title="offline ? NEEDS_NETWORK : undefined"
             >
               Salvar nome e local
             </button>
@@ -672,7 +717,8 @@ onScopeDispose(() => window.removeEventListener('online', onOnline))
             <button
               class="button-secondary"
               type="submit"
-              :disabled="busy"
+              :disabled="busy || offline"
+              :title="offline ? NEEDS_NETWORK : undefined"
             >
               Salvar peso
             </button>
@@ -704,14 +750,16 @@ onScopeDispose(() => window.removeEventListener('online', onOnline))
               v-if="selected.measurement_method === 'quantity'"
               class="button-secondary"
               type="submit"
-              :disabled="busy"
+              :disabled="busy || offline"
+              :title="offline ? NEEDS_NETWORK : undefined"
             >
               Salvar planejado
             </button>
             <button
               class="button-secondary"
               type="button"
-              :disabled="busy"
+              :disabled="busy || offline"
+              :title="offline ? NEEDS_NETWORK : undefined"
               @click="toggleInspection"
             >
               {{ selected.requires_inspection ? 'Deixar de exigir inspeção' : 'Exigir inspeção' }}
@@ -721,15 +769,17 @@ onScopeDispose(() => window.removeEventListener('online', onOnline))
             <button
               class="button-secondary"
               type="button"
-              :disabled="busy"
-              @click="run(() => updateNode(orgId, selected!.id, { active: !selected!.active }), selected.active ? 'Item inativado.' : 'Item reativado.')"
+              :disabled="busy || offline"
+              :title="offline ? NEEDS_NETWORK : undefined"
+              @click="runOnline(() => updateNode(orgId, selected!.id, { active: !selected!.active }), selected.active ? 'Item inativado.' : 'Item reativado.')"
             >
               {{ selected.active ? 'Inativar' : 'Reativar' }}
             </button>
             <button
               class="button-secondary"
               type="button"
-              :disabled="busy"
+              :disabled="busy || offline"
+              :title="offline ? NEEDS_NETWORK : undefined"
               @click="toggleVisibility"
             >
               {{ selected.visible_to_client ? 'Ocultar do cliente' : 'Mostrar ao cliente' }}
@@ -737,7 +787,8 @@ onScopeDispose(() => window.removeEventListener('online', onOnline))
             <button
               class="button-secondary"
               type="button"
-              :disabled="busy"
+              :disabled="busy || offline"
+              :title="offline ? NEEDS_NETWORK : undefined"
               aria-label="Subir uma posição"
               @click="moveBy(-1)"
             >
@@ -746,7 +797,8 @@ onScopeDispose(() => window.removeEventListener('online', onOnline))
             <button
               class="button-secondary"
               type="button"
-              :disabled="busy"
+              :disabled="busy || offline"
+              :title="offline ? NEEDS_NETWORK : undefined"
               aria-label="Descer uma posição"
               @click="moveBy(1)"
             >
@@ -755,8 +807,9 @@ onScopeDispose(() => window.removeEventListener('online', onOnline))
             <button
               class="button-secondary"
               type="button"
-              :disabled="busy"
-              @click="run(() => duplicateSubtree(selected!.id), 'Item duplicado.')"
+              :disabled="busy || offline"
+              :title="offline ? NEEDS_NETWORK : undefined"
+              @click="runOnline(() => duplicateSubtree(selected!.id), 'Item duplicado.')"
             >
               Duplicar
             </button>
@@ -764,13 +817,24 @@ onScopeDispose(() => window.removeEventListener('online', onOnline))
               v-if="selected.kind === 'service' && selected.op_status === 'not_started' && Number(selected.percent) === 0"
               class="button-secondary"
               type="button"
-              :disabled="busy"
-              @click="run(() => convertToGroup(selected!.id), 'Serviço convertido em grupo.')"
+              :disabled="busy || offline"
+              :title="offline ? NEEDS_NETWORK : undefined"
+              @click="runOnline(() => convertToGroup(selected!.id), 'Serviço convertido em grupo.')"
             >
               Converter em grupo
             </button>
           </div>
         </template>
+        <ServicePhotos
+          v-if="selected.kind === 'service'"
+          :org-id="orgId"
+          :project-id="projectId"
+          :node-id="selected.id"
+          :node-name="selected.name"
+          :can-capture="canUpdate && !selectedInactive"
+          :manage="manage"
+          @status="photoStatus"
+        />
       </section>
 
       <WbsTemplates
@@ -780,6 +844,7 @@ onScopeDispose(() => window.removeEventListener('online', onOnline))
         :groups="groups.filter((g) => !inactive.has(g.id))"
         :has-items="nodes.some((n) => !inactive.has(n.id))"
         :reload="refresh"
+        :offline="offline"
       />
 
       <form
@@ -865,7 +930,8 @@ onScopeDispose(() => window.removeEventListener('online', onOnline))
         </label>
         <button
           type="submit"
-          :disabled="busy"
+          :disabled="busy || offline"
+          :title="offline ? NEEDS_NETWORK : undefined"
         >
           Incluir
         </button>
@@ -886,8 +952,9 @@ onScopeDispose(() => window.removeEventListener('online', onOnline))
           <button
             class="button-secondary"
             type="button"
-            :disabled="busy"
-            @click="run(() => takeSnapshot(projectId), 'Fotografia registrada.')"
+            :disabled="busy || offline"
+            :title="offline ? NEEDS_NETWORK : undefined"
+            @click="runOnline(() => takeSnapshot(projectId), 'Fotografia registrada.')"
           >
             Registrar fotografia agora
           </button>
@@ -917,8 +984,9 @@ onScopeDispose(() => window.removeEventListener('online', onOnline))
                 v-else
                 class="button-secondary"
                 type="button"
-                :disabled="busy"
-                @click="run(() => publishSnapshot(s.id), 'Fotografia publicada para o cliente.')"
+                :disabled="busy || offline"
+                :title="offline ? NEEDS_NETWORK : undefined"
+                @click="runOnline(() => publishSnapshot(s.id), 'Fotografia publicada para o cliente.')"
               >
                 Publicar ao cliente
               </button>

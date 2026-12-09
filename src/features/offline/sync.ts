@@ -3,7 +3,7 @@
 // Sem Background Sync: com o app fechado nada é enviado; a fila sobrevive em IndexedDB.
 import { reactive } from 'vue'
 import { uuidv7 } from '@/shared/lib/uuid'
-import { db, type OutboxOp } from './db'
+import { db, type OutboxFiles, type OutboxOp } from './db'
 import { errorMessage } from '@/shared/lib/errors'
 import { backoffMs, classifyFailure } from './errors'
 
@@ -24,19 +24,28 @@ let timer: ReturnType<typeof setTimeout> | null = null
 /** Estado em memória para a tela; a lista de pendências vem do IndexedDB (useOutbox). */
 export const syncState = reactive({
   sending: false, sessionExpired: false, lastSentAt: 0, sentCount: 0,
+  /** Tipo e item do último envio confirmado (a tela só recarrega o que mudou). */
+  lastSent: null as { type: string; target_id: string | null } | null,
   /** O navegador pode apagar o armazenamento local (ex.: Safari após dias sem uso). */
   persistDenied: false,
 })
 
-export function registerHandler(type: string, handler: Handler) {
+/** Tipos independentes (ex.: foto): não seguram nem são seguros por envio com erro do mesmo item. */
+const unordered = new Set<string>()
+
+export function registerHandler(type: string, handler: Handler, options: { ordered?: boolean } = {}) {
   handlers.set(type, handler)
+  if (options.ordered === false) unordered.add(type)
+  else unordered.delete(type)
 }
 
 export function setUserProvider(provider: () => Promise<string | null>) {
   currentUser = provider
 }
 
-export async function enqueue(input: NewOp, userId: string, now = Date.now()): Promise<OutboxOp> {
+export type FilesInput = OutboxFiles['files']
+
+export async function enqueue(input: NewOp, userId: string, now = Date.now(), files?: FilesInput): Promise<OutboxOp> {
   const op: OutboxOp = {
     op_id: input.op_id ?? uuidv7(now),
     type: input.type,
@@ -52,28 +61,40 @@ export async function enqueue(input: NewOp, userId: string, now = Date.now()): P
     next_attempt_at: 0,
     last_error: null,
   }
-  await db.outbox.add(op)
+  // Operação e arquivos entram juntos: nunca fica envio sem foto nem foto sem envio.
+  await db.transaction('rw', db.outbox, db.files, async () => {
+    await db.outbox.add(op)
+    if (files) await db.files.put({ op_id: op.op_id, files })
+  })
   return op
+}
+
+/** Tira a operação da fila com os arquivos dela. */
+async function removeOp(opId: string) {
+  await db.transaction('rw', db.outbox, db.files, async () => {
+    await db.outbox.delete(opId)
+    await db.files.delete(opId)
+  })
 }
 
 /**
  * Salva no aparelho e tenta enviar na hora. "sent": o servidor aplicou. "queued": fica na fila (sem rede ou
  * sessão expirada). Recusa do servidor com o usuário presente: o erro sobe para a tela e, por padrão, a operação sai da fila.
  */
-export async function submit(input: NewOp, options: {
+export async function submit(input: NewOp, files?: FilesInput, options: {
   save?: typeof enqueue
   keepRejected?: boolean
 } = {}): Promise<SubmitResult> {
   const userId = await currentUser()
   if (!userId) throw new Error('Entre novamente para salvar.')
-  const op = await (options.save ?? enqueue)(input, userId)
+  const op = await (options.save ?? enqueue)(input, userId, Date.now(), files)
   await flush({ force: true })
   const after = await db.outbox.get(op.op_id)
   if (!after) return 'sent'
   if (after.status === 'error') {
     const err = rejections.get(op.op_id) ?? new Error(after.last_error ?? 'Envio recusado.')
     rejections.delete(op.op_id)
-    if (!options.keepRejected) await db.outbox.delete(op.op_id)
+    if (!options.keepRejected) await removeOp(op.op_id)
     throw err
   }
   return 'queued'
@@ -106,9 +127,10 @@ async function drain(force: boolean) {
     syncState.sending = true
     try {
       await handler(op.payload, op, isCurrent)
-      await db.outbox.delete(op.op_id)
+      await removeOp(op.op_id)
       rejections.delete(op.op_id)
       syncState.lastSentAt = Date.now()
+      syncState.lastSent = { type: op.type, target_id: op.target_id ?? null }
       syncState.sentCount++
     } catch (err) {
       const kind = classifyFailure(err)
@@ -138,12 +160,12 @@ async function drain(force: boolean) {
 async function nextOp(userId: string): Promise<OutboxOp | undefined> {
   const firstError = new Map<string, string>()
   for (const e of await db.outbox.where('[user_id+status]').equals([userId, 'error']).toArray()) {
-    if (!e.target_id) continue
+    if (!e.target_id || unordered.has(e.type)) continue
     const prev = firstError.get(e.target_id)
     if (!prev || e.op_id < prev) firstError.set(e.target_id, e.op_id)
   }
   return db.outbox.where('[user_id+status]').equals([userId, 'pending']).filter((o) => {
-    const blocker = o.target_id ? firstError.get(o.target_id) : undefined
+    const blocker = o.target_id && !unordered.has(o.type) ? firstError.get(o.target_id) : undefined
     return !blocker || o.op_id < blocker
   }).first()
 }
@@ -167,8 +189,11 @@ export async function retry(opId: string) {
 /** Descartar um envio recusado pelo servidor (decisão do usuário; nada foi gravado no servidor). */
 export async function discard(opId: string) {
   rejections.delete(opId)
-  await db.transaction('rw', db.outbox, async () => {
-    if ((await db.outbox.get(opId))?.status === 'error') await db.outbox.delete(opId)
+  await db.transaction('rw', db.outbox, db.files, async () => {
+    if ((await db.outbox.get(opId))?.status === 'error') {
+      await db.outbox.delete(opId)
+      await db.files.delete(opId)
+    }
   })
   // Envios do mesmo item que esperavam a decisão seguem agora.
   await flush({ force: true })
@@ -178,7 +203,7 @@ export async function discard(opId: string) {
 export function resetSyncState() {
   sessionVersion++
   rejections.clear()
-  Object.assign(syncState, { sending: false, sessionExpired: false, lastSentAt: 0, sentCount: 0 })
+  Object.assign(syncState, { sending: false, sessionExpired: false, lastSentAt: 0, sentCount: 0, lastSent: null })
 }
 
 let started = false
@@ -199,10 +224,11 @@ export function startSync() {
 /** Somente para testes. */
 export function resetSyncForTests() {
   handlers.clear()
+  unordered.clear()
   rejections.clear()
   if (timer) clearTimeout(timer)
   timer = null
   running = null
   started = false
-  Object.assign(syncState, { sending: false, sessionExpired: false, lastSentAt: 0, sentCount: 0, persistDenied: false })
+  Object.assign(syncState, { sending: false, sessionExpired: false, lastSentAt: 0, sentCount: 0, lastSent: null, persistDenied: false })
 }

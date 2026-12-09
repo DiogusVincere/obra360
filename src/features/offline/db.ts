@@ -22,11 +22,15 @@ export type OutboxOp = {
   last_error: string | null
 }
 
+/** Bytes de um envio (ex.: variantes da foto), apagados junto com a operação da fila. */
+export type OutboxFiles = { op_id: string; files: Record<string, { bytes: ArrayBuffer; type: string }> }
+
 export type CacheEntry = { key: string; user_id: string; value: unknown; saved_at: string }
 
 export class OfflineDb extends Dexie {
   outbox!: EntityTable<OutboxOp, 'op_id'>
   cache!: EntityTable<CacheEntry, 'key'>
+  files!: EntityTable<OutboxFiles, 'op_id'>
 
   constructor(name = 'obra360-offline') {
     super(name)
@@ -34,6 +38,8 @@ export class OfflineDb extends Dexie {
       outbox: 'op_id, user_id, [user_id+status], target_id',
       cache: 'key, user_id',
     })
+    // Módulo 4b: arquivos das fotos guardados até o envio.
+    this.version(2).stores({ files: 'op_id' })
   }
 }
 

@@ -28,7 +28,8 @@ values (tests.c01b_id(51), tests.org('A'), tests.c01b_id(1), 'ART', 'ART DEMONST
 
 select is(
   (select row(public, file_size_limit, allowed_mime_types)::text from storage.buckets where id = 'org-files'),
-  '(f,15728640,{application/pdf})', 'Bucket mantém a configuração de PDFs');
+  -- Módulo 4b acrescentou fotos (JPEG/WebP) ao bucket privado.
+  '(f,15728640,"{application/pdf,image/jpeg,image/webp}")', 'Bucket privado mantém limite e tipos permitidos');
 
 select tests.login('col_a');
 select is((select count(*)::int from public.clients where id = tests.c01b_id(11)), 0, 'Colaborador não lê a tabela base');

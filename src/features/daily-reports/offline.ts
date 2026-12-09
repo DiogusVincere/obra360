@@ -73,12 +73,12 @@ export function queueDraft(input: DraftInput, onlyNewEntries: boolean) {
     org_id: input.orgId, project_id: input.projectId, target_id: input.id,
     payload: { ...input, confirmedBase: true } satisfies DraftPayload,
     label: `RDO · ${input.date.split('-').reverse().join('/')}`,
-  }, { save: saveQueuedDraft, keepRejected: true })
+  }, undefined, { save: saveQueuedDraft, keepRejected: true })
 }
 
 function saveQueuedDraft(input: NewOp, userId: string) {
   const draft = input.payload as DraftPayload
-  return db.transaction('rw', db.outbox, async () => {
+  return db.transaction('rw', db.outbox, db.files, async () => {
     const ops = await db.outbox.where('user_id').equals(userId)
       .filter((op) => matchesRdo(op, draft.orgId, draft.projectId, draft.date)).toArray()
     const [op] = ops

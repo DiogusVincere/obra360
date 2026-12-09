@@ -8,6 +8,7 @@ import { resetSyncState, setUserProvider, startSync, flush } from './features/of
 import { clearAllCache, pruneCache } from './features/offline/cache'
 import { registerWbsHandlers } from './features/wbs/offline'
 import { registerRdoHandlers } from './features/daily-reports/offline'
+import { registerPhotoHandlers } from './features/photos/offline'
 import { supabase } from './services/supabase'
 import './shared/ui/base.css'
 
@@ -23,6 +24,7 @@ app.mount('#app')
 setUserProvider(async () => (await supabase.auth.getSession()).data.session?.user.id ?? null)
 registerWbsHandlers()
 registerRdoHandlers()
+registerPhotoHandlers()
 startSync()
 // Cache de leitura sai do aparelho também quando a sessão termina sem clicar em "Sair" (outra aba, expiração).
 let lastUserId: string | null = null

@@ -1,0 +1,306 @@
+<script setup lang="ts">
+// Fotos do serviço selecionado: captura com local/descrição/serviço oculto (US-15/16), galeria e escolha do que
+// o cliente vê (US-17). Fotos ainda no aparelho aparecem com a etiqueta "salvo no aparelho".
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { useSessionStore } from '@/features/auth/session'
+import { syncState } from '@/features/offline/sync'
+import { useOutbox } from '@/features/offline/useOutbox'
+import { errorMessage } from '@/shared/lib/errors'
+import { formatDateTime } from '@/shared/lib/format'
+import { listServicePhotos, photoStorage, setPhotoVisibility, type PhotoVariant, type ServicePhoto } from './api'
+import { localThumbUrl, PHOTO_OP } from './offline'
+import { useCapture, type CaptureStatus } from './useCapture'
+
+const props = defineProps<{
+  orgId: string; projectId: string; nodeId: string; nodeName: string; canCapture: boolean; manage: boolean
+}>()
+const emit = defineEmits<{ status: [CaptureStatus] }>()
+
+const session = useSessionStore()
+const { byTarget } = useOutbox(computed(() => session.user?.id))
+const { working, capture } = useCapture()
+const form = ref({ locationText: '', description: '', hiddenWork: false, visible: false })
+const input = ref<HTMLInputElement | null>(null)
+const photos = ref<ServicePhoto[]>([])
+const thumbs = ref(new Map<string, string>())
+// URL assinada vale 5 min: renova a miniatura depois de 4 min.
+const thumbAt = new Map<string, number>()
+const THUMB_TTL = 4 * 60_000
+let listRequest = 0
+const localThumbs = ref(new Map<string, string>())
+const loadError = ref('')
+const loading = ref(false)
+const offline = ref(false)
+// Publicar/ocultar e abrir o original falam com o servidor: sem rede ficam desabilitados.
+const online = ref(typeof navigator === 'undefined' || navigator.onLine)
+const NEEDS_NETWORK = 'Precisa de internet.'
+const setOnline = () => { online.value = true }
+const setOffline = () => { online.value = false }
+window.addEventListener('online', setOnline)
+window.addEventListener('offline', setOffline)
+
+const pending = computed(() => (byTarget.value.get(props.nodeId) ?? []).filter((o) => o.type === PHOTO_OP))
+
+async function load() {
+  const node = props.nodeId
+  const request = ++listRequest
+  const current = () => request === listRequest && node === props.nodeId
+  loading.value = true
+  loadError.value = ''
+  try {
+    const list = await listServicePhotos(node)
+    // Pedido mais antigo que chega depois não substitui a lista mais nova.
+    if (!current()) return
+    photos.value = list
+    offline.value = false
+    // Miniaturas por URL assinada curta (5 min), uma a uma para não sobrecarregar a rede de obra.
+    for (const p of list) {
+      if (thumbs.value.has(p.id) && Date.now() - (thumbAt.get(p.id) ?? 0) < THUMB_TTL) continue
+      const url = await photoStorage.getSignedUrl(p.id, 'thumb').catch(() => null)
+      if (!current()) return
+      if (url) { thumbs.value.set(p.id, url); thumbAt.set(p.id, Date.now()) }
+    }
+  } catch (err) {
+    if (!navigator.onLine) offline.value = true
+    else if (current()) loadError.value = errorMessage(err)
+  } finally { if (current()) loading.value = false }
+}
+
+watch(() => props.nodeId, () => { photos.value = []; thumbs.value = new Map(); thumbAt.clear(); void load() }, { immediate: true })
+// Galeria aberta por muito tempo: renova as miniaturas antes de a URL vencer.
+const refreshTimer = setInterval(() => { if (photos.value.length && !loading.value) void load() }, THUMB_TTL)
+// Uma foto deste serviço acabou de subir: atualiza a galeria (progresso e fotos de outro serviço não recarregam).
+watch(() => syncState.sentCount, () => {
+  const sent = syncState.lastSent
+  if (sent?.type === PHOTO_OP && sent.target_id === props.nodeId) void load()
+})
+watch(pending, async (list) => {
+  // Foto que saiu da fila (enviada ou descartada): libera a miniatura local da memória.
+  const live = new Set(list.map((o) => o.op_id))
+  for (const [id, url] of localThumbs.value) {
+    if (!live.has(id)) { URL.revokeObjectURL(url); localThumbs.value.delete(id) }
+  }
+  for (const op of list) {
+    if (!localThumbs.value.has(op.op_id)) {
+      const url = await localThumbUrl(op.op_id)
+      if (url) localThumbs.value.set(op.op_id, url)
+    }
+  }
+}, { immediate: true })
+onBeforeUnmount(() => {
+  clearInterval(refreshTimer)
+  window.removeEventListener('online', setOnline)
+  window.removeEventListener('offline', setOffline)
+  for (const url of localThumbs.value.values()) URL.revokeObjectURL(url)
+})
+
+const MISSING_LOCATION = 'Em serviço oculto, informe o local (pavimento, cômodo, elemento).'
+const missingLocation = () => form.value.hiddenWork && !form.value.locationText.trim()
+
+// Confere o formulário antes de abrir a câmera: a foto tirada não se perde por falta do local.
+function pick() {
+  if (missingLocation()) { emit('status', { kind: 'error', text: MISSING_LOCATION }); return }
+  input.value?.click()
+}
+
+async function onFile(event: Event) {
+  const target = event.target as HTMLInputElement
+  if (missingLocation()) {
+    emit('status', { kind: 'error', text: MISSING_LOCATION })
+    target.value = ''
+    return
+  }
+  const status = await capture(target.files?.[0], {
+    orgId: props.orgId, projectId: props.projectId, nodeId: props.nodeId, nodeName: props.nodeName,
+    description: form.value.description, locationText: form.value.locationText,
+    hiddenWork: form.value.hiddenWork, visible: props.manage && form.value.visible,
+  })
+  target.value = ''
+  if (!status) return
+  emit('status', status)
+  if (status.kind === 'notice') form.value.description = ''
+}
+
+// A aba abre no clique (o navegador bloqueia janela aberta depois de esperar a rede) e recebe a URL quando chega.
+async function open(photo: ServicePhoto, variant: PhotoVariant) {
+  const tab = window.open('about:blank', '_blank')
+  if (tab) tab.opener = null
+  try {
+    const url = await photoStorage.getSignedUrl(photo.id, variant)
+    if (tab) tab.location.replace(url)
+    else window.open(url, '_blank', 'noopener')
+  } catch (err) {
+    tab?.close()
+    emit('status', { kind: 'error', text: errorMessage(err) })
+  }
+}
+
+async function toggleVisible(photo: ServicePhoto) {
+  try {
+    await setPhotoVisibility(photo.id, !photo.visible_to_client)
+    photo.visible_to_client = !photo.visible_to_client
+    emit('status', { kind: 'notice', text: photo.visible_to_client ? 'Foto visível ao cliente.' : 'Foto oculta do cliente.' })
+  } catch (err) { emit('status', { kind: 'error', text: errorMessage(err) }) }
+}
+</script>
+
+<template>
+  <section
+    class="photos"
+    aria-label="Fotos do serviço"
+  >
+    <h3>Fotos</h3>
+    <form
+      v-if="canCapture"
+      class="inline-form"
+      @submit.prevent="pick"
+    >
+      <label class="field">
+        Local (pavimento, cômodo, elemento){{ form.hiddenWork ? ' — obrigatório em serviço oculto' : '' }}
+        <input
+          v-model="form.locationText"
+          maxlength="200"
+          :required="form.hiddenWork"
+          :aria-required="form.hiddenWork"
+          placeholder="Ex.: 2º pavimento · banheiro · parede hidráulica"
+        >
+      </label>
+      <label class="field">
+        Descrição
+        <input
+          v-model="form.description"
+          maxlength="500"
+        >
+      </label>
+      <label class="check">
+        <input
+          v-model="form.hiddenWork"
+          type="checkbox"
+        >
+        Serviço oculto (o arquivo original fica guardado, com acesso só de admin e engenheiro)
+      </label>
+      <label
+        v-if="manage"
+        class="check"
+      >
+        <input
+          v-model="form.visible"
+          type="checkbox"
+        >
+        Visível ao cliente
+      </label>
+      <button
+        type="submit"
+        :disabled="working"
+      >
+        {{ working ? 'Salvando foto…' : 'Tirar foto' }}
+      </button>
+      <input
+        ref="input"
+        type="file"
+        accept="image/jpeg,image/webp"
+        capture="environment"
+        hidden
+        data-testid="foto-detalhada"
+        @change="onFile"
+      >
+    </form>
+
+    <p
+      v-if="offline"
+      class="muted"
+    >
+      Sem conexão: a galeria aparece quando a internet voltar.
+    </p>
+    <p
+      v-if="loadError"
+      class="error"
+    >
+      {{ loadError }}
+    </p>
+    <ul
+      v-if="pending.length || photos.length"
+      class="photo-grid"
+    >
+      <li
+        v-for="op in pending"
+        :key="op.op_id"
+      >
+        <img
+          v-if="localThumbs.get(op.op_id)"
+          :src="localThumbs.get(op.op_id)"
+          alt="Foto ainda no aparelho"
+        >
+        <span class="tag tag-alerta">{{ op.status === 'error' ? 'erro no envio' : 'salvo no aparelho' }}</span>
+      </li>
+      <li
+        v-for="p in photos"
+        :key="p.id"
+      >
+        <button
+          type="button"
+          class="link"
+          :aria-label="`Abrir foto de ${formatDateTime(p.captured_at ?? p.uploaded_at)}`"
+          @click="open(p, 'display')"
+        >
+          <img
+            v-if="thumbs.get(p.id)"
+            :src="thumbs.get(p.id)"
+            alt=""
+          >
+          <span v-else>Abrir</span>
+        </button>
+        <span class="muted">{{ formatDateTime(p.captured_at ?? p.uploaded_at) }}</span>
+        <span v-if="p.location_text">{{ p.location_text }}</span>
+        <span v-if="p.description">{{ p.description }}</span>
+        <span
+          v-if="p.is_hidden_work"
+          class="tag"
+        >serviço oculto</span>
+        <span
+          v-if="p.visible_to_client"
+          class="tag tag-ok"
+        >visível ao cliente</span>
+        <button
+          v-if="manage"
+          type="button"
+          class="link"
+          :disabled="!online"
+          :title="online ? undefined : NEEDS_NETWORK"
+          @click="toggleVisible(p)"
+        >
+          {{ p.visible_to_client ? 'Ocultar do cliente' : 'Mostrar ao cliente' }}
+        </button>
+        <button
+          v-if="manage && p.has_original"
+          type="button"
+          class="link"
+          :disabled="!online"
+          :title="online ? undefined : NEEDS_NETWORK"
+          @click="open(p, 'original')"
+        >
+          Original
+        </button>
+      </li>
+    </ul>
+    <p
+      v-else-if="!loading && !offline"
+      class="muted"
+    >
+      Nenhuma foto deste serviço.
+    </p>
+  </section>
+</template>
+
+<style scoped>
+.photos { margin-top: 1.5rem; }
+.photo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  gap: 0.75rem;
+  list-style: none;
+  padding: 0;
+}
+.photo-grid li { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.875rem; }
+.photo-grid img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border: 1px solid var(--linha); border-radius: var(--raio); }
+</style>

@@ -1,12 +1,12 @@
 // US-12 / plano de testes §4 itens 1, 2 e 7: progresso salvo sem rede, fila intacta ao reabrir, envio sem duplicar.
 import { expect, test, type Page } from '@playwright/test'
-import { admin, fieldScenario, signIn, type FieldScenario } from './support'
+import { addUser, admin, fieldScenario, signIn, type FieldScenario } from './support'
 
 const API = /127\.0\.0\.1:\d+\/(rest|auth)\//
 
 async function openWbs(page: Page, s: FieldScenario) {
   await page.goto(`/org/${s.orgId}/obras/${s.projectId}/eap`)
-  await page.getByRole('button', { name: /Alvenaria DEMONSTRATIVO/ }).click()
+  await page.getByRole('button', { name: 'Alvenaria DEMONSTRATIVO', exact: true }).click()
 }
 
 async function setProgress(page: Page, value: string) {
@@ -22,6 +22,8 @@ test('progresso offline fica no aparelho e é enviado uma vez ao voltar a rede',
   await openWbs(page, s)
   await setProgress(page, '40')
   await expect(page.getByText('Progresso salvo.')).toBeVisible()
+  // O aviso sai antes de a tela recarregar; digitar antes disso teria o campo sobrescrito pelo valor gravado.
+  await expect(page.getByRole('button', { name: /Salvar progresso/i })).toBeEnabled()
 
   // Sem rede: 60% fica salvo no aparelho, com indicador.
   await context.setOffline(true)
@@ -94,4 +96,26 @@ test('servidor fora do ar (503) mantém o envio na fila', async ({ context, page
   await expect(page.getByTestId('sync-indicator')).toContainText('Tudo enviado')
   const { data } = await admin().from('progress_entries').select('percent_after').eq('wbs_node_id', s.nodeId)
   expect(data?.map((e) => Number(e.percent_after))).toEqual([30])
+})
+
+test('sem rede, ações só online da EAP ficam desabilitadas e progresso continua', async ({ context, page }) => {
+  const s = await addUser(await fieldScenario(), 'engineer')
+  await signIn(context, s)
+  await openWbs(page, s)
+  await expect(page.getByRole('button', { name: 'Duplicar', exact: true })).toBeEnabled()
+
+  await context.setOffline(true)
+  await expect(page.getByTestId('precisa-internet')).toBeVisible()
+  for (const name of ['Duplicar', 'Salvar peso', 'Inativar', 'Subir uma posição', 'Salvar nome e local']) {
+    await expect(page.getByRole('button', { name, exact: true })).toBeDisabled()
+  }
+  await expect(page.getByRole('button', { name: /Registrar fotografia agora/ })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Incluir', exact: true })).toBeDisabled()
+  await expect(page.getByRole('button', { name: /Salvar progresso/i })).toBeEnabled()
+  await setProgress(page, '30')
+  await expect(page.getByText(/Salvo no aparelho/)).toBeVisible()
+
+  await context.setOffline(false)
+  await expect(page.getByTestId('precisa-internet')).toBeHidden()
+  await expect(page.getByRole('button', { name: 'Duplicar', exact: true })).toBeEnabled()
 })
