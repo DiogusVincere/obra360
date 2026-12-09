@@ -1,6 +1,6 @@
 -- Módulo 7a — FVS e não conformidades: RLS, máquina de estados, imutabilidade e versões.
 begin;
-select plan(101);
+select plan(105);
 \ir _fixtures.inc
 
 create function tests.m7_id(p_n int) returns uuid language sql immutable as $$
@@ -182,6 +182,9 @@ select lives_ok($$ select public.save_inspection_template_draft(current_setting(
   where template_id = current_setting('tests.m7_tpl')::uuid and published_at is null)) $$,
   'Salvar sobre o rascunho atual funciona');
 select is(public.publish_inspection_template(current_setting('tests.m7_tpl')::uuid), 2, 'Editar o modelo publica a versão 2');
+select throws_ok($$ select public.save_inspection_template_draft(current_setting('tests.m7_tpl')::uuid,
+  '[{"text":"Edição de rascunho já publicado"}]', '2000-01-01') $$, '23514', null,
+  'Salvar rascunho que outra pessoa já publicou é recusado');
 select set_config('tests.m7_ins2', public.start_inspection(tests.m7_id(11), current_setting('tests.m7_tpl')::uuid)::text, true);
 select is((select array[attempt::text, (previous_inspection_id = current_setting('tests.m7_ins1')::uuid)::text,
   (select version::text from public.inspection_template_versions v where v.id = template_version_id)]
@@ -339,6 +342,18 @@ select tests.login('eng_a');
 select throws_ok(format('select public.create_nonconformity(%L, null, %L)', tests.m7_id(1), 'X'), '23514', null,
   'Obra cancelada: não registra NC');
 select tests.logout();
+
+-- Papel de serviço não escreve direto (só as RPCs gravam, com hash e trilha).
+select is((select count(*)::int from information_schema.role_table_grants where grantee = 'service_role'
+  and table_schema = 'public' and table_name in ('inspection_templates', 'inspection_template_versions',
+    'inspection_template_items', 'inspections', 'inspection_answers', 'nonconformities')
+  and privilege_type in ('INSERT', 'UPDATE', 'DELETE', 'TRUNCATE')), 0, 'service_role não tem DML nas tabelas do 7a');
+-- Auditoria imutável sem texto livre (LGPD); a FVS e a NC continuam com o conteúdo.
+select ok((select count(*) from public.audit_logs where table_name in ('inspections', 'nonconformities', 'inspection_answers')) > 0,
+  'Escritas do 7a são auditadas');
+select is((select count(*)::int from public.audit_logs where table_name in ('inspections', 'nonconformities', 'inspection_answers')
+  and (coalesce(old_data, '{}') || coalesce(new_data, '{}')) ?| array['notes', 'reason', 'payload', 'title', 'description',
+    'probable_cause', 'corrective_action', 'justification']), 0, 'Auditoria do 7a não guarda texto livre');
 
 -- Sentinela local: FORCE RLS e dono das RPCs com BYPASSRLS.
 select is((select coalesce(string_agg(c.relname, ', '), '') from pg_class c join pg_namespace n on n.oid = c.relnamespace

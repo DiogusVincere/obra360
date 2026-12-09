@@ -14,6 +14,9 @@
 -- O que fica para o 7b (depois do módulo 4b na main): fotos na FVS e na NC, item com foto obrigatória e regra de
 -- obra oculta sem foto. Até lá, item com foto obrigatória não é aceito no modelo.
 -- Escrita somente por RPC (security definer); leitura pela equipe interna da obra. Cliente não lê nada daqui.
+-- service_role só lê: nem o papel de serviço grava fora das RPCs. Auditoria sem texto livre (LGPD; o log é imutável).
+-- RPC confere permissão antes de travar e de novo depois. Serviço e NC usam a mesma ordem de travas (serviço, depois
+-- FVS ou NC), para aprovação e volta da NC à correção não se cruzarem.
 --
 -- Reversão (base vazia ou cópia descartável):
 --   drop function public.create_inspection_template(uuid, text, text), public.save_inspection_template_draft(uuid, jsonb, timestamptz),
@@ -150,6 +153,7 @@ create table public.inspection_answers (
   item_id uuid not null,
   answer public.inspection_answer not null,
   justification text check (length(justification) <= 1000),
+  check (answer <> 'conforming' or justification is null),
   unique (inspection_id, item_id),
   foreign key (organization_id, inspection_id) references public.inspections(organization_id, id),
   foreign key (organization_id, item_id) references public.inspection_template_items(organization_id, id)
@@ -261,7 +265,9 @@ begin
   if tg_op = 'UPDATE' and (new.inspection_id, new.item_id) is distinct from (old.inspection_id, old.item_id) then
     raise exception 'Resposta não muda de FVS nem de item' using errcode = 'insufficient_privilege';
   end if;
-  if not exists (select 1 from public.inspections x where x.id = i and x.status = 'draft') then
+  -- Trava a FVS: a conclusão (que também a trava) não calcula o hash no meio de uma escrita de resposta.
+  perform 1 from public.inspections x where x.id = i and x.status = 'draft' for update;
+  if not found then
     raise exception 'FVS concluída é imutável; a correção é uma nova inspeção' using errcode = 'insufficient_privilege';
   end if;
   return case when tg_op = 'DELETE' then old else new end;
@@ -314,9 +320,14 @@ create trigger forbid_org_change before update on public.inspection_answers for 
 create trigger forbid_org_change before update on public.nonconformities for each row execute function app.forbid_org_change();
 create trigger audit after insert or update or delete on public.inspection_templates for each row execute function app.audit();
 create trigger audit after insert or update or delete on public.inspection_template_versions for each row execute function app.audit();
-create trigger audit after insert or update or delete on public.inspections for each row execute function app.audit();
-create trigger audit after insert or update or delete on public.nonconformities for each row execute function app.audit();
-create trigger audit after insert or update or delete on public.inspection_answers for each row execute function app.audit();
+-- Auditoria sem texto livre (LGPD: pode citar pessoas e o log é imutável). Ficam ids, estados, datas e hashes;
+-- o conteúdo assinado da FVS fica no payload da própria FVS, e o histórico de status guarda os motivos.
+create trigger audit after insert or update or delete on public.inspections
+  for each row execute function app.audit_c01_redacted('notes', 'reason', 'payload');
+create trigger audit after insert or update or delete on public.nonconformities
+  for each row execute function app.audit_c01_redacted('title', 'description', 'probable_cause', 'corrective_action');
+create trigger audit after insert or update or delete on public.inspection_answers
+  for each row execute function app.audit_c01_redacted('justification');
 
 revoke execute on function app.guard_inspection_template_version(), app.guard_inspection_template_item(),
   app.guard_inspection(), app.guard_inspection_answer(), app.guard_nonconformity() from public, anon, authenticated;
@@ -338,9 +349,9 @@ alter table public.nonconformities enable row level security;
 alter table public.nonconformities force row level security;
 
 revoke all on public.inspection_templates, public.inspection_template_versions, public.inspection_template_items,
-  public.inspections, public.inspection_answers, public.nonconformities from public, anon, authenticated;
+  public.inspections, public.inspection_answers, public.nonconformities from public, anon, authenticated, service_role;
 grant select on public.inspection_templates, public.inspection_template_versions, public.inspection_template_items,
-  public.inspections, public.inspection_answers, public.nonconformities to authenticated;
+  public.inspections, public.inspection_answers, public.nonconformities to authenticated, service_role;
 
 create policy inspection_templates_select on public.inspection_templates for select to authenticated
   using (app.is_staff(organization_id));
@@ -394,10 +405,11 @@ declare
   v_updated timestamptz;
   n int;
 begin
-  select * into t from public.inspection_templates where id = p_template for update;
+  select * into t from public.inspection_templates where id = p_template;
   if not found or not app.can_manage_projects(t.organization_id) then
     raise exception 'Sem permissão para alterar o modelo de FVS' using errcode = 'insufficient_privilege';
   end if;
+  select * into t from public.inspection_templates where id = p_template for update;
   if t.archived_at is not null
      or not exists (select 1 from public.organizations o where o.id = t.organization_id and o.archived_at is null for share) then
     raise exception 'Modelo ou empresa arquivados não são alterados' using errcode = 'check_violation';
@@ -427,6 +439,11 @@ begin
     raise exception 'O rascunho foi alterado por outra pessoa. Recarregue a página antes de salvar.'
       using errcode = 'check_violation';
   end if;
+  -- A tela abriu um rascunho que não existe mais: outra pessoa o publicou.
+  if not found and p_base is not null and p_base <> '-infinity' then
+    raise exception 'O rascunho foi publicado por outra pessoa. Recarregue a página antes de salvar.'
+      using errcode = 'check_violation';
+  end if;
   if not found then
     insert into public.inspection_template_versions (organization_id, template_id, version)
     select t.organization_id, t.id, coalesce(max(tv.version), 0) + 1 from public.inspection_template_versions tv
@@ -438,7 +455,7 @@ begin
   select t.organization_id, v, e.ord::int, trim(e.item ->> 'text'),
     coalesce((e.item ->> 'requires_photo')::boolean, false), coalesce((e.item ->> 'required')::boolean, true)
   from jsonb_array_elements(p_items) with ordinality as e(item, ord);
-  update public.inspection_template_versions set updated_at = clock_timestamp() where id = v;
+  update public.inspection_template_versions set updated_at = now() where id = v;
   return v;
 end;
 $$;
@@ -449,10 +466,11 @@ declare
   t public.inspection_templates;
   v public.inspection_template_versions;
 begin
-  select * into t from public.inspection_templates where id = p_template for update;
+  select * into t from public.inspection_templates where id = p_template;
   if not found or not app.can_manage_projects(t.organization_id) then
     raise exception 'Sem permissão para publicar o modelo de FVS' using errcode = 'insufficient_privilege';
   end if;
+  select * into t from public.inspection_templates where id = p_template for update;
   if t.archived_at is not null
      or not exists (select 1 from public.organizations o where o.id = t.organization_id and o.archived_at is null for share) then
     raise exception 'Modelo ou empresa arquivados não são publicados' using errcode = 'check_violation';
@@ -469,7 +487,7 @@ begin
     raise exception 'O modelo precisa de ao menos um item' using errcode = 'check_violation';
   end if;
   update public.inspection_template_versions
-  set published_at = clock_timestamp(), published_by = auth.uid()
+  set published_at = now(), published_by = auth.uid()
   where id = v.id;
   return v.version;
 end;
@@ -480,8 +498,15 @@ returns void language plpgsql security definer set search_path = '' as $$
 declare
   t public.inspection_templates;
 begin
-  select * into t from public.inspection_templates where id = p_template for update;
+  select * into t from public.inspection_templates where id = p_template;
   if not found or not app.can_manage_projects(t.organization_id) then
+    raise exception 'Sem permissão para arquivar o modelo de FVS' using errcode = 'insufficient_privilege';
+  end if;
+  select * into t from public.inspection_templates where id = p_template for update;
+  if not exists (select 1 from public.organizations o where o.id = t.organization_id and o.archived_at is null for share) then
+    raise exception 'Empresa arquivada não altera modelos' using errcode = 'check_violation';
+  end if;
+  if not app.can_manage_projects(t.organization_id) then
     raise exception 'Sem permissão para arquivar o modelo de FVS' using errcode = 'insufficient_privilege';
   end if;
   if t.archived_at is null then
@@ -507,7 +532,7 @@ revoke execute on function app.inspection_stale(public.inspections) from public,
 create function app.close_inspection(p_inspection uuid, p_result public.inspection_status, p_reason text)
 returns text language plpgsql security definer set search_path = '' as $$
 declare
-  stamp timestamptz := clock_timestamp();
+  stamp timestamptz := now();
   snap jsonb;
   digest text;
   org uuid;
@@ -536,11 +561,12 @@ declare
   last public.inspections;
   new_id uuid := app.uuid_v7();
 begin
-  select * into n from public.wbs_nodes where id = p_node for update;
+  select * into n from public.wbs_nodes where id = p_node;
   if not found or not app.can_validate_quality(n.organization_id)
      or not app.can_read_project_internal(n.organization_id, n.project_id) then
     raise exception 'Sem permissão para inspecionar este serviço' using errcode = 'insufficient_privilege';
   end if;
+  select * into n from public.wbs_nodes where id = p_node for update;
   if not app.project_open_for_wbs(n.organization_id, n.project_id) then
     raise exception 'Obra arquivada ou cancelada não recebe inspeção' using errcode = 'check_violation';
   end if;
@@ -601,11 +627,12 @@ returns void language plpgsql security definer set search_path = '' as $$
 declare
   ins public.inspections;
 begin
-  select * into ins from public.inspections where id = p_inspection for update;
+  select * into ins from public.inspections where id = p_inspection;
   if not found or ins.created_by is distinct from auth.uid() or not app.can_validate_quality(ins.organization_id)
      or not app.can_read_project_internal(ins.organization_id, ins.project_id) then
     raise exception 'Sem permissão para alterar esta FVS' using errcode = 'insufficient_privilege';
   end if;
+  select * into ins from public.inspections where id = p_inspection for update;
   if ins.status <> 'draft' then
     raise exception 'FVS concluída é imutável; a correção é uma nova inspeção' using errcode = 'check_violation';
   end if;
@@ -688,6 +715,9 @@ begin
   -- Mesma ordem de travas do início: serviço, depois FVS.
   select * into n from public.wbs_nodes where id = ins.wbs_node_id for update;
   select * into ins from public.inspections where id = p_inspection for update;
+  if not app.can_validate_quality(ins.organization_id) then
+    raise exception 'Sem permissão para concluir esta FVS' using errcode = 'insufficient_privilege';
+  end if;
   if ins.status <> 'draft' then
     if ins.status = p_result then return ins.content_hash; end if;
     raise exception 'FVS já concluída' using errcode = 'check_violation';
@@ -779,6 +809,9 @@ begin
   if ins.status <> 'draft' then
     raise exception 'Só FVS em andamento é descartada' using errcode = 'check_violation';
   end if;
+  if not app.project_open_for_wbs(ins.organization_id, ins.project_id) then
+    raise exception 'Obra arquivada ou cancelada não recebe alteração' using errcode = 'check_violation';
+  end if;
   if why is null then
     raise exception 'Escreva o motivo do descarte' using errcode = 'check_violation';
   end if;
@@ -796,8 +829,12 @@ returns void language plpgsql security definer set search_path = '' as $$
 declare
   n public.wbs_nodes;
 begin
-  select * into n from public.wbs_nodes where id = p_node for update;
+  select * into n from public.wbs_nodes where id = p_node;
   if not found or not app.can_update_project_services(n.organization_id, n.project_id) then
+    raise exception 'Sem permissão para alterar este serviço' using errcode = 'insufficient_privilege';
+  end if;
+  select * into n from public.wbs_nodes where id = p_node for update;
+  if not app.can_update_project_services(n.organization_id, n.project_id) then
     raise exception 'Sem permissão para alterar este serviço' using errcode = 'insufficient_privilege';
   end if;
   if not app.project_open_for_wbs(n.organization_id, n.project_id) then
@@ -858,10 +895,14 @@ begin
     raise exception 'NC de FVS nasce da reprovação da inspeção' using errcode = 'check_violation';
   end if;
   -- Reenvio do mesmo pedido (p_id gerado no aparelho): devolve a NC já criada por esta pessoa nesta obra.
-  select * into prior from public.nonconformities where id = new_id;
+  select * into prior from public.nonconformities where id = new_id and organization_id = p.organization_id;
   if found then
     if prior.project_id = p.id and prior.created_by = auth.uid() then return prior.id; end if;
     raise exception 'Identificador de NC já usado' using errcode = 'unique_violation';
+  end if;
+  -- Mesma trava da conclusão da FVS: NC do serviço e aprovação não passam uma pela outra.
+  if p_node is not null then
+    perform 1 from public.wbs_nodes w where w.id = p_node and w.organization_id = p.organization_id for update;
   end if;
   if p_node is not null and not exists (select 1 from public.wbs_nodes w
       where w.organization_id = p.organization_id and w.project_id = p.id and w.id = p_node) then
@@ -878,8 +919,13 @@ begin
     severity, responsible_id, due_on, visible_to_client)
   values (new_id, p.organization_id, p.id, p_node, coalesce(p_origin, 'inspection_visit'), trim(p_title),
     nullif(trim(p_description), ''), coalesce(p_severity, 'medium'), p_responsible, p_due_on,
-    coalesce(p_visible_to_client, false));
-  return new_id;
+    coalesce(p_visible_to_client, false))
+  on conflict (id) do nothing;
+  if found then return new_id; end if;
+  -- Dois envios simultâneos do mesmo pedido: o segundo devolve a NC do primeiro.
+  select * into prior from public.nonconformities where id = new_id and organization_id = p.organization_id;
+  if found and prior.project_id = p.id and prior.created_by = auth.uid() then return prior.id; end if;
+  raise exception 'Identificador de NC já usado' using errcode = 'unique_violation';
 end;
 $$;
 
@@ -889,10 +935,11 @@ returns void language plpgsql security definer set search_path = '' as $$
 declare
   nc public.nonconformities;
 begin
-  select * into nc from public.nonconformities where id = p_nc for update;
+  select * into nc from public.nonconformities where id = p_nc;
   if not found or not app.can_manage_projects(nc.organization_id) then
     raise exception 'Sem permissão para alterar esta NC' using errcode = 'insufficient_privilege';
   end if;
+  select * into nc from public.nonconformities where id = p_nc for update;
   if not app.project_open_for_wbs(nc.organization_id, nc.project_id) then
     raise exception 'Obra arquivada ou cancelada não recebe alteração' using errcode = 'check_violation';
   end if;
@@ -924,6 +971,15 @@ declare
   field_step boolean;
   why text := nullif(trim(coalesce(p_reason, '')), '');
 begin
+  select * into nc from public.nonconformities where id = p_nc;
+  if not found or not (app.can_manage_projects(nc.organization_id)
+      or app.can_update_project_services(nc.organization_id, nc.project_id)) then
+    raise exception 'Sem permissão para alterar esta NC' using errcode = 'insufficient_privilege';
+  end if;
+  -- Mesma ordem de travas da conclusão da FVS (serviço, depois NC): aprovação e volta à correção não se cruzam.
+  if nc.wbs_node_id is not null then
+    perform 1 from public.wbs_nodes w where w.id = nc.wbs_node_id for update;
+  end if;
   select * into nc from public.nonconformities where id = p_nc for update;
   -- Equipe de campo com permissão de atualizar serviços leva a NC à correção e pede a reinspeção; o resto é do gestor.
   field_step := found and (nc.status, p_to) in (('analysis', 'correcting'), ('correcting', 'awaiting_reinspection'));
@@ -940,8 +996,9 @@ begin
     raise exception 'Mudança de status da NC inválida para a etapa atual' using errcode = 'check_violation';
   end if;
   if nc.origin = 'fvs' and (nc.status, p_to) = ('awaiting_reinspection', 'correcting') and exists (
-      select 1 from public.inspections i where i.organization_id = nc.organization_id and i.wbs_node_id = nc.wbs_node_id
-        and i.status = 'approved' and i.result_at > nc.created_at) then
+      select 1 from public.inspections i join public.inspections r on r.id = nc.inspection_id
+      where i.organization_id = nc.organization_id and i.wbs_node_id = nc.wbs_node_id
+        and i.status = 'approved' and i.attempt > r.attempt) then
     raise exception 'O serviço já foi aprovado na reinspeção. Registre uma nova NC se houver outro problema.'
       using errcode = 'check_violation';
   end if;
@@ -950,8 +1007,9 @@ begin
   end if;
   -- NC de FVS só se resolve com reinspeção aprovada do serviço depois dela.
   if p_to = 'resolved' and nc.origin = 'fvs' and not exists (
-      select 1 from public.inspections i where i.organization_id = nc.organization_id and i.wbs_node_id = nc.wbs_node_id
-        and i.status = 'approved' and i.result_at > nc.created_at) then
+      select 1 from public.inspections i join public.inspections r on r.id = nc.inspection_id
+      where i.organization_id = nc.organization_id and i.wbs_node_id = nc.wbs_node_id
+        and i.status = 'approved' and i.attempt > r.attempt) then
     raise exception 'NC de FVS só é resolvida depois da reinspeção aprovada' using errcode = 'check_violation';
   end if;
   if why is null and ((nc.status, p_to) = ('awaiting_reinspection', 'correcting') or p_to in ('closed', 'cancelled')) then
@@ -963,7 +1021,7 @@ begin
   end if;
   update public.nonconformities
   set status = p_to,
-      closed_at = case when p_to in ('closed', 'cancelled') then clock_timestamp() end,
+      closed_at = case when p_to in ('closed', 'cancelled') then now() end,
       closed_by = case when p_to in ('closed', 'cancelled') then auth.uid() end
   where id = nc.id;
   insert into public.status_history (organization_id, project_id, entity, entity_id, field, from_value, to_value, reason, created_by)
