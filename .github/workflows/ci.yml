@@ -29,6 +29,8 @@ jobs:
       - run: npm run lint
       - name: Build de produção (inclui o type-check do vue-tsc)
         run: npm run build
+      - name: Orçamento de bundle do portal (limite = medido + 10%)
+        run: npm run bundle:check
       - run: npm test
 
   database:
@@ -97,6 +99,16 @@ jobs:
         run: npx playwright install-deps chromium
       - name: Testes E2E (Playwright)
         run: npx playwright test
+      - name: Lighthouse do portal logado (build de produção; só reporta as notas)
+        run: npx playwright test -c playwright.lighthouse.config.ts
+      - name: Guardar relatórios do Lighthouse
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lighthouse-portal
+          path: lighthouse/
+          retention-days: 14
+          if-no-files-found: ignore
       - name: Guardar resultados dos E2E
         if: failure()
         uses: actions/upload-artifact@v4
