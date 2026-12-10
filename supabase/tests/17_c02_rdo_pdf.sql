@@ -1,6 +1,6 @@
 -- C-02 · Isolamento, fonte congelada e armazenamento da exportação de RDO.
 begin;
-select plan(124);
+select plan(129);
 \ir _fixtures.inc
 
 create function tests.rdo_pdf_id(n integer) returns uuid language sql immutable as $$
@@ -367,6 +367,34 @@ select tests.logout();
 select is((select row(result->'source'->>'project_name', result->'source'->>'project_code',
   jsonb_array_length(result->'source'->'reports'))::text from rdo_pdf_samples where kind = 'mista'),
   '("Segunda obra DEMONSTRATIVA",RDO-PDF-2,2)', 'RDO legado mais recente não apaga o nome registrado no período');
+
+-- Identificação do fechamento sem RDO ou obra falha com erro claro em vez de gravar nome vazio.
+select throws_ok($$ insert into app.daily_report_closure_proofs (daily_report_id) values (tests.rdo_pdf_id(999)) $$,
+  '23503', 'RDO ou obra não encontrados ao registrar a identificação do fechamento',
+  'Identificação do fechamento exige RDO e obra existentes');
+
+-- Limpeza das preparações: cada prepare apaga as da própria empresa com mais de 2 h e preserva as recentes.
+insert into app.daily_report_pdf_attempts (organization_id, created_by, rendered, created_at)
+select tests.org('A'), tests.uid('col_a'), false, now() - interval '3 hours' from generate_series(1, 5);
+insert into app.daily_report_pdf_attempts (organization_id, created_by, rendered, created_at)
+values (tests.org('A'), tests.uid('col_a'), false, now() - interval '90 minutes');
+insert into app.daily_report_pdf_attempts (organization_id, created_by, rendered, created_at)
+select tests.org('B'), tests.uid('admin_b'), false, now() - interval '3 hours' from generate_series(1, 2);
+set local role service_role;
+select lives_ok($$ select public.prepare_rdo_pdf(tests.uid('eng_a'), tests.org('A'), tests.rdo_pdf_id(2),
+  tests.rdo_pdf_day(3), tests.rdo_pdf_day(1)) $$, 'Preparação roda a limpeza das tentativas antigas');
+reset role;
+select set_config('request.jwt.claim.sub', '', true);
+select tests.logout();
+select is((select count(*)::int from app.daily_report_pdf_attempts
+  where organization_id = tests.org('A') and created_at < now() - interval '2 hours'), 0,
+  'Tentativas com mais de 2 h da empresa são apagadas');
+select is((select count(*)::int from app.daily_report_pdf_attempts
+  where organization_id = tests.org('A') and created_at = now() - interval '90 minutes'), 1,
+  'Tentativa com menos de 2 h é preservada');
+select is((select count(*)::int from app.daily_report_pdf_attempts
+  where organization_id = tests.org('B') and created_at < now() - interval '2 hours'), 2,
+  'Limpeza não toca tentativas de outra empresa');
 
 -- Recusas não deixam rastro: exportações, reservas e preparações (contagem total) ficam iguais.
 create function tests.rdo_pdf_counts() returns text language sql stable as $$

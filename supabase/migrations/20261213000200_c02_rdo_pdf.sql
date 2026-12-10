@@ -9,6 +9,10 @@ begin
   select p.name, p.code into new.project_name, new.project_code
   from public.daily_reports r join public.projects p on p.organization_id = r.organization_id and p.id = r.project_id
   where r.id = new.daily_report_id;
+  -- Sem obra, o PDF cairia em silêncio no ID da obra: o fechamento falha com erro claro.
+  if not found then
+    raise exception 'RDO ou obra não encontrados ao registrar a identificação do fechamento' using errcode = '23503';
+  end if;
   return new;
 end;
 $$;
@@ -160,6 +164,11 @@ begin
   -- e 60 por empresa. Os locks serializam cada contagem com o registro correspondente.
   perform pg_advisory_xact_lock(hashtextextended('rdo-pdf:org:' || p_org, 0));
   perform pg_advisory_xact_lock(hashtextextended('rdo-pdf:actor:' || p_actor, 0));
+  -- Limpeza sob o lock da empresa: as cotas olham só a última hora, então linhas com mais de 2 h não servem mais.
+  -- Até 500 por chamada, pelo índice (organization_id, created_at); a tabela não cresce sem fim e dispensa pg_cron.
+  delete from app.daily_report_pdf_attempts where id in (
+    select id from app.daily_report_pdf_attempts
+    where organization_id = p_org and created_at < now() - interval '2 hours' limit 500);
   if (select count(*) from app.daily_report_pdf_attempts where created_by = p_actor and created_at > now() - interval '1 hour') >= 120
     or (select count(*) from app.daily_report_pdf_attempts where organization_id = p_org and created_at > now() - interval '1 hour') >= 600 then
     raise exception 'Limite de exportações atingido. Tente mais tarde.' using errcode = 'P0429';
