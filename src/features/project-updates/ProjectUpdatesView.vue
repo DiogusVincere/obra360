@@ -1,0 +1,274 @@
+<script setup lang="ts">
+// Linha do tempo do portal: a equipe (admin/engenheiro) escreve, agenda e publica avisos ao cliente.
+// Publicada não muda: arquive e publique uma correção (o banco garante, gatilho publication_guard).
+import { computed, ref, watch } from 'vue'
+import { supabase } from '@/services/supabase'
+import { errorMessage } from '@/shared/lib/errors'
+import { formatDateTime } from '@/shared/lib/format'
+import { uuidv7 } from '@/shared/lib/uuid'
+import type { Enums, Tables } from '@/shared/types/database'
+import PageStamp from '@/shared/ui/PageStamp.vue'
+import { workspaceAccess } from '@/features/projects/access'
+import { updateTypeDisplay } from '@/features/client-portal/labels'
+import { canArchive, canEdit, publishedAt, stateLabels, updateState, type PublishMode } from './rules'
+
+const props = defineProps<{ orgId: string; projectId: string }>()
+type Update = Tables<'project_updates'>
+type UpdateType = Enums<'project_update_type'>
+const types: UpdateType[] = ['progress', 'milestone', 'photos', 'validation', 'issue', 'document', 'schedule', 'report',
+  'delivery']
+
+const project = ref<string | null>(null)
+const edit = ref(false)
+const rows = ref<Update[]>([])
+const services = ref<{ id: string; name: string }[]>([])
+const loading = ref(false)
+const busy = ref(false)
+const error = ref('')
+const notice = ref('')
+const editingId = ref<string | null>(null)
+const defaults = () => ({ type: 'progress' as UpdateType, title: '', body: '', wbsNodeId: '', mode: 'draft' as PublishMode,
+  scheduledFor: '' })
+const form = ref(defaults())
+const serviceName = computed(() => new Map(services.value.map((s) => [s.id, s.name])))
+
+async function loadRows() {
+  const { data, error: e } = await supabase.from('project_updates').select('*')
+    .eq('organization_id', props.orgId).eq('project_id', props.projectId)
+    .order('published_at', { ascending: false, nullsFirst: true }).order('created_at', { ascending: false })
+  if (e) throw e
+  rows.value = data
+}
+
+watch([() => props.orgId, () => props.projectId], async () => {
+  project.value = null
+  rows.value = []
+  editingId.value = null
+  form.value = defaults()
+  error.value = ''
+  loading.value = true
+  try {
+    const { data, error: e } = await supabase.from('projects').select('name, archived_at, status')
+      .eq('organization_id', props.orgId).eq('id', props.projectId).maybeSingle()
+    if (e) throw e
+    edit.value = (await workspaceAccess(props.orgId)).edit && !!data && !data.archived_at
+      && !['archived', 'cancelled'].includes(data.status)
+    project.value = data?.name ?? null
+    if (!data) return
+    const nodes = await supabase.from('wbs_nodes').select('id, name').eq('organization_id', props.orgId)
+      .eq('project_id', props.projectId).eq('kind', 'service').is('archived_at', null).order('position')
+    if (nodes.error) throw nodes.error
+    services.value = nodes.data
+    await loadRows()
+  } catch (err) { error.value = errorMessage(err) }
+  finally { loading.value = false }
+}, { immediate: true })
+
+function startEdit(row: Update) {
+  editingId.value = row.id
+  const state = updateState(row)
+  form.value = { type: row.type, title: row.title, body: row.body, wbsNodeId: row.wbs_node_id ?? '',
+    mode: state === 'scheduled' ? 'schedule' : 'draft', scheduledFor: '' }
+  error.value = ''
+  notice.value = ''
+}
+
+async function run(action: () => Promise<void>, done: string) {
+  busy.value = true
+  error.value = ''
+  notice.value = ''
+  try {
+    await action()
+    notice.value = done
+    await loadRows().catch(() => { notice.value = `${done} A lista não foi atualizada; recarregue a página.` })
+    return true
+  } catch (err) {
+    error.value = errorMessage(err)
+    return false
+  } finally { busy.value = false }
+}
+
+async function save() {
+  const f = form.value
+  if (!f.title.trim() || !f.body.trim()) { error.value = 'Preencha título e texto.'; return }
+  const when = publishedAt(f.mode, f.scheduledFor)
+  if ('error' in when) { error.value = when.error; return }
+  if (f.mode === 'now' && !window.confirm('Publicar agora? O cliente verá este aviso no portal e ele não poderá ser editado, só arquivado.')) return
+  const fields = { type: f.type, title: f.title.trim(), body: f.body.trim(), wbs_node_id: f.wbsNodeId || null,
+    published_at: when.value }
+  const id = editingId.value
+  const done = f.mode === 'now' ? 'Aviso publicado no portal.' : f.mode === 'schedule' ? 'Aviso agendado.' : 'Rascunho salvo.'
+  const ok = await run(async () => {
+    const { error: e } = id
+      ? await supabase.from('project_updates').update(fields).eq('id', id)
+      : await supabase.from('project_updates').insert({ ...fields, id: uuidv7(), organization_id: props.orgId,
+        project_id: props.projectId })
+    if (e) throw e
+  }, done)
+  if (ok) { editingId.value = null; form.value = defaults() }
+}
+
+async function archive(row: Update) {
+  if (!window.confirm('Arquivar? O aviso sai do portal do cliente. Para corrigir, publique um novo aviso.')) return
+  await run(async () => {
+    const { error: e } = await supabase.from('project_updates').update({ archived_at: new Date().toISOString() }).eq('id', row.id)
+    if (e) throw e
+  }, 'Aviso arquivado. Ele não aparece mais no portal.')
+}
+</script>
+
+<template>
+  <nav
+    class="crumbs"
+    aria-label="Localização"
+  >
+    <RouterLink :to="`/org/${orgId}/obras/${projectId}`">Voltar à obra</RouterLink>
+  </nav>
+  <main class="page page-after-crumbs">
+    <PageStamp
+      title="Avisos ao cliente"
+      :cells="project ? [{ label: 'Obra', value: project }] : []"
+    />
+    <p>Os avisos publicados aparecem na linha do tempo do portal do cliente. Depois de publicados, não são editados: arquive e publique uma correção.</p>
+    <p
+      v-if="error"
+      class="error"
+      role="alert"
+    >
+      {{ error }}
+    </p>
+    <p
+      v-if="notice"
+      class="notice"
+      role="status"
+    >
+      {{ notice }}
+    </p>
+    <p
+      v-if="loading"
+      role="status"
+    >
+      Carregando avisos…
+    </p>
+    <template v-else-if="project">
+      <form
+        v-if="edit"
+        aria-labelledby="aviso-form"
+        @submit.prevent="save"
+      >
+        <fieldset :disabled="busy">
+          <legend id="aviso-form">
+            {{ editingId ? 'Editar aviso' : 'Novo aviso' }}
+          </legend>
+          <label>Tipo
+            <select v-model="form.type">
+              <option
+                v-for="t in types"
+                :key="t"
+                :value="t"
+              >{{ updateTypeDisplay(t).label }}</option>
+            </select>
+          </label>
+          <label>Título <input
+            v-model="form.title"
+            maxlength="240"
+            required
+          ></label>
+          <label>Texto ao cliente <textarea
+            v-model="form.body"
+            rows="4"
+            maxlength="8000"
+            required
+          /></label>
+          <p class="hint">
+            Linguagem simples, sem prometer conformidade ou garantia. Não inclua dados pessoais de trabalhadores.
+          </p>
+          <label>Serviço (opcional)
+            <select v-model="form.wbsNodeId">
+              <option value="">Nenhum</option>
+              <option
+                v-for="s in services"
+                :key="s.id"
+                :value="s.id"
+              >{{ s.name }}</option>
+            </select>
+          </label>
+          <label><input
+            v-model="form.mode"
+            type="radio"
+            value="draft"
+          > Guardar como rascunho</label>
+          <label><input
+            v-model="form.mode"
+            type="radio"
+            value="now"
+          > Publicar agora</label>
+          <label><input
+            v-model="form.mode"
+            type="radio"
+            value="schedule"
+          > Agendar</label>
+          <label v-if="form.mode === 'schedule'">Publicar em <input
+            v-model="form.scheduledFor"
+            type="datetime-local"
+            required
+          ></label>
+          <button>Salvar aviso</button>
+          <button
+            v-if="editingId"
+            type="button"
+            class="button-secondary"
+            @click="editingId = null; form = defaults()"
+          >
+            Cancelar edição
+          </button>
+        </fieldset>
+      </form>
+      <p v-if="!rows.length">
+        Nenhum aviso ainda.
+      </p>
+      <ul
+        v-else
+        class="rows"
+      >
+        <li
+          v-for="row in rows"
+          :key="row.id"
+        >
+          <div class="row-main">
+            <strong>{{ row.title }}</strong>
+            <span class="row-meta">{{ updateTypeDisplay(row.type).label }}
+              <template v-if="row.wbs_node_id"> · {{ serviceName.get(row.wbs_node_id) ?? 'serviço' }}</template>
+              <template v-if="row.published_at"> · {{ formatDateTime(row.published_at) }}</template>
+            </span>
+            <span>{{ row.body }}</span>
+          </div>
+          <div class="row-aside">
+            <span class="tag">{{ stateLabels[updateState(row)] }}</span>
+            <button
+              v-if="edit && canEdit(row)"
+              type="button"
+              class="button-secondary"
+              :disabled="busy"
+              @click="startEdit(row)"
+            >
+              Editar
+            </button>
+            <button
+              v-if="edit && canArchive(row)"
+              type="button"
+              class="button-secondary"
+              :disabled="busy"
+              @click="archive(row)"
+            >
+              Arquivar
+            </button>
+          </div>
+        </li>
+      </ul>
+    </template>
+    <p v-else-if="!error">
+      Obra não encontrada.
+    </p>
+  </main>
+</template>
