@@ -14,7 +14,7 @@ test('engenheiro publica aviso, cliente vê no portal; arquivar retira do portal
   await page.goto(`/org/${base.orgId}/obras/${base.projectId}/avisos`)
 
   await page.getByLabel('Título').fill('Laje concluída DEMONSTRATIVO')
-  await page.getByLabel('Texto ao cliente').fill('A concretagem da laje do térreo terminou hoje.')
+  await page.getByLabel('Texto ao cliente').fill('A concretagem da laje do térreo terminou hoje. Texto DEMONSTRATIVO.')
   await page.getByLabel('Guardar como rascunho').check()
   await page.getByRole('button', { name: 'Salvar aviso' }).click()
   await expect(page.getByText('Rascunho salvo.')).toBeVisible()
@@ -36,7 +36,7 @@ test('engenheiro publica aviso, cliente vê no portal; arquivar retira do portal
 
   // Rascunho criado por engano pode ser arquivado sem ir ao portal.
   await page.getByLabel('Título').fill('Rascunho errado DEMONSTRATIVO')
-  await page.getByLabel('Texto ao cliente').fill('Texto de teste.')
+  await page.getByLabel('Texto ao cliente').fill('Texto de teste DEMONSTRATIVO.')
   await page.getByRole('button', { name: 'Salvar aviso' }).click()
   await expect(page.getByText('Rascunho salvo.')).toBeVisible()
   await page.getByRole('listitem').filter({ hasText: 'Rascunho errado' }).getByRole('button', { name: 'Arquivar' }).click()

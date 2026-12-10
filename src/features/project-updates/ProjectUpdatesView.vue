@@ -10,7 +10,7 @@ import type { Enums, Tables } from '@/shared/types/database'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 import { workspaceAccess } from '@/features/projects/access'
 import { updateTypeDisplay } from '@/features/client-portal/labels'
-import { canArchive, canEdit, publishedAt, stateLabels, toLocalInput, updateState, type PublishMode } from './rules'
+import { canArchive, canEdit, personalDataKinds, publishedAt, stateLabels, toLocalInput, updateState, type PublishMode } from './rules'
 
 const props = defineProps<{ orgId: string; projectId: string }>()
 type Update = Tables<'project_updates'>
@@ -31,9 +31,14 @@ const defaults = () => ({ type: 'progress' as UpdateType, title: '', body: '', w
   scheduledFor: '' })
 const form = ref(defaults())
 let loadRequest = 0
-const serviceName = computed(() => new Map(services.value.map((s) => [s.id, s.name])))
+const serviceName = computed(() => new Map(services.value.map((s) =>
+  [s.id, s.visible_to_client ? s.name : `${s.name} (oculto do cliente)`])))
 // O portal só mostra o vínculo de serviço visível ao cliente; avisamos antes de salvar.
 const hiddenService = computed(() => services.value.find((s) => s.id === form.value.wbsNodeId)?.visible_to_client === false)
+// Só alerta (o telefone pode ser o da obra); publicar ou agendar pede confirmação.
+const personalData = computed(() => personalDataKinds(form.value.title, form.value.body))
+// Tipos que o cliente pode ler como aceite ou laudo: a tela lembra a ressalva a quem escreve.
+const formalLooking = computed(() => form.value.type === 'validation' || form.value.type === 'delivery')
 
 async function loadRows(request = loadRequest) {
   const { data, error: e } = await supabase.from('project_updates').select('*')
@@ -104,6 +109,9 @@ async function save() {
   if (!f.title.trim() || !f.body.trim()) { error.value = 'Preencha título e texto.'; return }
   const when = publishedAt(f.mode, f.scheduledFor)
   if ('error' in when) { error.value = when.error; return }
+  const kinds = personalDataKinds(f.title, f.body)
+  if (f.mode !== 'draft' && kinds.length && !window.confirm(`O aviso parece conter ${kinds.join(', ')}. `
+    + 'O cliente verá esse dado no portal. Confirme que ele pode ser divulgado (por exemplo, o telefone da obra).')) return
   if (f.mode === 'now' && !window.confirm('Publicar agora? O cliente verá este aviso no portal e ele não poderá ser editado, só arquivado.')) return
   const fields = { type: f.type, title: f.title.trim(), body: f.body.trim(), wbs_node_id: f.wbsNodeId || null,
     published_at: when.value }
@@ -188,6 +196,12 @@ async function archive(row: Update) {
               >{{ updateTypeDisplay(t).label }}</option>
             </select>
           </label>
+          <p
+            v-if="formalLooking"
+            class="hint"
+          >
+            Aviso informativo; não substitui laudo, ART/RRT/TRT nem aceite formal.
+          </p>
           <label>Título <input
             v-model="form.title"
             maxlength="240"
@@ -204,7 +218,15 @@ async function archive(row: Update) {
             id="aviso-dica"
             class="hint"
           >
-            Linguagem simples, sem prometer conformidade ou garantia. Não inclua dados pessoais de trabalhadores.
+            Linguagem simples, sem prometer conformidade ou garantia. Não inclua dados pessoais (CPF, telefone, e-mail,
+            endereço, nomes de trabalhadores ou de terceiros). O nome de quem escreve o aviso aparece no portal do cliente.
+          </p>
+          <p
+            v-if="personalData.length"
+            class="hint"
+            role="status"
+          >
+            O texto parece conter {{ personalData.join(', ') }}. Revise antes de publicar: o cliente verá esse dado.
           </p>
           <label>Serviço (opcional)
             <select v-model="form.wbsNodeId">
@@ -286,6 +308,7 @@ async function archive(row: Update) {
               type="button"
               class="button-secondary"
               :disabled="busy"
+              :aria-label="`Editar aviso ${row.title}`"
               @click="startEdit(row)"
             >
               Editar
@@ -295,6 +318,7 @@ async function archive(row: Update) {
               type="button"
               class="button-secondary"
               :disabled="busy"
+              :aria-label="`Arquivar aviso ${row.title}`"
               @click="archive(row)"
             >
               Arquivar
