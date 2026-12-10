@@ -113,6 +113,11 @@ create trigger protect_rdo_pdf_objects before update or delete on storage.object
   for each row when (old.bucket_id = 'org-files' and split_part(old.name, '/', 5) = 'rdo')
   execute function app.protect_rdo_pdf_objects();
 
+-- Teto em bytes da fonte congelada (RDOs, efetivo e adendos). Função própria para o pgTAP poder exercitá-lo.
+create function app.rdo_pdf_max_source_bytes()
+returns integer language sql immutable set search_path = '' as $$ select 2097152 $$;
+revoke execute on function app.rdo_pdf_max_source_bytes() from public, anon, authenticated, service_role;
+
 create function public.prepare_rdo_pdf(p_actor uuid, p_org uuid, p_project uuid, p_from date, p_to date)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
@@ -129,7 +134,7 @@ begin
     or p_to - p_from > 30 then
     raise exception 'Selecione um período de até 31 dias' using errcode = '23514';
   end if;
-  -- Teto da fonte: protege a função, a memória e o renderizador contra períodos com adendos demais.
+  -- Pré-checagem barata: evita montar a fonte quando os adendos do período já passam do teto.
   if (select count(*) > 200 or coalesce(sum(length(a.text)), 0) > 100000
       from public.daily_report_addenda a join public.daily_reports r
         on r.organization_id = a.organization_id and r.project_id = a.project_id and r.id = a.daily_report_id
@@ -159,6 +164,15 @@ begin
   order by latest.report_date desc limit 1;
   if snapshot is null or snapshot->'reports' = 'null'::jsonb then
     raise exception 'Nenhum RDO fechado nesse período' using errcode = '23514';
+  end if;
+  -- O teto vale sobre a fonte congelada: um adendo gravado depois da pré-checagem não o fura.
+  if (select count(*) > 200 or coalesce(sum(length(a->>'text')), 0) > 100000
+      from jsonb_array_elements(snapshot->'reports') r, jsonb_array_elements(r->'addenda') a) then
+    raise exception 'O período tem adendos demais para um único PDF (até 200 adendos e 100 mil caracteres). Selecione um período menor.'
+      using errcode = '23514';
+  end if;
+  if octet_length(snapshot::text) > app.rdo_pdf_max_source_bytes() then
+    raise exception 'O período tem conteúdo demais para um único PDF. Selecione um período menor.' using errcode = '23514';
   end if;
 
   source_digest := app.sha256_jsonb(snapshot);

@@ -1,6 +1,6 @@
 -- C-02 · Isolamento, fonte congelada e armazenamento da exportação de RDO.
 begin;
-select plan(94);
+select plan(98);
 \ir _fixtures.inc
 
 create function tests.rdo_pdf_id(n integer) returns uuid language sql immutable as $$
@@ -330,6 +330,19 @@ select throws_ok($$ select public.prepare_rdo_pdf(tests.uid('cli_a'), tests.org(
   tests.rdo_pdf_day(8), tests.rdo_pdf_day(8)) $$, '42501', null, 'Cliente não descobre o teto de outra obra');
 select throws_ok($$ select public.prepare_rdo_pdf(tests.uid('admin_b'), tests.org('A'), tests.rdo_pdf_id(2),
   tests.rdo_pdf_day(8), tests.rdo_pdf_day(8)) $$, '42501', null, 'Outra empresa não descobre o teto da obra');
+reset role;
+
+-- Teto em bytes da fonte congelada, exercitado com um limite reduzido só nesta transação.
+select ok(not has_function_privilege(role_name, 'app.rdo_pdf_max_source_bytes()', 'EXECUTE'),
+  role_name || ' não executa o teto interno da fonte')
+from (values ('anon'), ('authenticated'), ('service_role')) actors(role_name);
+create or replace function app.rdo_pdf_max_source_bytes()
+returns integer language sql immutable set search_path = '' as $$ select 100 $$;
+set local role service_role;
+select throws_ok($$ select public.prepare_rdo_pdf(tests.uid('eng_a'), tests.org('A'), tests.rdo_pdf_id(1),
+  tests.rdo_pdf_day(3), tests.rdo_pdf_day(2)) $$, '23514',
+  'O período tem conteúdo demais para um único PDF. Selecione um período menor.',
+  'Fonte acima do teto em bytes pede período menor');
 reset role;
 
 select * from finish();
