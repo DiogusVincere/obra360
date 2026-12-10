@@ -80,7 +80,7 @@ create trigger guard_export before update or delete on app.daily_report_exports
 create trigger immutable_truncate before truncate on app.daily_report_exports
   for each statement execute function app.prevent_change();
 -- Sustentam a cota de exportações novas por pessoa e por empresa.
-create index daily_report_exports_actor_idx on app.daily_report_exports (created_by, created_at);
+create index daily_report_exports_actor_idx on app.daily_report_exports (organization_id, created_by, created_at);
 create index daily_report_exports_org_idx on app.daily_report_exports (organization_id, created_at);
 create trigger set_updated_at before update on app.daily_report_exports
   for each row execute function app.set_updated_at();
@@ -108,7 +108,7 @@ create table app.daily_report_pdf_attempts (
 alter table app.daily_report_pdf_attempts enable row level security;
 alter table app.daily_report_pdf_attempts force row level security;
 revoke all on app.daily_report_pdf_attempts from public, anon, authenticated, service_role;
-create index daily_report_pdf_attempts_actor_idx on app.daily_report_pdf_attempts (created_by, created_at);
+create index daily_report_pdf_attempts_actor_idx on app.daily_report_pdf_attempts (organization_id, created_by, created_at);
 create index daily_report_pdf_attempts_org_idx on app.daily_report_pdf_attempts (organization_id, created_at);
 
 -- Protege o objeto desde o primeiro upload, inclusive quando a confirmação da RPC se perde.
@@ -141,6 +141,16 @@ create function app.rdo_pdf_max_source_bytes()
 returns integer language sql immutable set search_path = '' as $$ select 2097152 $$;
 revoke execute on function app.rdo_pdf_max_source_bytes() from public, anon, authenticated, service_role;
 
+-- Cota de preparações (última hora): por pessoa dentro da empresa e por empresa.
+create function app.rdo_pdf_prepare_quota_exceeded(p_org uuid, p_actor uuid)
+returns boolean language sql stable set search_path = '' as $$
+  select (select count(*) from app.daily_report_pdf_attempts
+          where organization_id = p_org and created_by = p_actor and created_at > now() - interval '1 hour') >= 120
+      or (select count(*) from app.daily_report_pdf_attempts
+          where organization_id = p_org and created_at > now() - interval '1 hour') >= 600
+$$;
+revoke execute on function app.rdo_pdf_prepare_quota_exceeded(uuid, uuid) from public, anon, authenticated, service_role;
+
 create function public.prepare_rdo_pdf(p_actor uuid, p_org uuid, p_project uuid, p_from date, p_to date)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
@@ -159,18 +169,11 @@ begin
     or p_to - p_from > 30 then
     raise exception 'Selecione um período de até 31 dias' using errcode = '23514';
   end if;
-  -- Cotas por hora, checadas só depois do acesso: 120 preparações por pessoa e 600 por empresa (antes de montar a
-  -- fonte), 30 renderizações por pessoa e 120 por empresa (ao conceder a reserva), 20 exportações novas por pessoa
-  -- e 60 por empresa. Os locks serializam cada contagem com o registro correspondente.
-  perform pg_advisory_xact_lock(hashtextextended('rdo-pdf:org:' || p_org, 0));
-  perform pg_advisory_xact_lock(hashtextextended('rdo-pdf:actor:' || p_actor, 0));
-  -- Limpeza sob o lock da empresa: as cotas olham só a última hora, então linhas com mais de 2 h não servem mais.
-  -- Até 500 por chamada, pelo índice (organization_id, created_at); a tabela não cresce sem fim e dispensa pg_cron.
-  delete from app.daily_report_pdf_attempts where id in (
-    select id from app.daily_report_pdf_attempts
-    where organization_id = p_org and created_at < now() - interval '2 hours' limit 500);
-  if (select count(*) from app.daily_report_pdf_attempts where created_by = p_actor and created_at > now() - interval '1 hour') >= 120
-    or (select count(*) from app.daily_report_pdf_attempts where organization_id = p_org and created_at > now() - interval '1 hour') >= 600 then
+  -- Cotas por hora, por pessoa DENTRO da empresa (quem atua em duas empresas não é bloqueado numa pela outra) e por
+  -- empresa: 120 preparações por pessoa e 600 por empresa, 30 renderizações por pessoa e 120 por empresa, 20
+  -- exportações novas por pessoa e 60 por empresa. Leitura sem lock antes de montar a fonte (barata e aproximada);
+  -- a contagem definitiva é refeita sob os locks, depois da montagem, junto com o registro da tentativa.
+  if app.rdo_pdf_prepare_quota_exceeded(p_org, p_actor) then
     raise exception 'Limite de exportações atingido. Tente mais tarde.' using errcode = 'P0429';
   end if;
   -- Pré-checagem barata: evita montar a fonte quando os adendos do período já passam do teto.
@@ -222,10 +225,18 @@ begin
   end if;
 
   source_digest := app.sha256_jsonb(snapshot);
+  -- Locks só agora: a montagem pesada da fonte não segura a empresa inteira. Chave da pessoa inclui a empresa, então
+  -- empresas diferentes nunca se encadeiam.
+  perform pg_advisory_xact_lock(hashtextextended('rdo-pdf:org:' || p_org, 0));
+  perform pg_advisory_xact_lock(hashtextextended('rdo-pdf:actor:' || p_org || ':' || p_actor, 0));
+  if app.rdo_pdf_prepare_quota_exceeded(p_org, p_actor) then
+    raise exception 'Limite de exportações atingido. Tente mais tarde.' using errcode = 'P0429';
+  end if;
   -- Cada fonte nova vira um PDF imutável guardado por anos. Reabrir uma fonte já exportada não conta aqui.
   if not exists (select 1 from app.daily_report_exports
       where organization_id = p_org and project_id = p_project and source_hash = source_digest)
-    and ((select count(*) from app.daily_report_exports where created_by = p_actor and created_at > now() - interval '1 hour') >= 20
+    and ((select count(*) from app.daily_report_exports where organization_id = p_org and created_by = p_actor
+          and created_at > now() - interval '1 hour') >= 20
       or (select count(*) from app.daily_report_exports where organization_id = p_org and created_at > now() - interval '1 hour') >= 60) then
     raise exception 'Limite de exportações atingido. Tente mais tarde.' using errcode = 'P0429';
   end if;
@@ -242,11 +253,16 @@ begin
     can_render := found;
   end if;
   if can_render and ((select count(*) from app.daily_report_pdf_attempts
-        where created_by = p_actor and rendered and created_at > now() - interval '1 hour') >= 30
+        where organization_id = p_org and created_by = p_actor and rendered and created_at > now() - interval '1 hour') >= 30
       or (select count(*) from app.daily_report_pdf_attempts
         where organization_id = p_org and rendered and created_at > now() - interval '1 hour') >= 120) then
     raise exception 'Limite de gerações de PDF atingido. Tente mais tarde.' using errcode = 'P0429';
   end if;
+  -- Limpeza só no caminho de sucesso (recusas fazem rollback e não gastariam escrita à toa). As cotas olham a última
+  -- hora; linhas com mais de 2 h não servem mais. Até 500 por chamada, pelo índice (organization_id, created_at).
+  delete from app.daily_report_pdf_attempts where id in (
+    select id from app.daily_report_pdf_attempts
+    where organization_id = p_org and created_at < now() - interval '2 hours' limit 500);
   insert into app.daily_report_pdf_attempts (organization_id, created_by, rendered) values (p_org, p_actor, can_render);
   perform app.assert_rdo_project(p_org, p_project, true);
   return jsonb_build_object('id', export.id, 'createdAt', export.created_at, 'source',

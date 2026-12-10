@@ -27,7 +27,7 @@ test('Template por período usa renderer falso, escapa conteúdo e imprime ident
         && RDO_PDF_NOTICE.includes('laudo') && RDO_PDF_NOTICE.includes('ART/RRT/TRT')
         && RDO_PDF_NOTICE.includes('assinatura eletrônica simples') && RDO_PDF_NOTICE.includes('responsável técnico'),
         'Aviso completo do ADR-0006 deve vir impresso')
-      assert(html.includes('Fechado no sistema por') && html.includes('Código de integridade do RDO (SHA-256)'),
+      assert(html.includes('Fechado no sistema por') && html.includes('Código de integridade do RDO (SHA-256)') && html.includes('o código não se refere ao arquivo deste PDF'),
         'Fechamento e hash devem vir rotulados')
       assert(html.includes('RDOs ainda abertos não constam') && html.includes('<th>Vínculo</th>')
         && html.includes('Clima: Ensolarado · Condição de trabalho: Praticável')

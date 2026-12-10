@@ -14,7 +14,8 @@ export type RdoPdfSource = { version: 1; project_name: string; project_code: str
 
 // Texto do ADR-0006 (o que o PDF não é e o que continua com o profissional), impresso em toda exportação.
 export const RDO_PDF_NOTICE = 'Cópia gerada pelo sistema a partir dos registros fechados, com identificador em cada página, '
-  + 'data e hora do servidor e código de integridade (SHA-256) que permite conferir se o texto foi alterado. '
+  + 'data e hora do servidor. Cada RDO e adendo traz o código de integridade (SHA-256) do conteúdo registrado no '
+  + 'sistema, que permite conferir se esse registro foi alterado; o código não se refere ao arquivo deste PDF. '
   + 'O fechamento do RDO no sistema é assinatura eletrônica simples. '
   + 'Este PDF não é assinatura qualificada (ICP-Brasil), carimbo de tempo oficial (RFC 3161), laudo, '
   + 'nem substituto de ART/RRT/TRT. O conteúdo técnico e sua validação continuam com o responsável técnico.'

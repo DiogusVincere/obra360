@@ -43,6 +43,11 @@ async function generate() {
 async function download(event: MouseEvent) {
   if (!result.value || Date.now() < result.value.expiresAt) return
   event.preventDefault()
+  if (!props.online) {
+    result.value = null
+    error.value = 'O link de download venceu e o aparelho está sem internet. Conecte-se e gere o PDF de novo.'
+    return
+  }
   await generate()
   if (result.value) openRdoPdfLink(result.value.url)
 }
