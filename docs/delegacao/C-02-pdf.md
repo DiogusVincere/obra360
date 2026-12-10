@@ -12,7 +12,7 @@
 ## Execução
 
 1. Configure os valores conforme o exemplo de `supabase/functions/.env` no [README](../../README.md). Em produção, configure-os nos segredos das Edge Functions. O token da Cloudflare precisa de permissão de edição de Browser Rendering na conta usada. [API de PDF da Cloudflare](https://developers.cloudflare.com/api/typescript/resources/browser_rendering/subresources/pdf/methods/create/)
-2. Aplique `20261213000200_c02_rdo_pdf.sql` e publique com `npx supabase functions deploy rdo-pdf`. A fonte WOFF2 acompanha o bundle TypeScript, com licença OFL.
+2. Aplique `20261214000200_c02_rdo_pdf.sql` e publique com `npx supabase functions deploy rdo-pdf`. A fonte WOFF2 acompanha o bundle TypeScript, com licença OFL.
 3. Como admin ou engenheiro online, abra **Exportar RDOs em PDF** na tela do RDO. Informe até 31 dias com pelo menos um RDO fechado, gere e clique em **Baixar PDF**. Compare o SHA-256 exibido com o arquivo baixado. Valide o rodapé em todas as páginas e confirme que um adendo posterior gera outro PDF.
 
 ```sh
