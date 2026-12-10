@@ -1,7 +1,7 @@
 -- Brief C-04 — Exportação completa dos dados da empresa: só admin, cotas, filtro estrito por empresa, segredos fora,
 -- contagens, reserva do processamento, limpeza e auditoria.
 begin;
-select plan(74);
+select plan(75);
 \ir _fixtures.inc
 
 create function tests.c04(n int) returns uuid language sql immutable as $$
@@ -209,7 +209,10 @@ select throws_ok(format($$ select public.record_data_export_part(%L, %L, %L) $$,
   current_setting('tests.c04_first'), current_setting('tests.c04_lease'),
   jsonb_build_object('n', 1, 'path', tests.org('A') || '/' || current_setting('tests.c04_first') || '/parte-01.zip',
     'bytes', 10, 'sha256', repeat('e', 64), 'files', 1)), '22023', null, 'Parte repetida é recusada');
-select ok(public.finish_data_export(current_setting('tests.c04_first')::uuid, current_setting('tests.c04_lease')::uuid)
+-- Uma chamada só (BETWEEN repetiria a função, e a segunda já não tem reserva).
+select lives_ok($$ select set_config('tests.c04_expires', public.finish_data_export(current_setting('tests.c04_first')::uuid,
+  current_setting('tests.c04_lease')::uuid)::text, true) $$, 'Exportação concluída');
+select ok(current_setting('tests.c04_expires')::timestamptz
   between now() + interval '23 hours 59 minutes' and now() + interval '24 hours 1 minute', 'Link vale 24 horas');
 select lives_ok($$ select public.record_data_export_links(current_setting('tests.c04_first')::uuid, tests.uid('admin_a')) $$,
   'Geração de links registrada');
