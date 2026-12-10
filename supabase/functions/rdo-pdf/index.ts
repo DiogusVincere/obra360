@@ -1,6 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { CloudflarePdfRenderer, isPdf, MAX_PDF_BYTES } from '../_shared/pdf-renderer.ts'
-import { renderRdoPdf, type RdoPdfSource } from './template-v1.ts'
+import { RdoPdfTooLargeError, renderRdoPdf, type RdoPdfSource } from './template-v1.ts'
 
 const configuredOrigin = Deno.env.get('PROJECT_PDF_ALLOWED_ORIGIN')?.trim()
 const allowedOrigin = configuredOrigin && /^https?:\/\//.test(configuredOrigin) && URL.canParse(configuredOrigin)
@@ -72,34 +72,46 @@ Deno.serve(async (request) => {
   const key = `${prefix}/display`
   const bucket = server.storage.from('org-files')
 
+  // Falha depois da reserva devolve a vez a uma nova tentativa, sem esperar os dois minutos.
+  // Se a liberação também falhar, a reserva expira sozinha.
+  const release = async (failure: Response) => {
+    if (reservation.canRender) {
+      await server.rpc('release_rdo_pdf', { ...access, p_export: reservation.id }).then(() => undefined, () => undefined)
+    }
+    return failure
+  }
+
   let sha256 = reservation.pdfSha256
   let size = 0
   if (!sha256) {
     const { data: stored, error: listError } = await bucket.list(prefix, { search: 'display' })
-    if (listError) return fail('Arquivo indisponível no armazenamento', 502)
+    if (listError) return release(fail('Arquivo indisponível no armazenamento', 502))
     if (!stored.some((object) => object.name === 'display')) {
       if (!reservation.canRender) return fail('Este PDF está sendo preparado. Tente novamente em instantes.', 503)
       try {
-        if (reservation.source?.version !== 1) return fail('Versão do RDO indisponível para exportação', 409)
+        if (reservation.source?.version !== 1) return release(fail('Versão do RDO indisponível para exportação', 409))
         const renderer = new CloudflarePdfRenderer(Deno.env.get('CLOUDFLARE_ACCOUNT_ID') ?? '', Deno.env.get('CLOUDFLARE_API_TOKEN') ?? '')
         const bytes = await renderRdoPdf(renderer, reservation.source, reservation.id, reservation.createdAt)
-        await bucket.upload(key, bytes, { contentType: 'application/pdf', upsert: false })
-      } catch {
-        return fail('Não foi possível gerar o PDF. Tente novamente.', 502)
+        const { error: uploadError } = await bucket.upload(key, bytes, { contentType: 'application/pdf', upsert: false })
+        // Conflito de gravação é tratado abaixo: prevalecem os bytes já armazenados.
+        if (uploadError && !/exist|duplicate/i.test(uploadError.message)) throw uploadError
+      } catch (error) {
+        if (error instanceof RdoPdfTooLargeError) return release(fail(error.message, 409))
+        return release(fail('Não foi possível gerar o PDF. Tente novamente.', 502))
       }
     }
     // Se outro pedido gravou primeiro, ou se a confirmação se perdeu, prevalecem os bytes já armazenados.
     const { data: file, error: downloadError } = await bucket.download(key)
-    if (downloadError || !file || file.size > MAX_PDF_BYTES) return fail('Não foi possível guardar o PDF. Tente novamente.', 502)
+    if (downloadError || !file || file.size > MAX_PDF_BYTES) return release(fail('Não foi possível guardar o PDF. Tente novamente.', 502))
     const bytes = new Uint8Array(await file.arrayBuffer())
-    if (!isPdf(bytes)) return fail('O PDF armazenado está inválido', 502)
+    if (!isPdf(bytes)) return release(fail('O PDF armazenado está inválido', 502))
     size = bytes.length
     const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
     sha256 = Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('')
   }
 
   const { error: finalizeError } = await server.rpc('finalize_rdo_pdf', { ...access, p_export: reservation.id, p_size: size, p_sha256: sha256 })
-  if (finalizeError) return databaseFailure(finalizeError)
+  if (finalizeError) return release(databaseFailure(finalizeError))
   const { data: signed, error: signingError } = await bucket.createSignedUrl(key, 300, { download: `rdo-${input.from}-${input.to}.pdf` })
   if (signingError || !signed) return fail('Não foi possível abrir o PDF', 502)
   const signedUrl = new URL(signed.signedUrl)

@@ -1262,6 +1262,9 @@ isOneToOne: false
 "release_project_photo":
 { Args: { "p_actor": string,"p_attachment": string,"p_lease": string }; Returns: undefined
                            },
+"release_rdo_pdf":
+{ Args: { "p_actor": string,"p_export": string,"p_org": string,"p_project": string }; Returns: boolean
+                           },
 "remove_inspection_photo":
 { Args: { "p_attachment": string,"p_inspection": string,"p_item": string }; Returns: undefined
                            },

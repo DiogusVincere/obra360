@@ -126,6 +126,15 @@ begin
     or p_to - p_from > 30 then
     raise exception 'Selecione um período de até 31 dias' using errcode = '23514';
   end if;
+  -- Teto da fonte: protege a função, a memória e o renderizador contra períodos com adendos demais.
+  if (select count(*) > 200 or coalesce(sum(length(a.text)), 0) > 100000
+      from public.daily_report_addenda a join public.daily_reports r
+        on r.organization_id = a.organization_id and r.project_id = a.project_id and r.id = a.daily_report_id
+      where r.organization_id = p_org and r.project_id = p_project and r.status = 'closed'
+        and r.report_date between p_from and p_to) then
+    raise exception 'O período tem adendos demais para um único PDF (até 200 adendos e 100 mil caracteres). Selecione um período menor.'
+      using errcode = '23514';
+  end if;
 
   -- Uma consulta congela os RDOs fechados e seus adendos. A identificação vem da prova do RDO de data mais recente no período.
   select jsonb_build_object('version', 1, 'project_name', coalesce(identity.project_name, 'Obra identificada pelo código abaixo'),
@@ -199,7 +208,31 @@ begin
 end;
 $$;
 
+-- Libera a reserva quando a geração falha antes do vínculo, para a retentativa não esperar os dois minutos.
+-- Exportação já finalizada não tem reserva: a chamada não altera nada e retorna false.
+create function public.release_rdo_pdf(p_actor uuid, p_org uuid, p_project uuid, p_export uuid)
+returns boolean language plpgsql security definer set search_path = '' as $$
+declare
+  export app.daily_report_exports;
+begin
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', p_actor)::text, true);
+  perform set_config('request.jwt.claim.sub', p_actor::text, true);
+  perform app.assert_rdo_project(p_org, p_project, true);
+  select * into export from app.daily_report_exports
+  where organization_id = p_org and project_id = p_project and id = p_export for update;
+  if not found then raise exception 'Exportação indisponível' using errcode = '42501'; end if;
+  perform app.assert_rdo_project(p_org, p_project, true);
+  if export.pdf_sha256 is not null then
+    return false;
+  end if;
+  delete from app.daily_report_pdf_leases where export_id = p_export;
+  return found;
+end;
+$$;
+
 revoke execute on function public.prepare_rdo_pdf(uuid, uuid, uuid, date, date),
-  public.finalize_rdo_pdf(uuid, uuid, uuid, uuid, bigint, text) from public, anon, authenticated;
+  public.finalize_rdo_pdf(uuid, uuid, uuid, uuid, bigint, text),
+  public.release_rdo_pdf(uuid, uuid, uuid, uuid) from public, anon, authenticated;
 grant execute on function public.prepare_rdo_pdf(uuid, uuid, uuid, date, date),
-  public.finalize_rdo_pdf(uuid, uuid, uuid, uuid, bigint, text) to service_role;
+  public.finalize_rdo_pdf(uuid, uuid, uuid, uuid, bigint, text),
+  public.release_rdo_pdf(uuid, uuid, uuid, uuid) to service_role;

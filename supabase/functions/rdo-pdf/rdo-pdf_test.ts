@@ -1,6 +1,6 @@
 import { test } from 'vitest'
 import { CloudflarePdfRenderer, type PdfRenderer } from '../_shared/pdf-renderer.ts'
-import { renderRdoPdf, type RdoPdfSource } from './template-v1.ts'
+import { MAX_RDO_HTML_BYTES, RdoPdfTooLargeError, renderRdoPdf, type RdoPdfSource } from './template-v1.ts'
 
 function assert(value: unknown, message: string): asserts value {
   if (!value) throw new Error(message)
@@ -30,6 +30,35 @@ test('Template por período usa renderer falso, escapa conteúdo e imprime ident
   }
   const bytes = await renderRdoPdf(renderer, source, 'rdo-demonstrativo', '2026-11-02T02:30:00Z')
   assert(new TextDecoder().decode(bytes).startsWith('%PDF-'), 'Preserve os bytes do renderer falso')
+})
+
+test('Template recusa HTML acima do teto sem chamar o renderizador', async () => {
+  const addenda = Array.from({ length: 300 }, (_, index) => ({
+    text: '<'.repeat(4000), author_name: 'Autor DEMONSTRATIVO', author_id: 'autor-demonstrativo',
+    created_at: '2026-11-02T14:00:00Z', content_hash: index.toString(16).padStart(64, '0'),
+  }))
+  const source: RdoPdfSource = {
+    version: 1, project_name: 'Obra DEMONSTRATIVA', project_code: 'RDO-TESTE', from: '2026-11-01', to: '2026-11-01',
+    reports: [{
+      report_date: '2026-11-01', closed_at: '2026-11-02T02:00:00Z', closed_by_name: null, content_hash: 'a'.repeat(64),
+      closed_by: 'autor-demonstrativo', weather_morning: 'sun', weather_afternoon: 'sun', workable_morning: true,
+      workable_afternoon: true, morning_note: null, afternoon_note: null, no_activity: true, workforce: [], addenda,
+    }],
+  }
+  let called = false
+  const renderer: PdfRenderer = {
+    render() {
+      called = true
+      return Promise.resolve(new TextEncoder().encode('%PDF-1.7'))
+    },
+  }
+  await renderRdoPdf(renderer, source, 'rdo-demonstrativo', '2026-11-02T02:30:00Z').then(
+    () => { throw new Error('Aceitou HTML acima do teto') },
+    (error: unknown) => assert(error instanceof RdoPdfTooLargeError && error.message.includes('período menor'),
+      'Erro amigável de tamanho esperado'),
+  )
+  assert(!called, 'Não deve chamar o renderizador externo')
+  assert(MAX_RDO_HTML_BYTES === 4 * 1024 * 1024, 'Teto documentado de 4 MiB')
 })
 
 test('PdfRenderer chama /pdf com HTML e rodapé e rejeita resposta que não é PDF', async () => {

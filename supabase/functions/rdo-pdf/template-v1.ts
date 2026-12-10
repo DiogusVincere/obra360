@@ -43,8 +43,17 @@ function reportHtml(report: Rdo) {
     ${addenda ? `<h3>Adendos</h3>${addenda}` : ''}</article>`
 }
 
+// Teto do HTML enviado ao renderizador externo, medido em bytes UTF-8 (inclui a fonte embutida).
+export const MAX_RDO_HTML_BYTES = 4 * 1024 * 1024
+export class RdoPdfTooLargeError extends Error {
+  constructor() {
+    super('O conteúdo do período é grande demais para um único PDF. Selecione um período menor.')
+  }
+}
+
 export function renderRdoPdf(renderer: PdfRenderer, source: RdoPdfSource, id: string, createdAt: string) {
   const { html, footer } = rdoPdfTemplateV1(source, id, createdAt)
+  if (new TextEncoder().encode(html).length > MAX_RDO_HTML_BYTES) return Promise.reject(new RdoPdfTooLargeError())
   return renderer.render(html, { footer })
 }
 

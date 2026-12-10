@@ -1,6 +1,6 @@
 -- C-02 · Isolamento, fonte congelada e armazenamento da exportação de RDO.
 begin;
-select plan(74);
+select plan(85);
 \ir _fixtures.inc
 
 create function tests.rdo_pdf_id(n integer) returns uuid language sql immutable as $$
@@ -58,7 +58,8 @@ select ok(has_function_privilege('service_role', signature, 'EXECUTE')
   and not has_function_privilege('authenticated', signature, 'EXECUTE'), signature || ' só tem grant de serviço')
 from (values
   ('public.prepare_rdo_pdf(uuid,uuid,uuid,date,date)'),
-  ('public.finalize_rdo_pdf(uuid,uuid,uuid,uuid,bigint,text)')
+  ('public.finalize_rdo_pdf(uuid,uuid,uuid,uuid,bigint,text)'),
+  ('public.release_rdo_pdf(uuid,uuid,uuid,uuid)')
 ) as rpc(signature);
 select ok(c.relrowsecurity and c.relforcerowsecurity, c.relname || ' exige FORCE RLS')
 from pg_class c where c.oid in ('app.daily_report_exports'::regclass, 'app.daily_report_pdf_files'::regclass,
@@ -234,6 +235,69 @@ select throws_ok($$ select public.prepare_rdo_pdf(tests.uid('cli_a'), tests.org(
 select throws_ok($$ select public.finalize_rdo_pdf(tests.uid('cli_a'), tests.org('A'), tests.rdo_pdf_id(2),
   (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'original'), 10, repeat('a', 64)) $$,
   '42501', null, 'Cliente sem vínculo não finaliza PDF');
+
+-- Liberação da reserva quando a geração falha.
+select throws_ok($$ select public.release_rdo_pdf(tests.uid('admin_b'), tests.org('A'), tests.rdo_pdf_id(1),
+  (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'nova')) $$, '42501', null,
+  'Admin de outra empresa não libera a reserva');
+select throws_ok($$ select public.release_rdo_pdf(tests.uid('cli_a'), tests.org('A'), tests.rdo_pdf_id(1),
+  (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'nova')) $$, '42501', null,
+  'Cliente vinculado não libera a reserva');
+select throws_ok($$ select public.release_rdo_pdf(tests.uid('eng_a'), tests.org('A'), tests.rdo_pdf_id(2),
+  (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'nova')) $$, '42501', null,
+  'Mesmo engenheiro não libera o id em outra obra');
+select is(public.release_rdo_pdf(tests.uid('eng_a'), tests.org('A'), tests.rdo_pdf_id(1),
+  (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'original')), false,
+  'Exportação finalizada não tem reserva a liberar');
+select is(public.release_rdo_pdf(tests.uid('eng_a'), tests.org('A'), tests.rdo_pdf_id(1),
+  (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'nova')), true,
+  'Engenheiro libera a reserva da geração que falhou');
+reset role;
+select set_config('request.jwt.claim.sub', '', true);
+select tests.logout();
+select is((select count(*)::int from app.daily_report_pdf_leases
+  where export_id = (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'nova')), 0,
+  'Liberação apaga a reserva sem gravar PDF');
+set local role service_role;
+insert into rdo_pdf_samples (kind, result)
+values ('liberada', public.prepare_rdo_pdf(tests.uid('eng_a'), tests.org('A'), tests.rdo_pdf_id(1), tests.rdo_pdf_day(3), tests.rdo_pdf_day(2)));
+reset role;
+select set_config('request.jwt.claim.sub', '', true);
+select tests.logout();
+select is((select row(l.result->>'id' = n.result->>'id', l.result->>'canRender')::text
+  from rdo_pdf_samples l, rdo_pdf_samples n where l.kind = 'liberada' and n.kind = 'nova'), '(t,true)',
+  'Retentativa logo após a liberação reaproveita a exportação e pode renderizar');
+
+-- Teto de adendos por período.
+select tests.login('eng_a');
+select public.save_daily_report_draft(tests.org('A'), tests.rdo_pdf_id(2), tests.rdo_pdf_id(14), tests.rdo_pdf_day(8),
+  0, 'sun', 'cloud', true, true, p_no_activity => true);
+select public.close_daily_report(tests.rdo_pdf_id(14), 1);
+select count(public.add_daily_report_addendum(tests.rdo_pdf_id(14), 'Adendo DEMONSTRATIVO ' || g, tests.rdo_pdf_id(100 + g)))
+from generate_series(1, 200) g;
+select public.save_daily_report_draft(tests.org('A'), tests.rdo_pdf_id(2), tests.rdo_pdf_id(15), tests.rdo_pdf_day(10),
+  0, 'sun', 'cloud', true, true, p_no_activity => true);
+select public.close_daily_report(tests.rdo_pdf_id(15), 1);
+select count(public.add_daily_report_addendum(tests.rdo_pdf_id(15), repeat('a', 4000), tests.rdo_pdf_id(400 + g)))
+from generate_series(1, 26) g;
+select tests.logout();
+set local role service_role;
+select lives_ok($$ select public.prepare_rdo_pdf(tests.uid('eng_a'), tests.org('A'), tests.rdo_pdf_id(2),
+  tests.rdo_pdf_day(8), tests.rdo_pdf_day(8)) $$, 'Período com 200 adendos ainda gera a fonte');
+reset role;
+select set_config('request.jwt.claim.sub', '', true);
+select tests.login('eng_a');
+select public.add_daily_report_addendum(tests.rdo_pdf_id(14), 'Adendo DEMONSTRATIVO 201', tests.rdo_pdf_id(301));
+select tests.logout();
+set local role service_role;
+select throws_ok($$ select public.prepare_rdo_pdf(tests.uid('eng_a'), tests.org('A'), tests.rdo_pdf_id(2),
+  tests.rdo_pdf_day(8), tests.rdo_pdf_day(8)) $$, '23514',
+  'O período tem adendos demais para um único PDF (até 200 adendos e 100 mil caracteres). Selecione um período menor.',
+  'Mais de 200 adendos no período pede período menor');
+select throws_ok($$ select public.prepare_rdo_pdf(tests.uid('eng_a'), tests.org('A'), tests.rdo_pdf_id(2),
+  tests.rdo_pdf_day(10), tests.rdo_pdf_day(10)) $$, '23514',
+  'O período tem adendos demais para um único PDF (até 200 adendos e 100 mil caracteres). Selecione um período menor.',
+  'Mais de 100 mil caracteres de adendos no período pede período menor');
 reset role;
 
 select * from finish();
