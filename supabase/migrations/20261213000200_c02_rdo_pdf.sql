@@ -80,7 +80,9 @@ create trigger set_updated_at before update on app.daily_report_exports
 
 create table app.daily_report_pdf_leases (
   export_id uuid primary key references app.daily_report_exports(id),
-  expires_at timestamptz not null
+  expires_at timestamptz not null,
+  -- Identifica o pedido dono da reserva: a liberação de um pedido atrasado não apaga a reserva de quem a retomou.
+  lease_token uuid not null
 );
 alter table app.daily_report_pdf_leases enable row level security;
 alter table app.daily_report_pdf_leases force row level security;
@@ -118,6 +120,7 @@ declare
   source_digest text;
   export app.daily_report_exports;
   can_render boolean := false;
+  lease uuid;
 begin
   perform set_config('request.jwt.claims', jsonb_build_object('sub', p_actor)::text, true);
   perform set_config('request.jwt.claim.sub', p_actor::text, true);
@@ -164,14 +167,17 @@ begin
   select * into strict export from app.daily_report_exports
   where organization_id = p_org and project_id = p_project and source_hash = source_digest for update;
   if export.pdf_sha256 is null then
-    insert into app.daily_report_pdf_leases (export_id, expires_at) values (export.id, clock_timestamp() + interval '2 minutes')
-    on conflict (export_id) do update set expires_at = excluded.expires_at
-    where daily_report_pdf_leases.expires_at <= clock_timestamp();
+    insert into app.daily_report_pdf_leases (export_id, expires_at, lease_token)
+    values (export.id, clock_timestamp() + interval '2 minutes', pg_catalog.gen_random_uuid())
+    on conflict (export_id) do update set expires_at = excluded.expires_at, lease_token = excluded.lease_token
+    where daily_report_pdf_leases.expires_at <= clock_timestamp()
+    returning lease_token into lease;
     can_render := found;
   end if;
   perform app.assert_rdo_project(p_org, p_project, true);
   return jsonb_build_object('id', export.id, 'createdAt', export.created_at, 'source',
-    case when can_render then export.source end, 'canRender', can_render, 'pdfSha256', export.pdf_sha256);
+    case when can_render then export.source end, 'canRender', can_render, 'leaseToken', lease,
+    'pdfSha256', export.pdf_sha256);
 end;
 $$;
 
@@ -209,8 +215,9 @@ end;
 $$;
 
 -- Libera a reserva quando a geração falha antes do vínculo, para a retentativa não esperar os dois minutos.
--- Exportação já finalizada não tem reserva: a chamada não altera nada e retorna false.
-create function public.release_rdo_pdf(p_actor uuid, p_org uuid, p_project uuid, p_export uuid)
+-- Só apaga a reserva do token recebido no prepare. Token vencido, de outro pedido ou exportação
+-- já finalizada: a chamada não altera nada e retorna false.
+create function public.release_rdo_pdf(p_actor uuid, p_org uuid, p_project uuid, p_export uuid, p_lease uuid)
 returns boolean language plpgsql security definer set search_path = '' as $$
 declare
   export app.daily_report_exports;
@@ -225,14 +232,14 @@ begin
   if export.pdf_sha256 is not null then
     return false;
   end if;
-  delete from app.daily_report_pdf_leases where export_id = p_export;
+  delete from app.daily_report_pdf_leases where export_id = p_export and lease_token = p_lease;
   return found;
 end;
 $$;
 
 revoke execute on function public.prepare_rdo_pdf(uuid, uuid, uuid, date, date),
   public.finalize_rdo_pdf(uuid, uuid, uuid, uuid, bigint, text),
-  public.release_rdo_pdf(uuid, uuid, uuid, uuid) from public, anon, authenticated;
+  public.release_rdo_pdf(uuid, uuid, uuid, uuid, uuid) from public, anon, authenticated;
 grant execute on function public.prepare_rdo_pdf(uuid, uuid, uuid, date, date),
   public.finalize_rdo_pdf(uuid, uuid, uuid, uuid, bigint, text),
-  public.release_rdo_pdf(uuid, uuid, uuid, uuid) to service_role;
+  public.release_rdo_pdf(uuid, uuid, uuid, uuid, uuid) to service_role;

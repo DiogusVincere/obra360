@@ -1,0 +1,210 @@
+<script setup lang="ts">
+import { computed, inject, ref, watch } from 'vue'
+import { listPortalDocuments, type PortalDocumentItem } from './api'
+import { PORTAL_PROJECT_KEY } from './context'
+import { documentCategoryLabel, formatTimestampDate, type DocumentCategory } from './labels'
+import { portalStorage, safePdfFilename } from './storage'
+
+const ctx = inject(PORTAL_PROJECT_KEY)
+if (!ctx) throw new Error('PortalDocumentsView exige PortalProjectLayout')
+
+const project = ctx.project
+const documents = ref<PortalDocumentItem[]>([])
+const selectedCategory = ref<DocumentCategory | 'all'>('all')
+const loading = ref(true)
+const error = ref('')
+const downloadError = ref('')
+const downloadingId = ref<string | null>(null)
+let loadSeq = 0
+
+const availableCategories = computed(() => {
+  const unique = new Set(documents.value.map((doc) => doc.category))
+  return Array.from(unique)
+})
+
+const visibleDocuments = computed(() =>
+  selectedCategory.value === 'all'
+    ? documents.value
+    : documents.value.filter((doc) => doc.category === selectedCategory.value),
+)
+
+async function fetchDocuments() {
+  const projectId = project.value?.project_id
+  if (!projectId) return
+  const req = ++loadSeq
+  loading.value = true
+  error.value = ''
+  downloadError.value = ''
+  try {
+    const list = await listPortalDocuments(projectId)
+    if (req !== loadSeq) return
+    documents.value = list
+  } catch {
+    if (req !== loadSeq) return
+    error.value = 'Não foi possível carregar os documentos agora. Verifique sua internet e tente novamente.'
+  } finally {
+    if (req === loadSeq) loading.value = false
+  }
+}
+
+watch(
+  () => project.value?.project_id,
+  (id) => {
+    selectedCategory.value = 'all'
+    if (id) void fetchDocuments()
+  },
+  { immediate: true },
+)
+
+async function downloadDocument(doc: PortalDocumentItem) {
+  if (downloadingId.value) return
+  downloadingId.value = doc.attachment_id
+  downloadError.value = ''
+  try {
+    const blob = await portalStorage.downloadDocumentPdf(doc.attachment_id)
+    const objectUrl = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = objectUrl
+    link.download = safePdfFilename(doc.title, doc.version)
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 10_000)
+  } catch (err) {
+    downloadError.value =
+      err instanceof Error ? err.message : 'Não foi possível baixar o documento agora. Tente novamente.'
+  } finally {
+    downloadingId.value = null
+  }
+}
+</script>
+
+<template>
+  <section
+    v-if="project"
+    aria-labelledby="portal-docs-title"
+  >
+    <h1
+      id="portal-docs-title"
+      class="portal-page-title"
+    >
+      Documentos da obra
+    </h1>
+    <p class="portal-page-lead">
+      Somente os documentos e versões liberados pelo responsável técnico ficam disponíveis aqui para consulta.
+    </p>
+
+    <div class="portal-alert portal-alert--info">
+      <strong>Sobre ART / RRT / TRT:</strong> o sistema apenas organiza a cópia do documento para sua consulta. A
+      emissão e a baixa oficiais são realizadas pelo profissional no conselho de classe (CREA, CAU ou CFT).
+    </div>
+
+    <div
+      v-if="availableCategories.length > 1"
+      class="portal-chips-row"
+      role="group"
+      aria-label="Filtrar documentos por categoria"
+    >
+      <button
+        type="button"
+        class="portal-chip"
+        :aria-pressed="selectedCategory === 'all'"
+        @click="selectedCategory = 'all'"
+      >
+        Todos
+      </button>
+      <button
+        v-for="cat in availableCategories"
+        :key="cat"
+        type="button"
+        class="portal-chip"
+        :aria-pressed="selectedCategory === cat"
+        @click="selectedCategory = cat"
+      >
+        {{ documentCategoryLabel(cat) }}
+      </button>
+    </div>
+
+    <p
+      v-if="downloadError"
+      class="portal-alert portal-alert--error"
+      role="alert"
+    >
+      {{ downloadError }}
+    </p>
+
+    <div
+      v-if="error"
+      class="portal-card"
+    >
+      <p
+        class="portal-alert portal-alert--error"
+        role="alert"
+        style="margin-top: 0"
+      >
+        {{ error }}
+      </p>
+      <button
+        type="button"
+        class="portal-btn-primary"
+        @click="fetchDocuments"
+      >
+        Tentar novamente
+      </button>
+    </div>
+
+    <div
+      v-else-if="loading"
+      class="portal-card"
+      role="status"
+    >
+      <p
+        class="portal-meta"
+        style="margin: 0"
+      >
+        Carregando documentos disponibilizados…
+      </p>
+    </div>
+
+    <div
+      v-else-if="visibleDocuments.length === 0"
+      class="portal-card"
+    >
+      <p
+        class="portal-meta"
+        style="margin: 0"
+      >
+        Nenhum documento foi disponibilizado nesta obra até o momento.
+      </p>
+    </div>
+
+    <div
+      v-else
+      class="portal-card"
+    >
+      <div
+        v-for="doc in visibleDocuments"
+        :key="doc.document_id"
+        class="portal-doc-item"
+      >
+        <div class="portal-doc-info">
+          <span class="portal-meta">
+            {{ documentCategoryLabel(doc.category) }} · Versão v{{ doc.version }}
+          </span>
+          <strong>{{ doc.title }}</strong>
+          <span class="portal-meta">
+            Disponibilizado em {{ formatTimestampDate(doc.published_at) }}
+          </span>
+        </div>
+        <button
+          type="button"
+          class="portal-btn-secondary"
+          :disabled="downloadingId !== null"
+          @click="downloadDocument(doc)"
+        >
+          {{ downloadingId === doc.attachment_id ? 'Baixando…' : 'Baixar PDF' }}
+        </button>
+      </div>
+    </div>
+  </section>
+</template>

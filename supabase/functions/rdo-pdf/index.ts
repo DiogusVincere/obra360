@@ -16,7 +16,7 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const isoDate = /^\d{4}-\d{2}-\d{2}$/
 const response = (data: object, status = 200) => Response.json(data, { headers, status })
 const fail = (message: string, status: number) => response({ message }, status)
-type Reservation = { id: string; createdAt: string; source: RdoPdfSource | null; canRender: boolean; pdfSha256: string | null }
+type Reservation = { id: string; createdAt: string; source: RdoPdfSource | null; canRender: boolean; leaseToken: string | null; pdfSha256: string | null }
 
 function databaseFailure(error: { code: string; message: string }) {
   if (error.code === '42501') return fail('Exportação indisponível para este usuário', 403)
@@ -75,8 +75,8 @@ Deno.serve(async (request) => {
   // Falha depois da reserva devolve a vez a uma nova tentativa, sem esperar os dois minutos.
   // Se a liberação também falhar, a reserva expira sozinha.
   const release = async (failure: Response) => {
-    if (reservation.canRender) {
-      await server.rpc('release_rdo_pdf', { ...access, p_export: reservation.id }).then(() => undefined, () => undefined)
+    if (reservation.canRender && reservation.leaseToken) {
+      await server.rpc('release_rdo_pdf', { ...access, p_export: reservation.id, p_lease: reservation.leaseToken }).then(() => undefined, () => undefined)
     }
     return failure
   }

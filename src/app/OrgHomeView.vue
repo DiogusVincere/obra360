@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { getOrganization, myPermissions, type MyPermissions } from '@/features/organizations/api'
 import { useSessionStore } from '@/features/auth/session'
 import { errorMessage } from '@/shared/lib/errors'
@@ -8,6 +9,7 @@ import PageStamp from '@/shared/ui/PageStamp.vue'
 import ProjectsList from '@/features/projects/ProjectsList.vue'
 
 const props = defineProps<{ orgId: string }>()
+const router = useRouter()
 const session = useSessionStore()
 const org = ref<Awaited<ReturnType<typeof getOrganization>>>(null)
 const me = ref<MyPermissions | null>(null)
@@ -27,6 +29,10 @@ onMounted(async () => {
       getOrganization(props.orgId),
       uid ? myPermissions(props.orgId, uid) : Promise.resolve(null),
     ])
+    if (me.value?.role === 'client') {
+      await router.replace('/portal/obras')
+      return
+    }
   } catch (e) {
     error.value = errorMessage(e)
   } finally {

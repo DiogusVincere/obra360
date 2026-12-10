@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { isPlatformAdmin } from '@/features/platform/api'
 import AnnouncementsBar from '@/shared/ui/AnnouncementsBar.vue'
 import SyncIndicator from '@/features/offline/SyncIndicator.vue'
@@ -9,7 +9,9 @@ import { config } from '@/shared/config'
 import { useOutbox } from '@/features/offline/useOutbox'
 
 const session = useSessionStore()
+const route = useRoute()
 const router = useRouter()
+const isPortal = computed(() => route.meta.portal === true)
 const platform = ref(false)
 watch(() => session.user?.id, async (uid) => {
   platform.value = uid ? await isPlatformAdmin() : false
@@ -26,7 +28,10 @@ async function signOut() {
 </script>
 
 <template>
-  <header class="topbar">
+  <header
+    v-if="!isPortal"
+    class="topbar"
+  >
     <RouterLink
       to="/"
       class="brand"
@@ -54,7 +59,7 @@ async function signOut() {
       </button>
     </div>
   </header>
-  <SyncIndicator />
-  <AnnouncementsBar />
+  <SyncIndicator v-if="!isPortal" />
+  <AnnouncementsBar v-if="!isPortal" />
   <RouterView />
 </template>

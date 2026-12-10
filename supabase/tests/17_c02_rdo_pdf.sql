@@ -1,6 +1,6 @@
 -- C-02 · Isolamento, fonte congelada e armazenamento da exportação de RDO.
 begin;
-select plan(85);
+select plan(94);
 \ir _fixtures.inc
 
 create function tests.rdo_pdf_id(n integer) returns uuid language sql immutable as $$
@@ -59,7 +59,7 @@ select ok(has_function_privilege('service_role', signature, 'EXECUTE')
 from (values
   ('public.prepare_rdo_pdf(uuid,uuid,uuid,date,date)'),
   ('public.finalize_rdo_pdf(uuid,uuid,uuid,uuid,bigint,text)'),
-  ('public.release_rdo_pdf(uuid,uuid,uuid,uuid)')
+  ('public.release_rdo_pdf(uuid,uuid,uuid,uuid,uuid)')
 ) as rpc(signature);
 select ok(c.relrowsecurity and c.relforcerowsecurity, c.relname || ' exige FORCE RLS')
 from pg_class c where c.oid in ('app.daily_report_exports'::regclass, 'app.daily_report_pdf_files'::regclass,
@@ -236,37 +236,65 @@ select throws_ok($$ select public.finalize_rdo_pdf(tests.uid('cli_a'), tests.org
   (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'original'), 10, repeat('a', 64)) $$,
   '42501', null, 'Cliente sem vínculo não finaliza PDF');
 
--- Liberação da reserva quando a geração falha.
+-- Liberação da reserva quando a geração falha: só o pedido dono do token apaga a própria reserva.
 select throws_ok($$ select public.release_rdo_pdf(tests.uid('admin_b'), tests.org('A'), tests.rdo_pdf_id(1),
-  (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'nova')) $$, '42501', null,
+  (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'nova'), (select (result->>'leaseToken')::uuid from rdo_pdf_samples where kind = 'nova')) $$, '42501', null,
   'Admin de outra empresa não libera a reserva');
 select throws_ok($$ select public.release_rdo_pdf(tests.uid('cli_a'), tests.org('A'), tests.rdo_pdf_id(1),
-  (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'nova')) $$, '42501', null,
+  (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'nova'), (select (result->>'leaseToken')::uuid from rdo_pdf_samples where kind = 'nova')) $$, '42501', null,
   'Cliente vinculado não libera a reserva');
+select throws_ok($$ select public.release_rdo_pdf(tests.uid('col_a'), tests.org('A'), tests.rdo_pdf_id(1),
+  (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'nova'), (select (result->>'leaseToken')::uuid from rdo_pdf_samples where kind = 'nova')) $$, '42501', null,
+  'Colaborador atribuído não libera a reserva');
 select throws_ok($$ select public.release_rdo_pdf(tests.uid('eng_a'), tests.org('A'), tests.rdo_pdf_id(2),
-  (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'nova')) $$, '42501', null,
+  (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'nova'), (select (result->>'leaseToken')::uuid from rdo_pdf_samples where kind = 'nova')) $$, '42501', null,
   'Mesmo engenheiro não libera o id em outra obra');
 select is(public.release_rdo_pdf(tests.uid('eng_a'), tests.org('A'), tests.rdo_pdf_id(1),
-  (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'original')), false,
+  (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'original'), (select (result->>'leaseToken')::uuid from rdo_pdf_samples where kind = 'original')), false,
   'Exportação finalizada não tem reserva a liberar');
 select is(public.release_rdo_pdf(tests.uid('eng_a'), tests.org('A'), tests.rdo_pdf_id(1),
-  (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'nova')), true,
-  'Engenheiro libera a reserva da geração que falhou');
+  (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'nova'), pg_catalog.gen_random_uuid()), false,
+  'Token de outro pedido não libera a reserva');
+select is(public.release_rdo_pdf(tests.uid('eng_a'), tests.org('A'), tests.rdo_pdf_id(1),
+  (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'nova'), (select (result->>'leaseToken')::uuid from rdo_pdf_samples where kind = 'nova')), true,
+  'Dono do token libera a reserva da geração que falhou');
 reset role;
 select set_config('request.jwt.claim.sub', '', true);
 select tests.logout();
-select is((select count(*)::int from app.daily_report_pdf_leases
-  where export_id = (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'nova')), 0,
+select is((select count(*)::int from app.daily_report_pdf_leases where export_id = (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'nova')), 0,
   'Liberação apaga a reserva sem gravar PDF');
 set local role service_role;
-insert into rdo_pdf_samples (kind, result)
-values ('liberada', public.prepare_rdo_pdf(tests.uid('eng_a'), tests.org('A'), tests.rdo_pdf_id(1), tests.rdo_pdf_day(3), tests.rdo_pdf_day(2)));
+insert into rdo_pdf_samples (kind, result) values ('liberada', public.prepare_rdo_pdf(tests.uid('eng_a'), tests.org('A'), tests.rdo_pdf_id(1), tests.rdo_pdf_day(3), tests.rdo_pdf_day(2)));
 reset role;
 select set_config('request.jwt.claim.sub', '', true);
 select tests.logout();
 select is((select row(l.result->>'id' = n.result->>'id', l.result->>'canRender')::text
   from rdo_pdf_samples l, rdo_pdf_samples n where l.kind = 'liberada' and n.kind = 'nova'), '(t,true)',
   'Retentativa logo após a liberação reaproveita a exportação e pode renderizar');
+select is((select result->>'leaseToken' from rdo_pdf_samples where kind = 'repetida'), null,
+  'Chamada sem reserva não recebe token');
+-- Simula pedido atrasado: a reserva vence e outro pedido a retoma antes da liberação do primeiro.
+update app.daily_report_pdf_leases set expires_at = clock_timestamp() - interval '1 second' where export_id = (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'liberada');
+set local role service_role;
+insert into rdo_pdf_samples (kind, result) values ('retomada', public.prepare_rdo_pdf(tests.uid('eng_a'), tests.org('A'), tests.rdo_pdf_id(1), tests.rdo_pdf_day(3), tests.rdo_pdf_day(2)));
+select ok((select (r.result->>'canRender')::boolean and r.result->>'leaseToken' <> l.result->>'leaseToken'
+  from rdo_pdf_samples r, rdo_pdf_samples l where r.kind = 'retomada' and l.kind = 'liberada'),
+  'Reserva vencida é retomada com outro token');
+select is(public.release_rdo_pdf(tests.uid('eng_a'), tests.org('A'), tests.rdo_pdf_id(1),
+  (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'liberada'), (select (result->>'leaseToken')::uuid from rdo_pdf_samples where kind = 'liberada')), false,
+  'Pedido atrasado não apaga a reserva retomada por outro');
+reset role;
+select set_config('request.jwt.claim.sub', '', true);
+select tests.logout();
+select is((select count(*)::int from app.daily_report_pdf_leases where export_id = (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'retomada')
+  and lease_token = (select (result->>'leaseToken')::uuid from rdo_pdf_samples where kind = 'retomada')), 1, 'Reserva do pedido que retomou continua de pé');
+set local role service_role;
+select is(public.release_rdo_pdf(tests.uid('eng_a'), tests.org('A'), tests.rdo_pdf_id(1),
+  (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'retomada'), (select (result->>'leaseToken')::uuid from rdo_pdf_samples where kind = 'retomada')), true,
+  'Pedido que retomou libera a própria reserva');
+reset role;
+select set_config('request.jwt.claim.sub', '', true);
+select tests.logout();
 
 -- Teto de adendos por período.
 select tests.login('eng_a');
@@ -298,6 +326,10 @@ select throws_ok($$ select public.prepare_rdo_pdf(tests.uid('eng_a'), tests.org(
   tests.rdo_pdf_day(10), tests.rdo_pdf_day(10)) $$, '23514',
   'O período tem adendos demais para um único PDF (até 200 adendos e 100 mil caracteres). Selecione um período menor.',
   'Mais de 100 mil caracteres de adendos no período pede período menor');
+select throws_ok($$ select public.prepare_rdo_pdf(tests.uid('cli_a'), tests.org('A'), tests.rdo_pdf_id(2),
+  tests.rdo_pdf_day(8), tests.rdo_pdf_day(8)) $$, '42501', null, 'Cliente não descobre o teto de outra obra');
+select throws_ok($$ select public.prepare_rdo_pdf(tests.uid('admin_b'), tests.org('A'), tests.rdo_pdf_id(2),
+  tests.rdo_pdf_day(8), tests.rdo_pdf_day(8)) $$, '42501', null, 'Outra empresa não descobre o teto da obra');
 reset role;
 
 select * from finish();
