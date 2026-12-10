@@ -58,6 +58,9 @@ const closed = computed(() => report.value?.status === 'closed')
 const canManage = ref(false)
 const loading = ref(false)
 const refreshRequired = ref(false)
+// Aviso de sucesso guardado até a releitura obrigatória confirmar que a tela mostra a versão gravada.
+const confirmedNotice = ref('')
+const OFFLINE_AFTER_WRITE = 'Gravação confirmada, mas sem internet para atualizar o RDO. A edição volta quando a conexão voltar.'
 const busy = ref(false)
 const online = ref(navigator.onLine)
 const error = ref('')
@@ -120,7 +123,9 @@ async function load(requireFresh = false) {
         return { fromCache: true, value: { report: null, workforce: [], addenda: [], suggestedFrom: null } }
       }),
     ])
-    if (requireFresh && (workspace.fromCache || day.fromCache)) throw new Error('Conexão indisponível.')
+    if (requireFresh && (workspace.fromCache || day.fromCache)) {
+      throw Object.assign(new Error('Conexão indisponível.'), { status: 0 })
+    }
     const [projectRow, access, dates] = workspace.value
     const data = day.value
     if (!projectRow || !access.staff) throw new Error('Obra indisponível.')
@@ -147,11 +152,18 @@ async function load(requireFresh = false) {
     if (day.fromCache && confirmed && (!row || (row.id === confirmed.id && row.revision < confirmed.revision))) applyDraft(confirmed)
     if (queued && (!confirmed || confirmed.id !== queued.id || confirmed.revision <= queued.revision)) applyDraft(queued)
     saved.value = JSON.stringify(form.value)
-    if (requireFresh) refreshRequired.value = false
+    if (requireFresh) {
+      refreshRequired.value = false
+      if (confirmedNotice.value) notice.value = confirmedNotice.value
+      confirmedNotice.value = ''
+    }
     return true
   } catch (err) {
     if (request === loadRequest) {
-      if (refreshRequired.value) error.value = 'A gravação foi confirmada. Atualize o RDO antes de continuar.'
+      if (refreshRequired.value) {
+        error.value = classifyFailure(err) === 'network' ? OFFLINE_AFTER_WRITE
+          : 'A gravação foi confirmada. Atualize o RDO antes de continuar.'
+      }
       else {
         error.value = errorMessage(err)
         if (classifyFailure(err) !== 'network') {
@@ -169,6 +181,7 @@ function openDay(value: string) {
   project.value = null
   report.value = null
   refreshRequired.value = false
+  confirmedNotice.value = ''
   resetAddendum()
   date.value = value
   dateInput.value = value
@@ -189,7 +202,8 @@ function addWorker() {
 }
 
 async function refreshAfterWrite(message: string) {
-  notice.value = message
+  notice.value = ''
+  confirmedNotice.value = message
   refreshRequired.value = true
   await load(true)
 }

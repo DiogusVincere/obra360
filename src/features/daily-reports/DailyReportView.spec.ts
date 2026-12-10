@@ -47,23 +47,66 @@ function button(label: string) {
   return match
 }
 
-it('mantém a confirmação do fechamento e bloqueia nova edição quando a releitura falha', async () => {
+const OFFLINE_AFTER_WRITE = 'Gravação confirmada, mas sem internet para atualizar o RDO. A edição volta quando a conexão voltar.'
+
+function setOnline(value: boolean) {
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(value)
+  window.dispatchEvent(new Event(value ? 'online' : 'offline'))
+}
+
+it('mostra o aviso de sucesso só depois que a releitura obrigatória termina', async () => {
+  await open(snapshot(draft))
+  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  vi.mocked(closeReport).mockResolvedValue()
+  let finishReread!: (value: ReturnType<typeof snapshot>) => void
+  vi.mocked(readReport).mockReturnValueOnce(new Promise((resolve) => { finishReread = resolve }))
+  await button('Fechar RDO').trigger('click')
+  await vi.waitFor(() => expect(readReport).toHaveBeenCalledTimes(2))
+
+  expect(closeReport).toHaveBeenCalledExactlyOnceWith('rdo', 1)
+  expect(view.text()).not.toContain('RDO fechado.')
+  finishReread(snapshot(closed))
+  await vi.waitFor(() => expect(view.text()).toContain('RDO fechado.'))
+  expect(view.text()).toContain('hash-demonstrativo')
+})
+
+it('sem internet na releitura, avisa e bloqueia; ao voltar a conexão, relê sozinho e libera', async () => {
   await open(snapshot(draft))
   vi.spyOn(window, 'confirm').mockReturnValue(true)
   vi.mocked(closeReport).mockResolvedValue()
   vi.mocked(readReport).mockRejectedValueOnce(networkError)
   await button('Fechar RDO').trigger('click')
-  await vi.waitFor(() => expect(view.get('[role="alert"]').text()).toContain('A gravação foi confirmada.'))
+  await vi.waitFor(() => expect(view.get('[role="alert"]').text()).toBe(OFFLINE_AFTER_WRITE))
 
   expect(closeReport).toHaveBeenCalledExactlyOnceWith('rdo', 1)
-  expect(view.text()).toContain('RDO fechado.')
-  expect(view.text()).toContain('A gravação foi confirmada. Atualize o RDO antes de continuar.')
+  expect(view.text()).not.toContain('RDO fechado.')
   expect(button('Salvar rascunho').attributes('disabled')).toBeDefined()
   expect(button('Fechar RDO').attributes('disabled')).toBeDefined()
+
+  setOnline(false)
+  vi.mocked(readReport).mockResolvedValue(snapshot(draft))
+  await vi.waitFor(() => expect(view.text()).toContain('Você pode salvar o rascunho neste aparelho'))
+  expect(readReport).toHaveBeenCalledTimes(2)
+  setOnline(true)
+  await vi.waitFor(() => expect(view.find('[role="alert"]').exists()).toBe(false))
+  expect(view.text()).toContain('RDO fechado.')
+  expect(button('Salvar rascunho').attributes('disabled')).toBeUndefined()
+})
+
+it('releitura recusada pelo servidor mantém o bloqueio e pede atualização manual', async () => {
+  await open(snapshot(draft))
+  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  vi.mocked(closeReport).mockResolvedValue()
+  vi.mocked(readReport).mockRejectedValueOnce({ code: '42501', message: 'permission denied' })
+  await button('Fechar RDO').trigger('click')
+  await vi.waitFor(() => expect(view.get('[role="alert"]').text())
+    .toBe('A gravação foi confirmada. Atualize o RDO antes de continuar.'))
+  expect(button('Salvar rascunho').attributes('disabled')).toBeDefined()
 
   vi.mocked(readReport).mockResolvedValue(snapshot(closed))
   await button('Tentar carregar novamente').trigger('click')
   await vi.waitFor(() => expect(view.text()).toContain('hash-demonstrativo'))
+  expect(view.text()).toContain('RDO fechado.')
   expect(view.findAll('button').some((item) => item.text() === 'Salvar rascunho')).toBe(false)
 })
 
