@@ -21,6 +21,7 @@ type Reservation = { id: string; createdAt: string; source: RdoPdfSource | null;
 function databaseFailure(error: { code: string; message: string }) {
   if (error.code === '42501') return fail('Exportação indisponível para este usuário', 403)
   if (error.code === '23514') return fail(error.message, 409)
+  if (error.code === 'P0429') return fail(error.message, 429)
   if (error.code === '22008' || error.code === '22007') return fail('Período inválido', 400)
   return fail('Não foi possível preparar a exportação', 502)
 }
@@ -82,7 +83,6 @@ Deno.serve(async (request) => {
   }
 
   let sha256 = reservation.pdfSha256
-  let size = 0
   if (!sha256) {
     const { data: stored, error: listError } = await bucket.list(prefix, { search: 'display' })
     if (listError) return release(fail('Arquivo indisponível no armazenamento', 502))
@@ -105,13 +105,13 @@ Deno.serve(async (request) => {
     if (downloadError || !file || file.size > MAX_PDF_BYTES) return release(fail('Não foi possível guardar o PDF. Tente novamente.', 502))
     const bytes = new Uint8Array(await file.arrayBuffer())
     if (!isPdf(bytes)) return release(fail('O PDF armazenado está inválido', 502))
-    size = bytes.length
+    const size = bytes.length
     const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
     sha256 = Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('')
+    const { error: finalizeError } = await server.rpc('finalize_rdo_pdf', { ...access, p_export: reservation.id, p_size: size, p_sha256: sha256 })
+    if (finalizeError) return release(databaseFailure(finalizeError))
   }
-
-  const { error: finalizeError } = await server.rpc('finalize_rdo_pdf', { ...access, p_export: reservation.id, p_size: size, p_sha256: sha256 })
-  if (finalizeError) return release(databaseFailure(finalizeError))
+  // PDF já vinculado (pdfSha256 na reserva) só ganha um novo link: o vínculo e o ledger não são refeitos.
   const { data: signed, error: signingError } = await bucket.createSignedUrl(key, 300, { download: `rdo-${input.from}-${input.to}.pdf` })
   if (signingError || !signed) return fail('Não foi possível abrir o PDF', 502)
   const signedUrl = new URL(signed.signedUrl)

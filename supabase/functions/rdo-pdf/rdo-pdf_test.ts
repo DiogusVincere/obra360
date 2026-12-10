@@ -1,6 +1,6 @@
 import { test } from 'vitest'
 import { CloudflarePdfRenderer, type PdfRenderer } from '../_shared/pdf-renderer.ts'
-import { MAX_RDO_HTML_BYTES, RdoPdfTooLargeError, renderRdoPdf, type RdoPdfSource } from './template-v1.ts'
+import { MAX_RDO_HTML_BYTES, RDO_PDF_NOTICE, RdoPdfTooLargeError, renderRdoPdf, type RdoPdfSource } from './template-v1.ts'
 
 function assert(value: unknown, message: string): asserts value {
   if (!value) throw new Error(message)
@@ -23,7 +23,19 @@ test('Template por período usa renderer falso, escapa conteúdo e imprime ident
       assert(html.includes('&lt;Obra &amp; equipe DEMONSTRATIVA&gt;'), 'Nome da obra deve vir escapado')
       assert(html.includes('&lt;script&gt;DEMONSTRATIVO&lt;/script&gt;'), 'O adendo deve vir escapado')
       assert(html.includes('1.200'), 'O efetivo deve usar formato pt-BR')
-      assert(footer.includes('rdo-demonstrativo') && footer.includes('01/11/2026')
+      assert(html.includes(RDO_PDF_NOTICE) && RDO_PDF_NOTICE.includes('ICP-Brasil') && RDO_PDF_NOTICE.includes('RFC 3161')
+        && RDO_PDF_NOTICE.includes('laudo') && RDO_PDF_NOTICE.includes('ART/RRT/TRT')
+        && RDO_PDF_NOTICE.includes('assinatura eletrônica simples') && RDO_PDF_NOTICE.includes('responsável técnico'),
+        'Aviso completo do ADR-0006 deve vir impresso')
+      assert(html.includes('Fechado no sistema por') && html.includes('Código de integridade do RDO (SHA-256)'),
+        'Fechamento e hash devem vir rotulados')
+      assert(html.includes('RDOs ainda abertos não constam') && html.includes('<th>Vínculo</th>')
+        && html.includes('Clima: Ensolarado · Condição de trabalho: Praticável')
+        && html.includes('Clima: Chuva · Condição de trabalho: Impraticável')
+        && html.includes('Complementam o RDO sem alterá-lo'), 'Textos revisados pelo RT devem vir impressos')
+      assert(html.includes('Autor sem nome cadastrado') && !html.includes('autor-demonstrativo'),
+        'Autor sem nome não pode expor o identificador interno')
+      assert(footer.includes('Exportação rdo-demonstrativo') && footer.includes('gerada em 01/11/2026')
         && footer.includes('pageNumber') && footer.includes('totalPages'), 'Rodapé deve identificar o PDF e o horário de Brasília')
       return new TextEncoder().encode('%PDF-1.7\nDEMONSTRATIVO')
     },

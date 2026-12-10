@@ -1,6 +1,14 @@
 import { supabase } from '@/services/supabase'
 import { config } from '@/shared/config'
 
+// Validade do link assinado criado pela função rdo-pdf (createSignedUrl com 300 s).
+export const RDO_PDF_LINK_TTL_MS = 5 * 60_000
+
+// Navegação isolada para os testes trocarem por espião.
+export function openRdoPdfLink(url: string) {
+  window.location.assign(url)
+}
+
 export interface RdoPdfStorageProvider {
   exportPeriod(input: { orgId: string; projectId: string; from: string; to: string }): Promise<{ url: string; sha256: string }>
 }

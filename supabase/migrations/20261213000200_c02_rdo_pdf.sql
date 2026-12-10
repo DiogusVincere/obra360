@@ -75,6 +75,9 @@ create trigger guard_export before update or delete on app.daily_report_exports
   for each row execute function app.guard_daily_report_export();
 create trigger immutable_truncate before truncate on app.daily_report_exports
   for each statement execute function app.prevent_change();
+-- Sustentam a cota de exportações novas por pessoa e por empresa.
+create index daily_report_exports_actor_idx on app.daily_report_exports (created_by, created_at);
+create index daily_report_exports_org_idx on app.daily_report_exports (organization_id, created_at);
 create trigger set_updated_at before update on app.daily_report_exports
   for each row execute function app.set_updated_at();
 
@@ -87,6 +90,22 @@ create table app.daily_report_pdf_leases (
 alter table app.daily_report_pdf_leases enable row level security;
 alter table app.daily_report_pdf_leases force row level security;
 revoke all on app.daily_report_pdf_leases from public, anon, authenticated, service_role;
+
+-- Uma linha por preparação concluída: limita o custo de montar a fonte e de renderizar, inclusive quando uma fonte
+-- já exportada é reaberta ou quando a reserva é liberada e pedida de novo.
+create table app.daily_report_pdf_attempts (
+  id uuid primary key default app.uuid_v7(),
+  organization_id uuid not null references public.organizations(id),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  created_by uuid not null references auth.users(id),
+  rendered boolean not null
+);
+alter table app.daily_report_pdf_attempts enable row level security;
+alter table app.daily_report_pdf_attempts force row level security;
+revoke all on app.daily_report_pdf_attempts from public, anon, authenticated, service_role;
+create index daily_report_pdf_attempts_actor_idx on app.daily_report_pdf_attempts (created_by, created_at);
+create index daily_report_pdf_attempts_org_idx on app.daily_report_pdf_attempts (organization_id, created_at);
 
 -- Protege o objeto desde o primeiro upload, inclusive quando a confirmação da RPC se perde.
 -- O trigger de fotos 4b continua verificando os arquivos de fotos.
@@ -126,6 +145,8 @@ declare
   export app.daily_report_exports;
   can_render boolean := false;
   lease uuid;
+  ident_name text;
+  ident_code text;
 begin
   perform set_config('request.jwt.claims', jsonb_build_object('sub', p_actor)::text, true);
   perform set_config('request.jwt.claim.sub', p_actor::text, true);
@@ -133,6 +154,15 @@ begin
   if p_from is null or p_to is null or not isfinite(p_from) or not isfinite(p_to) or p_to < p_from
     or p_to - p_from > 30 then
     raise exception 'Selecione um período de até 31 dias' using errcode = '23514';
+  end if;
+  -- Cotas por hora, checadas só depois do acesso: 120 preparações por pessoa e 600 por empresa (antes de montar a
+  -- fonte), 30 renderizações por pessoa e 120 por empresa (ao conceder a reserva), 20 exportações novas por pessoa
+  -- e 60 por empresa. Os locks serializam cada contagem com o registro correspondente.
+  perform pg_advisory_xact_lock(hashtextextended('rdo-pdf:org:' || p_org, 0));
+  perform pg_advisory_xact_lock(hashtextextended('rdo-pdf:actor:' || p_actor, 0));
+  if (select count(*) from app.daily_report_pdf_attempts where created_by = p_actor and created_at > now() - interval '1 hour') >= 120
+    or (select count(*) from app.daily_report_pdf_attempts where organization_id = p_org and created_at > now() - interval '1 hour') >= 600 then
+    raise exception 'Limite de exportações atingido. Tente mais tarde.' using errcode = 'P0429';
   end if;
   -- Pré-checagem barata: evita montar a fonte quando os adendos do período já passam do teto.
   if (select count(*) > 200 or coalesce(sum(length(a.text)), 0) > 100000
@@ -144,9 +174,20 @@ begin
       using errcode = '23514';
   end if;
 
-  -- Uma consulta congela os RDOs fechados e seus adendos. A identificação vem da prova do RDO de data mais recente no período.
-  select jsonb_build_object('version', 1, 'project_name', coalesce(identity.project_name, 'Obra identificada pelo código abaixo'),
-    'project_code', coalesce(identity.project_code, p_project::text), 'from', p_from, 'to', p_to, 'reports', (
+  -- A identificação vem da prova do RDO de data mais recente no período que tenha nome e código capturados; período
+  -- todo legado, ou RDO sem prova, cai no ID da obra.
+  select identity.project_name, identity.project_code into ident_name, ident_code
+  from public.daily_reports latest left join app.daily_report_closure_proofs identity on identity.daily_report_id = latest.id
+  where latest.organization_id = p_org and latest.project_id = p_project and latest.status = 'closed'
+    and latest.report_date between p_from and p_to
+  order by identity.project_name is null, latest.report_date desc limit 1;
+  if not found then
+    raise exception 'Nenhum RDO fechado nesse período' using errcode = '23514';
+  end if;
+
+  -- Uma consulta congela os RDOs fechados e seus adendos.
+  snapshot := jsonb_build_object('version', 1, 'project_name', coalesce(ident_name, 'Obra identificada pelo código abaixo'),
+    'project_code', coalesce(ident_code, p_project::text), 'from', p_from, 'to', p_to, 'reports', (
       select jsonb_agg(app.rdo_close_payload(r, r.closed_at, r.closed_by) || jsonb_build_object(
         'content_hash', r.content_hash, 'addenda', coalesce((
           select jsonb_agg(jsonb_build_object('text', a.text, 'author_name', a.author_name, 'author_id', a.created_by,
@@ -157,12 +198,8 @@ begin
         ), '[]'::jsonb)) order by r.report_date, r.id)
       from public.daily_reports r where r.organization_id = p_org and r.project_id = p_project
         and r.status = 'closed' and r.report_date between p_from and p_to
-    )) into snapshot
-  from public.daily_reports latest join app.daily_report_closure_proofs identity on identity.daily_report_id = latest.id
-  where latest.organization_id = p_org and latest.project_id = p_project and latest.status = 'closed'
-    and latest.report_date between p_from and p_to
-  order by latest.report_date desc limit 1;
-  if snapshot is null or snapshot->'reports' = 'null'::jsonb then
+    ));
+  if snapshot->'reports' = 'null'::jsonb then
     raise exception 'Nenhum RDO fechado nesse período' using errcode = '23514';
   end if;
   -- O teto vale sobre a fonte congelada: um adendo gravado depois da pré-checagem não o fura.
@@ -176,6 +213,13 @@ begin
   end if;
 
   source_digest := app.sha256_jsonb(snapshot);
+  -- Cada fonte nova vira um PDF imutável guardado por anos. Reabrir uma fonte já exportada não conta aqui.
+  if not exists (select 1 from app.daily_report_exports
+      where organization_id = p_org and project_id = p_project and source_hash = source_digest)
+    and ((select count(*) from app.daily_report_exports where created_by = p_actor and created_at > now() - interval '1 hour') >= 20
+      or (select count(*) from app.daily_report_exports where organization_id = p_org and created_at > now() - interval '1 hour') >= 60) then
+    raise exception 'Limite de exportações atingido. Tente mais tarde.' using errcode = 'P0429';
+  end if;
   insert into app.daily_report_exports (organization_id, project_id, created_by, source, source_hash)
   values (p_org, p_project, p_actor, snapshot, source_digest) on conflict (organization_id, project_id, source_hash) do nothing;
   select * into strict export from app.daily_report_exports
@@ -188,6 +232,13 @@ begin
     returning lease_token into lease;
     can_render := found;
   end if;
+  if can_render and ((select count(*) from app.daily_report_pdf_attempts
+        where created_by = p_actor and rendered and created_at > now() - interval '1 hour') >= 30
+      or (select count(*) from app.daily_report_pdf_attempts
+        where organization_id = p_org and rendered and created_at > now() - interval '1 hour') >= 120) then
+    raise exception 'Limite de gerações de PDF atingido. Tente mais tarde.' using errcode = 'P0429';
+  end if;
+  insert into app.daily_report_pdf_attempts (organization_id, created_by, rendered) values (p_org, p_actor, can_render);
   perform app.assert_rdo_project(p_org, p_project, true);
   return jsonb_build_object('id', export.id, 'createdAt', export.created_at, 'source',
     case when can_render then export.source end, 'canRender', can_render, 'leaseToken', lease,
