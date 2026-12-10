@@ -134,7 +134,9 @@ describe('partes de arquivos', () => {
 
   it('ZIP de 300 arquivos de 100 KB: memória extra fica perto de 2 vezes o conteúdo (estimativa)', () => {
     const payload = 300 * 100 * 1024
-    const used = () => process.memoryUsage().heapUsed + process.memoryUsage().arrayBuffers
+    // O app não tem tipos de Node: process existe só no Vitest.
+    const node = (globalThis as unknown as { process: { memoryUsage(): { heapUsed: number; arrayBuffers: number } } }).process
+    const used = () => node.memoryUsage().heapUsed + node.memoryUsage().arrayBuffers
     const before = used()
     let peak = before
     const zip = new ZipWriter()
