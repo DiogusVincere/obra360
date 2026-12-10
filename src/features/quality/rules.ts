@@ -135,6 +135,22 @@ export function conclusionProblem(items: ItemLike[], answers: Record<string, Ans
   return null
 }
 
+export type EvidenceLink = { item_id: string | null; attachment_id: string }
+
+/**
+ * Item que exige foto, respondido (exceto "não se aplica"), sem foto anexada: mesma regra do gatilho require_photos.
+ * Serviço oculto sem foto fica com o banco, que conhece a configuração da empresa.
+ */
+export function photoProblem(items: readonly (ItemLike & { requires_photo?: boolean })[],
+  answers: Record<string, AnswerDraft>, photos: readonly EvidenceLink[]): string | null {
+  const withPhoto = new Set(photos.map((p) => p.item_id))
+  const missing = [...items].sort((a, b) => a.position - b.position)
+    .filter((i) => i.requires_photo && answers[i.id]?.answer && answers[i.id]?.answer !== 'not_applicable'
+      && !withPhoto.has(i.id))
+    .map((i) => i.position)
+  return missing.length ? `Anexe foto aos itens que exigem foto (itens ${missing.join(', ')}).` : null
+}
+
 /** Respostas preenchidas no formato de save_inspection_answers. */
 export function answersPayload(answers: Record<string, AnswerDraft>) {
   return Object.entries(answers).filter(([, a]) => a.answer)
@@ -145,11 +161,12 @@ export function answersPayload(answers: Record<string, AnswerDraft>) {
     }))
 }
 
-export type TemplateItemDraft = { text: string; required: boolean }
+export type TemplateItemDraft = { text: string; required: boolean; requires_photo?: boolean }
 
 /** Itens do editor de modelo, na ordem da tela (o banco numera); linhas vazias saem. */
 export function templateItemsPayload(rows: readonly TemplateItemDraft[]) {
-  return rows.map((r) => ({ text: r.text.trim(), required: r.required })).filter((r) => r.text)
+  return rows.map((r) => ({ text: r.text.trim(), required: r.required, requires_photo: r.requires_photo ?? false }))
+    .filter((r) => r.text)
 }
 
 /** Indica se a lista editada na tela diverge dos itens já salvos no rascunho. */
@@ -162,6 +179,7 @@ export function templateItemsChanged(
   return current.some((item, index) => {
     const prev = saved[index]
     return !prev || prev.text !== item.text || prev.required !== item.required
+      || (prev.requires_photo ?? false) !== item.requires_photo
   })
 }
 
@@ -221,6 +239,8 @@ export type FrozenInspectionAnswer = {
   required: boolean
   answer: Answer | null
   justification: string | null
+  /** Formato 2 (7b): ids das fotos anexadas ao item. */
+  photos?: string[]
 }
 
 export type FrozenInspectionPayload = {
@@ -234,6 +254,8 @@ export type FrozenInspectionPayload = {
   notes: string | null
   result_at: string | null
   answers: FrozenInspectionAnswer[]
+  /** Formato 2 (7b): ids das fotos gerais da FVS. */
+  photos: string[]
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
@@ -241,6 +263,11 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 
 const isAnswer = (v: unknown): v is Answer =>
   v === 'conforming' || v === 'non_conforming' || v === 'not_applicable'
+
+/** Ids das fotos de uma lista [{attachment_id, sha256}] do payload. */
+const photoIds = (v: unknown): string[] => (Array.isArray(v)
+  ? v.flatMap((p) => (isRecord(p) && typeof p.attachment_id === 'string' ? [p.attachment_id] : []))
+  : [])
 
 const isInspectionStatus = (v: unknown): v is InspectionStatus =>
   v === 'draft' || v === 'approved' || v === 'rejected' || v === 'discarded'
@@ -263,6 +290,7 @@ export function parseInspectionPayload(raw: Json | null): FrozenInspectionPayloa
       required: Boolean(item.required),
       answer: isAnswer(item.answer) ? item.answer : null,
       justification: typeof item.justification === 'string' ? item.justification : null,
+      photos: photoIds(item.photos),
     })
   }
   answers.sort((a, b) => a.position - b.position)
@@ -277,5 +305,6 @@ export function parseInspectionPayload(raw: Json | null): FrozenInspectionPayloa
     notes: typeof raw.notes === 'string' ? raw.notes : null,
     result_at: typeof raw.result_at === 'string' ? raw.result_at : null,
     answers,
+    photos: photoIds(raw.photos),
   }
 }

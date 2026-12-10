@@ -19,7 +19,7 @@ const notice = ref('')
 const newName = ref('')
 const newCategory = ref('')
 const editingId = ref<string | null>(null)
-const rows = ref<{ text: string; required: boolean }[]>([])
+const rows = ref<{ text: string; required: boolean; requires_photo: boolean }[]>([])
 // updated_at do rascunho quando a edição abriu; '-infinity' se não havia rascunho.
 const draftBase = ref('-infinity')
 
@@ -79,7 +79,8 @@ async function create() {
 function edit(t: TemplateWithVersions) {
   const { draft, published } = versionsOf(t)
   const source = draft ?? published
-  rows.value = source?.items.length ? source.items.map((i) => ({ text: i.text, required: i.required })) : [{ text: '', required: true }]
+  rows.value = source?.items.length ? source.items.map((i) => ({ text: i.text, required: i.required, requires_photo: i.requires_photo }))
+    : [{ text: '', required: true, requires_photo: false }]
   draftBase.value = draft?.updated_at ?? '-infinity'
   editingId.value = t.id
 }
@@ -218,6 +219,10 @@ async function archive(t: TemplateWithVersions) {
                   v-model="row.required"
                   type="checkbox"
                 > Obrigatório</label>
+                <label><input
+                  v-model="row.requires_photo"
+                  type="checkbox"
+                > Exige foto</label>
                 <button
                   class="button-secondary"
                   type="button"
@@ -245,7 +250,7 @@ async function archive(t: TemplateWithVersions) {
               <button
                 class="button-secondary"
                 type="button"
-                @click="rows.push({ text: '', required: true })"
+                @click="rows.push({ text: '', required: true, requires_photo: false })"
               >
                 Adicionar item
               </button>
