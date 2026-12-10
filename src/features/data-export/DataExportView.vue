@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { myPermissions, type MyPermissions } from '@/features/organizations/api'
 import { useSessionStore } from '@/features/auth/session'
 import { errorMessage } from '@/shared/lib/errors'
@@ -24,26 +24,43 @@ const isAdmin = computed(() => me.value?.role === 'admin')
 const inProgress = computed(() => rows.value.some((row) => ['queued', 'running'].includes(exportState(row))))
 
 async function refresh() {
-  rows.value = await listExports(props.orgId)
+  const orgId = props.orgId
+  const list = await listExports(orgId)
+  // Resposta de outra empresa (a tela trocou no meio) é descartada.
+  if (orgId !== props.orgId) return
+  rows.value = list
   if (inProgress.value && !timer) timer = setInterval(() => refresh().catch(() => undefined), 5000)
-  if (!inProgress.value && timer) {
-    clearInterval(timer)
-    timer = undefined
-  }
+  if (!inProgress.value && timer) stopPolling()
 }
 
-onMounted(async () => {
+function stopPolling() {
+  clearInterval(timer)
+  timer = undefined
+}
+
+// Carrega de novo ao trocar de empresa na mesma tela: nada da empresa anterior (linhas, links, consulta) fica.
+watch(() => props.orgId, async () => {
+  stopPolling()
+  rows.value = []
+  links.value = {}
+  me.value = null
+  error.value = ''
+  notice.value = ''
+  loaded.value = false
   try {
     const uid = session.user?.id
-    me.value = uid ? await myPermissions(props.orgId, uid) : null
+    const orgId = props.orgId
+    const permissions = uid ? await myPermissions(orgId, uid) : null
+    if (orgId !== props.orgId) return
+    me.value = permissions
     if (isAdmin.value) await refresh()
   } catch (e) {
     error.value = errorMessage(e)
   } finally {
     loaded.value = true
   }
-})
-onBeforeUnmount(() => clearInterval(timer))
+}, { immediate: true })
+onBeforeUnmount(stopPolling)
 
 async function start() {
   error.value = ''
@@ -108,7 +125,9 @@ async function showLinks(row: DataExport) {
           Fotos e documentos vêm em partes de até 40 MB.
         </p>
         <p class="hint">
-          Os links valem 24 horas. Não enviamos e-mail: baixe por esta tela. Até 3 exportações a cada 24 horas, uma por vez.
+          A exportação fica disponível por 24 horas; cada link de download vale 10 minutos e pode ser gerado de novo. Não enviamos e-mail: baixe por esta tela. Até 3 exportações a cada 24 horas, uma por vez.
+          O arquivo traz as fotos originais (com EXIF e localização GPS) e a localização das fotos: material de uso
+          interno e de prova, que não deve ser repassado a clientes.
           O arquivo contém dados pessoais de clientes e da equipe e não é criptografado: guarde em local seguro, não
           repasse por e-mail ou aplicativo de mensagem e apague as cópias que não forem mais necessárias. Quem baixa
           responde pela guarda do arquivo.
@@ -144,14 +163,20 @@ async function showLinks(row: DataExport) {
             {{ row.error_message }}
           </p>
           <button
-            v-if="exportState(row) === 'ready' && !links[row.id]"
+            v-if="exportState(row) === 'ready'"
             type="button"
             :disabled="busy"
             :aria-label="`Gerar links da exportação de ${formatDateTime(row.created_at)}`"
             @click="showLinks(row)"
           >
-            Gerar links
+            {{ links[row.id] ? 'Gerar links de novo' : 'Gerar links' }}
           </button>
+          <p
+            v-if="links[row.id]"
+            class="hint"
+          >
+            Links válidos por 10 minutos. Se vencerem, gere de novo.
+          </p>
           <ol v-if="links[row.id]">
             <li
               v-for="link in links[row.id]"

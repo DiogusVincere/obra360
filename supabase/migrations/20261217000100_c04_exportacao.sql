@@ -81,6 +81,8 @@ create table public.data_exports (
   -- Trilha de quem gerou os links de download (LGPD): cada geração é auditada.
   last_links_by uuid references auth.users(id),
   last_links_at timestamptz,
+  -- Limpeza dos ZIPs: reserva da linha para não apagar a mesma exportação em duas chamadas ao mesmo tempo.
+  cleanup_claimed_at timestamptz,
   check ((status in ('ready', 'expired')) = (expires_at is not null))
 );
 create index data_exports_org_idx on public.data_exports (organization_id, created_at desc);
@@ -192,7 +194,16 @@ create function public.release_data_export(p_export uuid, p_lease uuid)
 returns void language plpgsql security definer set search_path = '' as $$
 begin
   perform app.data_export_org(p_export, p_lease);
-  update public.data_exports set lease_until = now() where id = p_export;
+  -- Sem lease: a invocação que devolveu a vez não consegue mais gravar nem marcar falha na exportação.
+  update public.data_exports set lease = null, lease_until = now() where id = p_export;
+end;
+$$;
+
+-- Renova a reserva durante uma parte longa (download de muitos arquivos).
+create function public.renew_data_export(p_export uuid, p_lease uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  perform app.data_export_org(p_export, p_lease);
 end;
 $$;
 
@@ -246,20 +257,24 @@ end;
 $$;
 
 -- Arquivos guardados da empresa (variantes display, thumb e original) que existem no bucket, em ordem estável.
+-- Corte no início do processamento (started_at): foto sincronizada depois (id v7 antigo, gerado offline) não desloca
+-- as partes entre continuações. Chave exigida no formato canônico, não só pelo prefixo.
 create function public.data_export_files(p_export uuid, p_lease uuid)
 returns table (attachment_id uuid, project_id uuid, variant text, object_key text, size_bytes bigint, mime text)
 language plpgsql security definer set search_path = '' as $$
 declare v_org uuid := app.data_export_org(p_export, p_lease);
 begin
   return query
-  select a.id, a.project_id, v.variant, v.object_key, (o.metadata ->> 'size')::bigint,
+  select a.id, a.project_id, v.variant, v.object_key,
+    coalesce(case when o.metadata ->> 'size' ~ '^[0-9]{1,12}$' then (o.metadata ->> 'size')::bigint end, v.size_bytes),
     coalesce(o.metadata ->> 'mimetype', a.mime)
   from public.attachments a
-  cross join lateral (values ('display', a.storage_key), ('thumb', a.thumb_key), ('original', a.original_key))
-    as v(variant, object_key)
+  join public.data_exports e on e.id = p_export
+  cross join lateral (values ('display', a.storage_key, a.size_bytes), ('thumb', a.thumb_key, a.thumb_size_bytes),
+    ('original', a.original_key, a.original_size_bytes)) as v(variant, object_key, size_bytes)
   join storage.objects o on o.bucket_id = 'org-files' and o.name = v.object_key
-  where a.organization_id = v_org and a.upload_status = 'complete'
-    and v.object_key like 'org/' || v_org || '/%'
+  where a.organization_id = v_org and a.upload_status = 'complete' and a.uploaded_at <= e.started_at
+    and v.object_key = 'org/' || v_org || '/project/' || a.project_id || '/' || a.id || '/' || v.variant
   order by a.id, v.variant;
 end;
 $$;
@@ -309,27 +324,53 @@ $$;
 
 -- Registra quem gerou os links (a Edge Function chama antes de assinar).
 create function public.record_data_export_links(p_export uuid, p_actor uuid)
-returns void language sql security definer set search_path = '' as $$
-  update public.data_exports set last_links_by = p_actor, last_links_at = clock_timestamp()
-  where id = p_export and status = 'ready';
+returns timestamptz language plpgsql security definer set search_path = '' as $$
+declare v_expires timestamptz;
+begin
+  -- A auditoria grava quem gerou os links (actor_id), e só o admin ativo da empresa gera.
+  perform set_config('request.jwt.claim.sub', p_actor::text, true);
+  update public.data_exports e set last_links_by = p_actor, last_links_at = clock_timestamp()
+  where e.id = p_export and e.status = 'ready' and e.expires_at > now()
+    and app.has_role(e.organization_id, array['admin']::public.member_role[])
+  returning e.expires_at into v_expires;
+  if v_expires is null then
+    raise exception 'Exportação vencida ou indisponível' using errcode = '42501';
+  end if;
+  return v_expires;
+end;
 $$;
 
--- Limpeza sem pg_cron: cada pedido de exportação chama a Edge Function, que apaga os arquivos das exportações vencidas
+-- Limpeza sem pg_cron: a geração de links e a ação cleanup (service key, para cron externo) chamam a Edge Function, que apaga os arquivos das exportações vencidas
 -- ou com falha e marca a linha. O registro (e a auditoria) fica; só os ZIPs saem.
 create function public.data_exports_to_clean(p_limit int default 20)
-returns table (id uuid, organization_id uuid) language sql security definer set search_path = '' as $$
-  select e.id, e.organization_id from public.data_exports e
-  where e.files_removed_at is null
-    and ((e.status = 'ready' and e.expires_at <= now()) or e.status in ('failed', 'expired'))
-  order by e.created_at
-  limit least(greatest(coalesce(p_limit, 20), 1), 100);
+returns table (id uuid, organization_id uuid) language plpgsql security definer set search_path = '' as $$
+begin
+  -- Processamento abandonado de qualquer empresa vira falha (e entra na limpeza), sem depender de novo pedido.
+  update public.data_exports set status = 'failed', finished_at = now(), lease = null, lease_until = null,
+    error_message = 'Processamento interrompido. Solicite uma nova exportação.'
+  where (status = 'running' and lease_until < now() - interval '10 minutes')
+    or (status = 'requested' and created_at < now() - interval '10 minutes');
+  return query
+  with picked as (
+    select e.id from public.data_exports e
+    where e.files_removed_at is null
+      and ((e.status = 'ready' and e.expires_at <= now()) or e.status in ('failed', 'expired'))
+      and (e.cleanup_claimed_at is null or e.cleanup_claimed_at < now() - interval '10 minutes')
+    order by e.cleanup_claimed_at nulls first, e.created_at
+    limit least(greatest(coalesce(p_limit, 20), 1), 100)
+    for update skip locked
+  )
+  update public.data_exports e set cleanup_claimed_at = now() from picked
+  where e.id = picked.id
+  returning e.id, e.organization_id;
+end;
 $$;
 
 create function public.mark_data_export_cleaned(p_export uuid)
 returns void language sql security definer set search_path = '' as $$
   update public.data_exports
   set files_removed_at = now(), status = case when status = 'ready' then 'expired' else status end
-  where id = p_export and files_removed_at is null
+  where id = p_export and files_removed_at is null and cleanup_claimed_at is not null
     and ((status = 'ready' and expires_at <= now()) or status in ('failed', 'expired'));
 $$;
 
@@ -341,7 +382,7 @@ revoke execute on function public.request_data_export(uuid), public.claim_data_e
   public.data_export_files(uuid, uuid), public.record_data_export_part(uuid, uuid, jsonb),
   public.finish_data_export(uuid, uuid), public.fail_data_export(uuid, uuid, text),
   public.data_exports_to_clean(int), public.mark_data_export_cleaned(uuid),
-  public.record_data_export_links(uuid, uuid)
+  public.record_data_export_links(uuid, uuid), public.renew_data_export(uuid, uuid)
   from public, anon, authenticated;
 grant execute on function public.request_data_export(uuid) to authenticated;
 grant execute on function public.claim_data_export(uuid, uuid), public.release_data_export(uuid, uuid),
@@ -349,5 +390,5 @@ grant execute on function public.claim_data_export(uuid, uuid), public.release_d
   public.data_export_count(uuid, uuid, text), public.data_export_files(uuid, uuid),
   public.record_data_export_part(uuid, uuid, jsonb), public.finish_data_export(uuid, uuid),
   public.fail_data_export(uuid, uuid, text), public.data_exports_to_clean(int), public.mark_data_export_cleaned(uuid),
-  public.record_data_export_links(uuid, uuid)
+  public.record_data_export_links(uuid, uuid), public.renew_data_export(uuid, uuid)
   to service_role;

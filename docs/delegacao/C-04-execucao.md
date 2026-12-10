@@ -16,17 +16,21 @@ Brief: [C-04-exportacao.md](C-04-exportacao.md). Branch `feat/c-04-exportacao`.
 
 1. O admin clica em "Solicitar exportação". A função `data-export` (ação `request`) chama `request_data_export` com o
    token do usuário. O banco confere o papel `admin`, aplica as cotas e cria a linha `requested`.
-2. Em segundo plano (`EdgeRuntime.waitUntil`), a função apaga os ZIPs vencidos (ver "Limpeza") e processa:
-   `claim_data_export` reserva a exportação com um *lease* de 5 min, renovado a cada página.
+2. Em segundo plano (`EdgeRuntime.waitUntil`), a função processa: `claim_data_export` reserva a exportação com um
+   *lease* de 5 min, renovado a cada página, a cada lote de downloads e antes de cada envio.
 3. Parte 1: para cada tabela da lista, páginas de 1.000 linhas (`data_export_page`) → `<tabela>.json` e
-   `<tabela>.csv`, mais `manifest.json` (versão do formato e do schema, data, contagem e SHA-256 de cada arquivo).
-4. Partes 2 em diante: arquivos guardados (`data_export_files`: variantes display, thumb e original de anexos concluídos)
-   em `arquivos/<obra>/<anexo>/<variante>.<ext>`, até 40 MB ou 500 arquivos por parte, cada uma com
+   `<tabela>.csv` (tabela com mais de 20 mil linhas sai em blocos `<tabela>-0001.json`…), mais `manifest.json`
+   (versão do formato e do schema, data, contagem e SHA-256 de cada arquivo). Parte acima de 90 MB falha com erro claro.
+4. Partes 2 em diante: arquivos guardados (`data_export_files`: variantes display, thumb e original de anexos concluídos
+   até o início do processamento) em `arquivos/<obra>/<anexo>/<variante>.<ext>`, até 20 MB ou 200 arquivos por parte,
+   4 downloads por vez, cada uma com
    `manifest-parte-NN.json` (origem, bytes, SHA-256 de cada arquivo).
 5. Cada parte vai para `org-exports/<org>/<exportação>/parte-NN.zip` e é registrada (`record_data_export_part`, com
    bytes e SHA-256 do ZIP). No fim, `finish_data_export` marca `ready` com `expires_at = now() + 24 h`.
 6. O admin acompanha o estado na tela (atualiza a cada 5 s enquanto há exportação em andamento) e clica em
-   "Gerar links": a ação `links` lê a linha pela RLS (só admin da empresa) e assina cada parte até o fim do prazo de 24 h.
+   "Gerar links": a ação `links` lê a linha pela RLS (só admin da empresa), grava a trilha (`record_data_export_links`,
+   que confere de novo o admin e o prazo) e assina cada parte por 10 min. A exportação fica disponível por 24 h e a
+   tela gera links novos quando os anteriores vencem.
 
 ### Regras garantidas no banco
 
@@ -40,7 +44,8 @@ Brief: [C-04-exportacao.md](C-04-exportacao.md). Branch `feat/c-04-exportacao`.
   ou dado da empresa B; a função também aborta se uma linha vier com outra `organization_id`.
 - Segredos e dados desnecessários fora: `invitations.token_hash`, `terms_acceptances.ip`/`user_agent`, `profiles.phone`;
   as mesmas chaves saem de `old_data`/`new_data` em `audit_logs`. A coluna `lease` não é legível por `authenticated`.
-- Trilha de download: cada geração de links grava `last_links_by`/`last_links_at` e uma linha de auditoria.
+- Trilha de download: cada geração de links grava `last_links_by`/`last_links_at` e uma linha de auditoria com
+  `actor_id` de quem gerou; sem trilha, não há link.
 - Contagens: o pgTAP confere `linhas exportadas = data_export_count = count(*)` por tabela.
 - Auditoria: pedido (INSERT), cada troca de estado e cada geração de links, sem `lease`/`lease_until`
   (`app.audit_c01_redacted`); a renovação do lease não gera linha.
@@ -63,6 +68,10 @@ exportadas: são controle interno, não dado de negócio.
 
 - [RECOMENDAÇÃO] `profiles.phone` fica de fora: o perfil é da pessoa e vale para várias empresas; nome e registro no
   conselho saem para identificar autores. Validar com o jurídico se o telefone deve sair.
+- [RECOMENDAÇÃO] Empresa suspensa pela plataforma não exporta (`app.has_role` exclui empresa suspensa; pgTAP cobre).
+  Portabilidade (LGPD art. 18) de empresa suspensa: decidir com produto e jurídico.
+- Fotos originais (EXIF/GPS) e `attachment_locations` saem: são da empresa. A tela avisa que é material interno e de
+  prova, que não deve ir a clientes.
 - [RECOMENDAÇÃO] `terms_acceptances` sai sem IP e user agent (minimização); o aceite e o hash do documento ficam. Validar com o jurídico.
 - E-mails antigos em `audit_logs` (convites, membros) saem: são dados da própria empresa. Validar.
 - CSV com BOM (Excel em pt-BR) e texto iniciado por `= + - @` com apóstrofo (injeção de fórmula). O JSON guarda o valor
@@ -72,20 +81,29 @@ exportadas: são controle interno, não dado de negócio.
 
 ## Limpeza dos ZIPs vencidos (sem pg_cron)
 
-A cada pedido de exportação e a cada geração de links, a função chama `data_exports_to_clean` (até 20), lista o prefixo
-`<org>/<exportação>/` no bucket, apaga os objetos e marca `mark_data_export_cleaned` (`ready` vencida vira `expired`;
+A cada geração de links e na ação `cleanup` (service key, para um cron externo diário, como em `project-pdf`), a função
+primeiro marca como falha os processamentos abandonados (reserva vencida há 10 min ou pedido que nunca começou) de
+qualquer empresa e depois reserva até 20 linhas (`data_exports_to_clean`, com `for update skip locked` e `cleanup_claimed_at`), lista o prefixo
+`<org>/<exportação>/` no bucket em páginas de 1.000 até esvaziar, apaga os objetos e marca `mark_data_export_cleaned` (`ready` vencida vira `expired`;
 `failed` só ganha `files_removed_at`). Listar o prefixo também apaga parte gravada e não registrada por uma invocação
-que caiu. Limite: se nenhuma empresa pedir exportação, ZIPs vencidos ficam no bucket (o link já não abre, porque a
-assinatura vale no máximo até `expires_at`). [RECOMENDAÇÃO] Quando houver agendador (pg_cron ou cron da Edge Function),
-chamar a mesma limpeza uma vez por dia.
+que caiu. [RECOMENDAÇÃO] Agendar a ação `cleanup` uma vez por dia (pendência de deploy). Sem o agendamento, um ZIP vencido de
+empresa que nunca mais gera links fica no bucket, mas nenhum link novo é assinado depois de `expires_at`.
 
 ## Volume: 2.000 fotos (processamento em lotes)
 
-Uma parte inteira fica em memória até o envio (o ZIP e o buffer final: cerca de 2 × 40 MB). 2.000 fotos de 300 KB
-cabem em 15 partes de até 40 MB (teste Vitest). Para não estourar o tempo de uma invocação, a função processa partes
-enquanto não passar de 90 s; depois devolve o lease (`release_data_export`) e chama a si mesma com a service key
-(ação `continue`), que retoma da próxima parte ainda não registrada. Assim, cada invocação usa no máximo uma parte de
-memória e cerca de 90 s mais o tempo da parte em curso.
+Revisão (G-03 #22): 2.000 fotos são até 6.000 objetos (display, miniatura e original). O teste Vitest cobre esse
+volume com partes de até 20 MB e 200 arquivos. Tamanho ausente no Storage usa o tamanho gravado no anexo; se ainda
+faltar, o arquivo vai sozinho na parte.
+
+Uma parte inteira fica em memória até o envio (o ZIP e o buffer final: cerca de 2 × 20 MB). Para não estourar o tempo
+de uma invocação, a função processa partes enquanto não passar de 60 s desde o início da requisição; depois devolve o
+lease (`release_data_export`, que também apaga o lease para a invocação antiga não marcar falha) e chama a si mesma
+com a service key (ação `continue`, com `Authorization` e `apikey`). Só conta como entregue com resposta 202; após 3
+tentativas sem 202, retoma a reserva, se ninguém a pegou, e marca falha. A lista de arquivos é cortada em
+`started_at`: uma foto offline sincronizada no meio (id v7 antigo) não desloca as partes entre continuações.
+
+[HIPÓTESE] Se o projeto usar chaves `sb_secret_*` (não JWT) com `verify_jwt` ligado na função, o gateway recusa a
+continuação: configurar `verify_jwt = false` para `data-export` (a função já valida o token) e conferir na data.
 
 [HIPÓTESE] Limites da Edge Function (memória ~256 MB, tempo de parede 150 s no plano gratuito e 400 s no pago):
 **conferir na data**. Não medi com 2.000 fotos reais (sem Docker nesta etapa). Pendências do volume:
@@ -95,21 +113,18 @@ memória e cerca de 90 s mais o tempo da parte em curso.
   auditoria, dividir a tabela em arquivos de N linhas (`audit_logs-0001.json`…).
 - A paginação usa `offset` ordenado pela chave primária: simples, mas fica lenta em tabelas muito grandes; trocar por
   paginação por chave (keyset) se a medição mostrar gargalo.
-- A lista de arquivos é relida a cada invocação; um anexo novo no meio do processo entra numa parte posterior (as
-  partes já gravadas não mudam). As tabelas também não são um retrato único no tempo: o manifest registra quando cada
-  parte foi gerada.
+- As tabelas não são um retrato único no tempo: o manifest registra quando cada parte foi gerada.
 
 ## Pendências
 
 - [HIPÓTESE] E-mail ao admin quando a exportação ficar pronta: o projeto não tem provedor de e-mail. Não implementado;
   a tela mostra o estado e os links. Decidir o provedor (ADR) e enviar só o aviso, nunca o link assinado por e-mail.
+- Agendar a ação `cleanup` (cron externo diário com a service key).
 - Variável `DATA_EXPORT_ALLOWED_ORIGIN` (origem do app) precisa ser configurada no deploy da função, como
   `PROJECT_PDF_ALLOWED_ORIGIN`.
 - `SCHEMA_VERSION` no manifest é uma constante da função: atualizar quando a lista de tabelas mudar.
 - Teste de integração ponta a ponta (ZIP real varrido por id da empresa B) depende da pilha local; hoje a varredura é
   feita no pgTAP sobre o que as RPCs devolvem e no Vitest sobre o formato do ZIP.
-- `src/shared/types/database.ts` foi editado à mão (tabela `data_exports`, enum e `request_data_export`); regenerar com
-  `supabase gen types` quando a pilha estiver no ar.
 
 ## Reversão
 
@@ -120,6 +135,7 @@ drop function public.request_data_export(uuid), public.claim_data_export(uuid, u
   public.data_export_files(uuid, uuid), public.record_data_export_part(uuid, uuid, jsonb),
   public.finish_data_export(uuid, uuid), public.fail_data_export(uuid, uuid, text),
   public.data_exports_to_clean(int), public.mark_data_export_cleaned(uuid),
+  public.record_data_export_links(uuid, uuid), public.renew_data_export(uuid, uuid),
   app.data_export_org(uuid, uuid), app.data_export_source(text);
 drop table public.data_exports;
 drop table app.data_export_tables;

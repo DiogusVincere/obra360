@@ -46,6 +46,9 @@ describe('ZIP da exportação', () => {
     const zip = new ZipWriter()
     expect(() => zip.add('/etc/x', new Uint8Array())).toThrow()
     expect(() => zip.add('a/../b', new Uint8Array())).toThrow()
+    for (const bad of ['..\\x', 'a\\..\\..\\x', 'C:/x', 'a\u0000b', 'a//b', './a', 'a/']) {
+      expect(() => zip.add(bad, new Uint8Array())).toThrow('Caminho inválido no ZIP')
+    }
     zip.add('a.json', new Uint8Array())
     expect(() => zip.add('a.json', new Uint8Array())).toThrow()
   })
@@ -65,6 +68,8 @@ describe('CSV da exportação', () => {
   it('neutraliza fórmula em texto, mas não em número', () => {
     const csv = toCsv([{ texto: '=HYPERLINK("x")', valor: -10 }])
     expect(csv).toContain(`"'=HYPERLINK(""x"")";-10`)
+    const tricky = toCsv([{ a: ' =1+1', b: '\n=1+1', c: '+55 11 3456-7890', d: 'texto comum' }])
+    expect(tricky).toContain(`' =1+1;"'\n=1+1";'+55 11 3456-7890;texto comum`)
   })
 
   it('tabela vazia gera só o BOM e a quebra', () => {
@@ -86,12 +91,19 @@ describe('partes de arquivos', () => {
     expect(planFileParts([file('1', 10), file('2', 100), file('3', 10)], 50, 10).map((p) => p.length)).toEqual([1, 1, 1])
   })
 
-  it('2.000 fotos de 300 KB cabem em partes de até 40 MB', () => {
-    const files = Array.from({ length: 2000 }, (_, i) => file(String(i), 300 * 1024))
-    const parts = planFileParts(files, 40 * 1024 * 1024, 500)
-    expect(parts.flat()).toHaveLength(2000)
-    expect(parts.every((p) => p.reduce((sum, f) => sum + f.size_bytes, 0) <= 40 * 1024 * 1024)).toBe(true)
-    expect(parts).toHaveLength(15)
+  it('2.000 fotos com display, miniatura e original (6.000 objetos) ficam em partes de até 20 MB e 200 arquivos', () => {
+    const sizes = { display: 300 * 1024, thumb: 30 * 1024, original: 2.5 * 1024 * 1024 }
+    const files = Array.from({ length: 2000 }, (_, i) => Object.entries(sizes).map(([variant, size]) =>
+      ({ ...file(String(i), size), variant }))).flat()
+    const parts = planFileParts(files, 20 * 1024 * 1024, 200)
+    expect(parts.flat()).toHaveLength(6000)
+    expect(parts.every((p) => p.length <= 200 && p.reduce((sum, f) => sum + (f.size_bytes ?? 0), 0) <= 20 * 1024 * 1024))
+      .toBe(true)
+  })
+
+  it('arquivo sem tamanho conhecido vai sozinho na parte', () => {
+    const parts = planFileParts([file('1', 10), { ...file('2', 0), size_bytes: null }, file('3', 10)], 50, 10)
+    expect(parts.map((p) => p.map((f) => f.attachment_id))).toEqual([['1'], ['2'], ['3']])
   })
 
   it('caminho no ZIP por obra, anexo e variante', () => {

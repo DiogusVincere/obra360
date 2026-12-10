@@ -239,14 +239,14 @@ isOneToOne: false
                   ]
                 },"data_exports": {
                   Row: {
-                    "created_at": string,"created_by": string,"error_message": string | null,"expires_at": string | null,"files_removed_at": string | null,"finished_at": string | null,"id": string,"last_links_at": string | null,"last_links_by": string | null,"lease": string | null,"lease_until": string | null,"organization_id": string,"parts": NonNullable<Json>,"started_at": string | null,"status": Database["public"]['Enums']["data_export_status"],"updated_at": string
+                    "cleanup_claimed_at": string | null,"created_at": string,"created_by": string,"error_message": string | null,"expires_at": string | null,"files_removed_at": string | null,"finished_at": string | null,"id": string,"last_links_at": string | null,"last_links_by": string | null,"lease": string | null,"lease_until": string | null,"organization_id": string,"parts": NonNullable<Json>,"started_at": string | null,"status": Database["public"]['Enums']["data_export_status"],"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"created_by"?: string,"error_message"?: string | null,"expires_at"?: string | null,"files_removed_at"?: string | null,"finished_at"?: string | null,"id"?: string,"last_links_at"?: string | null,"last_links_by"?: string | null,"lease"?: string | null,"lease_until"?: string | null,"organization_id": string,"parts"?: NonNullable<Json>,"started_at"?: string | null,"status"?: Database["public"]['Enums']["data_export_status"],"updated_at"?: string
+                    "cleanup_claimed_at"?: string | null,"created_at"?: string,"created_by"?: string,"error_message"?: string | null,"expires_at"?: string | null,"files_removed_at"?: string | null,"finished_at"?: string | null,"id"?: string,"last_links_at"?: string | null,"last_links_by"?: string | null,"lease"?: string | null,"lease_until"?: string | null,"organization_id": string,"parts"?: NonNullable<Json>,"started_at"?: string | null,"status"?: Database["public"]['Enums']["data_export_status"],"updated_at"?: string
                   }
                   Update: {
-                    "created_at"?: string,"created_by"?: string,"error_message"?: string | null,"expires_at"?: string | null,"files_removed_at"?: string | null,"finished_at"?: string | null,"id"?: string,"last_links_at"?: string | null,"last_links_by"?: string | null,"lease"?: string | null,"lease_until"?: string | null,"organization_id"?: string,"parts"?: NonNullable<Json>,"started_at"?: string | null,"status"?: Database["public"]['Enums']["data_export_status"],"updated_at"?: string
+                    "cleanup_claimed_at"?: string | null,"created_at"?: string,"created_by"?: string,"error_message"?: string | null,"expires_at"?: string | null,"files_removed_at"?: string | null,"finished_at"?: string | null,"id"?: string,"last_links_at"?: string | null,"last_links_by"?: string | null,"lease"?: string | null,"lease_until"?: string | null,"organization_id"?: string,"parts"?: NonNullable<Json>,"started_at"?: string | null,"status"?: Database["public"]['Enums']["data_export_status"],"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -1362,7 +1362,7 @@ isOneToOne: false
 { Args: { "p_snapshot": string }; Returns: undefined
                            },
 "record_data_export_links":
-{ Args: { "p_actor": string,"p_export": string }; Returns: undefined
+{ Args: { "p_actor": string,"p_export": string }; Returns: string
                            },
 "record_data_export_part":
 { Args: { "p_export": string,"p_lease": string,"p_part": Json }; Returns: undefined
@@ -1381,6 +1381,9 @@ isOneToOne: false
                            },
 "remove_inspection_photo":
 { Args: { "p_attachment": string,"p_inspection": string,"p_item": string }; Returns: undefined
+                           },
+"renew_data_export":
+{ Args: { "p_export": string,"p_lease": string }; Returns: undefined
                            },
 "request_data_export":
 { Args: { "p_org": string }; Returns: string

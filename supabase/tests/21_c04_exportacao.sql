@@ -1,7 +1,7 @@
 -- Brief C-04 — Exportação completa dos dados da empresa: só admin, cotas, filtro estrito por empresa, segredos fora,
 -- contagens, reserva do processamento, limpeza e auditoria.
 begin;
-select plan(75);
+select plan(83);
 \ir _fixtures.inc
 
 create function tests.c04(n int) returns uuid language sql immutable as $$
@@ -41,9 +41,15 @@ insert into public.attachments (id, organization_id, project_id, size_bytes, sha
   (tests.c04(21), tests.org('A'), tests.c04(1), 10, repeat('a', 64), repeat('a', 64), 'complete', now(), tests.uid('admin_a'), tests.uid('admin_a')),
   (tests.c04(22), tests.org('A'), tests.c04(1), 10, repeat('a', 64), repeat('a', 64), 'pending', null, tests.uid('admin_a'), tests.uid('admin_a')),
   (tests.c04(23), tests.org('B'), tests.c04(2), 10, repeat('a', 64), repeat('a', 64), 'complete', now(), tests.uid('admin_b'), tests.uid('admin_b'));
+-- c04(21) sem tamanho nos metadados (o tamanho vem do anexo); c04(24) concluído depois do início da exportação.
+insert into public.attachments (id, organization_id, project_id, size_bytes, sha256_original, sha256_stored,
+  upload_status, uploaded_at, author_id, created_by) values
+  (tests.c04(24), tests.org('A'), tests.c04(1), 10, repeat('a', 64), repeat('a', 64), 'complete',
+   now() + interval '1 minute', tests.uid('admin_a'), tests.uid('admin_a'));
 insert into storage.objects (bucket_id, name, metadata)
-select 'org-files', a.storage_key, '{"size": "10", "mimetype": "application/pdf"}'::jsonb
-from public.attachments a where a.id in (tests.c04(21), tests.c04(22), tests.c04(23));
+select 'org-files', a.storage_key, case when a.id = tests.c04(21) then '{"mimetype": "application/pdf"}'
+  else '{"size": "10", "mimetype": "application/pdf"}' end::jsonb
+from public.attachments a where a.id in (tests.c04(21), tests.c04(22), tests.c04(23), tests.c04(24));
 
 -- Cópia de linha na auditoria com colunas que não podem sair (IP, navegador, telefone).
 insert into public.audit_logs (organization_id, table_name, row_id, action, old_data, new_data) values
@@ -116,11 +122,12 @@ select is(public.claim_data_export(current_setting('tests.c04_first')::uuid, gen
 select throws_ok($$ select public.data_export_page(current_setting('tests.c04_first')::uuid, gen_random_uuid(),
   'projects', 0, 10) $$, '55P03', null, 'Página exige a reserva vigente');
 reset role;
-select ok((select bool_and(not has_function_privilege(r, p.oid, 'execute')) and count(*) = 28
+select ok((select bool_and(not has_function_privilege(r, p.oid, 'execute')) and count(*) = 30
   from pg_proc p join pg_namespace n on n.oid = p.pronamespace, unnest(array['anon', 'authenticated']) r
   where (n.nspname = 'public' and p.proname in ('claim_data_export', 'release_data_export', 'data_export_tables',
     'data_export_page', 'data_export_count', 'data_export_files', 'record_data_export_part', 'finish_data_export',
-    'fail_data_export', 'data_exports_to_clean', 'mark_data_export_cleaned', 'record_data_export_links'))
+    'fail_data_export', 'data_exports_to_clean', 'mark_data_export_cleaned', 'record_data_export_links',
+    'renew_data_export'))
     or (n.nspname = 'app' and p.proname in ('data_export_org', 'data_export_source'))),
   'anon e authenticated não executam RPCs de servidor');
 -- Reserva vencida não serve; outra invocação retoma; release devolve a vez.
@@ -132,6 +139,10 @@ select is(public.claim_data_export(current_setting('tests.c04_first')::uuid, cur
   tests.org('A'), 'Exportação com reserva vencida é retomada');
 select lives_ok($$ select public.release_data_export(current_setting('tests.c04_first')::uuid,
   current_setting('tests.c04_lease')::uuid) $$, 'Invocação devolve a reserva');
+select lives_ok($$ select public.fail_data_export(current_setting('tests.c04_first')::uuid,
+  current_setting('tests.c04_lease')::uuid, 'tarde demais') $$, 'Falha tardia da invocação anterior não quebra');
+select is((select status::text from public.data_exports where id = current_setting('tests.c04_first')::uuid), 'running',
+  'Depois do release, a invocação anterior não marca falha');
 select is(public.claim_data_export(current_setting('tests.c04_first')::uuid, current_setting('tests.c04_lease')::uuid),
   tests.org('A'), 'Continuação reserva de novo depois do release');
 select throws_ok($$ select public.data_export_page(current_setting('tests.c04_first')::uuid,
@@ -184,9 +195,9 @@ select isnt(
     'organization_members', 0, 1) -> 0 ->> 'id',
   public.data_export_page(current_setting('tests.c04_first')::uuid, current_setting('tests.c04_lease')::uuid,
     'organization_members', 1, 1) -> 0 ->> 'id', 'Paginação avança sem repetir linha');
-select is((select array_agg(attachment_id order by attachment_id) from public.data_export_files(
-  current_setting('tests.c04_first')::uuid, current_setting('tests.c04_lease')::uuid)), array[tests.c04(21)],
-  'Arquivos: só os concluídos da empresa A');
+select is((select array_agg(attachment_id::text || ':' || size_bytes order by attachment_id) from public.data_export_files(
+  current_setting('tests.c04_first')::uuid, current_setting('tests.c04_lease')::uuid)), array[tests.c04(21)::text || ':10'],
+  'Arquivos: só os concluídos da empresa A até o início, com o tamanho do anexo quando falta no Storage');
 select throws_ok(format($$ select public.record_data_export_part(%L, %L, %L) $$,
   current_setting('tests.c04_first'), current_setting('tests.c04_lease'),
   jsonb_build_object('n', 1, 'path', tests.org('B') || '/' || current_setting('tests.c04_first') || '/parte-01.zip',
@@ -214,8 +225,12 @@ select lives_ok($$ select set_config('tests.c04_expires', public.finish_data_exp
   current_setting('tests.c04_lease')::uuid)::text, true) $$, 'Exportação concluída');
 select ok(current_setting('tests.c04_expires')::timestamptz
   between now() + interval '23 hours 59 minutes' and now() + interval '24 hours 1 minute', 'Link vale 24 horas');
+select throws_ok($$ select public.record_data_export_links(current_setting('tests.c04_first')::uuid, tests.uid('eng_a')) $$,
+  '42501', null, 'Só admin gera links');
 select lives_ok($$ select public.record_data_export_links(current_setting('tests.c04_first')::uuid, tests.uid('admin_a')) $$,
   'Geração de links registrada');
+-- A RPC fixa o autor na transação (request.jwt.claim.sub); limpa para os logins seguintes.
+select set_config('request.jwt.claim.sub', '', true);
 reset role;
 select tests.login('admin_a');
 select throws_ok($$ select public.record_data_export_links(current_setting('tests.c04_first')::uuid, tests.uid('admin_a')) $$,
@@ -261,11 +276,23 @@ select is((select status::text from public.data_exports where id = current_setti
 
 -- ---------------------------------------------------------------- limpeza dos ZIPs (sem pg_cron)
 update public.data_exports set expires_at = now() - interval '1 minute' where id = current_setting('tests.c04_first')::uuid;
+-- Exportação abandonada em andamento (reserva vencida há 11 min) de B, sem novo pedido da empresa.
+update public.data_exports set status = 'running', started_at = now(), lease = gen_random_uuid(),
+  lease_until = now() - interval '11 minutes' where status = 'requested' and organization_id = tests.org('B');
+create temp table c04_clean (id uuid, organization_id uuid);
+grant all on c04_clean to service_role;
 set local role service_role;
-select ok(current_setting('tests.c04_first')::uuid in (select id from public.data_exports_to_clean(100)),
-  'Exportação vencida entra na limpeza');
-select ok((select bool_and(e.status in ('failed', 'ready')) from public.data_exports_to_clean(100) c
-  join public.data_exports e using (id)), 'Limpeza não pega exportação em andamento');
+insert into c04_clean select * from public.data_exports_to_clean(100);
+reset role;
+select ok(current_setting('tests.c04_first')::uuid in (select id from c04_clean), 'Exportação vencida entra na limpeza');
+select ok((select bool_and(e.status in ('failed', 'ready')) from c04_clean c join public.data_exports e using (id)),
+  'Limpeza não pega exportação em andamento');
+select is((select count(*)::int from public.data_exports where organization_id = tests.org('B') and status = 'running'), 0,
+  'Limpeza marca como falha o processamento abandonado');
+select ok((select bool_and(cleanup_claimed_at is not null) from public.data_exports where id in (select id from c04_clean)),
+  'Linhas da limpeza ficam reservadas');
+set local role service_role;
+select is((select count(*)::int from public.data_exports_to_clean(100)), 0, 'Reservadas não voltam em chamada simultânea');
 select lives_ok($$ select public.mark_data_export_cleaned(current_setting('tests.c04_first')::uuid) $$, 'Limpeza marcada');
 reset role;
 select is((select status::text || ':' || (files_removed_at is not null)::text from public.data_exports
@@ -279,6 +306,16 @@ select ok((select bool_and(not (coalesce(new_data, '{}') ? 'lease') and not (coa
   from public.audit_logs where table_name = 'data_exports'), 'Reserva do servidor não vai para a auditoria');
 select is((select count(*)::int from public.audit_logs where table_name = 'data_exports'
   and row_id = current_setting('tests.c04_first') and action = 'INSERT'), 1, 'Pedido auditado');
+
+select is((select actor_id from public.audit_logs where table_name = 'data_exports'
+  and row_id = current_setting('tests.c04_first') and new_data ->> 'last_links_by' is not null
+  order by id limit 1), tests.uid('admin_a'), 'Auditoria da geração de links registra quem gerou');
+
+-- Empresa suspensa pela plataforma não exporta (decisão a validar com produto e jurídico).
+update public.organizations set suspended_at = now() where id = tests.org('B');
+select tests.login('admin_b');
+select throws_ok($$ select public.request_data_export(tests.org('B')) $$, '42501', null, 'Empresa suspensa não exporta');
+select tests.logout();
 
 select * from finish();
 rollback;

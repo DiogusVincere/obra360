@@ -44,7 +44,10 @@ export class ZipWriter {
   }
 
   add(path: string, data: Uint8Array) {
-    if (!path || path.startsWith('/') || path.split('/').includes('..')) throw new Error(`Caminho inválido no ZIP: ${path}`)
+    // ZIP Slip: nada de caminho absoluto, unidade (C:), barra invertida, controle ou segmento vazio, "." e "..".
+    if (!path || /[\\:\u0000-\u001f\u007f]/.test(path) || path.split('/').some((part) => ['', '.', '..'].includes(part))) {
+      throw new Error('Caminho inválido no ZIP')
+    }
     if (this.names.has(path)) throw new Error(`Arquivo repetido no ZIP: ${path}`)
     if (this.entries.length >= ZIP_MAX_ENTRIES || this.offset + data.length + 1024 > ZIP_MAX_BYTES) {
       throw new Error('Parte do ZIP excede o limite do formato')
@@ -114,7 +117,8 @@ export class ZipWriter {
 }
 
 // Planilhas tratam como fórmula o texto que começa com estes caracteres (injeção de CSV); o JSON guarda o valor original.
-const formulaStart = /^[=+\-@\t\r]/
+// Inclui quebra de linha ou espaço antes do sinal, que algumas planilhas ignoram.
+const formulaStart = /^[\t\r\n]|^\s*[=+\-@]/
 
 function csvCell(value: unknown): string {
   if (value === null || value === undefined) return ''
@@ -144,7 +148,7 @@ export type StoredFile = {
   project_id: string
   variant: string
   object_key: string
-  size_bytes: number
+  size_bytes: number | null
   mime: string
 }
 
@@ -161,13 +165,15 @@ export function planFileParts(files: StoredFile[], maxBytes: number, maxFiles: n
   let current: StoredFile[] = []
   let bytes = 0
   for (const file of files) {
-    if (current.length && (bytes + file.size_bytes > maxBytes || current.length >= maxFiles)) {
+    // Tamanho desconhecido conta como o teto: o arquivo vai sozinho e a parte não estoura a memória.
+    const size = file.size_bytes ?? maxBytes
+    if (current.length && (bytes + size > maxBytes || current.length >= maxFiles)) {
       parts.push(current)
       current = []
       bytes = 0
     }
     current.push(file)
-    bytes += file.size_bytes
+    bytes += size
   }
   if (current.length) parts.push(current)
   return parts
