@@ -239,6 +239,8 @@ export type FrozenInspectionAnswer = {
   required: boolean
   answer: Answer | null
   justification: string | null
+  /** Formato 2 (7b): ids das fotos anexadas ao item. */
+  photos?: string[]
 }
 
 export type FrozenInspectionPayload = {
@@ -252,6 +254,8 @@ export type FrozenInspectionPayload = {
   notes: string | null
   result_at: string | null
   answers: FrozenInspectionAnswer[]
+  /** Formato 2 (7b): ids das fotos gerais da FVS. */
+  photos: string[]
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
@@ -259,6 +263,11 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 
 const isAnswer = (v: unknown): v is Answer =>
   v === 'conforming' || v === 'non_conforming' || v === 'not_applicable'
+
+/** Ids das fotos de uma lista [{attachment_id, sha256}] do payload. */
+const photoIds = (v: unknown): string[] => (Array.isArray(v)
+  ? v.flatMap((p) => (isRecord(p) && typeof p.attachment_id === 'string' ? [p.attachment_id] : []))
+  : [])
 
 const isInspectionStatus = (v: unknown): v is InspectionStatus =>
   v === 'draft' || v === 'approved' || v === 'rejected' || v === 'discarded'
@@ -281,6 +290,7 @@ export function parseInspectionPayload(raw: Json | null): FrozenInspectionPayloa
       required: Boolean(item.required),
       answer: isAnswer(item.answer) ? item.answer : null,
       justification: typeof item.justification === 'string' ? item.justification : null,
+      photos: photoIds(item.photos),
     })
   }
   answers.sort((a, b) => a.position - b.position)
@@ -295,5 +305,6 @@ export function parseInspectionPayload(raw: Json | null): FrozenInspectionPayloa
     notes: typeof raw.notes === 'string' ? raw.notes : null,
     result_at: typeof raw.result_at === 'string' ? raw.result_at : null,
     answers,
+    photos: photoIds(raw.photos),
   }
 }

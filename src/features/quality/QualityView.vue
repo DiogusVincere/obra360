@@ -63,6 +63,8 @@ const ncEdit = ref<NcEditDraft>({
 })
 const detail = ref<InspectionDetail | null>(null)
 const inspectionPhotos = ref<EvidenceLink[]>([])
+// Lista de fotos não carregou: a tela não cobra foto (o banco confere na conclusão).
+const photosUnknown = ref(false)
 const ncPhotos = ref<{ nonconformity_id: string; attachment_id: string }[]>([])
 const loadingDetail = ref(false)
 
@@ -261,7 +263,7 @@ async function conclude(result: 'approved' | 'rejected') {
   const ins = active.value
   if (!ins) return
   const problem = conclusionProblem(activeItems.value, answers.value, result, reason.value)
-    ?? photoProblem(activeItems.value, answers.value, inspectionPhotos.value)
+    ?? (photosUnknown.value ? null : photoProblem(activeItems.value, answers.value, inspectionPhotos.value))
   if (problem) { error.value = problem; return }
   if (result === 'approved') {
     const blocker = blockingFvsNcs(ncs.value, ins.wbs_node_id)[0]
@@ -286,11 +288,14 @@ async function conclude(result: 'approved' | 'rejected') {
 // Fotos da FVS em andamento: recarregadas a cada troca de ficha; resposta atrasada de outra ficha não entra.
 watch(activeId, async (id) => {
   inspectionPhotos.value = []
+  photosUnknown.value = false
   if (!id) return
   try {
     const rows = await listInspectionPhotos(id)
     if (activeId.value === id) inspectionPhotos.value = rows
-  } catch (err) { error.value = errorMessage(err) }
+  } catch (err) {
+    if (activeId.value === id) { photosUnknown.value = true; error.value = errorMessage(err) }
+  }
 })
 
 async function changePhoto(itemId: string | null, attachmentId: string, add: boolean) {
@@ -298,7 +303,11 @@ async function changePhoto(itemId: string | null, attachmentId: string, add: boo
   if (!ins) return
   const ok = await run(() => (add ? addInspectionPhoto : removeInspectionPhoto)(ins.id, itemId, attachmentId),
     add ? 'Foto anexada à FVS.' : 'Foto retirada da FVS. Ela continua no serviço.')
-  if (ok && activeId.value === ins.id) inspectionPhotos.value = await listInspectionPhotos(ins.id).catch(() => inspectionPhotos.value)
+  if (!ok || activeId.value !== ins.id) return
+  try {
+    inspectionPhotos.value = await listInspectionPhotos(ins.id)
+    photosUnknown.value = false
+  } catch { photosUnknown.value = true }
 }
 
 async function attachNcPhoto(nc: NcRow, attachmentId: string) {
@@ -821,6 +830,17 @@ async function createNc() {
                   v-if="item.justification"
                   class="row-meta"
                 >Justificativa: {{ item.justification }}</span>
+                <EvidencePhotos
+                  v-if="item.photos?.length"
+                  :org-id="orgId"
+                  :project-id="projectId"
+                  :node-id="detail.wbs_node_id"
+                  :node-name="detailServiceName"
+                  label="Fotos do item"
+                  :selected="item.photos"
+                  :editable="false"
+                  :removable="false"
+                />
               </div>
               <div class="row-aside">
                 <span
@@ -833,6 +853,17 @@ async function createNc() {
               </div>
             </li>
           </ul>
+          <EvidencePhotos
+            v-if="detail.payload?.photos.length"
+            :org-id="orgId"
+            :project-id="projectId"
+            :node-id="detail.wbs_node_id"
+            :node-name="detailServiceName"
+            label="Fotos gerais da FVS"
+            :selected="detail.payload.photos"
+            :editable="false"
+            :removable="false"
+          />
           <button
             class="button-secondary"
             type="button"

@@ -304,7 +304,7 @@ begin
 end;
 $$;
 
--- Anexa foto da obra (do mesmo serviço, se a NC tiver serviço) à NC ainda não encerrada. Sem retirada: evidência.
+-- Anexa foto do serviço da NC à NC ainda não encerrada. Sem retirada: evidência.
 create function public.add_nonconformity_photo(p_nc uuid, p_attachment uuid)
 returns void language plpgsql security definer set search_path = '' as $$
 declare nc public.nonconformities;
@@ -324,9 +324,12 @@ begin
   if not app.project_open_for_wbs(nc.organization_id, nc.project_id) then
     raise exception 'Obra arquivada ou cancelada: NC só para consulta' using errcode = 'check_violation';
   end if;
+  -- NC sem serviço não recebe foto: sem serviço, qualquer foto da obra serviria, e a evidência perderia o vínculo.
+  if nc.wbs_node_id is null then
+    raise exception 'Vincule a NC a um serviço para anexar fotos' using errcode = 'check_violation';
+  end if;
   if not app.service_photo_ok(nc.organization_id, nc.project_id, nc.wbs_node_id, p_attachment) then
-    raise exception 'Use uma foto já enviada desta obra%', case when nc.wbs_node_id is not null
-      then ' e deste serviço' else '' end using errcode = 'check_violation';
+    raise exception 'Use uma foto já enviada deste serviço' using errcode = 'check_violation';
   end if;
   insert into public.nonconformity_photos (organization_id, project_id, nonconformity_id, attachment_id)
   values (nc.organization_id, nc.project_id, nc.id, p_attachment)

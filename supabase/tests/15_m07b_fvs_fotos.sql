@@ -1,6 +1,6 @@
 -- Módulo 7b — fotos como evidência da FVS e da NC: foto obrigatória por item, serviço oculto, hash e isolamento.
 begin;
-select plan(30);
+select plan(32);
 \ir _fixtures.inc
 
 create function tests.m7b(p_n int) returns uuid language sql immutable as $$
@@ -126,6 +126,11 @@ select throws_ok(format('select public.add_nonconformity_photo(%L, %L)', current
   '23514', null, 'NC de um serviço não recebe foto de outro');
 select lives_ok(format('select public.add_nonconformity_photo(%L, %L)', current_setting('tests.nc'), tests.m7b(102)),
   'Gestor anexa foto do serviço à NC');
+select set_config('tests.nc0', public.create_nonconformity(tests.m7b(1), null, 'Entulho no acesso DEMONSTRATIVO')::text, true);
+select throws_ok(format('select public.add_nonconformity_photo(%L, %L)', current_setting('tests.nc0'), tests.m7b(102)),
+  '23514', 'Vincule a NC a um serviço para anexar fotos', 'NC sem serviço não recebe foto');
+select is((select count(*)::int from public.nonconformity_photos where nonconformity_id = current_setting('tests.nc0')::uuid), 0,
+  'Nada anexado à NC sem serviço');
 select tests.login('col_a');
 select throws_ok(format('select public.add_nonconformity_photo(%L, %L)', current_setting('tests.nc'), tests.m7b(102)),
   '42501', null, 'Colaborador não anexa foto à NC');

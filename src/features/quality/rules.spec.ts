@@ -205,3 +205,14 @@ describe('foto obrigatória por item (7b)', () => {
     expect(templateItemsChanged([{ text: 'Manta', required: true }], saved)).toBe(false)
   })
 })
+
+describe('payload formato 2', () => {
+  it('lê as fotos por item e gerais da FVS concluída', () => {
+    const p = parseInspectionPayload({ format: 2, service_name: 'S', attempt: 1, template_name: 'T', template_version: 1,
+      result: 'approved', photos: [{ attachment_id: 'g1', sha256: 'x' }],
+      answers: [{ position: 1, item_id: 'a', text: 'Manta', required: true, answer: 'conforming',
+        photos: [{ attachment_id: 'f1', sha256: 'y' }, { sha256: 'sem id' }] }] })
+    expect(p?.photos).toEqual(['g1'])
+    expect(p?.answers[0]?.photos).toEqual(['f1'])
+  })
+})
