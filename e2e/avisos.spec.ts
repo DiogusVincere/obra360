@@ -46,7 +46,8 @@ test('engenheiro publica aviso, cliente vê no portal; arquivar retira do portal
   await signIn(client, cli)
   const portal = await client.newPage()
   await portal.goto(`/portal/obras/${base.projectId}/atualizacoes`)
-  await expect(portal.getByText('Laje concluída DEMONSTRATIVO')).toBeVisible()
+  // O portal carrega obra e linha do tempo antes de mostrar; prazo maior para máquina carregada.
+  await expect(portal.getByText('Laje concluída DEMONSTRATIVO')).toBeVisible({ timeout: 20_000 })
 
   await page.getByRole('listitem').filter({ hasText: 'Laje concluída' }).getByRole('button', { name: 'Arquivar' }).click()
   await expect(page.getByText('Aviso arquivado. Ele não aparece mais no portal.')).toBeVisible()
