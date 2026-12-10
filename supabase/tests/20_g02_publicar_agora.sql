@@ -1,7 +1,7 @@
 -- G-02c: "Publicar agora" e arquivar com o relógio do servidor; isenção do guard só para cargas administrativas;
 -- TRUNCATE bloqueado.
 begin;
-select plan(15);
+select plan(23);
 \ir _fixtures.inc
 
 create function tests.g02c(p_n int) returns uuid language sql immutable as $$
@@ -59,6 +59,33 @@ select lives_ok(format($f$ update public.project_updates set archived_at = now()
   tests.g02c(11)), 'Arquivar com relógio do aparelho errado');
 select is(tests.g02c_at(11, 'archived_at'), now(), 'Arquivamento carimbado com a hora do servidor');
 select tests.logout();
+
+-- 3b. Publicado visível não muda; arquivado não volta nem é rearquivado
+select tests.login('eng_a');
+select throws_ok(format($f$ update public.project_updates set title = 'Outro' where id = %L $f$, tests.g02c(12)),
+  '23514', null, 'Aviso visível no portal não é editado');
+select throws_ok(format($f$ update public.project_updates set archived_at = null where id = %L $f$, tests.g02c(11)),
+  '23514', null, 'Aviso publicado e arquivado não é desarquivado');
+select throws_ok(format($f$ update public.project_updates set archived_at = now() + interval '1 day' where id = %L $f$,
+  tests.g02c(11)), '23514', null, 'Aviso publicado e arquivado não é rearquivado com outra data');
+-- Bordas da janela de "agora" (±5 min)
+select lives_ok($$ select tests.g02c_insert(16, now() + interval '6 minutes') $$, '+6 min: agenda');
+select is(tests.g02c_at(16, 'published_at'), now() + interval '6 minutes', '+6 min fica agendado (fora da janela de agora)');
+select throws_ok($$ select tests.g02c_insert(17, now() - interval '6 minutes') $$, '23514', null, '-6 min é recusado');
+select tests.logout();
+
+-- 3c. service_role (seeds de servidor) também grava as datas como vieram
+set local role service_role;
+insert into public.project_updates (id, organization_id, project_id, type, title, body, published_at, author_id, created_by)
+values (tests.g02c(18), tests.org('A'), tests.g02c(1), 'progress', 'Seed DEMONSTRATIVO', 'Texto.',
+  now() - interval '2 hours', tests.uid('eng_a'), tests.uid('eng_a'));
+reset role;
+select is(tests.g02c_at(18, 'published_at'), now() - interval '2 hours', 'service_role mantém a data enviada');
+-- authenticated não usa a isenção mesmo sem sessão de usuário
+set local role authenticated;
+select throws_ok($$ select tests.g02c_insert(19, now() - interval '2 hours') $$, '23514', null,
+  'authenticated sem sessão não tem a isenção administrativa');
+reset role;
 
 -- 4. TRUNCATE bloqueado (nem a carga administrativa apaga a linha do tempo de uma vez)
 select throws_ok($$ truncate public.project_updates $$, '42501', null, 'TRUNCATE da linha do tempo é bloqueado');
