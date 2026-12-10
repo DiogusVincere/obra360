@@ -10,7 +10,7 @@ import type { Enums, Tables } from '@/shared/types/database'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 import { workspaceAccess } from '@/features/projects/access'
 import { updateTypeDisplay } from '@/features/client-portal/labels'
-import { canArchive, canEdit, publishedAt, stateLabels, updateState, type PublishMode } from './rules'
+import { canArchive, canEdit, publishedAt, stateLabels, toLocalInput, updateState, type PublishMode } from './rules'
 
 const props = defineProps<{ orgId: string; projectId: string }>()
 type Update = Tables<'project_updates'>
@@ -30,19 +30,23 @@ const editingId = ref<string | null>(null)
 const defaults = () => ({ type: 'progress' as UpdateType, title: '', body: '', wbsNodeId: '', mode: 'draft' as PublishMode,
   scheduledFor: '' })
 const form = ref(defaults())
+let loadRequest = 0
 const serviceName = computed(() => new Map(services.value.map((s) => [s.id, s.name])))
 
-async function loadRows() {
+async function loadRows(request = loadRequest) {
   const { data, error: e } = await supabase.from('project_updates').select('*')
     .eq('organization_id', props.orgId).eq('project_id', props.projectId)
     .order('published_at', { ascending: false, nullsFirst: true }).order('created_at', { ascending: false })
   if (e) throw e
-  rows.value = data
+  if (request === loadRequest) rows.value = data
 }
 
 watch([() => props.orgId, () => props.projectId], async () => {
+  const request = ++loadRequest
   project.value = null
   rows.value = []
+  services.value = []
+  notice.value = ''
   editingId.value = null
   form.value = defaults()
   error.value = ''
@@ -51,27 +55,32 @@ watch([() => props.orgId, () => props.projectId], async () => {
     const { data, error: e } = await supabase.from('projects').select('name, archived_at, status')
       .eq('organization_id', props.orgId).eq('id', props.projectId).maybeSingle()
     if (e) throw e
+    if (request !== loadRequest) return
     edit.value = (await workspaceAccess(props.orgId)).edit && !!data && !data.archived_at
       && !['archived', 'cancelled'].includes(data.status)
     project.value = data?.name ?? null
     if (!data) return
     const nodes = await supabase.from('wbs_nodes').select('id, name').eq('organization_id', props.orgId)
-      .eq('project_id', props.projectId).eq('kind', 'service').is('archived_at', null).order('position')
+      .eq('project_id', props.projectId).eq('kind', 'service').eq('active', true).order('position')
     if (nodes.error) throw nodes.error
+    if (request !== loadRequest) return
     services.value = nodes.data
-    await loadRows()
-  } catch (err) { error.value = errorMessage(err) }
-  finally { loading.value = false }
+    await loadRows(request)
+  } catch (err) { if (request === loadRequest) error.value = errorMessage(err) }
+  finally { if (request === loadRequest) loading.value = false }
 }, { immediate: true })
 
 function startEdit(row: Update) {
   editingId.value = row.id
   const state = updateState(row)
   form.value = { type: row.type, title: row.title, body: row.body, wbsNodeId: row.wbs_node_id ?? '',
-    mode: state === 'scheduled' ? 'schedule' : 'draft', scheduledFor: '' }
+    mode: state === 'scheduled' ? 'schedule' : 'draft',
+    scheduledFor: state === 'scheduled' ? toLocalInput(row.published_at) : '' }
   error.value = ''
   notice.value = ''
 }
+
+const notSaved = 'Não foi possível gravar: sem permissão ou a obra não aceita mais alterações. Recarregue a página.'
 
 async function run(action: () => Promise<void>, done: string) {
   busy.value = true
@@ -99,21 +108,29 @@ async function save() {
   const id = editingId.value
   const done = f.mode === 'now' ? 'Aviso publicado no portal.' : f.mode === 'schedule' ? 'Aviso agendado.' : 'Rascunho salvo.'
   const ok = await run(async () => {
-    const { error: e } = id
-      ? await supabase.from('project_updates').update(fields).eq('id', id)
+    // select('id'): sem permissão a RLS devolve 0 linhas sem erro; aí avisamos em vez de mostrar sucesso.
+    const { data, error: e } = id
+      ? await supabase.from('project_updates').update(fields).eq('id', id).eq('organization_id', props.orgId)
+        .eq('project_id', props.projectId).select('id')
       : await supabase.from('project_updates').insert({ ...fields, id: uuidv7(), organization_id: props.orgId,
-        project_id: props.projectId })
+        project_id: props.projectId }).select('id')
     if (e) throw e
+    if (!data?.length) throw new Error(notSaved)
   }, done)
   if (ok) { editingId.value = null; form.value = defaults() }
 }
 
 async function archive(row: Update) {
-  if (!window.confirm('Arquivar? O aviso sai do portal do cliente. Para corrigir, publique um novo aviso.')) return
+  const published = updateState(row) === 'published'
+  if (!window.confirm(published ? 'Arquivar? O aviso sai do portal do cliente. Para corrigir, publique um novo aviso.'
+    : 'Arquivar? O aviso não será publicado.')) return
   await run(async () => {
-    const { error: e } = await supabase.from('project_updates').update({ archived_at: new Date().toISOString() }).eq('id', row.id)
+    const { data, error: e } = await supabase.from('project_updates').update({ archived_at: new Date().toISOString() })
+      .eq('id', row.id).eq('organization_id', props.orgId).eq('project_id', props.projectId).select('id')
     if (e) throw e
-  }, 'Aviso arquivado. Ele não aparece mais no portal.')
+    if (!data?.length) throw new Error(notSaved)
+  }, published ? 'Aviso arquivado. Ele não aparece mais no portal.' : 'Aviso arquivado. Ele não será publicado.')
+  if (editingId.value === row.id) { editingId.value = null; form.value = defaults() }
 }
 </script>
 
@@ -178,9 +195,13 @@ async function archive(row: Update) {
             v-model="form.body"
             rows="4"
             maxlength="8000"
+            aria-describedby="aviso-dica"
             required
           /></label>
-          <p class="hint">
+          <p
+            id="aviso-dica"
+            class="hint"
+          >
             Linguagem simples, sem prometer conformidade ou garantia. Não inclua dados pessoais de trabalhadores.
           </p>
           <label>Serviço (opcional)
@@ -193,21 +214,27 @@ async function archive(row: Update) {
               >{{ s.name }}</option>
             </select>
           </label>
-          <label><input
-            v-model="form.mode"
-            type="radio"
-            value="draft"
-          > Guardar como rascunho</label>
-          <label><input
-            v-model="form.mode"
-            type="radio"
-            value="now"
-          > Publicar agora</label>
-          <label><input
-            v-model="form.mode"
-            type="radio"
-            value="schedule"
-          > Agendar</label>
+          <fieldset>
+            <legend>Quando publicar</legend>
+            <label><input
+              v-model="form.mode"
+              type="radio"
+              name="aviso-modo"
+              value="draft"
+            > Guardar como rascunho</label>
+            <label><input
+              v-model="form.mode"
+              type="radio"
+              name="aviso-modo"
+              value="now"
+            > Publicar agora</label>
+            <label><input
+              v-model="form.mode"
+              type="radio"
+              name="aviso-modo"
+              value="schedule"
+            > Agendar</label>
+          </fieldset>
           <label v-if="form.mode === 'schedule'">Publicar em <input
             v-model="form.scheduledFor"
             type="datetime-local"
@@ -229,7 +256,7 @@ async function archive(row: Update) {
       </p>
       <ul
         v-else
-        class="rows"
+        class="list"
       >
         <li
           v-for="row in rows"
@@ -241,7 +268,7 @@ async function archive(row: Update) {
               <template v-if="row.wbs_node_id"> · {{ serviceName.get(row.wbs_node_id) ?? 'serviço' }}</template>
               <template v-if="row.published_at"> · {{ formatDateTime(row.published_at) }}</template>
             </span>
-            <span>{{ row.body }}</span>
+            <span class="update-body">{{ row.body }}</span>
           </div>
           <div class="row-aside">
             <span class="tag">{{ stateLabels[updateState(row)] }}</span>
@@ -272,3 +299,7 @@ async function archive(row: Update) {
     </p>
   </main>
 </template>
+
+<style scoped>
+.update-body { white-space: pre-line; }
+</style>

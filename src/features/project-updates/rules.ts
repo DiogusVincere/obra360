@@ -15,7 +15,16 @@ export function updateState(row: UpdateRow, now: number = Date.now()): UpdateSta
 
 /** Só rascunho e agendada mudam; publicada só pode ser arquivada (correção = nova publicação). */
 export const canEdit = (row: UpdateRow, now?: number) => ['draft', 'scheduled'].includes(updateState(row, now))
-export const canArchive = (row: UpdateRow, now?: number) => updateState(row, now) === 'published'
+/** Qualquer aviso não arquivado sai da lista ao arquivar (rascunho criado por engano também). */
+export const canArchive = (row: UpdateRow, now?: number) => updateState(row, now) !== 'archived'
+
+/** ISO (UTC) → valor de <input type="datetime-local"> no horário do aparelho. */
+export function toLocalInput(iso: string | null): string {
+  if (!iso) return ''
+  const d = new Date(iso)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
 
 /**
  * Data de publicação a gravar. `local` vem de <input type="datetime-local"> (horário do aparelho).

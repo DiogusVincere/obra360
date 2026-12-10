@@ -20,12 +20,27 @@ test('engenheiro publica aviso, cliente vê no portal; arquivar retira do portal
   await expect(page.getByText('Rascunho salvo.')).toBeVisible()
   await expect(page.getByText('Rascunho', { exact: true })).toBeVisible()
 
+  // Agendar, editar: a data agendada volta preenchida.
   await page.getByRole('button', { name: 'Editar' }).click()
+  await page.getByLabel('Agendar').check()
+  await page.getByLabel('Publicar em').fill('2030-01-15T09:30')
+  await page.getByRole('button', { name: 'Salvar aviso' }).click()
+  await expect(page.getByText('Aviso agendado.')).toBeVisible()
+  await page.getByRole('button', { name: 'Editar' }).click()
+  await expect(page.getByLabel('Publicar em')).toHaveValue('2030-01-15T09:30')
   await page.getByLabel('Publicar agora').check()
   await page.getByRole('button', { name: 'Salvar aviso' }).click()
   await expect(page.getByText('Aviso publicado no portal.')).toBeVisible()
   await expect(page.getByText('Publicada no portal')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Editar' })).toHaveCount(0)
+
+  // Rascunho criado por engano pode ser arquivado sem ir ao portal.
+  await page.getByLabel('Título').fill('Rascunho errado DEMONSTRATIVO')
+  await page.getByLabel('Texto ao cliente').fill('Texto de teste.')
+  await page.getByRole('button', { name: 'Salvar aviso' }).click()
+  await expect(page.getByText('Rascunho salvo.')).toBeVisible()
+  await page.getByRole('listitem').filter({ hasText: 'Rascunho errado' }).getByRole('button', { name: 'Arquivar' }).click()
+  await expect(page.getByText('Aviso arquivado. Ele não será publicado.')).toBeVisible()
 
   const client = await browser.newContext()
   await signIn(client, cli)
@@ -33,7 +48,7 @@ test('engenheiro publica aviso, cliente vê no portal; arquivar retira do portal
   await portal.goto(`/portal/obras/${base.projectId}/atualizacoes`)
   await expect(portal.getByText('Laje concluída DEMONSTRATIVO')).toBeVisible()
 
-  await page.getByRole('button', { name: 'Arquivar' }).click()
+  await page.getByRole('listitem').filter({ hasText: 'Laje concluída' }).getByRole('button', { name: 'Arquivar' }).click()
   await expect(page.getByText('Aviso arquivado. Ele não aparece mais no portal.')).toBeVisible()
   await portal.reload()
   await expect(portal.getByRole('heading', { level: 1 })).toBeVisible()
