@@ -21,7 +21,7 @@ const types: UpdateType[] = ['progress', 'milestone', 'photos', 'validation', 'i
 const project = ref<string | null>(null)
 const edit = ref(false)
 const rows = ref<Update[]>([])
-const services = ref<{ id: string; name: string }[]>([])
+const services = ref<{ id: string; name: string; visible_to_client: boolean }[]>([])
 const loading = ref(false)
 const busy = ref(false)
 const error = ref('')
@@ -32,6 +32,8 @@ const defaults = () => ({ type: 'progress' as UpdateType, title: '', body: '', w
 const form = ref(defaults())
 let loadRequest = 0
 const serviceName = computed(() => new Map(services.value.map((s) => [s.id, s.name])))
+// O portal só mostra o vínculo de serviço visível ao cliente; avisamos antes de salvar.
+const hiddenService = computed(() => services.value.find((s) => s.id === form.value.wbsNodeId)?.visible_to_client === false)
 
 async function loadRows(request = loadRequest) {
   const { data, error: e } = await supabase.from('project_updates').select('*')
@@ -60,7 +62,7 @@ watch([() => props.orgId, () => props.projectId], async () => {
       && !['archived', 'cancelled'].includes(data.status)
     project.value = data?.name ?? null
     if (!data) return
-    const nodes = await supabase.from('wbs_nodes').select('id, name').eq('organization_id', props.orgId)
+    const nodes = await supabase.from('wbs_nodes').select('id, name, visible_to_client').eq('organization_id', props.orgId)
       .eq('project_id', props.projectId).eq('kind', 'service').eq('active', true).order('position')
     if (nodes.error) throw nodes.error
     if (request !== loadRequest) return
@@ -211,9 +213,16 @@ async function archive(row: Update) {
                 v-for="s in services"
                 :key="s.id"
                 :value="s.id"
-              >{{ s.name }}</option>
+              >{{ s.visible_to_client ? s.name : `${s.name} (oculto do cliente)` }}</option>
             </select>
           </label>
+          <p
+            v-if="hiddenService"
+            class="hint"
+            role="status"
+          >
+            Este serviço está oculto do cliente: o aviso aparece no portal, mas sem o nome do serviço.
+          </p>
           <fieldset>
             <legend>Quando publicar</legend>
             <label><input
