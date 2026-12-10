@@ -15,6 +15,10 @@ onMounted(async () => {
   const uid = session.user?.id
   orgs.value = uid ? await myMemberships(uid) : []
   loading.value = false
+  if (orgs.value.length > 0 && orgs.value.every((m) => m.role === 'client')) {
+    await router.replace('/portal/obras')
+    return
+  }
   const only = orgs.value[0]
   if (orgs.value.length === 1 && only) await router.replace(`/org/${only.organization_id}`)
 })

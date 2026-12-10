@@ -20,6 +20,52 @@ export const router = createRouter({
     { path: '/org/:orgId/obras/:projectId/qualidade', component: () => import('@/features/quality/QualityView.vue'), props: true },
     { path: '/org/:orgId/modelos-fvs', component: () => import('@/features/quality/InspectionTemplatesView.vue'), props: true },
     { path: '/org/:orgId/obras/:projectId/responsabilidade-tecnica', component: () => import('@/features/technical-responsibility/TechnicalResponsibilitiesView.vue'), props: true },
+    // Portal do cliente (Brief G-02): rotas lazy, somente leitura e isoladas do painel da equipe.
+    { path: '/portal', redirect: '/portal/obras', meta: { portal: true } },
+    {
+      path: '/portal/obras',
+      name: 'portal-projects',
+      component: () => import('@/features/client-portal/PortalProjectsView.vue'),
+      meta: { portal: true },
+    },
+    {
+      path: '/portal/obras/:projectId',
+      component: () => import('@/features/client-portal/PortalProjectLayout.vue'),
+      props: true,
+      meta: { portal: true },
+      children: [
+        {
+          path: '',
+          name: 'portal-project-summary',
+          component: () => import('@/features/client-portal/PortalProjectSummaryView.vue'),
+          meta: { portal: true },
+        },
+        {
+          path: 'etapas',
+          name: 'portal-project-stages',
+          component: () => import('@/features/client-portal/PortalStagesView.vue'),
+          meta: { portal: true },
+        },
+        {
+          path: 'fotos',
+          name: 'portal-project-photos',
+          component: () => import('@/features/client-portal/PortalGalleryView.vue'),
+          meta: { portal: true },
+        },
+        {
+          path: 'atualizacoes',
+          name: 'portal-project-timeline',
+          component: () => import('@/features/client-portal/PortalTimelineView.vue'),
+          meta: { portal: true },
+        },
+        {
+          path: 'documentos',
+          name: 'portal-project-documents',
+          component: () => import('@/features/client-portal/PortalDocumentsView.vue'),
+          meta: { portal: true },
+        },
+      ],
+    },
     // Só controla a navegação; o banco recusa as RPCs platform_* para quem não é admin da plataforma.
     { path: '/dev', component: () => import('@/features/platform/PlatformView.vue'), meta: { platform: true } },
     { path: '/:pathMatch(.*)*', redirect: '/' },
