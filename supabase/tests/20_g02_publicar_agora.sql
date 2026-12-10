@@ -1,7 +1,7 @@
 -- G-02c: "Publicar agora" e arquivar com o relógio do servidor; isenção do guard só para cargas administrativas;
 -- TRUNCATE bloqueado.
 begin;
-select plan(23);
+select plan(24);
 \ir _fixtures.inc
 
 create function tests.g02c(p_n int) returns uuid language sql immutable as $$
@@ -66,8 +66,10 @@ select throws_ok(format($f$ update public.project_updates set title = 'Outro' wh
   '23514', null, 'Aviso visível no portal não é editado');
 select throws_ok(format($f$ update public.project_updates set archived_at = null where id = %L $f$, tests.g02c(11)),
   '23514', null, 'Aviso publicado e arquivado não é desarquivado');
-select throws_ok(format($f$ update public.project_updates set archived_at = now() + interval '1 day' where id = %L $f$,
-  tests.g02c(11)), '23514', null, 'Aviso publicado e arquivado não é rearquivado com outra data');
+-- Rearquivar é idempotente: o servidor carimba now() e a data original não muda.
+select lives_ok(format($f$ update public.project_updates set archived_at = now() + interval '1 day' where id = %L $f$,
+  tests.g02c(11)), 'Rearquivar aviso arquivado não muda nada');
+select is(tests.g02c_at(11, 'archived_at'), now(), 'Rearquivar mantém a data de arquivamento do servidor');
 -- Bordas da janela de "agora" (±5 min)
 select lives_ok($$ select tests.g02c_insert(16, now() + interval '6 minutes') $$, '+6 min: agenda');
 select is(tests.g02c_at(16, 'published_at'), now() + interval '6 minutes', '+6 min fica agendado (fora da janela de agora)');
@@ -75,6 +77,7 @@ select throws_ok($$ select tests.g02c_insert(17, now() - interval '6 minutes') $
 select tests.logout();
 
 -- 3c. service_role (seeds de servidor) também grava as datas como vieram
+grant usage on schema tests to service_role;
 set local role service_role;
 insert into public.project_updates (id, organization_id, project_id, type, title, body, published_at, author_id, created_by)
 values (tests.g02c(18), tests.org('A'), tests.g02c(1), 'progress', 'Seed DEMONSTRATIVO', 'Texto.',
