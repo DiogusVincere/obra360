@@ -1111,6 +1111,9 @@ isOneToOne: false
               "has_attachment": boolean,"id": string,"object_prefix": string
             }[]
                            },
+"finalize_rdo_pdf":
+{ Args: { "p_actor": string,"p_export": string,"p_org": string,"p_project": string,"p_sha256": string,"p_size": number }; Returns: string
+                           },
 "get_invitation":
 { Args: { "p_token": string }; Returns: {
               "email_hint": string,"organization_name": string,"role": Database["public"]['Enums']["member_role"],"status": string
@@ -1164,6 +1167,9 @@ isOneToOne: false
                            },
 "platform_set_suspension":
 { Args: { "p_org": string,"p_reason"?: string,"p_suspend": boolean }; Returns: undefined
+                           },
+"prepare_rdo_pdf":
+{ Args: { "p_actor": string,"p_from": string,"p_org": string,"p_project": string,"p_to": string }; Returns: Json
                            },
 "publish_inspection_template":
 { Args: { "p_template": string }; Returns: number

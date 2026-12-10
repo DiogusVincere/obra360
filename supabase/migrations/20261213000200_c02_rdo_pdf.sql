@@ -1,0 +1,205 @@
+-- C-02 · exportação de RDO fechado por período, conforme ADR-0006.
+-- Reversão: docs/delegacao/C-02-pdf.md.
+
+-- A identificação impressa é capturada no fechamento. RDO anterior à migração usa o ID da obra.
+alter table app.daily_report_closure_proofs add column project_name text, add column project_code text;
+create function app.capture_rdo_pdf_project_identity()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  select p.name, p.code into new.project_name, new.project_code
+  from public.daily_reports r join public.projects p on p.organization_id = r.organization_id and p.id = r.project_id
+  where r.id = new.daily_report_id;
+  return new;
+end;
+$$;
+revoke execute on function app.capture_rdo_pdf_project_identity() from public, anon, authenticated, service_role;
+create trigger capture_project_identity before insert on app.daily_report_closure_proofs
+  for each row execute function app.capture_rdo_pdf_project_identity();
+
+-- Atesta o arquivo privado sem inscrevê-lo na galeria genérica de anexos do C-01.
+create table app.daily_report_pdf_files (
+  id uuid primary key,
+  organization_id uuid not null,
+  project_id uuid not null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  created_by uuid not null references auth.users(id),
+  size_bytes bigint not null check (size_bytes between 5 and 15728640),
+  sha256 text not null check (sha256 ~ '^[0-9a-f]{64}$'),
+  unique (organization_id, project_id, id, sha256),
+  foreign key (organization_id, project_id) references public.projects(organization_id, id)
+);
+alter table app.daily_report_pdf_files enable row level security;
+alter table app.daily_report_pdf_files force row level security;
+revoke all on app.daily_report_pdf_files from public, anon, authenticated, service_role;
+create trigger immutable before update or delete on app.daily_report_pdf_files
+  for each row execute function app.prevent_change();
+create trigger immutable_truncate before truncate on app.daily_report_pdf_files
+  for each statement execute function app.prevent_change();
+
+create table app.daily_report_exports (
+  id uuid primary key default app.uuid_v7(),
+  organization_id uuid not null,
+  project_id uuid not null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  created_by uuid not null references auth.users(id),
+  source jsonb not null,
+  source_hash text not null check (source_hash ~ '^[0-9a-f]{64}$'),
+  pdf_attachment_id uuid,
+  pdf_sha256 text check (pdf_sha256 ~ '^[0-9a-f]{64}$'),
+  unique (organization_id, project_id, source_hash),
+  foreign key (organization_id, project_id) references public.projects(organization_id, id),
+  foreign key (organization_id, project_id, pdf_attachment_id, pdf_sha256)
+    references app.daily_report_pdf_files(organization_id, project_id, id, sha256),
+  check ((pdf_attachment_id is null) = (pdf_sha256 is null)),
+  check (pdf_attachment_id is null or pdf_attachment_id = id)
+);
+alter table app.daily_report_exports enable row level security;
+alter table app.daily_report_exports force row level security;
+revoke all on app.daily_report_exports from public, anon, authenticated, service_role;
+
+create function app.guard_daily_report_export()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  if tg_op <> 'UPDATE' or old.pdf_attachment_id is not null or new.pdf_attachment_id is null
+    or (to_jsonb(old) - array['pdf_attachment_id', 'pdf_sha256', 'updated_at']) is distinct from
+       (to_jsonb(new) - array['pdf_attachment_id', 'pdf_sha256', 'updated_at']) then
+    raise exception 'Exportação de RDO imutável' using errcode = '42501';
+  end if;
+  return new;
+end;
+$$;
+revoke execute on function app.guard_daily_report_export() from public, anon, authenticated, service_role;
+create trigger guard_export before update or delete on app.daily_report_exports
+  for each row execute function app.guard_daily_report_export();
+create trigger immutable_truncate before truncate on app.daily_report_exports
+  for each statement execute function app.prevent_change();
+create trigger set_updated_at before update on app.daily_report_exports
+  for each row execute function app.set_updated_at();
+
+create table app.daily_report_pdf_leases (
+  export_id uuid primary key references app.daily_report_exports(id),
+  expires_at timestamptz not null
+);
+alter table app.daily_report_pdf_leases enable row level security;
+alter table app.daily_report_pdf_leases force row level security;
+revoke all on app.daily_report_pdf_leases from public, anon, authenticated, service_role;
+
+-- Protege o objeto desde o primeiro upload, inclusive quando a confirmação da RPC se perde.
+-- O trigger de fotos 4b continua verificando os arquivos de fotos.
+create function app.protect_rdo_pdf_objects()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+  export_id text := split_part(old.name, '/', 6);
+begin
+  if tg_op = 'UPDATE' and new.name is not distinct from old.name and new.bucket_id is not distinct from old.bucket_id
+      and new.version is not distinct from old.version and new.metadata is not distinct from old.metadata then
+    return new;
+  end if;
+  if export_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+    if exists (select 1 from app.daily_report_exports e where e.id = export_id::uuid
+        and old.name = 'org/' || e.organization_id || '/project/' || e.project_id || '/rdo/' || e.id || '/display') then
+      raise exception 'PDF de RDO registrado é evidência: não pode ser apagado nem substituído' using errcode = '42501';
+    end if;
+  end if;
+  return case tg_op when 'DELETE' then old else new end;
+end;
+$$;
+revoke execute on function app.protect_rdo_pdf_objects() from public, anon, authenticated, service_role;
+create trigger protect_rdo_pdf_objects before update or delete on storage.objects
+  for each row when (old.bucket_id = 'org-files' and split_part(old.name, '/', 5) = 'rdo')
+  execute function app.protect_rdo_pdf_objects();
+
+create function public.prepare_rdo_pdf(p_actor uuid, p_org uuid, p_project uuid, p_from date, p_to date)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  snapshot jsonb;
+  source_digest text;
+  export app.daily_report_exports;
+  can_render boolean := false;
+begin
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', p_actor)::text, true);
+  perform set_config('request.jwt.claim.sub', p_actor::text, true);
+  perform app.assert_rdo_project(p_org, p_project, true);
+  if p_from is null or p_to is null or not isfinite(p_from) or not isfinite(p_to) or p_to < p_from
+    or p_to - p_from > 30 then
+    raise exception 'Selecione um período de até 31 dias' using errcode = '23514';
+  end if;
+
+  -- Uma consulta congela os RDOs fechados e seus adendos. A identificação vem da prova do RDO de data mais recente no período.
+  select jsonb_build_object('version', 1, 'project_name', coalesce(identity.project_name, 'Obra identificada pelo código abaixo'),
+    'project_code', coalesce(identity.project_code, p_project::text), 'from', p_from, 'to', p_to, 'reports', (
+      select jsonb_agg(app.rdo_close_payload(r, r.closed_at, r.closed_by) || jsonb_build_object(
+        'content_hash', r.content_hash, 'addenda', coalesce((
+          select jsonb_agg(jsonb_build_object('text', a.text, 'author_name', a.author_name, 'author_id', a.created_by,
+            'created_at', to_char(a.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+            'content_hash', a.content_hash) order by a.created_at, a.id)
+          from public.daily_report_addenda a where a.organization_id = p_org and a.project_id = p_project
+            and a.daily_report_id = r.id
+        ), '[]'::jsonb)) order by r.report_date, r.id)
+      from public.daily_reports r where r.organization_id = p_org and r.project_id = p_project
+        and r.status = 'closed' and r.report_date between p_from and p_to
+    )) into snapshot
+  from public.daily_reports latest join app.daily_report_closure_proofs identity on identity.daily_report_id = latest.id
+  where latest.organization_id = p_org and latest.project_id = p_project and latest.status = 'closed'
+    and latest.report_date between p_from and p_to
+  order by latest.report_date desc limit 1;
+  if snapshot is null or snapshot->'reports' = 'null'::jsonb then
+    raise exception 'Nenhum RDO fechado nesse período' using errcode = '23514';
+  end if;
+
+  source_digest := app.sha256_jsonb(snapshot);
+  insert into app.daily_report_exports (organization_id, project_id, created_by, source, source_hash)
+  values (p_org, p_project, p_actor, snapshot, source_digest) on conflict (organization_id, project_id, source_hash) do nothing;
+  select * into strict export from app.daily_report_exports
+  where organization_id = p_org and project_id = p_project and source_hash = source_digest for update;
+  if export.pdf_sha256 is null then
+    insert into app.daily_report_pdf_leases (export_id, expires_at) values (export.id, clock_timestamp() + interval '2 minutes')
+    on conflict (export_id) do update set expires_at = excluded.expires_at
+    where daily_report_pdf_leases.expires_at <= clock_timestamp();
+    can_render := found;
+  end if;
+  perform app.assert_rdo_project(p_org, p_project, true);
+  return jsonb_build_object('id', export.id, 'createdAt', export.created_at, 'source',
+    case when can_render then export.source end, 'canRender', can_render, 'pdfSha256', export.pdf_sha256);
+end;
+$$;
+
+create function public.finalize_rdo_pdf(p_actor uuid, p_org uuid, p_project uuid, p_export uuid, p_size bigint, p_sha256 text)
+returns text language plpgsql security definer set search_path = '' as $$
+declare
+  export app.daily_report_exports;
+  object_path text := 'org/' || p_org || '/project/' || p_project || '/rdo/' || p_export || '/display';
+begin
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', p_actor)::text, true);
+  perform set_config('request.jwt.claim.sub', p_actor::text, true);
+  perform app.assert_rdo_project(p_org, p_project, true);
+  select * into export from app.daily_report_exports
+  where organization_id = p_org and project_id = p_project and id = p_export for update;
+  if not found then raise exception 'Exportação indisponível' using errcode = '42501'; end if;
+  perform app.assert_rdo_project(p_org, p_project, true);
+  if export.pdf_sha256 is not null then
+    if (export.pdf_sha256 is distinct from p_sha256) then
+      raise exception 'O PDF armazenado diverge da exportação registrada' using errcode = '23514';
+    end if;
+    return export.pdf_sha256;
+  end if;
+  if p_size is null or p_size not between 5 and 15728640 or p_sha256 is null or p_sha256 !~ '^[0-9a-f]{64}$'
+    or not exists (select 1 from storage.objects where bucket_id = 'org-files' and name = object_path
+      and metadata->>'size' = p_size::text and metadata->>'mimetype' = 'application/pdf') then
+    raise exception 'PDF indisponível no armazenamento' using errcode = '23514';
+  end if;
+  insert into app.daily_report_pdf_files (id, organization_id, project_id, size_bytes, sha256, created_by)
+  values (p_export, p_org, p_project, p_size, p_sha256, p_actor);
+  update app.daily_report_exports set pdf_attachment_id = p_export, pdf_sha256 = p_sha256 where id = p_export;
+  delete from app.daily_report_pdf_leases where export_id = p_export;
+  perform app.chain_append(p_org, 'daily_report_exports', p_export, p_sha256);
+  return p_sha256;
+end;
+$$;
+
+revoke execute on function public.prepare_rdo_pdf(uuid, uuid, uuid, date, date),
+  public.finalize_rdo_pdf(uuid, uuid, uuid, uuid, bigint, text) from public, anon, authenticated;
+grant execute on function public.prepare_rdo_pdf(uuid, uuid, uuid, date, date),
+  public.finalize_rdo_pdf(uuid, uuid, uuid, uuid, bigint, text) to service_role;
