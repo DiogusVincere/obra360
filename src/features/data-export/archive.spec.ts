@@ -1,0 +1,115 @@
+import { describe, expect, it } from 'vitest'
+import { crc32, filePath, planFileParts, toCsv, ZipWriter, type StoredFile } from '../../../supabase/functions/_shared/archive'
+import { exportState, formatBytes } from './rules'
+
+// Leitor mínimo de ZIP "stored": percorre o diretório central e devolve nome → conteúdo, conferindo o CRC.
+function readZip(zip: Uint8Array) {
+  const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength)
+  const end = zip.length - 22
+  expect(view.getUint32(end, true)).toBe(0x06054b50)
+  const count = view.getUint16(end + 10, true)
+  let at = view.getUint32(end + 16, true)
+  const files = new Map<string, string>()
+  for (let i = 0; i < count; i++) {
+    expect(view.getUint32(at, true)).toBe(0x02014b50)
+    expect(view.getUint16(at + 8, true) & 0x0800).toBe(0x0800)
+    const crc = view.getUint32(at + 16, true)
+    const size = view.getUint32(at + 24, true)
+    const nameLength = view.getUint16(at + 28, true)
+    const offset = view.getUint32(at + 42, true)
+    const name = new TextDecoder().decode(zip.subarray(at + 46, at + 46 + nameLength))
+    expect(view.getUint32(offset, true)).toBe(0x04034b50)
+    const start = offset + 30 + view.getUint16(offset + 26, true)
+    const data = zip.subarray(start, start + size)
+    expect(crc32(data)).toBe(crc)
+    files.set(name, new TextDecoder().decode(data))
+    at += 46 + nameLength
+  }
+  return files
+}
+
+describe('ZIP da exportação', () => {
+  it('CRC-32 confere com o valor de referência', () => {
+    expect(crc32(new TextEncoder().encode('123456789'))).toBe(0xcbf43926)
+  })
+
+  it('grava arquivos com nome UTF-8 e conteúdo íntegro', () => {
+    const zip = new ZipWriter(new Date('2026-12-10T12:00:00Z'))
+    zip.add('obras.json', new TextEncoder().encode('[{"nome":"Obra DEMONSTRATIVA"}]'))
+    zip.add('arquivos/ação/foto.jpg', new Uint8Array([0xff, 0xd8, 0xff]))
+    const files = readZip(zip.finish())
+    expect([...files.keys()]).toEqual(['obras.json', 'arquivos/ação/foto.jpg'])
+    expect(files.get('obras.json')).toBe('[{"nome":"Obra DEMONSTRATIVA"}]')
+  })
+
+  it('recusa caminho absoluto, com .. ou repetido', () => {
+    const zip = new ZipWriter()
+    expect(() => zip.add('/etc/x', new Uint8Array())).toThrow()
+    expect(() => zip.add('a/../b', new Uint8Array())).toThrow()
+    zip.add('a.json', new Uint8Array())
+    expect(() => zip.add('a.json', new Uint8Array())).toThrow()
+  })
+})
+
+describe('CSV da exportação', () => {
+  it('usa BOM, ";" e CRLF, com aspas quando preciso e JSON nas colunas compostas', () => {
+    const csv = toCsv([
+      { id: 'a', nome: 'Obra; DEMONSTRATIVA', obs: 'disse "ok"', extra: null },
+      { id: 'b', nome: 'Linha\nquebrada', dados: { a: 1 } },
+    ])
+    expect(csv.startsWith('﻿id;nome;obs;extra;dados\r\n')).toBe(true)
+    expect(csv).toContain('a;"Obra; DEMONSTRATIVA";"disse ""ok""";;\r\n')
+    expect(csv).toContain('b;"Linha\nquebrada";;;"{""a"":1}"\r\n')
+  })
+
+  it('neutraliza fórmula em texto, mas não em número', () => {
+    const csv = toCsv([{ texto: '=HYPERLINK("x")', valor: -10 }])
+    expect(csv).toContain(`"'=HYPERLINK(""x"")";-10`)
+  })
+
+  it('tabela vazia gera só o BOM e a quebra', () => {
+    expect(toCsv([])).toBe('﻿\r\n')
+  })
+})
+
+describe('partes de arquivos', () => {
+  const file = (id: string, size: number, mime = 'image/jpeg'): StoredFile => ({
+    attachment_id: id, project_id: 'obra', variant: 'display', object_key: `org/x/${id}`, size_bytes: size, mime,
+  })
+
+  it('respeita teto de bytes e de quantidade, sem perder a ordem', () => {
+    const parts = planFileParts([file('1', 30), file('2', 30), file('3', 50), file('4', 10), file('5', 10)], 60, 2)
+    expect(parts.map((p) => p.map((f) => f.attachment_id))).toEqual([['1', '2'], ['3', '4'], ['5']])
+  })
+
+  it('arquivo maior que o teto vai sozinho', () => {
+    expect(planFileParts([file('1', 10), file('2', 100), file('3', 10)], 50, 10).map((p) => p.length)).toEqual([1, 1, 1])
+  })
+
+  it('2.000 fotos de 300 KB cabem em partes de até 40 MB', () => {
+    const files = Array.from({ length: 2000 }, (_, i) => file(String(i), 300 * 1024))
+    const parts = planFileParts(files, 40 * 1024 * 1024, 500)
+    expect(parts.flat()).toHaveLength(2000)
+    expect(parts.every((p) => p.reduce((sum, f) => sum + f.size_bytes, 0) <= 40 * 1024 * 1024)).toBe(true)
+    expect(parts).toHaveLength(15)
+  })
+
+  it('caminho no ZIP por obra, anexo e variante', () => {
+    expect(filePath(file('anexo', 1, 'application/pdf'))).toBe('arquivos/obra/anexo/display.pdf')
+    expect(filePath(file('anexo', 1, 'text/plain'))).toBe('arquivos/obra/anexo/display.bin')
+  })
+})
+
+describe('estado exibido', () => {
+  const now = Date.parse('2026-12-10T12:00:00Z')
+  it('pronta com prazo vencido aparece como vencida', () => {
+    expect(exportState({ status: 'ready', expires_at: '2026-12-11T00:00:00Z' }, now)).toBe('ready')
+    expect(exportState({ status: 'ready', expires_at: '2026-12-10T11:00:00Z' }, now)).toBe('expired')
+    expect(exportState({ status: 'requested', expires_at: null }, now)).toBe('queued')
+    expect(exportState({ status: 'failed', expires_at: null }, now)).toBe('failed')
+  })
+  it('tamanho em KB ou MB no formato brasileiro', () => {
+    expect(formatBytes(512)).toBe('1 KB')
+    expect(formatBytes(1.5 * 1024 * 1024)).toBe('1,5 MB')
+  })
+})

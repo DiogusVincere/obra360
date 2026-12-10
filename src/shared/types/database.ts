@@ -165,6 +165,18 @@ isOneToOne: true
       referencedColumns: ["organization_id","profile_id"]
     }
                   ]
+                },"data_exports": {
+                  Row: {
+                    "created_at": string,"created_by": string,"error_message": string | null,"expires_at": string | null,"files_removed_at": string | null,"finished_at": string | null,"id": string,"organization_id": string,"parts": Json,"started_at": string | null,"status": Database["public"]['Enums']["data_export_status"],"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string,"error_message"?: string | null,"expires_at"?: string | null,"files_removed_at"?: string | null,"finished_at"?: string | null,"id"?: string,"organization_id"?: string,"parts"?: Json,"started_at"?: string | null,"status"?: Database["public"]['Enums']["data_export_status"],"updated_at"?: string
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string,"error_message"?: string | null,"expires_at"?: string | null,"files_removed_at"?: string | null,"finished_at"?: string | null,"id"?: string,"organization_id"?: string,"parts"?: Json,"started_at"?: string | null,"status"?: Database["public"]['Enums']["data_export_status"],"updated_at"?: string
+                  }
+                  Relationships: []
                 },"daily_report_addenda": {
                   Row: {
                     "author_name": string | null,"content_hash": string,"created_at": string,"created_by": string,"daily_report_id": string,"id": string,"organization_id": string,"project_id": string,"text": string,"updated_at": string
@@ -1142,6 +1154,9 @@ isOneToOne: false
             "accept_invitation":
 { Args: { "p_document_ids": (string)[],"p_token": string }; Returns: string
                            },
+"request_data_export":
+{ Args: { "p_org": string }; Returns: string
+                           },
 "add_daily_report_addendum":
 { Args: { "p_id"?: string,"p_report": string,"p_text": string }; Returns: string
                            },
@@ -1384,7 +1399,7 @@ isOneToOne: false
                            }
           }
           Enums: {
-            "attachment_kind": "document"|"photo","attachment_upload_status": "pending"|"complete"|"failed","contract_mode": "administration"|"lump_sum"|"unit_price"|"labor_only"|"consulting","daily_report_status": "draft"|"closed","daily_report_weather": "sun"|"cloud"|"rain"|"storm","daily_report_workforce_kind": "own"|"third","document_category": "design"|"technical_responsibility"|"legal"|"contract"|"memorial"|"report_test"|"safety"|"manual"|"other","inspection_answer": "conforming"|"non_conforming"|"not_applicable","inspection_status": "draft"|"approved"|"rejected"|"discarded","legal_document_kind": "terms"|"privacy"|"dpa","measurement_method": "percent"|"quantity"|"milestones","member_role": "admin"|"engineer"|"collaborator"|"client","member_status": "active"|"suspended"|"revoked","nc_origin": "fvs"|"inspection_visit"|"client"|"other","nc_severity": "low"|"medium"|"high"|"critical","nc_status": "open"|"analysis"|"correcting"|"awaiting_reinspection"|"resolved"|"closed"|"cancelled","person_type": "PF"|"PJ","professional_council": "CREA"|"CAU"|"CFT"|"CRT","progress_snapshot_kind": "weekly"|"manual"|"report","progress_source": "field"|"admin"|"sync","project_status": "planning"|"awaiting_start"|"in_progress"|"suspended"|"completed"|"in_warranty"|"archived"|"cancelled","project_type": "residential_new"|"renovation"|"extension"|"commercial"|"condominium"|"other","project_update_type": "milestone"|"progress"|"photos"|"validation"|"issue"|"document"|"schedule"|"report"|"delivery","service_op_status": "not_started"|"in_progress"|"finished"|"suspended"|"cancelled"|"not_applicable","service_quality_status": "not_applicable"|"awaiting_inspection"|"approved"|"rejected"|"in_correction"|"awaiting_reinspection","technical_activity": "design_architecture"|"design_structure"|"design_installations"|"execution"|"supervision"|"technical_direction"|"report"|"consulting","technical_responsibility_status": "active"|"closed"|"replaced"|"cancelled","technical_responsibility_type": "ART"|"RRT"|"TRT","wbs_node_kind": "group"|"service"
+            "attachment_kind": "document"|"photo","attachment_upload_status": "pending"|"complete"|"failed","contract_mode": "administration"|"lump_sum"|"unit_price"|"labor_only"|"consulting","data_export_status": "requested"|"running"|"ready"|"expired"|"failed","daily_report_status": "draft"|"closed","daily_report_weather": "sun"|"cloud"|"rain"|"storm","daily_report_workforce_kind": "own"|"third","document_category": "design"|"technical_responsibility"|"legal"|"contract"|"memorial"|"report_test"|"safety"|"manual"|"other","inspection_answer": "conforming"|"non_conforming"|"not_applicable","inspection_status": "draft"|"approved"|"rejected"|"discarded","legal_document_kind": "terms"|"privacy"|"dpa","measurement_method": "percent"|"quantity"|"milestones","member_role": "admin"|"engineer"|"collaborator"|"client","member_status": "active"|"suspended"|"revoked","nc_origin": "fvs"|"inspection_visit"|"client"|"other","nc_severity": "low"|"medium"|"high"|"critical","nc_status": "open"|"analysis"|"correcting"|"awaiting_reinspection"|"resolved"|"closed"|"cancelled","person_type": "PF"|"PJ","professional_council": "CREA"|"CAU"|"CFT"|"CRT","progress_snapshot_kind": "weekly"|"manual"|"report","progress_source": "field"|"admin"|"sync","project_status": "planning"|"awaiting_start"|"in_progress"|"suspended"|"completed"|"in_warranty"|"archived"|"cancelled","project_type": "residential_new"|"renovation"|"extension"|"commercial"|"condominium"|"other","project_update_type": "milestone"|"progress"|"photos"|"validation"|"issue"|"document"|"schedule"|"report"|"delivery","service_op_status": "not_started"|"in_progress"|"finished"|"suspended"|"cancelled"|"not_applicable","service_quality_status": "not_applicable"|"awaiting_inspection"|"approved"|"rejected"|"in_correction"|"awaiting_reinspection","technical_activity": "design_architecture"|"design_structure"|"design_installations"|"execution"|"supervision"|"technical_direction"|"report"|"consulting","technical_responsibility_status": "active"|"closed"|"replaced"|"cancelled","technical_responsibility_type": "ART"|"RRT"|"TRT","wbs_node_kind": "group"|"service"
           }
           CompositeTypes: {
             [_ in never]: never
