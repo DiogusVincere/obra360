@@ -42,3 +42,54 @@ jobs:
         run: |
           npx supabase gen types typescript > /tmp/database.ts
           diff -u src/shared/types/database.ts /tmp/database.ts
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build de produção
+        run: npm run build
+        env:
+          VITE_SUPABASE_URL: http://127.0.0.1:54321
+          VITE_SUPABASE_ANON_KEY: ci-placeholder
+      - name: Variáveis das Edge Functions (origem 5183 = Playwright)
+        run: |
+          cat > supabase/functions/.env <<'ENV'
+          PROJECT_PDF_ALLOWED_ORIGIN=http://localhost:5183
+          PROJECT_PHOTO_ALLOWED_ORIGIN=http://localhost:5173,http://localhost:5183
+          ENV
+      - name: Subir Supabase local com edge runtime
+        run: npx supabase start
+      - name: Aquecer Edge Functions (primeira chamada após subir é lenta)
+        run: |
+          for fn in project-photo project-pdf; do
+            for i in $(seq 1 30); do
+              code=$(curl -s -o /dev/null -w '%{http_code}' -X OPTIONS \
+                -H 'Origin: http://localhost:5183' \
+                -H 'Access-Control-Request-Method: POST' \
+                "http://127.0.0.1:54321/functions/v1/$fn" || true)
+              echo "$fn tentativa $i: HTTP $code"
+              case "$code" in 2*) break ;; esac
+              sleep 2
+            done
+          done
+      - name: Instalar Chromium do Playwright
+        run: npx playwright install --with-deps chromium
+      - name: Testes E2E (Playwright)
+        run: npx playwright test
+      - name: Guardar resultados dos E2E
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-test-results
+          path: test-results/
+          retention-days: 7
+      - name: Logs do edge runtime
+        if: failure()
+        run: docker logs $(docker ps -qf name=supabase_edge_runtime) 2>&1 | tail -200 || true
