@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   activeChainServices, answersPayload, blockingFvsNcs, conclusionProblem, hasApprovedInspectionAfterNc,
-  inspectionConfirmMessage, linkedFvsNcs, ncSteps, parseInspectionPayload, templateItemsChanged, templateItemsPayload,
+  inspectionConfirmMessage, linkedFvsNcs, ncSteps, parseInspectionPayload, photoProblem, templateItemsChanged, templateItemsPayload,
 } from './rules'
 
 const items = [
@@ -64,7 +64,7 @@ describe('payloads', () => {
   })
   it('itens do modelo sem linhas vazias', () => {
     expect(templateItemsPayload([{ text: ' Prumo ', required: true }, { text: '  ', required: true }]))
-      .toEqual([{ text: 'Prumo', required: true }])
+      .toEqual([{ text: 'Prumo', required: true, requires_photo: false }])
   })
   it('detecta alterações não salvas nos itens do modelo', () => {
     const saved = [{ text: 'Prumo', required: true }, { text: 'Juntas', required: false }]
@@ -179,5 +179,40 @@ describe('confirmação e payload congelado da FVS', () => {
     expect(parsed?.answers[1]?.justification).toBe('Bloco estrutural')
     expect(parseInspectionPayload(null)).toBeNull()
     expect(parseInspectionPayload({ format: 1 })).toBeNull()
+  })
+})
+
+describe('foto obrigatória por item (7b)', () => {
+  const items = [
+    { id: 'a', text: 'Manta', required: true, position: 1, requires_photo: true },
+    { id: 'b', text: 'Rodapé', required: true, position: 2, requires_photo: false },
+    { id: 'c', text: 'Ralo', required: false, position: 3, requires_photo: true },
+  ]
+  const ok = { answer: 'conforming' as const, justification: '' }
+  it('cobra foto só de item respondido que exige foto', () => {
+    expect(photoProblem(items, { a: ok, b: ok }, [])).toBe('Anexe foto aos itens que exigem foto (itens 1).')
+    expect(photoProblem(items, { a: ok, b: ok, c: ok }, [{ item_id: 'a', attachment_id: 'f1' }]))
+      .toBe('Anexe foto aos itens que exigem foto (itens 3).')
+    expect(photoProblem(items, { a: ok, b: ok }, [{ item_id: 'a', attachment_id: 'f1' }])).toBeNull()
+  })
+  it('"não se aplica" e foto geral não contam como foto do item', () => {
+    expect(photoProblem(items, { a: { answer: 'not_applicable', justification: 'x' }, b: ok }, [])).toBeNull()
+    expect(photoProblem(items, { a: ok }, [{ item_id: null, attachment_id: 'f1' }])).toContain('itens 1')
+  })
+  it('marcar ou desmarcar "exige foto" conta como alteração do modelo', () => {
+    const saved = [{ text: 'Manta', required: true, requires_photo: false }]
+    expect(templateItemsChanged([{ text: 'Manta', required: true, requires_photo: true }], saved)).toBe(true)
+    expect(templateItemsChanged([{ text: 'Manta', required: true }], saved)).toBe(false)
+  })
+})
+
+describe('payload formato 2', () => {
+  it('lê as fotos por item e gerais da FVS concluída', () => {
+    const p = parseInspectionPayload({ format: 2, service_name: 'S', attempt: 1, template_name: 'T', template_version: 1,
+      result: 'approved', photos: [{ attachment_id: 'g1', sha256: 'x' }],
+      answers: [{ position: 1, item_id: 'a', text: 'Manta', required: true, answer: 'conforming',
+        photos: [{ attachment_id: 'f1', sha256: 'y' }, { sha256: 'sem id' }] }] })
+    expect(p?.photos).toEqual(['g1'])
+    expect(p?.answers[0]?.photos).toEqual(['f1'])
   })
 })
