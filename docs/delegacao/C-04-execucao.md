@@ -102,13 +102,23 @@ com a service key (ação `continue`, com `Authorization` e `apikey`). Só conta
 tentativas sem 202, retoma a reserva, se ninguém a pegou, e marca falha. A lista de arquivos é cortada em
 `started_at`: uma foto offline sincronizada no meio (id v7 antigo) não desloca as partes entre continuações.
 
+**Estimativa sem pilha (não é medição real):**
+- Planejamento: o Vitest gera 2.000 e 6.000 anexos sintéticos (tamanhos de 5 B a 15 MB e 3% sem tamanho) e confere
+  que nenhuma parte passa de 20 MB nem de 200 arquivos, que todo arquivo cai em exatamente uma parte, na ordem, e que o
+  plano se repete igual para a mesma lista (continuações).
+- Memória do ZIP: 300 arquivos falsos de 100 KB (29,3 MB) somaram cerca de 60 MB de pico extra (`heapUsed` +
+  `arrayBuffers`, Node no Vitest, 10/12/2026), ou seja, cerca de 2 vezes o conteúdo (os pedaços e o buffer final). Para
+  uma parte de 20 MB, a estimativa é de 40 a 45 MB, mais os downloads em curso (4 por vez) e a cópia do envio. Isso
+  fica abaixo dos ~256 MB da Edge Function (conferir na data), mas o runtime Deno e o envio ao Storage não foram
+  medidos.
+
 [HIPÓTESE] Se o projeto usar chaves `sb_secret_*` (não JWT) com `verify_jwt` ligado na função, o gateway recusa a
 continuação: configurar `verify_jwt = false` para `data-export` (a função já valida o token) e conferir na data.
 
 [HIPÓTESE] Limites da Edge Function (memória ~256 MB, tempo de parede 150 s no plano gratuito e 400 s no pago):
 **conferir na data**. Não medi com 2.000 fotos reais (sem Docker nesta etapa). Pendências do volume:
 
-- Medir no ambiente de homologação: memória por parte, tempo de download de 40 MB do Storage, tamanho da parte 1 com
+- Medir no ambiente de homologação (a estimativa acima é do Node, sem Storage): memória por parte, tempo de download de 40 MB do Storage, tamanho da parte 1 com
   `audit_logs` grande. A parte 1 monta cada tabela inteira em memória; com centenas de milhares de linhas de
   auditoria, dividir a tabela em arquivos de N linhas (`audit_logs-0001.json`…).
 - A paginação usa `offset` ordenado pela chave primária: simples, mas fica lenta em tabelas muito grandes; trocar por

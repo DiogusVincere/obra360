@@ -106,6 +106,50 @@ describe('partes de arquivos', () => {
     expect(parts.map((p) => p.map((f) => f.attachment_id))).toEqual([['1'], ['2'], ['3']])
   })
 
+  // Gerador determinístico (sem Math.random): o mesmo volume em toda execução.
+  function synthetic(count: number, seed: number): StoredFile[] {
+    let state = seed
+    const next = () => (state = (state * 1103515245 + 12345) % 2 ** 31) / 2 ** 31
+    const variants = ['display', 'original', 'thumb']
+    return Array.from({ length: count }, (_, i) => {
+      const roll = next()
+      const size = roll < 0.03 ? null : Math.round(5 + next() * (roll < 0.1 ? 15 * 1024 * 1024 : 600 * 1024))
+      return { ...file(`a${String(Math.floor(i / 3)).padStart(5, '0')}`, 0), variant: variants[i % 3]!, size_bytes: size }
+    })
+  }
+
+  for (const count of [2000, 6000]) {
+    it(`${count} anexos sintéticos (tamanhos variados e nulos): limites, cobertura e plano estável`, () => {
+      const files = synthetic(count, count)
+      const max = 20 * 1024 * 1024
+      const parts = planFileParts(files, max, 200)
+      expect(parts.every((p) => p.length <= 200 && p.reduce((sum, f) => sum + (f.size_bytes ?? max), 0) <= max)).toBe(true)
+      expect(parts.every((p) => p.length === 1 || p.every((f) => f.size_bytes !== null))).toBe(true)
+      // Todo arquivo em exatamente uma parte, na ordem original.
+      expect(parts.flat()).toEqual(files)
+      // Mesma lista (como a continuação relê com o corte em started_at) → mesmo plano.
+      expect(planFileParts(structuredClone(files), max, 200)).toEqual(parts)
+    })
+  }
+
+  it('ZIP de 300 arquivos de 100 KB: memória extra fica perto de 2 vezes o conteúdo (estimativa)', () => {
+    const payload = 300 * 100 * 1024
+    const used = () => process.memoryUsage().heapUsed + process.memoryUsage().arrayBuffers
+    const before = used()
+    let peak = before
+    const zip = new ZipWriter()
+    for (let i = 0; i < 300; i++) {
+      const data = new Uint8Array(100 * 1024).fill(i % 251)
+      zip.add(`arquivos/obra/${i}/display.jpg`, data)
+      peak = Math.max(peak, used())
+    }
+    const out = zip.finish()
+    peak = Math.max(peak, used())
+    expect(out.length).toBeGreaterThan(payload)
+    const ratio = (peak - before) / payload
+    expect(ratio).toBeLessThan(3)
+  })
+
   it('caminho no ZIP por obra, anexo e variante', () => {
     expect(filePath(file('anexo', 1, 'application/pdf'))).toBe('arquivos/obra/anexo/display.pdf')
     expect(filePath(file('anexo', 1, 'text/plain'))).toBe('arquivos/obra/anexo/display.bin')
