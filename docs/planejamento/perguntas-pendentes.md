@@ -65,9 +65,7 @@ Ordem: o que trava merge de PR ou história do MVP primeiro; depois o que só fo
 - **Trava:** PR #12 (decisão pode virar ADR; contraria a retenção de 5 anos do ADR-0004 se mantida).
 
 ### R10. O engenheiro lê a trilha de ciência do cliente?
-- **Pergunta:** engenheiro e admin leem quem deu ciência e quando, ou só o admin?
-- **Hoje o sistema faz:** admin e engenheiro leem a trilha, exceto IP e user-agent; a nota do C-03 diz que "o engenheiro não lê a trilha" [HIPÓTESE: a nota do PR #21 e o ADR-0014 divergem; conferir no código do PR].
-- **Trava:** PR #21 (pendência técnica).
+- **Resolvido no #21 (pendente de push):** admin e engenheiro leem a trilha (sem IP e user-agent); colaborador não.
 
 ### R11. Linha do tempo de auditoria por obra (US-21)
 - **Pergunta:** quais eventos aparecem e para quais papéis (admin, engenheiro, colaborador)?
