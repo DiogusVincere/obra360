@@ -78,6 +78,7 @@ select tests.logout();
 
 -- 3c. service_role (seeds de servidor) também grava as datas como vieram
 grant usage on schema tests to service_role;
+grant execute on all functions in schema tests to service_role;
 set local role service_role;
 insert into public.project_updates (id, organization_id, project_id, type, title, body, published_at, author_id, created_by)
 values (tests.g02c(18), tests.org('A'), tests.g02c(1), 'progress', 'Seed DEMONSTRATIVO', 'Texto.',
