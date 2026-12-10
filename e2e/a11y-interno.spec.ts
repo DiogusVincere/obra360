@@ -74,7 +74,7 @@ test('telas de campo da equipe: 0 violações WCAG serious/critical no celular',
 
   await service.click()
   await expect(page.getByRole('region', { name: 'Fotos do serviço' })).toBeVisible()
-  await expect(page.getByRole('region', { name: 'Fotos do serviço' }).getByRole('img').first()).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Fotos do serviço' }).getByRole('button', { name: /^Abrir foto de / }).first()).toBeVisible()
   await expectNoSevereAxeViolations(page, 'fotos do serviço')
 
   await page.goto(`${base}/rdo`)
