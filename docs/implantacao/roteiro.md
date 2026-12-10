@@ -132,15 +132,14 @@ de delegação do módulo.
 4. `20261206000100_m03_eap_progresso` → `20261206000200_m03_guard_project_access` → `20261207000100_m03b_templates_eap`
 5. `20261208000100_m04a_fila_offline` → `20261209000100_m04b_fotos` → `20261209000200_m04b_permissao_fila`
 6. `20261210000100_c02_rdo` → `20261211000100_m07a_fvs_nc`
-7. `20261213000100_g02_portal_cliente` → `20261213000200_c02_rdo_pdf` **[PR #12]** → `20261213000300_m07b_fvs_fotos`
-   → `20261214000100_g02_linha_do_tempo_imutavel`
+7. `20261213000100_g02_portal_cliente` → `20261213000300_m07b_fvs_fotos` → `20261214000100_g02_linha_do_tempo_imutavel`
+   → `20261214000200_c02_rdo_pdf` **[PR #12]**
 8. `20261215000100_c03_relatorios_ciencia` **[PR #21]** (o #21 parte do #12: mergear o #12 antes)
 9. `20261217000100_c04_exportacao` **[PR #22]** (a lista de tabelas exportadas precisa incluir as tabelas `public`
    do #21; o pgTAP 21 aponta as que faltarem)
 
-Atenção: `20261213000200` (PR #12) fica entre migrações que já estão na main. Em banco que já recebeu
-`20261213000300` e `20261214000100`, o `supabase db push` recusa a migração "fora de ordem"; usar
-`supabase db push --include-all` depois de conferir que ela não depende das posteriores.
+A migração do PDF de RDO (PR #12) ficava entre migrações já na main (`20261213000200`); resolvido com a renomeação
+para `20261214000200`, depois da última da main. Não é preciso `--include-all`.
 
 Antes de aplicar em produção: `supabase db push --dry-run`, backup (ou PITR, conforme o plano: conferir na data) e
 rodar o pgTAP (`supabase test db`) num ambiente de homologação com as mesmas migrações.
