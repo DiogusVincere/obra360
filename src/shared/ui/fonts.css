@@ -1,0 +1,10 @@
+/*
+ * Fontes da equipe (Barlow e Barlow Condensed, auto-hospedadas). Importadas sob demanda pelo main.ts só fora do
+ * Portal do Cliente (PERF-02b): o portal usa a pilha do sistema (docs/design/portal/04-orcamento-desempenho.md).
+ * Até a fonte chegar, vale o fallback de --fonte / --fonte-titulo (system-ui), com font-display: swap.
+ */
+@import '@fontsource/barlow/400.css';
+@import '@fontsource/barlow/500.css';
+@import '@fontsource/barlow/600.css';
+@import '@fontsource/barlow-condensed/600.css';
+@import '@fontsource/barlow-condensed/700.css';
