@@ -94,6 +94,7 @@ async function load() {
   projectName.value = ''
   nodes.value = []
   snapshots.value = []
+  clientPhotoNodes.value = null
   selectedId.value = null
   cachedAt.value = null
   manage.value = canUpdate.value = canPublish.value = false
@@ -144,16 +145,18 @@ async function refresh(request = loadRequest) {
   if (request !== loadRequest) return
   const [list, live] = tree.value
   cachedAt.value = tree.fromCache ? tree.savedAt : null
-  // Cópias de prancha não ficam no aparelho: sem rede, a lista some em vez de mostrar dado velho.
-  const shots = !tree.fromCache && (manage.value || canPublish.value)
-    ? await listSnapshots(props.orgId, props.projectId) : []
-  if (request !== loadRequest) return
-  // Lembrete é só informativo: sem rede ou com falha na consulta, simplesmente não aparece.
-  const withPhoto = tree.fromCache ? null : await listNodesWithClientPhoto(props.orgId, props.projectId).catch(() => null)
-  if (request !== loadRequest) return
-  clientPhotoNodes.value = withPhoto
+  // A árvore (e o botão Foto) aparece já; pranchas e lembrete chegam depois, em paralelo (PERF-04: cada consulta em
+  // série custava ~0,6 s no 4G lento).
   nodes.value = list
   progress.value = live
+  const [shots, withPhoto] = await Promise.all([
+    // Cópias de prancha não ficam no aparelho: sem rede, a lista some em vez de mostrar dado velho.
+    !tree.fromCache && (manage.value || canPublish.value) ? listSnapshots(props.orgId, props.projectId) : [],
+    // Lembrete é só informativo: sem rede ou com falha na consulta, simplesmente não aparece.
+    tree.fromCache ? null : listNodesWithClientPhoto(props.orgId, props.projectId).catch(() => null),
+  ])
+  if (request !== loadRequest) return
+  clientPhotoNodes.value = withPhoto
   snapshots.value = shots
 }
 /** Ação que só o servidor executa: sem rede, avisa em vez de tentar (o botão já fica desabilitado). */
