@@ -5,33 +5,25 @@
 --   (app.can_manage_projects + app.can_read_project_internal). Colaborador e cliente recebem 42501.
 -- Schema real [FATO] (20261201000200_m01_identidade.sql):
 --   public.audit_logs usa `id bigint` (identity) e `at timestamptz` (não `uuid`/`created_at`).
---   Por isso o cursor de paginação usa `(p_before timestamptz, p_before_id bigint)`.
+--   Por isso o cursor de paginação usa `(p_before timestamptz, p_before_id bigint)`; os dois vêm juntos.
+-- Limitação conhecida [FATO]: só entram eventos da própria obra e de tabelas cujo registro auditado
+--   traz `project_id`. Filhas ligadas só por outro id (ex.: itens de RDO/FVS) ficam de fora até que a
+--   auditoria grave `project_id` nelas. A tela avisa isso.
+-- Registro movido entre obras aparece nas duas (casa `project_id` antigo ou novo).
+-- Índice criado sem `concurrently` (bloqueia escrita em audit_logs durante a criação); em banco grande,
+--   criar à mão com `concurrently` antes de aplicar.
 --
 -- Reversão:
 --   drop function if exists public.list_project_audit(uuid, uuid, timestamptz, bigint, int);
 --   drop function if exists app.audit_changed_fields(jsonb, jsonb);
 --   drop function if exists app.audit_safe_data(jsonb);
 --   drop index if exists public.audit_logs_org_project_at_id_idx;
+--   (sem dependências: só leitura sobre audit_logs)
 
--- Índice parcial para busca paginada por obra em audit_logs (a própria obra e tabelas filhas com project_id).
+-- Índice para paginar a auditoria da empresa por (at, id); o filtro por obra roda sobre ele.
 create index if not exists audit_logs_org_project_at_id_idx
-  on public.audit_logs (
-    organization_id,
-    (
-      case
-        when table_name = 'projects' then row_id
-        else coalesce(new_data ->> 'project_id', old_data ->> 'project_id')
-      end
-    ),
-    at desc,
-    id desc
-  )
-  where organization_id is not null
-    and (
-      table_name = 'projects'
-      or new_data ? 'project_id'
-      or old_data ? 'project_id'
-    );
+  on public.audit_logs (organization_id, at desc, id desc)
+  where table_name = 'projects' or new_data ? 'project_id' or old_data ? 'project_id';
 
 -- Extrai apenas campos escalares não sensíveis (lista de permissão estrita).
 -- Nunca expõe ip, user_agent, token_hash, e-mail, telefone, cpf, cnpj, coordenadas GPS, chaves de storage ou blobs JSON.
@@ -73,8 +65,7 @@ as $$
           'upload_status', 'target_type',
           'weather_morning', 'weather_afternoon', 'workable_morning', 'workable_afternoon',
           'no_activity', 'closed_at', 'revision',
-          'own_or_third', 'quantity', 'source', 'result_at',
-          'reason', 'justification'
+          'own_or_third', 'quantity', 'source', 'result_at'
         ]::text[])
           and jsonb_typeof(e.value) in ('string', 'number', 'boolean', 'null')
       ),
@@ -145,6 +136,11 @@ begin
       using errcode = '42501';
   end if;
 
+  if (p_before is null) <> (p_before_id is null) then
+    raise exception 'Cursor incompleto: informe p_before e p_before_id juntos'
+      using errcode = '22023';
+  end if;
+
   if not exists (
     select 1
     from public.organizations o
@@ -174,6 +170,7 @@ begin
     a.action,
     case
       when a.actor_id is null then 'Sistema'
+      when m.profile_id is null then 'Equipe da plataforma'
       else coalesce(nullif(trim(pr.full_name), ''), 'Usuário da equipe')
     end as actor_name,
     case
@@ -184,6 +181,13 @@ begin
     s.new_safe as new_values
   from public.audit_logs a
   left join public.profiles pr on pr.id = a.actor_id
+  left join lateral (
+    select om.profile_id
+    from public.organization_members om
+    where om.organization_id = p_org
+      and om.profile_id = a.actor_id
+    limit 1
+  ) m on true
   cross join lateral (
     select
       app.audit_safe_data(a.old_data) as old_safe,
@@ -197,16 +201,11 @@ begin
       or a.old_data ? 'project_id'
     )
     and (
-      case
-        when a.table_name = 'projects' then a.row_id
-        else coalesce(a.new_data ->> 'project_id', a.old_data ->> 'project_id')
-      end
-    ) = p_project::text
-    and (
-      p_before is null
-      or (p_before_id is not null and (a.at, a.id) < (p_before, p_before_id))
-      or (p_before_id is null and a.at < p_before)
+      (a.table_name = 'projects' and a.row_id = p_project::text)
+      or a.new_data ->> 'project_id' = p_project::text
+      or a.old_data ->> 'project_id' = p_project::text
     )
+    and (p_before is null or (a.at, a.id) < (p_before, p_before_id))
   order by a.at desc, a.id desc
   limit v_limit;
 end;

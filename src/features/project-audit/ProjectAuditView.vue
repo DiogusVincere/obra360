@@ -125,7 +125,7 @@ watch([() => props.orgId, () => props.projectId], () => {
       :cells="allowed && !loading ? [{ label: 'Registros carregados', value: events.length }] : []"
     />
     <p class="hint">
-      Linha do tempo interna de auditoria desta obra (horário de Brasília). Visível somente para administradores e engenheiros.
+      Linha do tempo interna de auditoria desta obra (horário de Brasília). Visível somente para administradores e engenheiros. Mostra alterações da obra e dos registros ligados diretamente a ela; itens internos de RDO e FVS ainda não aparecem aqui.
     </p>
     <p
       v-if="error"

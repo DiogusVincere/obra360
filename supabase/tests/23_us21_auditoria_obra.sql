@@ -1,6 +1,6 @@
 -- US-21 · Linha do tempo interna (auditoria) por obra: permissões, isolamento, saneamento e paginação por cursor.
 begin;
-select plan(18);
+select plan(26);
 \ir _fixtures.inc
 
 create function tests.us21(p_n int) returns uuid language sql immutable as $$
@@ -340,6 +340,82 @@ select is(
   0,
   'Cursor posicionado no último evento devolve zero registros'
 );
+
+-- ---------------------------------------------------------------- Revisão RLS: casos extras
+select tests.logout();
+
+-- Registro forjado: Org B com project_id da Obra A1 não pode aparecer para a Org A.
+-- Registro movido da A2 para a A1: aparece nas duas obras.
+insert into public.audit_logs (organization_id, table_name, row_id, action, old_data, new_data, actor_id, at) values
+  (tests.org('B'), 'wbs_nodes', tests.us21(40)::text, 'INSERT', null,
+   jsonb_build_object('id', tests.us21(40), 'project_id', tests.us21(1), 'name', 'Forjado DEMONSTRATIVO'),
+   tests.uid('admin_b'), '2026-12-09T11:00:00Z'::timestamptz),
+  (tests.org('A'), 'documents', tests.us21(41)::text, 'UPDATE',
+   jsonb_build_object('id', tests.us21(41), 'project_id', tests.us21(2), 'title', 'Movido DEMONSTRATIVO'),
+   jsonb_build_object('id', tests.us21(41), 'project_id', tests.us21(1), 'title', 'Movido DEMONSTRATIVO'),
+   tests.uid('admin_a'), '2026-12-09T11:30:00Z'::timestamptz);
+
+select is(
+  app.audit_safe_data(jsonb_build_object(
+    'name', repeat('x', 300), 'reason', 'texto livre', 'status', jsonb_build_object('a', 1), 'code', 'C1')),
+  jsonb_build_object('name', repeat('x', 159) || '…', 'code', 'C1'),
+  'Saneamento corta texto longo em 160 e descarta texto livre (reason) e objeto aninhado'
+);
+
+select ok(
+  not has_function_privilege('anon', 'public.list_project_audit(uuid, uuid, timestamptz, bigint, int)', 'execute')
+  and has_function_privilege('authenticated', 'public.list_project_audit(uuid, uuid, timestamptz, bigint, int)', 'execute'),
+  'anon sem execute e authenticated com execute em list_project_audit'
+);
+
+select ok(
+  not has_function_privilege('authenticated', 'app.audit_safe_data(jsonb)', 'execute')
+  and not has_function_privilege('authenticated', 'app.audit_changed_fields(jsonb, jsonb)', 'execute')
+  and not has_function_privilege('anon', 'app.audit_safe_data(jsonb)', 'execute'),
+  'Helpers app.audit_* sem execute para anon e authenticated'
+);
+
+select tests.login('admin_a');
+
+select is(
+  (select count(*)::int from public.list_project_audit(tests.org('A'), tests.us21(1), null, null, 100)
+   where row_id = tests.us21(40)::text),
+  0,
+  'Registro de outra empresa com project_id da Obra A1 não aparece'
+);
+
+select ok(
+  exists (select 1 from public.list_project_audit(tests.org('A'), tests.us21(1), null, null, 100) where row_id = tests.us21(41)::text)
+  and exists (select 1 from public.list_project_audit(tests.org('A'), tests.us21(2), null, null, 100) where row_id = tests.us21(41)::text),
+  'Registro movido entre obras aparece na obra de origem e na de destino'
+);
+
+select throws_ok(
+  format('select * from public.list_project_audit(%L, %L, %L, null)', tests.org('A'), tests.us21(1), '2026-12-09T00:00:00Z'),
+  '22023',
+  null,
+  'Cursor incompleto (só p_before) é rejeitado'
+);
+
+select tests.login('admin_b');
+select throws_ok(
+  format('select * from public.list_project_audit(%L, %L)', tests.org('B'), tests.us21(1)),
+  '42501',
+  null,
+  'Admin da Org B informando a própria empresa com obra da Org A recebe erro de permissão'
+);
+
+select tests.logout();
+update public.organizations set suspended_at = now() where id = tests.org('A');
+select tests.login('admin_a');
+select throws_ok(
+  format('select * from public.list_project_audit(%L, %L)', tests.org('A'), tests.us21(1)),
+  '42501',
+  null,
+  'Empresa suspensa não lê a auditoria'
+);
+select tests.logout();
+update public.organizations set suspended_at = null where id = tests.org('A');
 
 select * from finish();
 rollback;
