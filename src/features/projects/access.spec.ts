@@ -1,24 +1,24 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { workspaceAccess } from './access'
 
-const { getUser, from, query } = vi.hoisted(() => ({
-  getUser: vi.fn(),
+const { getSession, from, query } = vi.hoisted(() => ({
+  getSession: vi.fn(),
   from: vi.fn(),
   query: { select: vi.fn(), eq: vi.fn(), maybeSingle: vi.fn() },
 }))
-vi.mock('@/services/supabase', () => ({ supabase: { auth: { getUser }, from } }))
+vi.mock('@/services/supabase', () => ({ supabase: { auth: { getSession }, from } }))
 
 describe('workspaceAccess', () => {
   beforeEach(() => {
     vi.resetAllMocks()
-    getUser.mockResolvedValue({ data: { user: { id: 'profile-id' } } })
+    getSession.mockResolvedValue({ data: { session: { user: { id: 'profile-id' } } }, error: null })
     from.mockReturnValue(query)
     query.select.mockReturnValue(query)
     query.eq.mockReturnValue(query)
   })
 
   it('encerra a consulta sem usuário autenticado', async () => {
-    getUser.mockResolvedValue({ data: { user: null } })
+    getSession.mockResolvedValue({ data: { session: null }, error: null })
     await expect(workspaceAccess('org-id')).resolves.toEqual({ staff: false, edit: false, manageUsers: false })
     expect(from).not.toHaveBeenCalled()
   })
