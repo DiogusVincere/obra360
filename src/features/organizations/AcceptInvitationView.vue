@@ -6,6 +6,7 @@ import { acceptInvitation, getInvitation, getMyProfile } from './api'
 import { validateFullName } from './rules'
 import { useSessionStore } from '@/features/auth/session'
 import { errorMessage } from '@/shared/lib/errors'
+import { saveNext } from '@/features/auth/next'
 import { ROLE_LABELS } from '@/shared/lib/format'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 
@@ -99,8 +100,9 @@ async function accept() {
       <template v-if="!session.user">
         <p>Para aceitar, entre com o e-mail que recebeu o convite.</p>
         <RouterLink
-          :to="{ path: '/entrar', query: { next: `/convite/${token}` } }"
+          to="/entrar"
           class="button"
+          @click="saveNext(`/convite/${token}`)"
         >
           Entrar para aceitar
         </RouterLink>

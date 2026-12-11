@@ -14,6 +14,8 @@ export type IdentityDeps = {
   freeze: () => void
   /** Apaga o destino pós-login guardado (pode conter token de convite da conta anterior). */
   clearNext: () => void
+  /** Guarda o caminho (sem query) para voltar depois do login; a URL de /entrar fica sempre limpa. */
+  saveResume?: (path: string) => void
   /** Lê e apaga o destino pós-login guardado (usado quando a conta nova acaba de entrar pelo link de acesso). */
   consumeNext?: () => string
   /** Termina a limpeza do aparelho em andamento (cache de leitura) antes de recarregar. */
@@ -37,7 +39,7 @@ export function safeResumePath(path: string): string | null {
 
 /**
  * Devolve a URL para onde a aba foi mandada (null se nada mudou). Espera a limpeza do cache (com teto) antes de recarregar.
- * "lost": /entrar, com só o caminho atual em `next` (sem query, sem convite; nada se foi "Sair" ou tela pública).
+ * "lost": /entrar, com o caminho atual guardado na aba (sem query, sem convite; nada se foi "Sair" ou tela pública).
  * "switched": início; no retorno do link de acesso vai direto ao destino da conta nova (o `code` PKCE já foi consumido).
  */
 export async function handleIdentityChange(change: IdentityChange, deps: IdentityDeps, options: { intentional?: boolean } = {}): Promise<string | null> {
@@ -53,7 +55,8 @@ export async function handleIdentityChange(change: IdentityChange, deps: Identit
     if (change === 'switched') url = '/'
     else {
       const resume = options.intentional || isPath(path, '/entrar') ? null : safeResumePath(path)
-      url = resume ? `/entrar?next=${encodeURIComponent(resume)}` : '/entrar'
+      if (resume) deps.saveResume?.(resume)
+      url = '/entrar'
     }
   }
   if (deps.settle) {

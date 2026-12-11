@@ -28,6 +28,7 @@ export const useSessionStore = defineStore('session', () => {
         freeze: () => whenOfflineStarted((m) => m.freezeSubmissions()),
         clearNext,
         consumeNext: () => consumeNext(),
+        saveResume: (path) => saveNext(path),
         settle: () => cleanupBarrier(),
         go: (url) => window.location.replace(url),
         path: () => window.location.pathname + window.location.search,
@@ -36,8 +37,9 @@ export const useSessionStore = defineStore('session', () => {
     ready.value = true
   }
 
-  async function sendMagicLink(email: string, next = '/') {
-    saveNext(next)
+  async function sendMagicLink(email: string, next?: string) {
+    // Sem destino na URL, vale o que já está guardado na aba (ex.: convite); nunca sobrescreve com '/'.
+    if (next) saveNext(next)
     const redirectTo = `${window.location.origin}/auth/callback`
     const { error } = await supabase.auth.signInWithOtp({ email: email.trim().toLowerCase(), options: { emailRedirectTo: redirectTo } })
     if (error) throw error

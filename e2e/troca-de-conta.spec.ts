@@ -21,3 +21,9 @@ test('outra conta assume a sessão na mesma aba: a tela de A é descartada e nen
   await expect(page.getByText('Alvenaria DEMONSTRATIVO')).toHaveCount(0)
   await expect(page.getByText(a.email)).toHaveCount(0)
 })
+
+test('deslogado em rota protegida com query: vai a /entrar sem query nem token na URL', async ({ page }) => {
+  await page.goto('/org/00000000-0000-4000-8000-000000000000/obras/00000000-0000-4000-8000-000000000001/eap?aba=x&token=segredo')
+  await expect(page).toHaveURL(/\/entrar$/)
+  expect(page.url()).not.toContain('segredo')
+})
