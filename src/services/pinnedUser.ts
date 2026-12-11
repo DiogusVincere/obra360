@@ -1,0 +1,48 @@
+// Envio da fila preso a um usuário (ADR-0003): enquanto uma operação de A está sendo enviada, nenhuma requisição do
+// cliente Supabase sai com o token de outra pessoa (nem com a chave anônima, se a sessão acabou). O dono é conferido antes, mas o token só é
+// resolvido na hora da requisição; sem esta trava, um login de B entre as duas etapas enviaria a operação de A com o JWT de B.
+let pinned: string | null = null
+
+export const SESSION_CHANGED = 'SessionChangedError'
+
+/** Usuário dono da operação em envio (null = nenhuma operação em curso). Só um envio roda por vez. */
+export function pinUser(userId: string | null) {
+  pinned = userId
+}
+
+export function pinnedUser() {
+  return pinned
+}
+
+/** Campo `sub` de um JWT (sem validar assinatura: só identifica de quem é o token). */
+export function jwtSub(token: string): string | null {
+  try {
+    const part = token.split('.')[1]
+    if (!part) return null
+    const json = atob(part.replace(/-/g, '+').replace(/_/g, '/'))
+    const sub = (JSON.parse(json) as { sub?: unknown }).sub
+    return typeof sub === 'string' ? sub : null
+  } catch {
+    return null
+  }
+}
+
+function bearer(input: RequestInfo | URL, init?: RequestInit): string | null {
+  const headers = new Headers(init?.headers ?? (typeof Request !== 'undefined' && input instanceof Request ? input.headers : undefined))
+  const value = headers.get('Authorization')
+  return value?.match(/^Bearer\s+(.+)$/i)?.[1] ?? null
+}
+
+/** `fetch` do cliente Supabase: com envio em curso, aborta se o token não for do dono da operação. */
+export function guardedFetch(inner: typeof fetch = (...args) => fetch(...args)): typeof fetch {
+  return (input, init) => {
+    if (pinned) {
+      const token = bearer(input, init)
+      // Sem Authorization (ex.: renovação do token no endpoint de auth) não há identidade a conferir.
+      if (token && jwtSub(token) !== pinned) {
+        return Promise.reject(Object.assign(new Error('Sessão alterada durante o envio.'), { name: SESSION_CHANGED, status: 401 }))
+      }
+    }
+    return inner(input, init)
+  }
+}

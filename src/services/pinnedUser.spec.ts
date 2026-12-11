@@ -1,0 +1,62 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { guardedFetch, jwtSub, pinUser, SESSION_CHANGED } from './pinnedUser'
+
+const b64 = (o: unknown) => btoa(JSON.stringify(o)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+const jwt = (sub?: string) => `${b64({ alg: 'HS256' })}.${b64(sub ? { sub, role: 'authenticated' } : { role: 'anon' })}.sig`
+const call = (fetcher: typeof fetch, token?: string) =>
+  fetcher('https://x.test/rest/v1/rpc/y', { headers: token ? { Authorization: `Bearer ${token}`, apikey: 'k' } : { apikey: 'k' } })
+
+afterEach(() => pinUser(null))
+
+describe('jwtSub', () => {
+  it('lê o sub; lixo vira null', () => {
+    expect(jwtSub(jwt('u1'))).toBe('u1')
+    expect(jwtSub(jwt())).toBeNull()
+    expect(jwtSub('x')).toBeNull()
+    expect(jwtSub('a.%%%.c')).toBeNull()
+  })
+})
+
+describe('guardedFetch', () => {
+  it('sem operação em curso, tudo passa', async () => {
+    const inner = vi.fn(async () => new Response('ok'))
+    await call(guardedFetch(inner), jwt('u2'))
+    expect(inner).toHaveBeenCalledOnce()
+  })
+
+  it('com a operação de A em curso, token de A passa', async () => {
+    const inner = vi.fn(async () => new Response('ok'))
+    pinUser('u1')
+    await call(guardedFetch(inner), jwt('u1'))
+    expect(inner).toHaveBeenCalledOnce()
+  })
+
+  it('com a operação de A em curso, token de B é abortado antes de sair', async () => {
+    const inner = vi.fn(async () => new Response('ok'))
+    pinUser('u1')
+    await expect(call(guardedFetch(inner), jwt('u2'))).rejects.toMatchObject({ name: SESSION_CHANGED, status: 401 })
+    expect(inner).not.toHaveBeenCalled()
+  })
+
+  it('sessão acabou (chave anônima no lugar do token): aborta', async () => {
+    const inner = vi.fn(async () => new Response('ok'))
+    pinUser('u1')
+    await expect(call(guardedFetch(inner), jwt())).rejects.toMatchObject({ name: SESSION_CHANGED })
+    expect(inner).not.toHaveBeenCalled()
+  })
+
+  it('requisição sem Authorization (renovação do token) passa', async () => {
+    const inner = vi.fn(async () => new Response('ok'))
+    pinUser('u1')
+    await call(guardedFetch(inner))
+    expect(inner).toHaveBeenCalledOnce()
+  })
+
+  it('aceita Headers e Request', async () => {
+    const inner = vi.fn(async () => new Response('ok'))
+    pinUser('u1')
+    const g = guardedFetch(inner)
+    await expect(g('https://x.test', { headers: new Headers({ authorization: `Bearer ${jwt('u2')}` }) })).rejects.toBeTruthy()
+    await expect(g(new Request('https://x.test', { headers: { Authorization: `Bearer ${jwt('u2')}` } }))).rejects.toBeTruthy()
+  })
+})
