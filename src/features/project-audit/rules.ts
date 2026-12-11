@@ -1,5 +1,6 @@
 // Regras puras da linha do tempo interna (auditoria por obra — US-21).
 import type { Json } from '@/shared/types/database'
+import { formatDateTime } from '@/shared/lib/format'
 
 export type AuditActionKind = 'insert' | 'update' | 'archive' | 'delete'
 
@@ -51,7 +52,7 @@ const ENTITY_LABELS: Record<string, string> = {
   progress_entries: 'Lançamento de progresso',
   weight_changes: 'Alteração de peso',
   status_history: 'Histórico de situação',
-  progress_snapshots: 'Fotografia de progresso',
+  progress_snapshots: 'Avanço publicado ao cliente',
   daily_reports: 'RDO',
   daily_report_entries: 'Efetivo do RDO',
   daily_report_addenda: 'Adendo do RDO',
@@ -59,7 +60,7 @@ const ENTITY_LABELS: Record<string, string> = {
   inspection_photos: 'Foto de FVS',
   inspection_answers: 'Resposta de item da FVS',
   nonconformities: 'Não conformidade',
-  nonconformity_photos: 'Foto de NC',
+  nonconformity_photos: 'Foto de não conformidade',
   project_updates: 'Atualização da obra',
 }
 
@@ -229,6 +230,26 @@ const VALUE_LABELS: Record<string, Record<string, string>> = {
     quantity: 'Quantidade',
     milestones: 'Marcos',
   },
+  kind: {
+    group: 'Grupo',
+    service: 'Serviço',
+    photo: 'Foto',
+    document: 'Documento',
+  },
+  type: {
+    ART: 'ART',
+    RRT: 'RRT',
+    TRT: 'TRT',
+  },
+  target_type: {
+    project: 'Obra',
+    wbs_node: 'Serviço da EAP',
+    daily_report: 'RDO',
+    inspection: 'FVS',
+    nonconformity: 'Não conformidade',
+    document: 'Documento',
+    photo: 'Foto',
+  },
   source: {
     field: 'Campo',
     admin: 'Escritório',
@@ -243,6 +264,16 @@ const PERCENT_FIELDS = new Set([
 const TIMESTAMP_FLAG_FIELDS = new Set([
   'archived_at', 'published_at', 'closed_at', 'result_at',
 ])
+
+/** Campos de texto cujo conteúdo numérico (ex.: código "001") não deve virar número. */
+const TEXT_FIELDS = new Set(['name', 'code', 'title', 'uf', 'council', 'role_name', 'unit'])
+
+/** Campos enumerados: valor sem tradução nunca é exibido cru. */
+const ENUM_FIELDS = new Set(['kind', 'type', 'target_type'])
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const HASH_RE = /^[0-9a-f]{32,}$/i
+const ISO_DATETIME_RE = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/
 
 const NUMBER_FORMAT = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 })
 
@@ -276,6 +307,23 @@ function formatNumber(value: number): string {
   return NUMBER_FORMAT.format(value)
 }
 
+/** dd/mm/aaaa HH:mm em America/Sao_Paulo (sem a vírgula do Intl). */
+export function formatAuditDateTime(value: string | Date): string {
+  return formatDateTime(value).replace(', ', ' ')
+}
+
+function formatIsoDateTime(value: string): string {
+  let iso = value.replace(' ', 'T')
+  if (/[+-]\d{2}$/.test(iso)) iso += ':00'
+  else if (!/(Z|[+-]\d{2}:?\d{2})$/i.test(iso)) iso += 'Z'
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime()) ? 'registrado' : formatAuditDateTime(date)
+}
+
+function isTechnicalField(field: string): boolean {
+  return field.endsWith('_id') || field.endsWith('_hash') || field.endsWith('_by')
+}
+
 function formatValue(field: string, value: Json | undefined): string | null {
   if (value === null || value === undefined) return null
   if (TIMESTAMP_FLAG_FIELDS.has(field)) return 'registrado'
@@ -288,7 +336,14 @@ function formatValue(field: string, value: Json | undefined): string | null {
     if (!trimmed) return null
     const mapped = VALUE_LABELS[field]?.[trimmed]
     if (mapped) return mapped
+    if (UUID_RE.test(trimmed) || HASH_RE.test(trimmed)) return null
+    if (ENUM_FIELDS.has(field)) return null
     if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return formatIsoDate(trimmed)
+    if (ISO_DATETIME_RE.test(trimmed)) return formatIsoDateTime(trimmed)
+    if (!TEXT_FIELDS.has(field) && /^-?\d+(\.\d+)?$/.test(trimmed)) {
+      const num = Number(trimmed)
+      return PERCENT_FIELDS.has(field) ? `${formatNumber(num)}%` : formatNumber(num)
+    }
     return trimmed.length > 60 ? `${trimmed.slice(0, 59)}…` : trimmed
   }
   return null
@@ -308,7 +363,7 @@ function extractSubject(tableName: string, data: JsonObject): string | null {
     return version !== null ? `Versão ${formatNumber(version)}` : null
   }
   if (tableName === 'technical_responsibilities') {
-    const type = asString(data.type)
+    const type = formatValue('type', data.type)
     const council = asString(data.council)
     const uf = asString(data.uf)
     if (type && council && uf) return `${type} (${council}/${uf})`
@@ -316,7 +371,7 @@ function extractSubject(tableName: string, data: JsonObject): string | null {
   }
   if (tableName === 'documents') {
     const category = asString(data.category)
-    return category ? (VALUE_LABELS.category?.[category] ?? category) : null
+    return category ? formatValue('category', category) : null
   }
   if (tableName === 'daily_report_entries') {
     return asString(data.role_name)
@@ -328,12 +383,26 @@ function extractSubject(tableName: string, data: JsonObject): string | null {
 export function entityLabel(tableName: string, data?: Json | null): string {
   const obj = asObject(data)
   if (tableName === 'wbs_nodes') {
-    return obj.kind === 'group' ? 'Grupo da EAP' : 'Serviço da EAP'
+    if (obj.kind === 'group') return 'Grupo da EAP'
+    return obj.kind === 'service' ? 'Serviço da EAP' : 'Item da EAP'
   }
   if (tableName === 'attachments') {
-    return obj.kind === 'photo' ? 'Foto' : 'Documento anexado'
+    if (obj.kind === 'photo') return 'Foto'
+    return obj.kind === 'document' ? 'Documento anexado' : 'Anexo'
   }
   return ENTITY_LABELS[tableName] ?? 'Registro da obra'
+}
+
+/** Rótulo da entidade do evento, usando old_values e new_values juntos (new pode vir parcial). */
+export function eventEntityLabel(event: Pick<AuditEventRow, 'table_name' | 'old_values' | 'new_values'>): string {
+  return entityLabel(event.table_name, { ...asObject(event.old_values), ...asObject(event.new_values) })
+}
+
+/** Texto anunciado ao leitor de tela depois de "Carregar mais". */
+export function loadMoreAnnouncement(added: number, hasMore: boolean): string {
+  const entered = added === 1 ? '1 registro adicionado' : `${added} registros adicionados`
+  if (added === 0) return hasMore ? 'Nenhum registro novo.' : 'Fim do histórico.'
+  return hasMore ? `${entered}.` : `${entered}. Fim do histórico.`
 }
 
 /** Classifica a ação auditada em inserir, alterar, arquivar ou remover. */
@@ -358,6 +427,7 @@ export function actionLabel(kind: AuditActionKind): string {
 export function actorDisplay(actorName: string | null | undefined): string {
   const trimmed = actorName?.trim()
   if (!trimmed) return 'Sistema'
+  if (trimmed.includes('@') || /\d{7,}/.test(trimmed.replace(/[\s().+-]/g, ''))) return 'Usuário'
   return trimmed
 }
 
@@ -399,11 +469,11 @@ export function summarizeChange(event: Pick<AuditEventRow, 'table_name' | 'actio
       const field = asString(newObj.field)
       const fromVal = asString(newObj.from_value)
       const toVal = asString(newObj.to_value)
-      if (field && toVal) {
-        const label = FIELD_LABELS[field] ?? field
-        const toLabel = formatValue(field, toVal) ?? toVal
-        const fromLabel = fromVal ? (formatValue(field, fromVal) ?? fromVal) : null
-        return fromLabel ? `${label}: ${fromLabel} → ${toLabel}` : `${label}: ${toLabel}`
+      if (field && toVal && FIELD_LABELS[field]) {
+        const label = FIELD_LABELS[field]
+        const toLabel = formatValue(field, toVal)
+        const fromLabel = fromVal ? formatValue(field, fromVal) : null
+        if (toLabel) return fromLabel ? `${label}: de ${fromLabel} para ${toLabel}` : `${label}: ${toLabel}`
       }
     }
     if (event.table_name === 'progress_snapshots') {
@@ -411,7 +481,7 @@ export function summarizeChange(event: Pick<AuditEventRow, 'table_name' | 'actio
       const val = asNumber(newObj.validated_percent)
       if (phys !== null) {
         return val !== null
-          ? `Físico ${formatNumber(phys)}% · validado ${formatNumber(val)}%`
+          ? `Físico ${formatNumber(phys)}%, validado ${formatNumber(val)}%`
           : `Físico ${formatNumber(phys)}%`
       }
     }
@@ -423,10 +493,14 @@ export function summarizeChange(event: Pick<AuditEventRow, 'table_name' | 'actio
     if (event.table_name === 'nonconformities') {
       const title = asString(newObj.title)
       const sev = formatValue('severity', newObj.severity)
-      if (title && sev) return `${title} · gravidade ${sev}`
+      if (title && sev) return `${title}, gravidade ${sev}`
     }
     if (event.table_name === 'inspections') {
       return subject ? `${subject} iniciada` : 'FVS iniciada'
+    }
+    if (event.table_name === 'inspection_answers') {
+      const answer = formatValue('answer', newObj.answer)
+      return answer ? `Resposta de item registrada: ${answer}` : 'Resposta de item registrada'
     }
     return subject ? `Criado: ${subject}` : 'Novo registro criado'
   }
@@ -437,34 +511,38 @@ export function summarizeChange(event: Pick<AuditEventRow, 'table_name' | 'actio
     return subject ? `${subject} — reativado` : 'Registro reativado'
   }
 
-  const safeFields = (event.changed_fields ?? []).filter(
-    (field) => !SENSITIVE_KEYS.has(field) && !IGNORED_META_KEYS.has(field),
+  const allowedFields = (event.changed_fields ?? []).filter(
+    (field) => !SENSITIVE_KEYS.has(field) && !IGNORED_META_KEYS.has(field) && !isTechnicalField(field),
   )
+  // Campo sem rótulo em pt-BR nunca aparece pelo nome técnico: entra só na contagem de "outros campos".
+  const safeFields = allowedFields.filter((field) => FIELD_LABELS[field])
+  const unmappedCount = allowedFields.length - safeFields.length
 
   const parts: string[] = []
   for (const field of safeFields.slice(0, 3)) {
-    const label = FIELD_LABELS[field] ?? field
+    const label = FIELD_LABELS[field]
     const before = formatValue(field, oldObj[field])
     const after = formatValue(field, newObj[field])
     if (before && after && before !== after) {
-      parts.push(`${label}: ${before} → ${after}`)
+      parts.push(`${label}: de ${before} para ${after}`)
     } else if (!before && after) {
       parts.push(`${label}: ${after}`)
     } else if (before && !after) {
-      parts.push(`${label}: removido`)
+      parts.push(`${label}: sem valor`)
     } else {
-      parts.push(`${label} alterado`)
+      parts.push(`Alteração em ${label}`)
     }
   }
 
-  if (safeFields.length > 3) {
-    parts.push(`+${safeFields.length - 3} campo(s)`)
+  const extra = Math.max(0, safeFields.length - 3) + unmappedCount
+  if (extra > 0) {
+    parts.push(extra === 1 ? '+1 outro campo' : `+${extra} outros campos`)
   }
 
   if (!parts.length) {
     return subject ? `${subject} — dados atualizados` : 'Dados atualizados'
   }
 
-  const detail = parts.join(' · ')
+  const detail = parts.join('; ')
   return subject ? `${subject} — ${detail}` : detail
 }

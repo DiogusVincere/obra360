@@ -3,6 +3,8 @@ import {
   actionLabel,
   actorDisplay,
   entityLabel,
+  eventEntityLabel,
+  loadMoreAnnouncement,
   resolveAction,
   summarizeChange,
   type AuditEventRow,
@@ -83,7 +85,7 @@ describe('resumo curto das mudanças (US-21)', () => {
       old_values: { name: 'Obra Sul DEMONSTRATIVO', status: 'planning' },
       new_values: { name: 'Obra Sul DEMONSTRATIVO', status: 'in_progress' },
     })
-    expect(summarizeChange(ev)).toBe('Obra Sul DEMONSTRATIVO — Situação: Em planejamento → Em andamento')
+    expect(summarizeChange(ev)).toBe('Obra Sul DEMONSTRATIVO — Situação: de Em planejamento para Em andamento')
   })
 
   it('descreve arquivamento de obra', () => {
@@ -105,7 +107,7 @@ describe('resumo curto das mudanças (US-21)', () => {
       old_values: { kind: 'service', name: 'Alvenaria', percent: 20 },
       new_values: { kind: 'service', name: 'Alvenaria', percent: 60 },
     })
-    expect(summarizeChange(wbsEv)).toBe('Alvenaria — Percentual: 20% → 60%')
+    expect(summarizeChange(wbsEv)).toBe('Alvenaria — Percentual: de 20% para 60%')
 
     const entryEv = makeEvent({
       table_name: 'progress_entries',
@@ -123,7 +125,7 @@ describe('resumo curto das mudanças (US-21)', () => {
       old_values: { report_date: '2026-12-10', status: 'draft' },
       new_values: { report_date: '2026-12-10', status: 'closed' },
     })
-    expect(summarizeChange(rdoEv)).toBe('RDO de 10/12/2026 — Situação: Rascunho → Fechado')
+    expect(summarizeChange(rdoEv)).toBe('RDO de 10/12/2026 — Situação: de Rascunho para Fechado')
   })
 
   it('descreve criação de FVS e de NC com gravidade', () => {
@@ -139,7 +141,7 @@ describe('resumo curto das mudanças (US-21)', () => {
       action: 'INSERT',
       new_values: { title: 'Prumo fora', severity: 'high' },
     })
-    expect(summarizeChange(ncEv)).toBe('Prumo fora · gravidade Alta')
+    expect(summarizeChange(ncEv)).toBe('Prumo fora, gravidade Alta')
   })
 
   it('limita o resumo a 3 campos e indica excedente', () => {
@@ -150,7 +152,7 @@ describe('resumo curto das mudanças (US-21)', () => {
       old_values: { status: 'planning', planned_start: '2026-01-01', planned_end: '2026-06-01', built_area: 100 },
       new_values: { status: 'in_progress', planned_start: '2026-02-01', planned_end: '2026-07-01', built_area: 120 },
     })
-    expect(summarizeChange(ev)).toContain('+1 campo(s)')
+    expect(summarizeChange(ev)).toContain('+1 outro campo')
   })
 })
 
@@ -184,7 +186,7 @@ describe('proteção LGPD e exibição de autor (US-21)', () => {
       },
     })
     const summary = summarizeChange(ev)
-    expect(summary).toBe('Situação: Em planejamento → Em andamento')
+    expect(summary).toBe('Situação: de Em planejamento para Em andamento')
     expect(summary).not.toMatch(/192\.0\.2|Mozilla|Agent|segredo|1199|1197|12345678|98765432|token_hash|cpf|cnpj|email/i)
   })
 
@@ -192,5 +194,95 @@ describe('proteção LGPD e exibição de autor (US-21)', () => {
     expect(actorDisplay(null)).toBe('Sistema')
     expect(actorDisplay('   ')).toBe('Sistema')
     expect(actorDisplay('Bruno Engenheiro')).toBe('Bruno Engenheiro')
+  })
+})
+
+describe('nada técnico exposto (US-21)', () => {
+  it('campo sem rótulo, *_id, uuid e hash nunca aparecem', () => {
+    const ev = makeEvent({
+      changed_fields: ['status', 'coluna_interna', 'owner_id', 'file_hash'],
+      old_values: { status: 'planning', coluna_interna: 'x', owner_id: '0190a1b2-0000-7000-8000-000000000001' },
+      new_values: { status: 'in_progress', coluna_interna: 'y', owner_id: '0190a1b2-0000-7000-8000-000000000002' },
+    })
+    const summary = summarizeChange(ev)
+    expect(summary).toBe('Situação: de Em planejamento para Em andamento; +1 outro campo')
+    expect(summary).not.toMatch(/coluna_interna|owner_id|file_hash|0190a1b2/)
+  })
+
+  it('enum de kind/type/target_type é traduzido e valor desconhecido some', () => {
+    const ev = makeEvent({
+      changed_fields: ['kind'],
+      old_values: { kind: 'group' },
+      new_values: { kind: 'service' },
+    })
+    expect(summarizeChange(ev)).toBe('Tipo: de Grupo para Serviço')
+    const unknown = makeEvent({ changed_fields: ['target_type'], old_values: { target_type: 'foo_bar' }, new_values: { target_type: 'wbs_node' } })
+    expect(summarizeChange(unknown)).toBe('Destino: Serviço da EAP')
+  })
+
+  it('plural de campos extras', () => {
+    const ev = makeEvent({
+      changed_fields: ['status', 'planned_start', 'planned_end', 'built_area', 'weight', 'unit'],
+      old_values: {},
+      new_values: {},
+    })
+    expect(summarizeChange(ev)).toContain('+3 outros campos')
+  })
+
+  it('texto sem seta nem erro de concordância', () => {
+    const ev = makeEvent({ changed_fields: ['status'], old_values: { status: 'a_b' }, new_values: { status: 'a_b' } })
+    expect(summarizeChange(ev)).toBe('Alteração em Situação')
+    expect(summarizeChange(ev)).not.toMatch(/→|alterado\b/)
+  })
+})
+
+describe('formatos (US-21)', () => {
+  it('timestamp ISO sai em dd/mm/aaaa HH:mm de Brasília', () => {
+    const ev = makeEvent({
+      changed_fields: ['planned_start'],
+      old_values: { planned_start: '2026-12-11T16:01:03+00:00' },
+      new_values: { planned_start: '2026-12-12T02:30:00Z' },
+    })
+    expect(summarizeChange(ev)).toBe('Início previsto: de 11/12/2026 13:01 para 11/12/2026 23:30')
+  })
+
+  it('numérico em string vira pt-BR, com % em percentual', () => {
+    const ev = makeEvent({
+      table_name: 'wbs_nodes',
+      changed_fields: ['percent', 'built_area'],
+      old_values: { kind: 'service', percent: '12.5', built_area: '100.25' },
+      new_values: { kind: 'service', percent: '60', built_area: '120.5' },
+    })
+    expect(summarizeChange(ev)).toBe('Percentual: de 12,5% para 60%; Área construída: de 100,25 para 120,5')
+  })
+})
+
+describe('FVS, entidade e anúncios (US-21)', () => {
+  it('criação de resposta de item é coerente com o texto da tela', () => {
+    const ev = makeEvent({ table_name: 'inspection_answers', action: 'INSERT', new_values: { answer: 'non_conforming' } })
+    expect(summarizeChange(ev)).toBe('Resposta de item registrada: Não conforme')
+  })
+
+  it('entityLabel funciona com new_values parcial', () => {
+    expect(eventEntityLabel({ table_name: 'wbs_nodes', old_values: { kind: 'group' }, new_values: { percent: 10 } })).toBe('Grupo da EAP')
+    expect(eventEntityLabel({ table_name: 'wbs_nodes', old_values: null, new_values: {} })).toBe('Item da EAP')
+    expect(eventEntityLabel({ table_name: 'attachments', old_values: { kind: 'photo' }, new_values: null })).toBe('Foto')
+  })
+
+  it('terminologia', () => {
+    expect(entityLabel('progress_snapshots')).toBe('Avanço publicado ao cliente')
+    expect(entityLabel('nonconformity_photos')).toBe('Foto de não conformidade')
+  })
+
+  it('anuncia quantos registros entraram ou fim do histórico', () => {
+    expect(loadMoreAnnouncement(1, true)).toBe('1 registro adicionado.')
+    expect(loadMoreAnnouncement(20, false)).toBe('20 registros adicionados. Fim do histórico.')
+    expect(loadMoreAnnouncement(0, false)).toBe('Fim do histórico.')
+  })
+
+  it('actorDisplay esconde e-mail e telefone', () => {
+    expect(actorDisplay('ana@empresa.com')).toBe('Usuário')
+    expect(actorDisplay('(11) 99999-0000')).toBe('Usuário')
+    expect(actorDisplay('+55 11 99999-0000')).toBe('Usuário')
   })
 })
