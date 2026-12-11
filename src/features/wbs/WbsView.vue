@@ -17,6 +17,7 @@ import type { CaptureStatus } from '@/features/photos/useCapture'
 import { formatProgress, validateProgressChange } from './progress'
 import { buildTree, flatten, inactiveChain, orderedSiblings, subtreeIds } from './tree'
 import { finishLabel, parseDecimal, serviceStatus, statusMessage, transitionLabel } from './labels'
+import { NOTICE_MS, weightSummary } from './rules'
 import {
   convertToGroup, createNode, duplicateSubtree, getProgress, listSnapshots, listWbs, publishSnapshot,
   setPlannedQuantity, setRequiresInspection, setWeight, takeSnapshot, updateNode,
@@ -59,6 +60,13 @@ const busy = ref(false)
 const error = ref('')
 const notice = ref('')
 const selectedId = ref<string | null>(null)
+// Aviso de sucesso some sozinho depois de alguns segundos (e ao próximo evento, pois run() o limpa).
+let noticeTimer: ReturnType<typeof setTimeout> | undefined
+watch(notice, (text) => {
+  clearTimeout(noticeTimer)
+  if (text) noticeTimer = setTimeout(() => { notice.value = '' }, NOTICE_MS)
+})
+onScopeDispose(() => clearTimeout(noticeTimer))
 
 // Participação "% do nível" só entre itens que entram no cálculo do banco (grupo sem filho contado fica de fora).
 const rows = computed(() => flatten(buildTree(nodes.value, (n) => progress.value.byNode.get(n.id)?.physical !== null)))
@@ -451,7 +459,7 @@ onScopeDispose(() => {
     />
     <p
       v-if="progress.project.weightsDefaulted"
-      class="tag tag-alerta"
+      class="tag tag-alerta tag-quebra"
     >
       Pesos não definidos na raiz da obra: média simples entre os itens.
     </p>
@@ -514,21 +522,21 @@ onScopeDispose(() => {
               class="link"
               type="button"
               :aria-expanded="selectedId === item.node.id"
+              :aria-controls="selectedId === item.node.id ? `wbs-painel-${item.node.id}` : undefined"
               @click="select(item.node)"
             >
               <strong>{{ item.node.name }}</strong>
             </button>
             <span class="row-meta">
               {{ item.node.kind === 'group' ? 'Grupo' : methodLabels[item.node.measurement_method ?? 'percent'] }}
-              · peso {{ formatNumber(item.node.weight) }}
-              <template v-if="item.share !== null">({{ formatNumber(item.share) }}% do nível)</template>
+              · {{ weightSummary(item.node.weight, item.share, formatNumber) }}
               <template v-if="item.node.measurement_method === 'quantity'">
                 · {{ formatNumber(item.node.executed_qty) }} de {{ formatNumber(item.node.planned_qty) }} {{ item.node.unit }}
               </template>
             </span>
             <span
               v-if="progress.byNode.get(item.node.id)?.weightsDefaulted"
-              class="tag tag-alerta"
+              class="tag tag-alerta tag-quebra"
             >Pesos não definidos: média simples</span>
           </div>
           <div class="row-aside">
@@ -538,6 +546,7 @@ onScopeDispose(() => {
               :project-id="projectId"
               :node-id="item.node.id"
               :node-name="item.node.name"
+              :can-choose-visibility="manage"
               @status="photoStatus"
             />
             <span
@@ -570,272 +579,271 @@ onScopeDispose(() => {
             <span>{{ formatProgress(progress.byNode.get(item.node.id)?.physical ?? null) }}</span>
             <span class="muted">val. {{ formatProgress(progress.byNode.get(item.node.id)?.validated ?? null) }}</span>
           </div>
+          <section
+            v-if="selected"
+            class="card-narrow"
+            aria-label="Item selecionado"
+          >
+            <h2>{{ selected.name }}</h2>
+            <p
+              v-if="selectedInactive"
+              class="hint"
+            >
+              Item inativo ou dentro de grupo inativo: fica fora do cálculo e não recebe lançamentos. Reative para voltar a usar.
+            </p>
+
+            <form
+              v-if="selected.kind === 'service' && canUpdate && !selectedInactive && ['not_started', 'in_progress'].includes(selected.op_status ?? '')"
+              class="inline-form"
+              @submit.prevent="saveProgress"
+            >
+              <label class="field">
+                {{ selected.measurement_method === 'quantity' ? `Quantidade executada (${selected.unit || 'unid.'})` : 'Percentual executado (%)' }}
+                <input
+                  v-model="progressForm.value"
+                  inputmode="decimal"
+                  required
+                  :disabled="busy"
+                >
+              </label>
+              <label
+                v-if="lowering"
+                class="field"
+              >
+                Justificativa da redução
+                <input
+                  v-model="progressForm.justification"
+                  required
+                  maxlength="1000"
+                  :disabled="busy"
+                >
+              </label>
+              <button
+                type="submit"
+                :disabled="busy"
+              >
+                Salvar progresso
+              </button>
+            </form>
+            <p
+              v-else-if="selected.kind === 'group'"
+              class="hint"
+            >
+              O progresso do grupo é calculado pelos itens dentro dele.
+            </p>
+
+            <div
+              v-if="transitions.length"
+              class="actions"
+            >
+              <label
+                v-if="transitions.some((t) => t.reason)"
+                class="field"
+              >
+                Justificativa (obrigatória para suspender, reabrir, cancelar, marcar "não se aplica" ou desfazer)
+                <input
+                  v-model="statusReason"
+                  maxlength="1000"
+                >
+              </label>
+              <button
+                v-for="t in transitions"
+                :key="t.to"
+                :class="{ 'button-secondary': t.to !== 'finished' && t.to !== 'in_progress' }"
+                type="button"
+                :disabled="busy"
+                @click="applyStatus(t)"
+              >
+                {{ t.label }}
+              </button>
+            </div>
+
+            <template v-if="manage">
+              <p
+                v-if="offline"
+                class="hint"
+                role="status"
+                data-testid="precisa-internet"
+              >
+                Precisa de internet para editar a estrutura, peso, planejado, inspeção, ordem e visibilidade.
+                Progresso, status e fotos seguem salvos no aparelho.
+              </p>
+              <form
+                class="inline-form"
+                @submit.prevent="saveEdit"
+              >
+                <label class="field">
+                  Nome
+                  <input
+                    v-model="editForm.name"
+                    maxlength="200"
+                    required
+                  >
+                </label>
+                <label class="field">
+                  Dentro de
+                  <select v-model="editForm.parentId">
+                    <option value="">Raiz da obra</option>
+                    <option
+                      v-for="g in moveTargets"
+                      :key="g.id"
+                      :value="g.id"
+                    >{{ g.name }}</option>
+                  </select>
+                </label>
+                <button
+                  class="button-secondary"
+                  type="submit"
+                  :disabled="busy || offline"
+                  :title="offline ? NEEDS_NETWORK : undefined"
+                >
+                  Salvar nome e local
+                </button>
+              </form>
+              <form
+                class="inline-form"
+                @submit.prevent="saveWeight"
+              >
+                <label class="field">
+                  Peso
+                  <input
+                    v-model="weightForm.value"
+                    inputmode="decimal"
+                    required
+                  >
+                </label>
+                <label class="field">
+                  Motivo da mudança
+                  <input
+                    v-model="weightForm.reason"
+                    maxlength="1000"
+                    required
+                  >
+                </label>
+                <button
+                  class="button-secondary"
+                  type="submit"
+                  :disabled="busy || offline"
+                  :title="offline ? NEEDS_NETWORK : undefined"
+                >
+                  Salvar peso
+                </button>
+              </form>
+              <form
+                v-if="selected.kind === 'service' && !selectedInactive"
+                class="inline-form"
+                @submit.prevent="savePlan"
+              >
+                <label
+                  v-if="selected.measurement_method === 'quantity'"
+                  class="field"
+                >
+                  Quantidade planejada ({{ selected.unit || 'unid.' }})
+                  <input
+                    v-model="planForm.planned"
+                    inputmode="decimal"
+                    required
+                  >
+                </label>
+                <label class="field">
+                  Motivo (planejado ou inspeção)
+                  <input
+                    v-model="planForm.reason"
+                    maxlength="1000"
+                  >
+                </label>
+                <button
+                  v-if="selected.measurement_method === 'quantity'"
+                  class="button-secondary"
+                  type="submit"
+                  :disabled="busy || offline"
+                  :title="offline ? NEEDS_NETWORK : undefined"
+                >
+                  Salvar planejado
+                </button>
+                <button
+                  class="button-secondary"
+                  type="button"
+                  :disabled="busy || offline"
+                  :title="offline ? NEEDS_NETWORK : undefined"
+                  @click="toggleInspection"
+                >
+                  {{ selected.requires_inspection ? 'Deixar de exigir inspeção' : 'Exigir inspeção' }}
+                </button>
+              </form>
+              <div class="actions">
+                <button
+                  class="button-secondary"
+                  type="button"
+                  :disabled="busy || offline"
+                  :title="offline ? NEEDS_NETWORK : undefined"
+                  @click="runOnline(() => updateNode(orgId, selected!.id, { active: !selected!.active }), selected.active ? 'Item inativado.' : 'Item reativado.')"
+                >
+                  {{ selected.active ? 'Inativar' : 'Reativar' }}
+                </button>
+                <button
+                  class="button-secondary"
+                  type="button"
+                  :disabled="busy || offline"
+                  :title="offline ? NEEDS_NETWORK : undefined"
+                  @click="toggleVisibility"
+                >
+                  {{ selected.visible_to_client ? 'Ocultar do cliente' : 'Mostrar ao cliente' }}
+                </button>
+                <button
+                  class="button-secondary"
+                  type="button"
+                  :disabled="busy || offline"
+                  :title="offline ? NEEDS_NETWORK : undefined"
+                  aria-label="Subir uma posição"
+                  @click="moveBy(-1)"
+                >
+                  Subir
+                </button>
+                <button
+                  class="button-secondary"
+                  type="button"
+                  :disabled="busy || offline"
+                  :title="offline ? NEEDS_NETWORK : undefined"
+                  aria-label="Descer uma posição"
+                  @click="moveBy(1)"
+                >
+                  Descer
+                </button>
+                <button
+                  class="button-secondary"
+                  type="button"
+                  :disabled="busy || offline"
+                  :title="offline ? NEEDS_NETWORK : undefined"
+                  @click="runOnline(() => duplicateSubtree(selected!.id), 'Item duplicado.')"
+                >
+                  Duplicar
+                </button>
+                <button
+                  v-if="selected.kind === 'service' && selected.op_status === 'not_started' && Number(selected.percent) === 0"
+                  class="button-secondary"
+                  type="button"
+                  :disabled="busy || offline"
+                  :title="offline ? NEEDS_NETWORK : undefined"
+                  @click="runOnline(() => convertToGroup(selected!.id), 'Serviço convertido em grupo.')"
+                >
+                  Converter em grupo
+                </button>
+              </div>
+            </template>
+            <ServicePhotos
+              v-if="selected.kind === 'service'"
+              :org-id="orgId"
+              :project-id="projectId"
+              :node-id="selected.id"
+              :node-name="selected.name"
+              :can-capture="canUpdate && !selectedInactive"
+              :manage="manage"
+              @status="photoStatus"
+            />
+          </section>
         </li>
       </ul>
-
-      <section
-        v-if="selected"
-        class="card-narrow"
-        aria-label="Item selecionado"
-      >
-        <h2>{{ selected.name }}</h2>
-        <p
-          v-if="selectedInactive"
-          class="hint"
-        >
-          Item inativo ou dentro de grupo inativo: fica fora do cálculo e não recebe lançamentos. Reative para voltar a usar.
-        </p>
-
-        <form
-          v-if="selected.kind === 'service' && canUpdate && !selectedInactive && ['not_started', 'in_progress'].includes(selected.op_status ?? '')"
-          class="inline-form"
-          @submit.prevent="saveProgress"
-        >
-          <label class="field">
-            {{ selected.measurement_method === 'quantity' ? `Quantidade executada (${selected.unit || 'unid.'})` : 'Percentual executado (%)' }}
-            <input
-              v-model="progressForm.value"
-              inputmode="decimal"
-              required
-              :disabled="busy"
-            >
-          </label>
-          <label
-            v-if="lowering"
-            class="field"
-          >
-            Justificativa da redução
-            <input
-              v-model="progressForm.justification"
-              required
-              maxlength="1000"
-              :disabled="busy"
-            >
-          </label>
-          <button
-            type="submit"
-            :disabled="busy"
-          >
-            Salvar progresso
-          </button>
-        </form>
-        <p
-          v-else-if="selected.kind === 'group'"
-          class="hint"
-        >
-          O progresso do grupo é calculado pelos itens dentro dele.
-        </p>
-
-        <div
-          v-if="transitions.length"
-          class="actions"
-        >
-          <label
-            v-if="transitions.some((t) => t.reason)"
-            class="field"
-          >
-            Justificativa (obrigatória para suspender, reabrir, cancelar, marcar "não se aplica" ou desfazer)
-            <input
-              v-model="statusReason"
-              maxlength="1000"
-            >
-          </label>
-          <button
-            v-for="t in transitions"
-            :key="t.to"
-            :class="{ 'button-secondary': t.to !== 'finished' && t.to !== 'in_progress' }"
-            type="button"
-            :disabled="busy"
-            @click="applyStatus(t)"
-          >
-            {{ t.label }}
-          </button>
-        </div>
-
-        <template v-if="manage">
-          <p
-            v-if="offline"
-            class="hint"
-            role="status"
-            data-testid="precisa-internet"
-          >
-            Precisa de internet para editar a estrutura, peso, planejado, inspeção, ordem e visibilidade.
-            Progresso, status e fotos seguem salvos no aparelho.
-          </p>
-          <form
-            class="inline-form"
-            @submit.prevent="saveEdit"
-          >
-            <label class="field">
-              Nome
-              <input
-                v-model="editForm.name"
-                maxlength="200"
-                required
-              >
-            </label>
-            <label class="field">
-              Dentro de
-              <select v-model="editForm.parentId">
-                <option value="">Raiz da obra</option>
-                <option
-                  v-for="g in moveTargets"
-                  :key="g.id"
-                  :value="g.id"
-                >{{ g.name }}</option>
-              </select>
-            </label>
-            <button
-              class="button-secondary"
-              type="submit"
-              :disabled="busy || offline"
-              :title="offline ? NEEDS_NETWORK : undefined"
-            >
-              Salvar nome e local
-            </button>
-          </form>
-          <form
-            class="inline-form"
-            @submit.prevent="saveWeight"
-          >
-            <label class="field">
-              Peso
-              <input
-                v-model="weightForm.value"
-                inputmode="decimal"
-                required
-              >
-            </label>
-            <label class="field">
-              Motivo da mudança
-              <input
-                v-model="weightForm.reason"
-                maxlength="1000"
-                required
-              >
-            </label>
-            <button
-              class="button-secondary"
-              type="submit"
-              :disabled="busy || offline"
-              :title="offline ? NEEDS_NETWORK : undefined"
-            >
-              Salvar peso
-            </button>
-          </form>
-          <form
-            v-if="selected.kind === 'service' && !selectedInactive"
-            class="inline-form"
-            @submit.prevent="savePlan"
-          >
-            <label
-              v-if="selected.measurement_method === 'quantity'"
-              class="field"
-            >
-              Quantidade planejada ({{ selected.unit || 'unid.' }})
-              <input
-                v-model="planForm.planned"
-                inputmode="decimal"
-                required
-              >
-            </label>
-            <label class="field">
-              Motivo (planejado ou inspeção)
-              <input
-                v-model="planForm.reason"
-                maxlength="1000"
-              >
-            </label>
-            <button
-              v-if="selected.measurement_method === 'quantity'"
-              class="button-secondary"
-              type="submit"
-              :disabled="busy || offline"
-              :title="offline ? NEEDS_NETWORK : undefined"
-            >
-              Salvar planejado
-            </button>
-            <button
-              class="button-secondary"
-              type="button"
-              :disabled="busy || offline"
-              :title="offline ? NEEDS_NETWORK : undefined"
-              @click="toggleInspection"
-            >
-              {{ selected.requires_inspection ? 'Deixar de exigir inspeção' : 'Exigir inspeção' }}
-            </button>
-          </form>
-          <div class="actions">
-            <button
-              class="button-secondary"
-              type="button"
-              :disabled="busy || offline"
-              :title="offline ? NEEDS_NETWORK : undefined"
-              @click="runOnline(() => updateNode(orgId, selected!.id, { active: !selected!.active }), selected.active ? 'Item inativado.' : 'Item reativado.')"
-            >
-              {{ selected.active ? 'Inativar' : 'Reativar' }}
-            </button>
-            <button
-              class="button-secondary"
-              type="button"
-              :disabled="busy || offline"
-              :title="offline ? NEEDS_NETWORK : undefined"
-              @click="toggleVisibility"
-            >
-              {{ selected.visible_to_client ? 'Ocultar do cliente' : 'Mostrar ao cliente' }}
-            </button>
-            <button
-              class="button-secondary"
-              type="button"
-              :disabled="busy || offline"
-              :title="offline ? NEEDS_NETWORK : undefined"
-              aria-label="Subir uma posição"
-              @click="moveBy(-1)"
-            >
-              Subir
-            </button>
-            <button
-              class="button-secondary"
-              type="button"
-              :disabled="busy || offline"
-              :title="offline ? NEEDS_NETWORK : undefined"
-              aria-label="Descer uma posição"
-              @click="moveBy(1)"
-            >
-              Descer
-            </button>
-            <button
-              class="button-secondary"
-              type="button"
-              :disabled="busy || offline"
-              :title="offline ? NEEDS_NETWORK : undefined"
-              @click="runOnline(() => duplicateSubtree(selected!.id), 'Item duplicado.')"
-            >
-              Duplicar
-            </button>
-            <button
-              v-if="selected.kind === 'service' && selected.op_status === 'not_started' && Number(selected.percent) === 0"
-              class="button-secondary"
-              type="button"
-              :disabled="busy || offline"
-              :title="offline ? NEEDS_NETWORK : undefined"
-              @click="runOnline(() => convertToGroup(selected!.id), 'Serviço convertido em grupo.')"
-            >
-              Converter em grupo
-            </button>
-          </div>
-        </template>
-        <ServicePhotos
-          v-if="selected.kind === 'service'"
-          :org-id="orgId"
-          :project-id="projectId"
-          :node-id="selected.id"
-          :node-name="selected.name"
-          :can-capture="canUpdate && !selectedInactive"
-          :manage="manage"
-          @status="photoStatus"
-        />
-      </section>
 
       <WbsTemplates
         v-if="manage"
@@ -997,3 +1005,17 @@ onScopeDispose(() => {
     </template>
   </main>
 </template>
+
+<style scoped>
+.item-panel {
+  flex: 1 1 100%;
+  min-width: 0;
+  padding: 1rem;
+  background: var(--concreto);
+  border-radius: var(--raio);
+}
+.tag-quebra {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+</style>

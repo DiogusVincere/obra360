@@ -1,15 +1,16 @@
 <script setup lang="ts">
-// Templates de EAP (US-09/11): aplicar um template à obra e salvar a EAP da obra como template da empresa.
-import { computed, ref, watch } from 'vue'
+// Modelos de EAP (US-09/11): aplicar um modelo à obra e salvar a EAP da obra como modelo da empresa.
+import { computed, onScopeDispose, ref, watch } from 'vue'
 import { errorMessage } from '@/shared/lib/errors'
+import { NOTICE_MS } from './rules'
 import { applyTemplate, archiveTemplate, listTemplates, saveAsTemplate, type TemplateRow, type WbsRow } from './api'
 
 // groups: só grupos ativos na cadeia; hasItems: há itens ativos para salvar; reload: recarrega a EAP na tela;
-// offline: sem rede (ou EAP vinda do aparelho), aplicar, salvar e arquivar template ficam desabilitados.
+// offline: sem rede (ou EAP vinda do aparelho), aplicar, salvar e arquivar modelo ficam desabilitados.
 const props = defineProps<{
   orgId: string; projectId: string; groups: WbsRow[]; hasItems: boolean; reload: () => Promise<unknown>; offline?: boolean
 }>()
-const NEEDS_NETWORK = 'Precisa de internet para aplicar, salvar ou arquivar template.'
+const NEEDS_NETWORK = 'Precisa de internet para aplicar, salvar ou arquivar modelo.'
 
 const templates = ref<TemplateRow[]>([])
 const applyForm = ref({ templateId: '', parentId: '' })
@@ -19,6 +20,13 @@ const error = ref('')
 const notice = ref('')
 const selected = computed(() => templates.value.find((t) => t.id === applyForm.value.templateId) ?? null)
 let loadRequest = 0
+// Aviso de sucesso some sozinho depois de alguns segundos (e ao próximo evento, pois act() o limpa).
+let noticeTimer: ReturnType<typeof setTimeout> | undefined
+watch(notice, (text) => {
+  clearTimeout(noticeTimer)
+  if (text) noticeTimer = setTimeout(() => { notice.value = '' }, NOTICE_MS)
+})
+onScopeDispose(() => clearTimeout(noticeTimer))
 
 async function load() {
   const request = ++loadRequest
@@ -59,22 +67,22 @@ function apply() {
 }
 
 function save() {
-  if (!saveForm.value.name.trim()) { error.value = 'Informe o nome do template.'; return }
+  if (!saveForm.value.name.trim()) { error.value = 'Informe o nome do modelo.'; return }
   return act(async () => {
     await saveAsTemplate(props.projectId, saveForm.value.name.trim(), saveForm.value.description)
     const name = saveForm.value.name.trim()
     saveForm.value = { name: '', description: '' }
     await load()
-    return `Template "${name}" salvo. Itens inativos ficaram de fora.`
+    return `Modelo "${name}" salvo. Itens inativos ficaram de fora.`
   })
 }
 
 function archive(t: TemplateRow) {
-  if (!window.confirm(`Arquivar o template "${t.name}"? Ele deixa de aparecer para aplicar e não há como restaurar pela tela.`)) return
+  if (!window.confirm(`Arquivar o modelo "${t.name}"? Ele deixa de aparecer para aplicar e não há como restaurar pela tela.`)) return
   return act(async () => {
     await archiveTemplate(props.orgId, t.id)
     await load()
-    return 'Template arquivado.'
+    return 'Modelo arquivado.'
   })
 }
 
@@ -93,9 +101,9 @@ watch(() => props.groups, (groups) => {
 <template>
   <section
     class="card-narrow"
-    aria-label="Templates de EAP"
+    aria-label="Modelos de EAP"
   >
-    <h2>Templates</h2>
+    <h2>Modelos</h2>
     <p
       v-if="error"
       class="error"
@@ -112,12 +120,12 @@ watch(() => props.groups, (groups) => {
     </p>
 
     <form @submit.prevent="apply">
-      <h3>Aplicar template</h3>
+      <h3>Aplicar modelo</h3>
       <p class="hint">
-        O sistema só copia a estrutura para esta obra. Mudanças depois na obra não alteram o template.
+        O sistema só copia a estrutura para esta obra. Mudanças depois na obra não alteram o modelo.
       </p>
       <label class="field">
-        Template
+        Modelo
         <select
           v-model="applyForm.templateId"
           required
@@ -172,10 +180,10 @@ watch(() => props.groups, (groups) => {
       v-if="hasItems"
       @submit.prevent="save"
     >
-      <h3>Salvar esta EAP como template</h3>
+      <h3>Salvar esta EAP como modelo</h3>
       <p class="hint">
         Leva grupos, serviços, pesos, unidade, inspeção e obra oculta. Execução, status, datas e visibilidade ao cliente
-        ficam só na obra. O template fica visível para toda a equipe interna da empresa: não use nomes ou descrições com
+        ficam só na obra. O modelo fica visível para toda a equipe interna da empresa: não use nomes ou descrições com
         dados do cliente.
       </p>
       <label class="field">
@@ -199,14 +207,14 @@ watch(() => props.groups, (groups) => {
         :disabled="busy || offline"
         :title="offline ? NEEDS_NETWORK : undefined"
       >
-        Salvar template
+        Salvar modelo
       </button>
     </form>
 
     <ul
       v-if="templates.some((t) => !t.is_demo)"
       class="list"
-      aria-label="Templates da empresa"
+      aria-label="Modelos da empresa"
     >
       <li
         v-for="t in templates.filter((x) => !x.is_demo)"
