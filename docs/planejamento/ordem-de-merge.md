@@ -41,15 +41,18 @@ Ajustes que só existem no ensaio e precisam ir para os PRs reais:
   precisa remover nada. Se ainda houver conflito em `db.ts`, mantenha só `import { OFFLINE_DB_NAME } from './names'`.
 - O cast do pgTAP 25 já foi corrigido na origem (#27 919fd2a).
 
+## Já na main
+#35, #15, #46 e #12 entraram em 11/12/2026, nesta ordem, com o OK do usuário. A main ficou em `11b1d3b`, com CI verde.
+Depois deles:
+- o #29 passou a ter base `main` e recebeu a main (84ae26d);
+- o #17 também recebeu a main (c50aa9e);
+- o ensaio recebeu a main.
+
 ## 1. Pronto para mergear
 
 | # | PR | Head | Depende de | CI | Navegador (C-01B) | Pendências antes do merge |
 |---|---|---|---|---|---|---|
-| 1 | #35 E2E falha quando a chave de serviço recebe erro | f6cb183 | — | verde | — | nenhuma |
-| 2 | #15 Porta do E2E na origem das chamadas à função de fotos | a579f0a | — | verde | — | nenhuma |
-| 3 | #46 Formatação pt-BR e sentinela de RLS | 8c50131 | — | verde | — | nenhuma |
-| 4 | #12 C-02: exportação de RDOs em PDF | 0ff1114 | — | verde | — | Configurar o segredo do PDF na implantação (roteiro #24). Sem ele, responde 503 com orientação. |
-| 5 | #29 US-22: equipamentos e anotações no RDO | e819319 | #12 | verde | — | Trocar a base para `main`, receber a main e regenerar os tipos. Decisões em R18. |
+| 5 | #29 US-22: equipamentos e anotações no RDO | e819319 | #12 | verde | — | Base `main` e main recebida (84ae26d). Regenerar os tipos se o job `database` acusar. Decisões em R18. |
 | 6 | #17 G-02: tela de avisos ao cliente | 9171a86 | — | verde | — | Receber a main e regenerar os tipos. |
 | 7 | #19 G-02c: publicar agora e arquivar com a hora do servidor | 99a90be | #17 | verde | — | Trocar a base para `main`. |
 | 8 | #22 C-04: exportação completa dos dados da empresa | ccfc7cf | — | verde | — | Regenerar os tipos. Ativa o `pg_cron` (por isso o #27 precisava do cast). No conflito em `docs/planejamento/cobertura-backlog.md`, manter a versão do #24. |
