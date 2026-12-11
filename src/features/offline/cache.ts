@@ -3,7 +3,10 @@ import { db } from './db'
 import { classifyFailure } from './errors'
 
 /** Cache de leitura vale 30 dias; depois disso a tela pede conexão (minimização de dados no aparelho). */
-export const CACHE_TTL_MS = 30 * 24 * 60 * 60_000
+import { CACHE_TTL_MS } from './names'
+import { cacheCleanupPending } from './rawDb'
+
+export { CACHE_TTL_MS }
 
 export type Cached<T> = { value: T; fromCache: boolean; savedAt: string | null }
 
@@ -15,6 +18,8 @@ export async function cachedRead<T>(key: string, userId: string | null, fetcher:
     return { value, fromCache: false, savedAt: null }
   } catch (err) {
     if (!userId || classifyFailure(err) !== 'network') throw err
+    // Limpeza pendente (logout que não conseguiu apagar o cache): a cópia não é confiável até ser limpa.
+    if (cacheCleanupPending()) throw err
     const hit = await db.cache.get(`${userId}:${key}`)
     if (!hit || Date.now() - Date.parse(hit.saved_at) > CACHE_TTL_MS) throw err
     return { value: unpack(hit.value), fromCache: true, savedAt: hit.saved_at }
