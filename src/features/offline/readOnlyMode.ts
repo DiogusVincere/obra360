@@ -6,6 +6,7 @@ import { jwtSub, jwtTimes } from '@/services/pinnedUser'
 
 export const READ_ONLY_BANNER = 'Sem conexão e com o login vencido. Você está vendo a cópia deste aparelho, só para leitura. '
   + 'Conecte-se e entre de novo para registrar.'
+export const READ_ONLY_CHECKING = 'Verificando conexão… Você está vendo a cópia deste aparelho, só para leitura.'
 export const READ_ONLY_REASON = 'Somente leitura: sem conexão e com o login vencido.'
 
 /** Depois de tanto tempo do vencimento da sessão, a cópia não abre mais em modo só leitura (aparelho compartilhado). */
@@ -42,7 +43,12 @@ export const readOnlyIdentity = readonly(frozen)
 export const readOnlyOffline = computed(() => frozen.value !== null)
 
 export function enterReadOnly(identity: FrozenIdentity) { frozen.value = identity }
-export function leaveReadOnly() { frozen.value = null }
+export function leaveReadOnly() { frozen.value = null; checking.value = false }
+
+// "Verificando conexão…": a cópia já aparece (só leitura) enquanto a renovação da sessão ainda não respondeu.
+const checking = shallowRef(false)
+export const readOnlyChecking = readonly(checking)
+export function setReadOnlyChecking(value: boolean) { checking.value = value }
 
 // Trava de gravação sem modo só leitura: a abertura começou sem confirmação do servidor e o JWT em mãos já venceu.
 // Só um refresh confirmado pelo servidor (token novo, ainda válido) a solta; editar `expires_at` não adianta.

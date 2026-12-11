@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { AuthApiError, AuthRetryableFetchError } from '@supabase/supabase-js'
 import { db } from '@/features/offline/db'
-import { leaveReadOnly, readOnlyOffline, unlockWrites, writesBlocked } from '@/features/offline/readOnlyMode'
+import { leaveReadOnly, readOnlyChecking, readOnlyOffline, unlockWrites, writesBlocked } from '@/features/offline/readOnlyMode'
 
 const A = '11111111-1111-4111-8111-111111111111'
 const B = '22222222-2222-4222-8222-222222222222'
@@ -39,6 +39,18 @@ beforeEach(async () => {
 })
 
 describe('store de sessão: sem rede e login vencido', () => {
+  it('renovação que demora: em 3 s mostra a cópia como "verificando" e a decisão vem do resultado', async () => {
+    storeSession(A); await saveCache(A)
+    // A renovação nunca responde dentro da abertura (o supabase-js levaria ~25 s).
+    auth.getSession.mockReturnValue(new Promise(() => undefined))
+    const s = useSessionStore()
+    const t0 = Date.now()
+    await s.init()
+    expect(Date.now() - t0).toBeLessThan(5000)
+    expect(readOnlyOffline.value).toBe(true)
+    expect(readOnlyChecking.value).toBe(true)
+  }, 10_000)
+
   it('mostra a cópia do mesmo dono, só leitura', async () => {
     storeSession(A); await saveCache(A); networkDown()
     const s = useSessionStore()
