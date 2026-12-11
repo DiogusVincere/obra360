@@ -16,8 +16,12 @@ describe('safeNext', () => {
     expect(safeNext('/a\\b')).toBe('/')
     expect(safeNext('/ok\u0000')).toBe('/')
   })
-  it('mantém caminho com query e fragmento da própria origem', () => {
-    expect(safeNext('/org/1?x=2#y')).toBe('/org/1?x=2#y')
+  it('mantém caminho com query da própria origem, sem fragmento', () => {
+    expect(safeNext('/org/1?x=2#y')).toBe('/org/1?x=2')
+  })
+  it('não volta para o retorno do link nem para o login', () => {
+    expect(safeNext('/auth/callback')).toBe('/')
+    expect(safeNext('/Entrar')).toBe('/')
   })
 })
 
@@ -66,6 +70,21 @@ describe('saveNext / consumeNext', () => {
       bindNextEmail('b@x.com')
       expect(consumeNext('b@x.com')).toBe('/')
     })
+  })
+
+  it('e-mail vazio nunca casa: nem liga nem consome', () => {
+    saveNext('/org/1', sessionStorage, Date.now(), 'a@x.com')
+    expect(consumeNext(undefined)).toBe('/')
+    saveNext('/org/1')
+    bindNextEmail('')
+    expect(consumeNext('')).toBe('/')
+  })
+
+  it('armazenamento bloqueado não lança', () => {
+    const broken = { getItem: () => { throw new Error('x') }, setItem: () => { throw new Error('x') }, removeItem: () => { throw new Error('x') } } as unknown as Storage
+    expect(() => saveNext('/a', broken)).not.toThrow()
+    expect(() => bindNextEmail('a@x.com', broken)).not.toThrow()
+    expect(consumeNext('a@x.com', broken)).toBe('/')
   })
 
   it('remove a chave legada do localStorage', () => {

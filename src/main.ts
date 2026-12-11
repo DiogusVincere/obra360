@@ -4,6 +4,7 @@ import App from './app/App.vue'
 import { router } from './app/router'
 import { useSessionStore } from './features/auth/session'
 import { config } from './shared/config'
+import { capturePreExchange } from './features/auth/callbackFailure'
 import { clearLegacyNext } from './features/auth/next'
 import { resetSyncState, setUserProvider, startSync, flush } from './features/offline/sync'
 import { clearAllCache, hasCachedData, pruneCache } from './features/offline/cache'
@@ -16,6 +17,7 @@ import { setCleanupBarrier } from './features/offline/cleanupBarrier'
 import { offlineDbExists } from './features/offline/rawDb'
 import './shared/ui/base.css'
 
+capturePreExchange(AUTH_STORAGE_KEY)
 document.title = config.appName
 clearLegacyNext()
 

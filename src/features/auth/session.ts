@@ -8,22 +8,27 @@ import { offlineDbExists } from '@/features/offline/rawDb'
 import { claimRecoveryReload, enterReadOnly, lockWrites, probeRecovery, readOnlyExpired, readOnlyIdentity, readOnlyOffline, readStoredIdentity, READ_ONLY_MAX_AGE_MS, recentRecoveryReload, resolveReadOnlyStartup, tokenIsFresh, unlockWrites, type FrozenIdentity } from '@/features/offline/readOnlyMode'
 import { freezeSubmissions } from '@/features/offline/sync'
 import { classifyIdentityChange, handleIdentityChange } from './identity'
-import { setExpectedUser } from '@/services/pinnedUser'
+import { condemnTab, isTabCondemned, setExpectedUser } from '@/services/pinnedUser'
 import { runTransitionHooks, switching } from './transition'
+import { currentPath, goTo, onCallbackPage } from './navigation'
 import { cleanupBarrier } from '@/features/offline/cleanupBarrier'
+
+/** Espera `promise`, no máximo `ms`. */
+const within = (promise: Promise<unknown>, ms: number) =>
+  Promise.race([promise.catch(() => undefined), new Promise((resolve) => setTimeout(resolve, ms))])
 
 const RECOVERY_POLL_MS = 10_000
 const SLOW_REFRESH_MS = 3000
 const AUTH_CHANNEL = 'obra360-auth'
+function safeStored(): string | null {
+  try { return localStorage.getItem(AUTH_STORAGE_KEY) } catch { return null }
+}
 function storedExpired(): boolean {
   // Vale o `exp` do próprio JWT (o `expires_at` guardado é editável); sem JWT legível conta como vencido.
   try {
     const token = (JSON.parse(safeStored() ?? 'null') as { access_token?: unknown } | null)?.access_token
-    return !tokenIsFresh(typeof token === 'string' ? token : null) && typeof token === 'string'
+    return typeof token === 'string' && !tokenIsFresh(token)
   } catch { return false }
-}
-function safeStored(): string | null {
-  try { return localStorage.getItem(AUTH_STORAGE_KEY) } catch { return null }
 }
 
 export const useSessionStore = defineStore('session', () => {
@@ -36,27 +41,41 @@ export const useSessionStore = defineStore('session', () => {
     return frozen ? { id: frozen.uid, email: frozen.email ?? undefined } : null
   })
   let subscription: { unsubscribe(): void } | null = null
-  let signingOut = false
   let recovering = false
   let recoveryTimer: ReturnType<typeof setInterval> | null = null
+  let expiryTimer: ReturnType<typeof setTimeout> | null = null
+  let channel: BroadcastChannel | null = null
 
-  const identityDeps = (email?: string, previousEmail?: string) => ({
+  /** Entra em transição: tela oculta e inerte, fila congelada, dono da aba travado (só o reload libera). */
+  function beginTransition() {
+    condemnTab()
+    freezeSubmissions()
+    switching.value = true
+    clearNext()
+    // <dialog> modal fica acima de qualquer z-index: fecha os abertos.
+    document.querySelectorAll('dialog[open]').forEach((d) => (d as HTMLDialogElement).close())
+  }
+
+  const identityDeps = (opts: { email?: string; previousEmail?: string; previous?: string | null } = {}) => ({
     freeze: freezeSubmissions,
     clearNext,
-    consumeNext: () => consumeNext(email),
+    consumeNext: () => consumeNext(opts.email),
     // A rota de quem perdeu a sessão só vale para o e-mail dele.
-    saveResume: (path: string) => saveNext(path, undefined, undefined, previousEmail ?? readOnlyIdentity.value?.email ?? undefined),
-    begin: () => { switching.value = true },
-    settle: async () => { await runTransitionHooks(); await cleanupBarrier() },
-    go: (url: string) => window.location.replace(url),
-    path: () => window.location.pathname + window.location.search,
+    saveResume: (path: string) => {
+      const mail = opts.previousEmail ?? readOnlyIdentity.value?.email ?? undefined
+      if (mail) saveNext(path, undefined, undefined, mail)
+    },
+    begin: beginTransition,
+    settle: async () => { await runTransitionHooks(opts.previous ?? readOnlyIdentity.value?.uid ?? null); await cleanupBarrier() },
+    go: goTo,
+    path: currentPath,
   })
 
-  /** Rede de volta com o modo só leitura ligado: renova a sessão (mesmo usuário → sai do modo e solta a fila). */
+  /** Rede de volta com o modo só leitura ligado: renova a sessão (mesmo usuário → recarrega e solta a fila). */
   async function tryRecover() {
     const frozen = readOnlyIdentity.value
     // Sem rede (navigator offline) não há o que sondar: cada tentativa seguraria o supabase-js por ~25 s.
-    if (!frozen || recovering || !navigator.onLine) return
+    if (!frozen || recovering || isTabCondemned() || !navigator.onLine) return
     recovering = true
     try {
       const outcome = await probeRecovery(frozen.uid, async () => {
@@ -75,24 +94,21 @@ export const useSessionStore = defineStore('session', () => {
       }
       stopRecoveryWatch()
       // Token recusado/revogado (ou outra conta): /entrar limpo (caminho guardado na aba, sem query nem token).
-      session.value = null
-      await handleIdentityChange(outcome === 'switched' ? 'switched' : 'lost', identityDeps())
+      await handleIdentityChange(outcome === 'switched' ? 'switched' : 'lost', identityDeps({ previous: frozen.uid }))
     } catch {
       // Falha inesperada da sondagem: continua em leitura e tenta de novo no próximo gatilho.
     } finally {
       recovering = false
     }
   }
-  let expiryTimer: ReturnType<typeof setTimeout> | null = null
-  let channel: BroadcastChannel | null = null
   /** A cópia passou do prazo (ou o relógio ficou incoerente): bloqueia a tela, apaga a cópia e vai a /entrar. */
   async function expireReadOnly() {
-    if (!readOnlyIdentity.value) return
+    const frozen = readOnlyIdentity.value
+    if (!frozen || isTabCondemned()) return
     stopRecoveryWatch()
-    freezeSubmissions()
-    await clearAllCache().catch(() => undefined)
-    session.value = null
-    await handleIdentityChange('lost', identityDeps())
+    beginTransition()
+    await within(clearAllCache(), 3000)
+    await handleIdentityChange('lost', identityDeps({ previous: frozen.uid }))
   }
   function scheduleExpiry(identity: FrozenIdentity) {
     if (expiryTimer) clearTimeout(expiryTimer)
@@ -100,11 +116,10 @@ export const useSessionStore = defineStore('session', () => {
     expiryTimer = setTimeout(() => void expireReadOnly(), Math.min(wait, 2 ** 31 - 1))
   }
   function otherTabSignedOut() {
-    if (!user.value) return
-    freezeSubmissions()
+    if (!user.value || isTabCondemned()) return
     stopRecoveryWatch()
     try { localStorage.removeItem(AUTH_STORAGE_KEY) } catch { /* armazenamento bloqueado */ }
-    void handleIdentityChange('lost', identityDeps(), { intentional: true })
+    void handleIdentityChange('lost', identityDeps({ previous: user.value.id }), { intentional: true })
   }
   function announceSignOut() {
     try { channel?.postMessage({ type: 'signout' }) } catch { /* sem canal: as outras abas veem o armazenamento mudar */ }
@@ -129,17 +144,16 @@ export const useSessionStore = defineStore('session', () => {
   }
 
   async function init() {
-    // Token vencido sem rede: o supabase-js tenta renovar por ~25 s antes de desistir. Não prende a abertura do app:
-    // passados 3 s, segue como "sem rede" (a renovação continua em segundo plano e o resultado dela decide em seguida:
-    // resposta definitiva de recusa leva a /entrar; renovada, o modo sai). Depois de um recarregamento de recuperação
-    // espera o resultado real (sem atalho pelo relógio, que pode estar errado).
     stopRecoveryWatch()
     if (!channel && typeof BroadcastChannel !== 'undefined') {
       channel = new BroadcastChannel(AUTH_CHANNEL)
       channel.onmessage = (e: MessageEvent) => { if ((e.data as { type?: string } | null)?.type === 'signout') otherTabSignedOut() }
     }
+    // Token vencido sem rede: o supabase-js tenta renovar por ~25 s antes de desistir. Só quando o aparelho diz que está
+    // sem rede a abertura não espera tudo isso: passados 3 s segue como "sem rede" (a renovação continua em segundo plano
+    // e o resultado dela decide em seguida: recusa leva a /entrar; renovada, a aba recarrega). Com rede, espera o servidor.
+    // Depois de um recarregamento de recuperação espera o resultado real (sem atalho pelo relógio, que pode estar errado).
     const pending = supabase.auth.getSession()
-    // Só libera a cópia sem esperar quando o aparelho diz que está sem rede; com rede espera o resultado do servidor.
     const slow = storedExpired() && !recentRecoveryReload() && !navigator.onLine
       ? await Promise.race([pending, new Promise<'slow'>((r) => setTimeout(() => r('slow'), SLOW_REFRESH_MS))]) : await pending
     const { data, error } = slow === 'slow' ? { data: { session: null }, error: null } : slow
@@ -165,17 +179,36 @@ export const useSessionStore = defineStore('session', () => {
     // Uma inscrição só, mesmo com init repetido (HMR, testes).
     subscription?.unsubscribe()
     subscription = supabase.auth.onAuthStateChange((event, s) => {
+      // Aba condenada: nenhum evento muda mais nada (nem o dono, nem a sessão em memória, nem uma segunda transição).
+      if (isTabCondemned()) return
+      const frozenNow = readOnlyIdentity.value
+      // Modo só leitura: o mesmo usuário com sessão renovada não é troca de conta; quem recarrega é a recuperação.
+      if (frozenNow && s && s.user.id === frozenNow.uid) {
+        session.value = s
+        if (tokenIsFresh(s.access_token) && event !== 'INITIAL_SESSION') unlockWrites()
+        setTimeout(() => void tryRecover(), 0)
+        return
+      }
       // Em modo só leitura o dono da tela é a identidade congelada: logout ou troca em outra aba também recarrega esta.
-      const frozenUid = event === 'SIGNED_OUT' || event === 'SIGNED_IN' ? readOnlyIdentity.value?.uid ?? null : null
+      const frozenUid = event === 'SIGNED_OUT' || event === 'SIGNED_IN' ? frozenNow?.uid ?? null : null
       const previous = session.value?.user.id ?? frozenUid
-      const previousEmail = session.value?.user.email ?? readOnlyIdentity.value?.email ?? undefined
-      session.value = s
-      // Login nesta aba (não havia ninguém): a aba passa a pertencer a quem entrou.
-      if (!previous && s) setExpectedUser(s.user.id)
-      if (s && tokenIsFresh(s.access_token) && event !== 'INITIAL_SESSION') unlockWrites()
-      if (s && readOnlyIdentity.value?.uid === s.user.id) setTimeout(() => void tryRecover(), 0)
-      // Sessão perdida de vez ou outra pessoa assumiu (outra aba): recarrega a aba, sem deixar tela nem store de quem saiu.
-      void handleIdentityChange(classifyIdentityChange(previous, s?.user.id ?? null), identityDeps(s?.user.email, previousEmail), { intentional: signingOut })
+      const previousEmail = session.value?.user.email ?? (frozenUid ? frozenNow?.email ?? undefined : undefined)
+      const nextId = s?.user.id ?? null
+      const onCallback = onCallbackPage()
+      let change = classifyIdentityChange(previous, nextId)
+      // Aba sem ninguém que passa a ter usuário por login em outra aba: recarrega (não herda tela nem convite aberto).
+      if (change === 'none' && !previous && nextId && !onCallback) change = 'switched'
+      if (change === 'none') {
+        session.value = s
+        if (s && tokenIsFresh(s.access_token) && event !== 'INITIAL_SESSION') unlockWrites()
+        if (!previous && s) setExpectedUser(s.user.id)
+        return
+      }
+      // Transição: `session.value` fica como estava (a identidade anterior); o reload traz a nova.
+      void handleIdentityChange(change, {
+        ...identityDeps({ email: s?.user.email, previousEmail, previous }),
+        saveResume: (path) => { if (previousEmail) saveNext(path, undefined, undefined, previousEmail) },
+      }, { intentional: false })
     }).data.subscription
     ready.value = true
   }
@@ -190,34 +223,32 @@ export const useSessionStore = defineStore('session', () => {
   }
 
   async function signOut() {
-    // Modo só leitura: o supabase-js seguraria o "sair" por ~25 s (renovação sem rede em andamento). Sai na hora: apaga a
-    // sessão guardada e a cópia e recarrega em /entrar (descarta telas e stores). A revogação no servidor é descartada:
-    // o refresh token vale até expirar. O modo só termina com o recarregamento.
-    if (readOnlyOffline.value) {
-      freezeSubmissions()
-      stopRecoveryWatch()
-      try { localStorage.removeItem(AUTH_STORAGE_KEY) } catch { /* armazenamento bloqueado */ }
-      await clearAllCache().catch(() => undefined)
-      announceSignOut()
-      await cleanupBarrier()
-      identityDeps().go('/entrar')
-      return
-    }
-    // O cache de leitura sai com o usuário; a fila pendente fica e volta a ser enviada no próximo login dele.
-    if (user.value) await clearUserCache(user.value.id).catch(() => undefined)
-    signingOut = true
-    try {
-      // Sem rede o servidor não responde: encerra só neste aparelho (o token no servidor vale até expirar).
-      const { error } = await supabase.auth.signOut()
-      if (error) await supabase.auth.signOut({ scope: 'local' })
-    } catch { /* o aparelho é limpo abaixo de qualquer jeito */ } finally { signingOut = false }
-    // Em qualquer modo: sessão guardada e cópia saem do aparelho.
+    if (isTabCondemned()) return
+    const uid = user.value?.id
+    const wasReadOnly = readOnlyOffline.value
+    // Antes de qualquer espera: tela oculta, fila congelada, destino apagado. Nada depende da rede daqui em diante.
+    beginTransition()
     stopRecoveryWatch()
-    try { localStorage.removeItem(AUTH_STORAGE_KEY) } catch { /* armazenamento bloqueado */ }
-    await clearAllCache().catch(() => undefined)
-    announceSignOut()
-    // Um refresh em curso (nesta ou noutra aba) pode ter regravado a sessão depois do logout: remove de novo.
-    setTimeout(() => { try { localStorage.removeItem(AUTH_STORAGE_KEY) } catch { /* bloqueado */ } }, 2000)
+    try {
+      if (wasReadOnly) {
+        // Modo só leitura: sai na hora, só local (o supabase-js seguraria o "sair" por ~25 s com a renovação sem rede).
+        // A revogação no servidor é descartada: o refresh token vale até expirar.
+        try { localStorage.removeItem(AUTH_STORAGE_KEY) } catch { /* armazenamento bloqueado */ }
+        await within(clearAllCache(), 3000)
+      } else {
+        // O cache de leitura sai com o usuário; a fila pendente fica e volta a ser enviada no próximo login dele.
+        if (uid) await within(clearUserCache(uid), 3000)
+        await within(supabase.auth.signOut(), 4000)
+        // Garante a saída local mesmo se a rede falhou ou demorou.
+        await supabase.auth.signOut({ scope: 'local' }).catch(() => undefined)
+        // Em qualquer modo: sessão guardada e cópia saem do aparelho.
+        try { localStorage.removeItem(AUTH_STORAGE_KEY) } catch { /* armazenamento bloqueado */ }
+        await within(clearAllCache(), 3000)
+      }
+      announceSignOut()
+    } finally {
+      goTo('/entrar')
+    }
   }
 
   return { session, user, ready, init, sendMagicLink, signOut, readOnly: readOnlyOffline, tryRecover }

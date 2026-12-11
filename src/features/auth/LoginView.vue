@@ -1,22 +1,26 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { onMounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useSessionStore } from './session'
 import { errorMessage } from '@/shared/lib/errors'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 
 const route = useRoute()
+const router = useRouter()
 const store = useSessionStore()
 const email = ref('')
 const sent = ref(false)
 const error = ref('')
 const loading = ref(false)
 
+// O destino pós-login vem só do armazenamento da aba (next.ts), nunca da URL.
+onMounted(() => { if ('next' in route.query) void router.replace({ path: route.path }) })
+
 async function submit() {
   error.value = ''
   loading.value = true
   try {
-    await store.sendMagicLink(email.value, typeof route.query.next === 'string' ? route.query.next : undefined)
+    await store.sendMagicLink(email.value)
     sent.value = true
   } catch (e) {
     error.value = errorMessage(e)

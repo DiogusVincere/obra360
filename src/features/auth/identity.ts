@@ -31,12 +31,16 @@ export type IdentityDeps = {
 /** Teto de espera pela limpeza do IndexedDB antes de recarregar. */
 export const SETTLE_TIMEOUT_MS = 1500
 
-const isPath = (path: string, prefix: string) => path === prefix || path.startsWith(`${prefix}/`) || path.startsWith(`${prefix}?`)
+/** Compara sem diferenciar caixa (o roteador também não diferencia). */
+const isPath = (path: string, prefix: string) => {
+  const p = path.toLowerCase()
+  return p === prefix || p.startsWith(`${prefix}/`) || p.startsWith(`${prefix}?`)
+}
 
 /** Só o caminho, sem query nem fragmento; rotas de convite (token no caminho) não viram destino. */
 export function safeResumePath(path: string): string | null {
   const pure = path.split(/[?#]/)[0] ?? '/'
-  return !pure || pure === '/' || isPath(pure, '/convite') || isPath(pure, '/auth') ? null : pure
+  return !pure || pure === '/' || isPath(pure, '/convite') || isPath(pure, '/auth') || isPath(pure, '/entrar') ? null : pure
 }
 
 /**
@@ -50,20 +54,23 @@ export async function handleIdentityChange(change: IdentityChange, deps: Identit
   deps.begin?.()
   const path = deps.path()
   const onCallback = isPath(path, '/auth/callback')
-  let url: string
-  if (change === 'switched' && onCallback) {
-    url = deps.consumeNext?.() ?? '/'
-  } else {
-    deps.clearNext()
-    if (change === 'switched') url = '/'
-    else {
-      const resume = options.intentional || isPath(path, '/entrar') ? null : safeResumePath(path)
-      if (resume) deps.saveResume?.(resume)
-      url = '/entrar'
+  // Falha de armazenamento (sessionStorage bloqueado ou cheio) nunca impede o reload: cai no destino padrão.
+  let url = change === 'switched' ? '/' : '/entrar'
+  try {
+    if (change === 'switched' && onCallback) {
+      url = deps.consumeNext?.() ?? '/'
+    } else {
+      deps.clearNext()
+      if (change === 'lost') {
+        const resume = options.intentional || isPath(path, '/entrar') ? null : safeResumePath(path)
+        if (resume) deps.saveResume?.(resume)
+      }
     }
-  }
-  if (deps.settle) {
-    await Promise.race([deps.settle().catch(() => undefined), new Promise((r) => setTimeout(r, SETTLE_TIMEOUT_MS))])
+    if (deps.settle) {
+      await Promise.race([deps.settle().catch(() => undefined), new Promise((r) => setTimeout(r, SETTLE_TIMEOUT_MS))])
+    }
+  } catch {
+    // segue para o reload
   }
   deps.go(url)
   return url
