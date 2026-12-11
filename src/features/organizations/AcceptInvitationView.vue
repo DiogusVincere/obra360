@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { nextTick, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import LegalAcceptance from './LegalAcceptance.vue'
 import { acceptInvitation, getInvitation, getMyProfile } from './api'
@@ -17,6 +17,14 @@ const documentIds = ref<string[] | null>(null)
 const fullName = ref('')
 const error = ref('')
 const loading = ref(true)
+const submitting = ref(false)
+const errorEl = ref<HTMLElement | null>(null)
+
+async function fail(message: string) {
+  error.value = message
+  await nextTick()
+  errorEl.value?.focus()
+}
 
 const STATUS: Record<string, string> = {
   used: 'Este convite já foi utilizado.',
@@ -38,18 +46,21 @@ onMounted(async () => {
 })
 
 async function accept() {
-  if (!documentIds.value) return
+  if (!documentIds.value || submitting.value) return
   error.value = ''
   const name = validateFullName(fullName.value)
   if (!name.ok) {
-    error.value = name.message
+    await fail(name.message)
     return
   }
+  submitting.value = true
   try {
     const orgId = await acceptInvitation(props.token, documentIds.value, name.value)
     await router.replace(`/org/${orgId}`)
   } catch (e) {
-    error.value = errorMessage(e)
+    await fail(errorMessage(e))
+  } finally {
+    submitting.value = false
   }
 }
 </script>
@@ -110,17 +121,19 @@ async function accept() {
         />
         <button
           type="button"
-          :disabled="!documentIds || fullName.trim().length < 2"
+          :disabled="!documentIds || fullName.trim().length < 2 || submitting"
+          :aria-busy="submitting"
           @click="accept"
         >
-          Aceitar convite
+          {{ submitting ? 'Enviando…' : 'Aceitar convite' }}
         </button>
       </template>
     </template>
     <p
-      v-if="error"
+      ref="errorEl"
       role="alert"
       class="error"
+      tabindex="-1"
     >
       {{ error }}
     </p>
