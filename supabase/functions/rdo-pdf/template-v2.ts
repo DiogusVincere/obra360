@@ -5,6 +5,7 @@ import { MAX_RDO_HTML_BYTES, RdoPdfTooLargeError, type RdoPdfSource } from './te
 
 // Template v2 do PDF do RDO. O template v1 fica congelado em template-v1.ts (ADR-0006, adendo de 11/12/2026):
 // a fonte congelada (RdoPdfSource, version 1) é a mesma; só o HTML muda.
+export { RdoPdfTooLargeError } from './template-v1.ts'
 export const RDO_PDF_TEMPLATE_VERSION = 2
 export const DEFAULT_APP_NAME = 'Obra360'
 
