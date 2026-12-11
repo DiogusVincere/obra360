@@ -62,9 +62,9 @@ Adotar **`vite-plugin-pwa` em modo `generateSW`** (Workbox), com `registerType: 
 - (−) iOS: o Safari pode descartar o service worker e o armazenamento de um site não instalado após dias sem uso [HIPÓTESE, conferir na data]. A orientação do piloto (guia #37) é instalar na tela inicial.
 
 ## Custo
-Zero de infraestrutura. Implementação estimada em 1 a 2 dias, com E2E. Uma dependência de build a mais (`vite-plugin-pwa`).
+Zero de infraestrutura. Implementação estimada em 1 a 2 dias, com E2E (PR rascunho `feat/pwa-01`, que depende do aceite deste ADR). Uma dependência de build a mais (`vite-plugin-pwa`).
 
 ## Pendências
 - Ícones definitivos dependem da marca (`APP_NAME`).
-- Decidir se o "Atualizar" deve ser bloqueado, e não só avisado, quando houver envio em andamento (o brief PWA-01 propõe só avisar).
+- **Decisão provisória (10/12/2026, planejamento):** com envio em andamento ou itens na fila, o "Atualizar" só avisa e pede confirmação, sem bloquear. A fila fica no IndexedDB e é retomada depois da recarga. Revisar após o piloto.
 - Ao adotar o `_headers` (implantação, ADR-0007), incluir `worker-src`/`manifest-src` na CSP.
