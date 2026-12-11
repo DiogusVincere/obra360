@@ -1,5 +1,6 @@
 // PERF-04: modo campo do colaborador (celular fraco, rede ruim). Lighthouse mobile (mediana de 3 rodadas) em lista de
-// serviços, foto do serviço e RDO do dia, e o tempo até poder fotografar com 4G lento + CPU 4x. Só reporta.
+// serviços, foto do serviço e RDO do dia (só reporta), e o tempo até poder fotografar com 4G lento + CPU 4x, que tem
+// guarda: mediana acima de PHOTO_MAX_S falha o job (5,6 s medidos no #38 e no ensaio #31 depois da correção; folga até 6,5 s).
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -8,6 +9,9 @@ import { fieldScenario, signIn } from '../support'
 import { lighthouseTable, report, RUNS } from './lighthouse'
 
 test.setTimeout(1_200_000)
+
+/** Teto da mediana do tempo até o botão Foto (s). PERF_PHOTO_MAX_S muda o teto sem editar o teste. */
+const PHOTO_MAX_S = Number(process.env.PERF_PHOTO_MAX_S ?? 6.5)
 
 /** JPEG DEMONSTRATIVO gerado pelo navegador, para a galeria do serviço ter uma foto. */
 async function demoJpeg(page: Page) {
@@ -26,7 +30,7 @@ async function demoJpeg(page: Page) {
   return { name: 'campo.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(base64, 'base64') }
 }
 
-test('Lighthouse mobile do modo campo e tempo até poder fotografar (só reporta)', async ({ baseURL }) => {
+test('Lighthouse mobile do modo campo (só reporta) e tempo até poder fotografar (falha acima do teto)', async ({ baseURL }) => {
   const s = await fieldScenario()
   const eap = `/org/${s.orgId}/obras/${s.projectId}/eap`
   const photoButton = { name: 'Tirar foto de Alvenaria DEMONSTRATIVO' }
@@ -66,9 +70,12 @@ test('Lighthouse mobile do modo campo e tempo até poder fotografar (só reporta
   }
   await browser.close()
   const sorted = [...times].sort((a, b) => a - b)
+  const median = sorted[Math.floor(sorted.length / 2)] as number
   report('Tempo até poder fotografar (modo campo; 4G lento + CPU 4x; aparelho sem cache)',
-    `| Medida | Mediana | Rodadas |\n|---|---|---|\n| Abrir a EAP até o botão "Foto" do serviço habilitado | ${
-      sorted[Math.floor(sorted.length / 2)]?.toFixed(2)} s | ${times.map((t) => `${t.toFixed(2)} s`).join(' / ')} |`)
+    `| Medida | Mediana | Teto | Rodadas |\n|---|---|---|---|\n| Abrir a EAP até o botão "Foto" do serviço habilitado | ${
+      median.toFixed(2)} s | ${PHOTO_MAX_S.toFixed(1)} s | ${times.map((t) => `${t.toFixed(2)} s`).join(' / ')} |`)
+  // Guarda de regressão (PERF-04): o waterfall acima mostra o que atrasou (consulta em série, arquivos a mais).
+  expect(median, `Tempo até o botão Foto acima do teto (ver o waterfall no relatório do Lighthouse)`).toBeLessThanOrEqual(PHOTO_MAX_S)
 
   // Bissecção de desempenho: só o tempo até a foto (sem as rodadas do Lighthouse).
   if (process.env.PERF_ONLY_PHOTO) return
