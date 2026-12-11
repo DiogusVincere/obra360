@@ -2,7 +2,7 @@
 // empresa (#22), histórico de auditoria da obra (#28) e NC com reinspeção (#42). O build de produção é servido com
 // dist/_headers; cada fluxo precisa concluir de verdade e sem nenhuma violação de CSP. Dados DEMONSTRATIVOS.
 import { randomUUID } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import { createClient } from '@supabase/supabase-js'
 import { expect, test, type Download } from '@playwright/test'
 import { addUser, admin, fieldScenario, signIn, userClient, type FieldScenario } from '../support'
@@ -91,8 +91,11 @@ test('exportação completa: admin solicita, gera os links assinados e baixa o Z
   const alert = page.getByRole('alert').filter({ hasText: NOT_CONFIGURED })
   await expect(ready.or(alert)).toBeVisible({ timeout: 120_000 })
 
-  if (await alert.isVisible()) {
-    // CI sem DATA_EXPORT_ALLOWED_ORIGIN: a função responde 503 com orientação.
+  // Com a origem configurada (o CI define DATA_EXPORT_ALLOWED_ORIGIN), o download do ZIP é obrigatório:
+  // cair na mensagem 503 aqui é falha. O caminho alternativo só vale sem a variável (máquina local sem a função).
+  const exportConfigured = Boolean(process.env.DATA_EXPORT_ALLOWED_ORIGIN)
+  if (exportConfigured) await expect(alert, 'exportação configurada não pode responder 503').toBeHidden()
+  if (!exportConfigured && await alert.isVisible()) {
     test.info().annotations.push({ type: 'aviso', description: 'data-export sem origem configurada: validada a mensagem 503, não o download.' })
   } else {
     await page.getByRole('button', { name: /^Gerar links da exportação/ }).click()
@@ -101,6 +104,8 @@ test('exportação completa: admin solicita, gera os links assinados e baixa o Z
     const [download] = await Promise.all([page.waitForEvent('download'), link.click()])
     expect(download.suggestedFilename()).toMatch(/^parte-01-.*\.zip$/)
     expect(await head(download, 2)).toBe('PK')
+    expect(statSync(await download.path()).size, 'ZIP não vazio').toBeGreaterThan(0)
+    console.log(`[csp-fluxos] exportação: ZIP baixado (${download.suggestedFilename()}, ${statSync(await download.path()).size} bytes)`)
   }
   expect(await violations(page), 'exportação da empresa').toEqual([])
   expect(consoleViolations, 'exportação da empresa (console)').toEqual([])
