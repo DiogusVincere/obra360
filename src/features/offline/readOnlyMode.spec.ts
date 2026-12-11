@@ -9,7 +9,7 @@ import { registerHandler, resetSyncForTests, setUserProvider, submit, flush, enq
 import ReadOnlyBanner from './ReadOnlyBanner.vue'
 import PhotoButton from '@/features/photos/PhotoButton.vue'
 import { authGuard } from '@/features/auth/guard'
-import { consumeNext } from '@/features/auth/next'
+import { bindNextEmail, consumeNext } from '@/features/auth/next'
 
 vi.mock('@/features/photos/useCapture', async () => {
   const { ref } = await import('vue')
@@ -133,7 +133,8 @@ describe('guard do router em modo só leitura', () => {
     expect(authGuard(to('/org/1/obras/2/eap'), { id: A }, true)).toBe(true)
     expect(authGuard(to('/org/1/obras/2/eap?token=segredo'), null, false)).toEqual({ path: '/entrar' })
     expect(JSON.stringify(sessionStorage)).not.toContain('segredo')
-    expect(consumeNext()).toBe('/org/1/obras/2/eap')
+    bindNextEmail('a@x.com')
+    expect(consumeNext('a@x.com')).toBe('/org/1/obras/2/eap')
   })
   it('rotas públicas sempre passam e a plataforma volta ao início', () => {
     expect(authGuard(to('/entrar', { public: true }), null, false)).toBe(true)
