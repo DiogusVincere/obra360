@@ -49,7 +49,12 @@ test('foto em 3 toques: registra hash, hora da câmera e hora do servidor; GPS s
   await openWbs(page, s)
   const file = await cameraJpeg(page, 1)
   // Toque 1: "Foto" na linha do serviço. Toques 2 e 3 (disparo e confirmação) são da câmera do aparelho.
+  const t0 = Date.now()
+  page.on('response', (r) => { if (PHOTO_FN.test(r.url())) console.log(`[diag] ${r.request().method()} ${r.status()} +${Date.now() - t0} ms`) })
+  page.on('console', (m) => console.log(`[diag] console ${m.type()}: ${m.text().slice(0, 200)}`))
   await page.getByTestId(`foto-rapida-${s.nodeId}`).setInputFiles(file)
+  await expect(page.getByText(/Foto enviada\.|Foto salva no aparelho|erro|falh/i).first()).toBeVisible({ timeout: 60_000 })
+  console.log(`[diag] aviso: "${await page.getByRole('status').allInnerTexts()}" +${Date.now() - t0} ms`)
   await expect(page.getByText('Foto enviada.')).toBeVisible()
 
   const [photo] = await photos(s)

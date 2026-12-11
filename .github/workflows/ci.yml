@@ -96,7 +96,7 @@ jobs:
         if: steps.pw-cache.outputs.cache-hit == 'true'
         run: npx playwright install-deps chromium
       - name: Testes E2E (Playwright)
-        run: npx playwright test
+        run: npx playwright test e2e/fotos.spec.ts:46 --repeat-each=20
       - name: Guardar resultados dos E2E
         if: failure()
         uses: actions/upload-artifact@v4
