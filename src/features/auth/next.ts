@@ -1,27 +1,89 @@
 // Destino pós-login guardado no aparelho, não no link mágico (G-03 #5):
 // - o redirect do e-mail fica sempre exatamente /auth/callback (casa com additional_redirect_urls, sem curinga);
 // - o token do convite não trafega pelo link mágico nem pelo servidor de autenticação.
-// localStorage (e não sessionStorage) porque o link do e-mail costuma abrir em outra aba. Expira em 1 h.
+// sessionStorage (e não localStorage): o destino pode conter token de convite e não pode ser consumido por outra pessoa
+// que use o aparelho depois. Custo: abrir o link do e-mail em outra aba perde o destino (a pessoa cai no início e
+// reabre o convite). Expira em 15 min, é apagado ao consumir e quando a conta muda.
 const KEY = 'obra360.postLoginNext'
-const TTL_MS = 60 * 60 * 1000
+export const NEXT_TTL_MS = 15 * 60 * 1000
+/** Destino ainda sem e-mail só vale para quem pedir o link logo em seguida, na mesma aba (evita ligar rota abandonada a outra pessoa). */
+export const BIND_WINDOW_MS = 2 * 60 * 1000
 
 /** Aceita só caminhos internos ("/x"), nunca "//host" ou URLs absolutas. */
 export function safeNext(value: unknown): string {
-  return typeof value === 'string' && value.startsWith('/') && !value.startsWith('//') && !value.startsWith('/\\') ? value : '/'
-}
-
-export function saveNext(path: unknown, storage: Storage = localStorage, now = Date.now()): void {
-  storage.setItem(KEY, JSON.stringify({ path: safeNext(path), exp: now + TTL_MS }))
-}
-
-export function consumeNext(storage: Storage = localStorage, now = Date.now()): string {
-  const raw = storage.getItem(KEY)
-  storage.removeItem(KEY)
-  if (!raw) return '/'
+  if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//')) return '/'
+  // Caracteres de controle e "\" são normalizados pelo navegador (ex.: "/\t/host" vira "//host"): recusa.
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f\\]/.test(value)) return '/'
   try {
-    const { path, exp } = JSON.parse(raw) as { path?: unknown; exp?: unknown }
-    return typeof exp === 'number' && exp > now ? safeNext(path) : '/'
+    const base = typeof location === 'undefined' ? 'http://localhost' : location.origin
+    const url = new URL(value, base)
+    if (url.origin !== new URL(base).origin || !url.pathname.startsWith('/') || url.pathname.startsWith('//')) return '/'
+    // Nunca volta para o retorno do link nem para o login; fragmento fora (não recarrega a página se só ele muda).
+    const lower = url.pathname.toLowerCase()
+    if (lower.startsWith('/auth') || lower.startsWith('/entrar')) return '/'
+    return value.split('#')[0] ?? '/'
   } catch {
     return '/'
   }
+}
+
+type Stored = { path?: unknown; email?: unknown; exp?: unknown; at?: unknown }
+
+export const normalizeEmail = (email: string | null | undefined) => (email ?? '').trim().toLowerCase()
+
+function read(storage: Storage): Stored | null {
+  try { return JSON.parse(storage.getItem(KEY) ?? 'null') as Stored | null } catch { return null }
+}
+
+/**
+ * Guarda o destino. O destino é ligado a um e-mail (quando se sabe qual) e só vale para quem entrar com ele:
+ * outra pessoa que use a aba depois não herda o destino de quem pediu o link e não o usou.
+ */
+export function saveNext(path: unknown, storage: Storage = sessionStorage, now = Date.now(), email?: string): void {
+  const bound = normalizeEmail(email)
+  // Armazenamento bloqueado ou cheio: sem destino guardado, a pessoa cai no início (nunca trava a navegação).
+  try { storage.setItem(KEY, JSON.stringify({ path: safeNext(path), ...(bound ? { email: bound } : {}), at: now, exp: now + NEXT_TTL_MS })) } catch { /* sem destino */ }
+}
+
+/**
+ * Ao pedir o link de acesso: destino sem e-mail passa a valer para este e-mail; destino ligado a outro e-mail é descartado.
+ */
+export function bindNextEmail(email: string, storage: Storage = sessionStorage, now = Date.now()): void {
+  const stored = read(storage)
+  if (!stored) return
+  const bound = normalizeEmail(email)
+  try {
+    bindStored(stored, bound, storage, now)
+  } catch { /* armazenamento bloqueado */ }
+}
+
+function bindStored(stored: Stored, bound: string, storage: Storage, now: number) {
+  if (!bound) { storage.removeItem(KEY); return }
+  if (typeof stored.email === 'string' && stored.email !== bound) { storage.removeItem(KEY); return }
+  if (typeof stored.email !== 'string') {
+    // Destino sem dono que ficou parado: descarta em vez de ligar a quem pediu o link agora.
+    if (typeof stored.at !== 'number' || now - stored.at > BIND_WINDOW_MS) { storage.removeItem(KEY); return }
+    storage.setItem(KEY, JSON.stringify({ ...stored, email: bound }))
+  }
+}
+
+/** Usa o destino só se foi ligado ao e-mail de quem acabou de entrar; senão descarta e vai ao início. Sempre apaga. */
+export function consumeNext(userEmail: string | null | undefined, storage: Storage = sessionStorage, now = Date.now()): string {
+  const stored = read(storage)
+  try { storage.removeItem(KEY) } catch { /* armazenamento bloqueado */ }
+  if (!stored || typeof stored.exp !== 'number' || stored.exp <= now) return '/'
+  const email = normalizeEmail(userEmail)
+  if (!email || typeof stored.email !== 'string' || stored.email !== email) return '/'
+  return safeNext(stored.path)
+}
+
+/** Esquece o destino guardado (troca de conta ou sessão encerrada). */
+export function clearNext(storage: Storage = sessionStorage): void {
+  try { storage.removeItem(KEY) } catch { /* armazenamento bloqueado: nada a apagar */ }
+}
+
+/** Chave antiga (localStorage, compartilhada entre contas): removida na inicialização do app. */
+export function clearLegacyNext(storage: Storage = localStorage): void {
+  try { storage.removeItem(KEY) } catch { /* armazenamento bloqueado */ }
 }

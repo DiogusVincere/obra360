@@ -1,19 +1,22 @@
 <script setup lang="ts">
+import { readOnlyOffline } from '@/features/offline/readOnlyMode'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useSessionStore } from '@/features/auth/session'
-import { cachedRead } from '@/features/offline/cache'
-import { classifyFailure } from '@/features/offline/errors'
+import { cachedRead, NoLocalCopyError } from '@/features/offline/cache'
+import { allPreferRefusal, classifyFailure } from '@/features/offline/errors'
 import { discard, syncState } from '@/features/offline/sync'
 import { useOutbox } from '@/features/offline/useOutbox'
 import { workspaceAccess } from '@/features/projects/access'
 import { errorMessage } from '@/shared/lib/errors'
 import { formatDateTime } from '@/shared/lib/format'
+import { trackUnsavedEdits } from '@/shared/lib/unsavedEdits'
 import { uuidv7 } from '@/shared/lib/uuid'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 import RdoPdfExport from './RdoPdfExport.vue'
 import { addAddendum, closeReport, listReportDates, readProject, readReport } from './api'
-import { confirmedDraft, matchesRdo, pendingDraft, queueDraft } from './offline'
+import { confirmedDraft, matchesRdo, pendingDraft, persistDraftForOwner, queueDraft } from './offline'
+import { onIdentityTransition, switching } from '@/features/auth/transition'
 import type { Addendum, DraftInput, Equipment, Report, Weather, Workforce } from './api'
 
 const props = defineProps<{ orgId: string; projectId: string }>()
@@ -64,36 +67,62 @@ const form = ref({
 })
 const saved = ref('')
 const dirty = computed(() => JSON.stringify(form.value) !== saved.value)
+// Atualização do app em outra aba não recarrega esta enquanto houver rascunho não salvo (pwa.ts).
+trackUnsavedEdits(() => dirty.value && !closed.value)
 const conflictingWorkforce = computed(() => form.value.noActivity && form.value.workforce.some((entry) => entry.quantity > 0))
 const closed = computed(() => report.value?.status === 'closed')
 const canManage = ref(false)
 const loading = ref(false)
 const refreshRequired = ref(false)
+// Aviso de sucesso guardado até a releitura obrigatória confirmar que a tela mostra a versão gravada.
+const confirmedNotice = ref('')
+const OFFLINE_AFTER_WRITE = 'Gravação confirmada, mas sem internet para atualizar o RDO. A edição volta quando a conexão voltar.'
 const busy = ref(false)
 const online = ref(navigator.onLine)
 const error = ref('')
 const notice = ref('')
+// Aviso de rascunho no aparelho: só vale enquanto o rascunho desta data ainda estiver na fila.
+const QUEUED_NOTICE = 'Rascunho salvo neste aparelho. Ele será enviado automaticamente quando houver conexão; você pode continuar trabalhando.'
+const queuedNotice = ref(false)
+// Tela montada com a cópia do aparelho (sem rede): aviso com a data, como na EAP. A origem de cada leitura decide o
+// texto: o dia salvo no aparelho, o dia que não está no aparelho (formulário vazio) ou só os dados da obra.
+const fromCache = ref(false)
+const cachedAt = ref<string | null>(null)
+const cacheSource = ref<'dia' | 'dia-ausente' | 'obra' | null>(null)
+// Leituras da carga atual: canceladas quando outra carga começa, a conta muda ou a tela sai.
+let reads = new AbortController()
 const addendum = ref('')
 const addendumId = ref(uuidv7())
 const queuedHere = computed(() => pending.value.some((op) => matchesRdo(op, props.orgId, props.projectId, date.value)))
 const failedHere = computed(() => failed.value.find((op) => matchesRdo(op, props.orgId, props.projectId, date.value)))
 const rejectedDraft = computed(() => failedHere.value?.payload as DraftInput | undefined)
 const writable = computed(() => !!project.value && !project.value.archived_at
-  && !['archived', 'cancelled'].includes(project.value.status))
+  && !['archived', 'cancelled'].includes(project.value.status) && !readOnlyOffline.value)
 let loadRequest = 0
 
 function updateOnline() { online.value = navigator.onLine }
-function readOverNetwork<T>(read: () => Promise<T>) {
-  if (!navigator.onLine) throw Object.assign(new Error('Sem conexão'), { status: 0 })
+function readOverNetwork<T>(read: () => Promise<T>, force = false): Promise<T> {
+  if (!force && !navigator.onLine) throw Object.assign(new Error('Sem conexão'), { status: 0 })
   return read()
+}
+// Edições ainda fora da fila: se a aba for recarregada (troca de conta, sessão vencida), o navegador pergunta antes.
+function warnBeforeUnload(event: BeforeUnloadEvent) {
+  if (switching.value || (!dirty.value && !addendum.value)) return
+  event.preventDefault()
+  event.returnValue = ''
 }
 onMounted(() => {
   window.addEventListener('online', updateOnline)
   window.addEventListener('offline', updateOnline)
+  window.addEventListener('beforeunload', warnBeforeUnload)
 })
 onUnmounted(() => {
+  loadRequest++
+  reads.abort()
+  stopTransitionHook()
   window.removeEventListener('online', updateOnline)
   window.removeEventListener('offline', updateOnline)
+  window.removeEventListener('beforeunload', warnBeforeUnload)
 })
 
 function applyDraft(input: DraftInput, base: Pick<DraftInput, 'id' | 'revision'> = input) {
@@ -117,8 +146,26 @@ function resetAddendum() {
   addendumId.value = uuidv7()
 }
 
-async function load(requireFresh = false) {
+/** Recusa do servidor (401/403) que chega depois de a tela usar a cópia: sai do dado guardado e mostra o erro. */
+function lateRefusal(request: number) {
+  return (err: unknown) => {
+    if (request !== loadRequest) return
+    project.value = null
+    report.value = null
+    fromCache.value = false
+    cacheSource.value = null
+    error.value = errorMessage(err)
+  }
+}
+/**
+ * force: ignora o "sem rede" do navegador (que às vezes erra: VPN, WebView) e tenta o servidor ("Tentar de novo").
+ * keepEdits: o "Tentar de novo" não sobrescreve o que a pessoa está digitando nem disputa com uma gravação em curso.
+ */
+async function load(requireFresh = false, force = false, keepEdits = false) {
   const request = ++loadRequest
+  reads.abort()
+  reads = new AbortController()
+  const { signal } = reads
   const { orgId, projectId } = props
   const selected = date.value
   const userId = session.user?.id ?? null
@@ -129,16 +176,21 @@ async function load(requireFresh = false) {
   loading.value = true
   error.value = ''
   try {
-    const [workspace, day] = await Promise.all([
-      cachedRead(`rdo:${orgId}:${projectId}`, userId, () => readOverNetwork(() =>
-        Promise.all([readProject(orgId, projectId), workspaceAccess(orgId), listReportDates(orgId, projectId)]))),
-      cachedRead(`rdo:${orgId}:${projectId}:${selected}`, userId, () => readOverNetwork(() =>
-        readReport(orgId, projectId, selected))).catch((err: unknown) => {
-        if (requireFresh || classifyFailure(err) !== 'network') throw err
-        return { fromCache: true, value: { report: null, workforce: [], equipment: [], addenda: [], suggestedFrom: null } }
+    const options = { force, signal, onLateRefusal: lateRefusal(request) }
+    // Recusa de uma leitura vence a falha de rede de outra (permissão revogada não cai na cópia).
+    const [workspace, day] = await allPreferRefusal([
+      cachedRead(`rdo:${orgId}:${projectId}`, userId, (s) => readOverNetwork(() => allPreferRefusal([
+        readProject(orgId, projectId, s), workspaceAccess(orgId, s), listReportDates(orgId, projectId, s)]), force),
+      undefined, undefined, options),
+      cachedRead(`rdo:${orgId}:${projectId}:${selected}`, userId, (s) => readOverNetwork(() =>
+        readReport(orgId, projectId, selected, s), force), undefined, undefined, options).catch((err: unknown) => {
+        if (requireFresh || err instanceof NoLocalCopyError || classifyFailure(err) !== 'network') throw err
+        return { fromCache: true, savedAt: null, value: { report: null, workforce: [], equipment: [], addenda: [], suggestedFrom: null } }
       }),
     ])
-    if (requireFresh && (workspace.fromCache || day.fromCache)) throw new Error('Conexão indisponível.')
+    if (requireFresh && (workspace.fromCache || day.fromCache)) {
+      throw Object.assign(new Error('Conexão indisponível.'), { status: 0 })
+    }
     const [projectRow, access, dates] = workspace.value
     const data = day.value
     if (!projectRow || !access.staff) throw new Error('Obra indisponível.')
@@ -147,6 +199,9 @@ async function load(requireFresh = false) {
     ]) : []
     if (request !== loadRequest) return false
     project.value = projectRow
+    fromCache.value = workspace.fromCache || day.fromCache
+    cacheSource.value = day.fromCache ? (day.savedAt ? 'dia' : 'dia-ausente') : workspace.fromCache ? 'obra' : null
+    cachedAt.value = cacheSource.value === 'obra' ? workspace.savedAt : day.savedAt
     canManage.value = access.edit
     report.value = data.report
     reportDates.value = dates
@@ -154,6 +209,11 @@ async function load(requireFresh = false) {
     const source = data.suggestedFrom
     suggestedFrom.value = source && Date.parse(selected) - Date.parse(source) === 86_400_000 ? source : null
     const row = data.report
+    // "Tentar de novo" com edição aberta ou gravação em curso: atualiza o resto da tela e deixa o formulário como está.
+    if (keepEdits && (dirty.value || busy.value)) {
+      if (requireFresh) refreshRequired.value = false
+      return true
+    }
     const workforce = row || suggestedFrom.value ? data.workforce : []
     // Dados em cache de antes dos equipamentos não trazem a lista.
     const equipment = row || suggestedFrom.value ? data.equipment ?? [] : []
@@ -172,16 +232,25 @@ async function load(requireFresh = false) {
     if (day.fromCache && confirmed && (!row || (row.id === confirmed.id && row.revision < confirmed.revision))) applyDraft(confirmed)
     if (queued && (!confirmed || confirmed.id !== queued.id || confirmed.revision <= queued.revision)) applyDraft(queued)
     saved.value = JSON.stringify(form.value)
-    if (requireFresh) refreshRequired.value = false
+    if (requireFresh) {
+      refreshRequired.value = false
+      if (confirmedNotice.value) notice.value = confirmedNotice.value
+      confirmedNotice.value = ''
+    }
     return true
   } catch (err) {
     if (request === loadRequest) {
-      if (refreshRequired.value) error.value = 'A gravação foi confirmada. Atualize o RDO antes de continuar.'
+      if (refreshRequired.value) {
+        error.value = classifyFailure(err) === 'network' ? OFFLINE_AFTER_WRITE
+          : 'A gravação foi confirmada. Atualize o RDO antes de continuar.'
+      }
       else {
         error.value = errorMessage(err)
         if (classifyFailure(err) !== 'network') {
           project.value = null
           report.value = null
+          fromCache.value = false
+          cacheSource.value = null
         }
       }
     }
@@ -194,10 +263,12 @@ function openDay(value: string) {
   project.value = null
   report.value = null
   refreshRequired.value = false
+  confirmedNotice.value = ''
   resetAddendum()
   date.value = value
   dateInput.value = value
   notice.value = ''
+  queuedNotice.value = false
   return load()
 }
 
@@ -219,7 +290,9 @@ function addEquipment() {
 }
 
 async function refreshAfterWrite(message: string) {
-  notice.value = message
+  notice.value = ''
+  confirmedNotice.value = message
+  queuedNotice.value = false
   refreshRequired.value = true
   await load(true)
 }
@@ -229,6 +302,7 @@ async function act(action: () => Promise<void>, message: string, onConfirmed?: (
   busy.value = true
   error.value = ''
   notice.value = ''
+  queuedNotice.value = false
   try {
     const request = loadRequest
     await action()
@@ -252,28 +326,47 @@ function save() {
   return saveToQueue()
 }
 
+function onlyNewEntries() {
+  const values = form.value
+  const previous = JSON.parse(saved.value) as typeof values
+  return values.workforce.length > previous.workforce.length
+    && JSON.stringify({ ...values, workforce: values.workforce.slice(0, previous.workforce.length) }) === saved.value
+}
+
+function currentDraft(): DraftInput {
+  const values = form.value
+  return { ...values, orgId: props.orgId, projectId: props.projectId, date: date.value,
+    morningNote: values.workableMorning === false ? values.morningNote : '',
+    afternoonNote: values.workableAfternoon === false ? values.afternoonNote : '',
+    workforce: values.workforce.map((entry) => ({ ...entry })),
+    equipment: values.equipment.map((entry) => ({ ...entry })),
+  }
+}
+
+// Troca de conta obrigatória: a edição ainda fora da fila é guardada sob o dono desta tela (nunca de quem entrou),
+// e o aviso do navegador não pode cancelar o reload.
+const ownerId = session.user?.id ?? null
+const stopTransitionHook = onIdentityTransition(async () => {
+  if (!ownerId || !dirty.value || !project.value || !writable.value || closed.value || failedHere.value || refreshRequired.value) return
+  if (form.value.workforce.some((entry) => !entry.role_name.trim() || !Number.isInteger(entry.quantity) || entry.quantity < 0)) return
+  if (form.value.equipment.some((entry) => !entry.role_name.trim() || !Number.isInteger(entry.quantity) || entry.quantity < 0)) return
+  await persistDraftForOwner(ownerId, currentDraft(), onlyNewEntries())
+})
+
 async function saveToQueue() {
   busy.value = true
   error.value = ''
   notice.value = ''
+  queuedNotice.value = false
   const request = loadRequest
-  const values = form.value
-  const previous = JSON.parse(saved.value) as typeof values
-  const newEntries = values.workforce.length > previous.workforce.length
-    && JSON.stringify({ ...values, workforce: values.workforce.slice(0, previous.workforce.length) }) === saved.value
   try {
-    const outcome = await queueDraft({ ...values, orgId: props.orgId, projectId: props.projectId, date: date.value,
-      morningNote: form.value.workableMorning === false ? form.value.morningNote : '',
-      afternoonNote: form.value.workableAfternoon === false ? form.value.afternoonNote : '',
-      workforce: values.workforce.map((entry) => ({ ...entry })),
-      equipment: values.equipment.map((entry) => ({ ...entry })),
-    }, newEntries)
+    const outcome = await queueDraft(currentDraft(), onlyNewEntries())
     if (request !== loadRequest) return
     if (outcome === 'sent') {
       await refreshAfterWrite('Rascunho salvo.')
     } else {
       saved.value = JSON.stringify(form.value)
-      notice.value = 'Rascunho salvo neste aparelho. A fila envia quando houver conexão.'
+      queuedNotice.value = true
     }
   } catch (err) { if (request === loadRequest) error.value = errorMessage(err) }
   finally { busy.value = false }
@@ -350,6 +443,31 @@ watch([online, () => syncState.sentCount, failedHere], () => {
     >
       {{ error }}
     </p>
+    <p
+      v-if="fromCache && !error"
+      class="warning"
+      role="status"
+    >
+      <template v-if="cacheSource === 'dia'">
+        Sem conexão. Mostrando o RDO salvo no aparelho{{ cachedAt ? ` em ${formatDateTime(cachedAt)}` : '' }}; pode estar
+        desatualizado.
+      </template>
+      <template v-else-if="cacheSource === 'dia-ausente'">
+        Sem conexão. Este dia não está salvo no aparelho: o formulário começa vazio.
+      </template>
+      <template v-else>
+        Sem conexão com o servidor. Os dados da obra vêm do aparelho{{ cachedAt ? ` (salvos em ${formatDateTime(cachedAt)})` : '' }}.
+      </template>
+      O que você registrar fica no aparelho e é enviado quando a internet voltar.
+      <button
+        type="button"
+        class="button-secondary"
+        :disabled="readOnlyOffline || loading || busy"
+        @click="load(false, true, true)"
+      >
+        Tentar de novo
+      </button>
+    </p>
     <button
       v-if="error && !loading && (!project || refreshRequired)"
       type="button"
@@ -363,6 +481,14 @@ watch([online, () => syncState.sentCount, failedHere], () => {
       role="status"
     >
       {{ notice }}
+    </p>
+    <p
+      role="status"
+      aria-live="polite"
+    >
+      <template v-if="queuedNotice && queuedHere">
+        {{ QUEUED_NOTICE }}
+      </template>
     </p>
     <p
       v-if="loading"
@@ -389,7 +515,8 @@ watch([online, () => syncState.sentCount, failedHere], () => {
         ></label>
         <button
           class="button-secondary"
-          :disabled="busy"
+          :disabled="readOnlyOffline || busy"
+          :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
         >
           Abrir dia
         </button>
@@ -410,7 +537,8 @@ watch([online, () => syncState.sentCount, failedHere], () => {
           <button
             type="button"
             class="button-secondary"
-            :disabled="busy || item.report_date === date"
+            :disabled="readOnlyOffline || busy || item.report_date === date"
+            :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
             @click="chooseDay(item.report_date)"
           >
             Abrir
@@ -492,7 +620,8 @@ watch([online, () => syncState.sentCount, failedHere], () => {
         <button
           type="button"
           class="button-secondary"
-          :disabled="busy || loading"
+          :disabled="readOnlyOffline || busy || loading"
+          :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
           @click="discardDraft"
         >
           Descartar dados locais
@@ -681,14 +810,18 @@ watch([online, () => syncState.sentCount, failedHere], () => {
           v-if="!closed && writable"
           class="actions"
         >
-          <button :disabled="busy || loading || refreshRequired || !!failedHere">
+          <button
+            :disabled="readOnlyOffline || busy || loading || refreshRequired || !!failedHere"
+            :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
+          >
             Salvar rascunho
           </button>
           <button
             v-if="report && canManage"
             type="button"
             class="button-secondary"
-            :disabled="busy || loading || refreshRequired || !online || dirty || queuedHere || !!failedHere"
+            :disabled="readOnlyOffline || busy || loading || refreshRequired || !online || dirty || queuedHere || !!failedHere"
+            :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
             @click="close"
           >
             Fechar RDO
@@ -731,11 +864,15 @@ watch([online, () => syncState.sentCount, failedHere], () => {
           <p>O adendo registra uma assinatura eletrônica simples com autoria, data e hora do servidor e hash SHA-256.</p>
           <label>Texto do adendo <textarea
             v-model="addendum"
-            :disabled="busy || loading || refreshRequired"
+            :disabled="readOnlyOffline || busy || loading || refreshRequired"
+            :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
             maxlength="4000"
             required
           /></label>
-          <button :disabled="busy || loading || refreshRequired || !online">
+          <button
+            :disabled="readOnlyOffline || busy || loading || refreshRequired || !online"
+            :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
+          >
             Registrar adendo
           </button>
         </form>

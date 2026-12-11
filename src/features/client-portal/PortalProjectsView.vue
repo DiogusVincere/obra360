@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { listPortalProjects, type PortalProjectSummary } from './api'
+import { prefetchPortalCovers } from './storage'
 import PortalBadge from './components/PortalBadge.vue'
 import PortalFooter from './components/PortalFooter.vue'
 import PortalHeader from './components/PortalHeader.vue'
@@ -26,6 +27,8 @@ const greetingName = computed(() => firstName(primaryOrg.value?.client_name))
 async function load() {
   loading.value = true
   error.value = ''
+  // Capas (LCP da lista) pedidas junto com a lista de obras, não depois (PERF-03).
+  void prefetchPortalCovers()
   try {
     projects.value = await listPortalProjects()
   } catch {
@@ -87,16 +90,13 @@ onMounted(() => {
             <div class="portal-cover-box portal-skeleton" />
             <div class="portal-project-card__body">
               <div
-                class="portal-skeleton"
-                style="height: 20px; width: 45%"
+                class="portal-skeleton portal-skeleton--title"
               />
               <div
-                class="portal-skeleton"
-                style="height: 24px; width: 75%"
+                class="portal-skeleton portal-skeleton--name"
               />
               <div
-                class="portal-skeleton"
-                style="height: 12px; width: 100%"
+                class="portal-skeleton portal-skeleton--bar"
               />
             </div>
           </div>

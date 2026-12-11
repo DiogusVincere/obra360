@@ -54,3 +54,59 @@ Não mudam a decisão; registram escolhas de detalhe.
   ou quando a sessão termina; a fila pendente fica até ser enviada (é dado de trabalho ainda não entregue) e sair com
   pendências pede confirmação. IndexedDB não é cifrado: risco aceito no MVP, mitigado por prazo e limpeza.
 - `navigator.storage.persist()` é pedido na abertura do app; se negado, a tela avisa quando houver pendências.
+
+## Notas de implementação (OFFLINE-02, 10/12/2026)
+Não mudam a decisão; registram um detalhe de leitura sem rede.
+- **[FATO]** O postgrest-js 2.120 refaz sozinho as leituras `GET` com erro de rede ou status 503/520: 3 novas
+  tentativas, com esperas de 1 s, 2 s e 4 s. RPC (`POST`), escritas e Edge Functions não são refeitas.
+- **Leituras com plano B no cache do aparelho** (`cachedRead`: EAP e RDO) usam `.retry(false)`. Sem resposta do
+  servidor, falham na hora e a tela mostra a cópia do aparelho, em vez de esperar ~7 s. Com o aparelho sabidamente
+  sem rede (`navigator.onLine` falso), o `cachedRead` nem chama o servidor. Fotos do serviço, qualidade e portal
+  não têm cópia no aparelho e mantêm o comportamento padrão.
+- **A fila não muda.** Os envios são RPC e Edge Function, que não são refeitos pelo postgrest-js, e o ritmo das
+  tentativas continua sendo o backoff da própria fila (1 s, 2 s, 4 s… até 5 min). Isso evita duas camadas de
+  tentativa sobre o mesmo envio.
+- Leitura nova com cópia no aparelho deve seguir a mesma regra: `.retry(false)` em cada consulta `GET` do fetcher
+  do `cachedRead`. O E2E `e2e/offline-rapido.spec.ts` exige a cópia na tela em menos de 2 s.
+- **Conexão pendurada** (Wi-Fi sem internet, rede que descarta pacotes): com cópia no aparelho, o `cachedRead` usa
+  a cópia depois de `CACHE_READ_TIMEOUT_MS` (2,5 s). A leitura segue em segundo plano e, se responder, atualiza a
+  cópia. Sem cópia, a tela continua esperando a rede, porque no 4G lento a resposta ainda pode chegar.
+- **Portal cativo:**
+  - com HTTPS, o redirecionamento para a página do portal falha como erro de rede e cai na cópia;
+  - 511 e outros 5xx do gateway também caem na cópia.
+- **Resposta do servidor que não é falha de rede** (401, 403, recusa da RLS): nunca cai na cópia, e a cópia daquela
+  tela é apagada. Permissão revogada não continua valendo offline.
+- **`navigator.onLine` falso por engano** (VPN, WebView): o aviso de cópia na EAP e no RDO tem "Tentar de novo",
+  que vai ao servidor ignorando o `navigator.onLine`.
+
+## Decisão do produto: sem rede e com o login vencido, só leitura (dezembro/2026)
+**[FATO]** Decidido pelo usuário (produto): "sem rede e login vencido: só leitura".
+- Quando o aparelho está sem rede **e** a sessão está vencida (o refresh falha por falta de rede), o app não manda para
+  `/entrar`: mostra a cópia do aparelho do último usuário, só para leitura, com uma faixa persistente (`role="status"`).
+- Só vale se (a) a sessão vencida ainda está guardada no aparelho e (b) **todo** o cache de leitura pertence ao uid dessa
+  sessão. Sem sessão guardada (logout explícito), cache vazio, de outra conta ou misto: vai para `/entrar` como antes.
+  O logout explícito continua apagando sessão e cache, inclusive sem rede.
+- Nenhuma gravação nova entra na fila e nada é enviado ou apagado enquanto o modo vale (a fila pendente fica intacta).
+  Decisão: **bloquear** gravações, em vez de enfileirá-las no uid congelado (mais simples e sem risco de uid errado).
+  Botões de gravação (progresso, status, foto, RDO, FVS, NC) ficam desabilitados.
+- Rede de volta (evento `online`, volta ao primeiro plano ou sondagem a cada 10 s): renova a sessão. Mesmo usuário: sai do
+  modo, recarrega a tela e a fila volta a ser enviada. Token recusado ou revogado (com rede): `/entrar` limpo
+  (`loginRedirect`, sem query nem token). Erros 401/403 com rede nunca caem na cópia. Portal do cliente fora do escopo.
+- Implementação: `src/features/offline/readOnlyMode.ts` (flag `readOnlyOffline`, decisão e recuperação), guard em
+  `src/features/auth/guard.ts`, faixa `ReadOnlyBanner.vue`. O `cachedRead` só deixa de gravar a cópia no modo. Nas telas com "Tentar de novo" (EAP, RDO) o botão fica desabilitado: a rede volta pela store de sessão. Na abertura, a decisão lê os donos do cache com IndexedDB cru (`cacheOwnersRaw`) e a fila é congelada só se já foi ligada (`whenOfflineStarted`): o modo não baixa o Dexie no caminho de entrada.
+- Custo/limite: o supabase-js guarda a falha do refresh por 60 s; a saída do modo pode levar até esse tempo. Token vencido
+  sem rede não trava a abertura: após 3 s o app segue como "sem rede" (o supabase-js tentaria ~25 s).
+- Endurecimento (revisão do #52): a cópia só abre até 7 dias depois do `expires_at` (`READ_ONLY_MAX_AGE_MS`); a sessão
+  guardada precisa ter tokens, `expires_at` e `sub` do JWT igual ao `user.id`; registro de cache sem dono recusa o modo;
+  resposta definitiva de autenticação (401/403, token recusado) vence sempre, mesmo com `navigator.onLine` falso.
+  Barreira central de gravação: `guardedFetch` recusa tudo que não seja GET/HEAD (exceto `/auth/v1/token`) com erro de
+  rede; `cachedRead` não grava no cache. O modo só termina no recarregamento (no máximo um por aba a cada 2 min, para
+  não haver laço com rede lenta ou relógio errado) ou na troca de identidade; até lá as gravações ficam bloqueadas.
+  "Sair" em qualquer modo apaga sessão guardada e cópia e, em modo só leitura, recarrega em `/entrar`; sem rede o
+  refresh token continua válido no servidor até expirar (a tela não avisa isso).
+- Sair em modo só leitura é imediato (sem esperar o supabase-js; revogação no servidor descartada); cachedRead no modo lê só a cópia ou lança NoLocalCopyError; Qualidade mostra aviso de sem cópia.
+- Segunda revisão de segurança (#52): o prazo de "vencido" vem do `exp` do próprio JWT; `expires_at` divergente do `exp`,
+  ou relógio antes do `iat`, recusa o modo. Abertura sem confirmação do servidor com JWT vencido trava as gravações
+  (`writesBlocked`) até chegar um token novo válido, também fora do modo. O prazo de 7 dias vale com a aba aberta (timer e
+  `visibilitychange`). "Sair" avisa as outras abas por `BroadcastChannel`. Com rede, o refresh lento é esperado (a cópia só
+  abre sem esperar se `navigator.onLine` for falso). "Tentar de novo" e "Descartar" ficam desabilitados e barrados.

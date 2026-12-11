@@ -1,5 +1,6 @@
 node_modules/
 dist/
+dist-e2e-*/
 coverage/
 playwright-report/
 test-results/
@@ -11,3 +12,4 @@ supabase/.temp/
 *.log
 .DS_Store
 .claude/settings.local.json
+lighthouse/

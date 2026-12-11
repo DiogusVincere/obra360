@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, onScopeDispose, ref, watch } from 'vue'
+import { computed, nextTick, onScopeDispose, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { readOnlyOffline } from '@/features/offline/readOnlyMode'
 import { supabase } from '@/services/supabase'
 import { errorMessage } from '@/shared/lib/errors'
 import { formatDate, formatDateTime } from '@/shared/lib/format'
@@ -8,6 +10,7 @@ import PageStamp from '@/shared/ui/PageStamp.vue'
 import WbsTemplates from './WbsTemplates.vue'
 import { useSessionStore } from '@/features/auth/session'
 import { cachedRead } from '@/features/offline/cache'
+import { allPreferRefusal, classifyFailure } from '@/features/offline/errors'
 import { submit, syncState, type SubmitResult } from '@/features/offline/sync'
 import { useOutbox } from '@/features/offline/useOutbox'
 import { PROGRESS_OP, STATUS_OP, withPending, type StatusPayload } from './offline'
@@ -16,14 +19,19 @@ import ServicePhotos from '@/features/photos/ServicePhotos.vue'
 import type { CaptureStatus } from '@/features/photos/useCapture'
 import { formatProgress, validateProgressChange } from './progress'
 import { buildTree, flatten, inactiveChain, orderedSiblings, subtreeIds } from './tree'
-import { parseDecimal, serviceStatus, transitionLabel } from './labels'
+import { latestOnly } from './latest'
 import {
-  convertToGroup, createNode, duplicateSubtree, getProgress, listSnapshots, listWbs, publishSnapshot,
+  finishConfirmation, finishLabel, parseDecimal, QUEUED_MESSAGE, queueLabel, serviceStatus, statusMessage, validatedWithoutClientPhoto,
+} from './labels'
+import { weightSummary } from './rules'
+import {
+  convertToGroup, createNode, duplicateSubtree, getProgress, listNodesWithClientPhoto, listSnapshots, listWbs, publishSnapshot,
   setPlannedQuantity, setRequiresInspection, setWeight, takeSnapshot, updateNode,
   type LiveProgress, type OpStatus, type ProgressUpdate, type WbsRow,
 } from './api'
 
 const props = defineProps<{ orgId: string; projectId: string }>()
+const route = useRoute()
 
 const qualityLabels: Record<string, string> = {
   not_applicable: '', awaiting_inspection: 'Aguardando inspeção', approved: 'Inspeção aprovada', rejected: 'Reprovado',
@@ -33,6 +41,12 @@ const methodLabels = { percent: 'Percentual', quantity: 'Quantidade', milestones
 
 const projectName = ref('')
 const nodes = ref<WbsRow[]>([])
+const clientPhotoNodes = ref<Set<string> | null>(null)
+// A consulta do lembrete roda em segundo plano: cada uma ganha um número, e só a mais recente escreve.
+const clientPhotoFailed = ref(false)
+const clientPhotoGuard = latestOnly()
+const validatedWithoutPhotoCount = computed(() =>
+  nodes.value.filter((n) => validatedWithoutClientPhoto(n, clientPhotoNodes.value)).length)
 const progress = ref<LiveProgress>({ project: { physical: null, validated: null, weightsDefaulted: false }, byNode: new Map() })
 const snapshots = ref<Awaited<ReturnType<typeof listSnapshots>>>([])
 const manage = ref(false)
@@ -42,8 +56,11 @@ const projectClosed = ref(false)
 // Progresso e status vão pela fila do aparelho (ADR-0003): o op_id da fila é o identificador idempotente do envio.
 const session = useSessionStore()
 const { byTarget } = useOutbox(computed(() => session.user?.id))
-// Sem rede: a tela mostra a última versão salva no aparelho, com a data.
-const cachedAt = ref<string | null>(null)
+// Sem rede: a tela mostra a última versão salva no aparelho, com a data. Origem de cada leitura (permissões e árvore):
+// basta uma ter vindo do aparelho para o aviso aparecer, com a data mais antiga das duas.
+const accessCachedAt = ref<string | null>(null)
+const treeCachedAt = ref<string | null>(null)
+const cachedAt = computed(() => [accessCachedAt.value, treeCachedAt.value].filter((v): v is string => !!v).sort()[0] ?? null)
 // Sem rede (ou mostrando a cópia do aparelho): só progresso, status e foto de serviço seguem pela fila.
 // O resto da EAP (peso, planejado, inspeção, estrutura, visibilidade, fotografia de progresso) precisa do servidor.
 const online = ref(typeof navigator === 'undefined' || navigator.onLine)
@@ -54,11 +71,14 @@ function photoStatus(s: CaptureStatus) {
   notice.value = s.kind === 'notice' ? s.text : ''
 }
 let loadRequest = 0
+// Leituras da carga atual: canceladas quando outra carga começa, a conta muda ou a tela sai.
+let reads = new AbortController()
 const loading = ref(false)
 const busy = ref(false)
 const error = ref('')
 const notice = ref('')
 const selectedId = ref<string | null>(null)
+// O aviso fica até a próxima ação ou até a pessoa fechar (WCAG 2.2.1: nada some sozinho).
 
 // Participação "% do nível" só entre itens que entram no cálculo do banco (grupo sem filho contado fica de fora).
 const rows = computed(() => flatten(buildTree(nodes.value, (n) => progress.value.byNode.get(n.id)?.physical !== null)))
@@ -86,70 +106,131 @@ const weightForm = ref({ value: '', reason: '' })
 const planForm = ref({ planned: '', reason: '' })
 const editForm = ref({ name: '', parentId: '' })
 
-async function load() {
-  const request = ++loadRequest
-  loading.value = true
-  error.value = ''
+/** Tira da tela tudo o que veio do servidor ou do aparelho (permissão recusada, outra conta). */
+function clearState() {
   projectName.value = ''
   nodes.value = []
   snapshots.value = []
+  clientPhotoNodes.value = null
   selectedId.value = null
-  cachedAt.value = null
+  accessCachedAt.value = treeCachedAt.value = null
   manage.value = canUpdate.value = canPublish.value = false
+}
+/** Recusa do servidor (401/403) que chega depois de a tela usar a cópia: sai do dado guardado e mostra o erro. */
+function lateRefusal(request: number) {
+  return (err: unknown) => {
+    if (request !== loadRequest) return
+    clearState()
+    error.value = errorMessage(err)
+  }
+}
+/**
+ * force: ignora o "sem rede" do navegador (que às vezes erra: VPN, WebView) e tenta o servidor ("Tentar de novo").
+ * No "Tentar de novo" (e na volta da rede, keep) a cópia continua na tela até a resposta nova chegar; recusa do
+ * servidor tira tudo.
+ */
+async function load(force = false, keep = force) {
+  const request = ++loadRequest
+  reads.abort()
+  reads = new AbortController()
+  loading.value = true
+  error.value = ''
+  if (!keep) clearState()
   try {
     const userId = session.user?.id ?? null
-    const cached = await cachedRead(`wbs-access:${props.orgId}:${props.projectId}`, userId, fetchAccess)
+    // PERF-04: a árvore é pedida junto com as permissões, não depois (uma volta de rede a menos no 4G da obra).
+    // Sem permissão, a RLS devolve a árvore vazia e ela é descartada.
+    const tree = readTree(force, request)
+    tree.catch(() => undefined)
+    const cached = await cachedRead(`wbs-access:${props.orgId}:${props.projectId}`, userId, fetchAccess, undefined, undefined,
+      { force, signal: reads.signal, onLateRefusal: lateRefusal(request) })
     if (request !== loadRequest) return
     const a = cached.value
-    if (cached.fromCache) cachedAt.value = cached.savedAt
+    accessCachedAt.value = cached.fromCache ? cached.savedAt : null
     // Obra arquivada ou cancelada: só leitura (o banco recusa qualquer escrita).
     projectClosed.value = a.found && !a.open
     manage.value = a.edit && a.open
     canUpdate.value = a.update && a.open
     canPublish.value = a.publish && a.open
     projectName.value = a.name
-    if (projectName.value) await refresh(request)
-  } catch (err) { if (request === loadRequest) error.value = errorMessage(err) }
+    if (projectName.value) await refresh(request, tree)
+    else nodes.value = []
+    // Link direto para o serviço (?servico=<id>): abre o item já selecionado, com as fotos dele.
+    const linked = nodes.value.find((n) => n.id === route.query.servico)
+    if (request === loadRequest && linked && selectedId.value !== linked.id) select(linked)
+  } catch (err) {
+    if (request !== loadRequest) return
+    // Recusa (401/403, permissão revogada): nada do que estava na tela continua. Falha de rede no "Tentar de novo"
+    // sem cópia: mantém o que já estava aparecendo.
+    if (classifyFailure(err) !== 'network' || !keep) clearState()
+    error.value = errorMessage(err)
+  }
   finally { if (request === loadRequest) loading.value = false }
 }
-async function fetchAccess() {
-  const [access, project, user] = await Promise.all([
-    workspaceAccess(props.orgId),
+async function fetchAccess(signal: AbortSignal) {
+  // Tudo numa volta só (PERF-04): o vínculo com a obra vai junto, mesmo que só conte para o colaborador. O id vem da
+  // sessão do aparelho; a RLS decide o que cada consulta devolve. Recusa de uma vence a falha de rede de outra.
+  const userId = session.user?.id ?? null
+  const [access, project, link] = await allPreferRefusal([
+    workspaceAccess(props.orgId, signal),
+    // Sem nova tentativa automática: o cache do aparelho é o plano B (ADR-0003, OFFLINE-02).
     supabase.from('projects').select('name, status, archived_at').eq('organization_id', props.orgId)
-      .eq('id', props.projectId).maybeSingle(),
-    supabase.auth.getUser().then((r) => { if (r.error) throw r.error; return r }),
+      .eq('id', props.projectId).retry(false).abortSignal(signal).maybeSingle()
+      .then((r) => { if (r.error) throw r.error; return r }),
+    userId ? supabase.from('project_members').select('can_update_services, can_publish')
+      .eq('organization_id', props.orgId).eq('project_id', props.projectId).eq('profile_id', userId)
+      .is('archived_at', null).retry(false).abortSignal(signal).maybeSingle()
+      .then((r) => { if (r.error) throw r.error; return r }) : Promise.resolve(null),
   ])
-  if (project.error) throw project.error
   const open = !!project.data && !project.data.archived_at && !['archived', 'cancelled'].includes(project.data.status)
   let update = access.edit
   let publish = access.edit
-  if (!access.edit && access.staff && user.data.user) {
-    const link = await supabase.from('project_members').select('can_update_services, can_publish')
-      .eq('organization_id', props.orgId).eq('project_id', props.projectId).eq('profile_id', user.data.user.id)
-      .is('archived_at', null).maybeSingle()
-    update = !!link.data?.can_update_services
-    publish = !!link.data?.can_publish
+  if (!access.edit && access.staff) {
+    update = !!link?.data?.can_update_services
+    publish = !!link?.data?.can_publish
   }
   return { found: !!project.data, open, edit: access.edit, update, publish, name: project.data?.name ?? '' }
 }
-async function refresh(request = loadRequest) {
-  const tree = await cachedRead(`wbs-tree:${props.orgId}:${props.projectId}`, session.user?.id ?? null,
-    () => Promise.all([listWbs(props.orgId, props.projectId), getProgress(props.orgId, props.projectId)]),
+function readTree(force = false, request = loadRequest) {
+  return cachedRead(`wbs-tree:${props.orgId}:${props.projectId}`, session.user?.id ?? null,
+    (signal) => allPreferRefusal([listWbs(props.orgId, props.projectId, signal), getProgress(props.orgId, props.projectId, signal)]),
     ([list, live]) => ({ list, project: live.project, byNode: [...live.byNode] }),
     (v) => {
       const c = v as { list: WbsRow[]; project: LiveProgress['project']; byNode: [string, LiveProgress['project']][] }
       return [c.list, { project: c.project, byNode: new Map(c.byNode) }] as [WbsRow[], LiveProgress]
-    })
+    }, { force, signal: reads.signal, onLateRefusal: lateRefusal(request) })
+}
+async function refresh(request = loadRequest, pending = readTree(false, request)) {
+  const tree = await pending
   if (request !== loadRequest) return
   const [list, live] = tree.value
-  cachedAt.value = tree.fromCache ? tree.savedAt : null
+  treeCachedAt.value = tree.fromCache ? tree.savedAt : null
+  // A árvore (e o botão Foto) aparece já, sem esperar o lembrete de foto ao cliente (PERF-04: mais uma volta de rede
+  // no 4G lento). O lembrete chega depois, em segundo plano; quem chama refresh não espera por ele.
+  nodes.value = list
+  progress.value = live
+  // Lembrete é só informativo: sem rede ou com falha na consulta, simplesmente não aparece.
+  if (tree.fromCache) { clientPhotoGuard.invalidate(); clientPhotoNodes.value = null; clientPhotoFailed.value = false }
+  else void checkClientPhotos(request)
   // Cópias de prancha não ficam no aparelho: sem rede, a lista some em vez de mostrar dado velho.
   const shots = !tree.fromCache && (manage.value || canPublish.value)
     ? await listSnapshots(props.orgId, props.projectId) : []
   if (request !== loadRequest) return
-  nodes.value = list
-  progress.value = live
   snapshots.value = shots
+}
+/** Lembrete de foto ao cliente, em segundo plano. Resposta antiga (outra obra ou refresh mais novo) é descartada. */
+async function checkClientPhotos(request = loadRequest) {
+  const isCurrent = clientPhotoGuard.start()
+  clientPhotoFailed.value = false
+  try {
+    const withPhoto = await listNodesWithClientPhoto(props.orgId, props.projectId)
+    if (!isCurrent() || request !== loadRequest) return
+    clientPhotoNodes.value = withPhoto
+  } catch {
+    if (!isCurrent() || request !== loadRequest) return
+    clientPhotoNodes.value = null
+    clientPhotoFailed.value = true
+  }
 }
 /** Ação que só o servidor executa: sem rede, avisa em vez de tentar (o botão já fica desabilitado). */
 async function runOnline(action: () => Promise<unknown>, done = '', fields: Partial<typeof synced> = {}) {
@@ -157,7 +238,7 @@ async function runOnline(action: () => Promise<unknown>, done = '', fields: Part
   return run(action, done, fields)
 }
 // fields: campos que esta ação grava; depois do sucesso a recarga põe neles o valor do servidor.
-async function run(action: () => Promise<unknown>, done = '', fields: Partial<typeof synced> = {}) {
+async function run(action: () => Promise<unknown>, done: string | ((result: unknown) => string) = '', fields: Partial<typeof synced> = {}) {
   busy.value = true
   error.value = ''
   notice.value = ''
@@ -171,16 +252,17 @@ async function run(action: () => Promise<unknown>, done = '', fields: Partial<ty
   }
   Object.assign(synced, fields)
   // A ação já foi gravada (no servidor ou no aparelho): falha ao recarregar não pode sugerir repetir a ação.
-  const saved = result === ('queued' satisfies SubmitResult)
-    ? 'Salvo no aparelho. Será enviado quando a internet voltar (com o app aberto).' : done
+  const queued = result === ('queued' satisfies SubmitResult)
+  const saved = queued && typeof done !== 'function' ? QUEUED_MESSAGE : ''
   try {
     await refresh()
     // O servidor pode ter mudado o item (ex.: concluir leva a 100%): os campos voltam ao valor gravado.
     if (selected.value) syncValues(selected.value)
     // Só avisa depois de recarregar: quem digita após o aviso não tem o campo sobrescrito pelo valor antigo.
-    notice.value = saved
+    notice.value = saved || (typeof done === 'function' ? done(result) : done)
   } catch (err) {
-    error.value = `${saved} Não foi possível atualizar a tela: ${errorMessage(err)} Recarregue a página antes de repetir.`
+    const recorded = saved || (typeof done === 'function' ? (queued ? done(result) : 'A ação foi gravada.') : done) || 'A ação foi gravada.'
+    error.value = `${recorded} Não foi possível atualizar a tela: ${errorMessage(err)} Recarregue a página antes de repetir.`
     notice.value = ''
   } finally { busy.value = false }
   return true
@@ -222,9 +304,12 @@ function select(node: WbsRow) {
   selectedId.value = selectedId.value === node.id ? null : node.id
   progressForm.value.justification = ''
   statusReason.value = ''
+  confirming.value = null
   weightForm.value.reason = ''
   planForm.value.reason = ''
   syncValues(node, true)
+  // Foco: abre → título do painel; fecha → botão do item (WCAG 2.4.3). Busca por id: ref dentro de v-for vira array.
+  void nextTick(() => document.getElementById(selectedId.value ? `wbs-painel-titulo-${selectedId.value}` : `wbs-item-${node.id}`)?.focus())
 }
 
 async function savePlan() {
@@ -290,7 +375,7 @@ const transitions = computed<Transition[]>(() => {
   if (!n || n.kind !== 'service' || selectedInactive.value) return []
   const all: Record<OpStatus, Transition[]> = {
     not_started: [{ to: 'in_progress', label: 'Iniciar', manager: false, reason: false }],
-    in_progress: [{ to: 'finished', label: 'Concluir', manager: false, reason: false }],
+    in_progress: [{ to: 'finished', label: finishLabel(n.requires_inspection), manager: false, reason: false }],
     suspended: [{ to: 'in_progress', label: 'Retomar', manager: true, reason: false }],
     finished: [{ to: 'in_progress', label: 'Reabrir', manager: true, reason: true }],
     cancelled: [],
@@ -309,18 +394,45 @@ const transitions = computed<Transition[]>(() => {
   return list.filter((t) => (t.manager ? manage.value : canUpdate.value))
 })
 
-async function applyStatus(t: Transition) {
+// Finalizar não pode ser desfeito por quem toca (só o engenheiro reabre): pede confirmação antes.
+const confirming = ref<Transition | null>(null)
+const cancelButton = ref<HTMLButtonElement | null>(null)
+const noticeEl = ref<HTMLElement | null>(null)
+
+async function askFinish(t: Transition) {
+  confirming.value = t
+  await nextTick()
+  cancelButton.value?.focus()
+}
+
+async function cancelFinish() {
+  confirming.value = null
+  await nextTick()
+  document.querySelector<HTMLElement>('[data-transition="finished"]')?.focus()
+}
+
+async function applyStatus(t: Transition, confirmed = false) {
   const n = selected.value
   if (!n || blockedByError(n)) return
+  if (t.to === 'finished' && !manage.value && !confirmed) { await askFinish(t); return }
+  confirming.value = null
   if (t.reason && !statusReason.value.trim()) { error.value = 'Escreva a justificativa desta mudança de status.'; return }
   const payload: StatusPayload = { nodeId: n.id, to: t.to, reason: statusReason.value.trim() || null }
   const sent = () => submit({
     type: STATUS_OP, payload, org_id: props.orgId, project_id: props.projectId, target_id: n.id,
-    label: `Status: ${n.name} → ${transitionLabel(t.to)}`,
+    label: queueLabel(n.name, t.to, n.requires_inspection),
   })
-  if (await run(sent, `Status: ${transitionLabel(t.to)}.`)) {
-    statusReason.value = ''
+  const confirmation = (result: unknown) => {
+    // Estado já relido do servidor (run recarrega antes do aviso); fila offline não afirma o destino.
+    const fresh = nodes.value.find((x) => x.id === n.id)
+    return statusMessage(t.to, result === 'queued' || cachedAt.value || !fresh ? null : fresh, n.requires_inspection)
   }
+  const ok = await run(sent, confirmation)
+  if (ok) statusReason.value = ''
+  // Se o botão acionado sumiu, o foco iria para o <body>: leva à mensagem de status.
+  await nextTick()
+  const active = document.activeElement
+  if (!active || active === document.body) (noticeEl.value ?? document.querySelector<HTMLElement>('[data-service-title]'))?.focus()
 }
 
 async function saveWeight() {
@@ -407,14 +519,33 @@ async function addNode() {
 const formatNumber = (v: number | string | null) =>
   v === null ? '—' : new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 }).format(Number(v))
 
-watch([() => props.orgId, () => props.projectId], load, { immediate: true })
+watch([() => props.orgId, () => props.projectId], () => load(), { immediate: true })
+// Troca de conta ou saída em outra aba (o guarda do roteador só roda na navegação): nada da conta anterior fica na
+// tela, as leituras dela são canceladas e a EAP é lida de novo com a sessão nova.
+watch(() => session.user?.id ?? null, (now, before) => {
+  if (now === before) return
+  loadRequest++
+  reads.abort()
+  clearState()
+  error.value = ''
+  loading.value = false
+  if (now) void load()
+})
 
 // Fila enviada ou rede de volta: a tela troca a cópia do aparelho pelo que o servidor gravou.
 // Os campos do formulário não são tocados (o usuário pode estar digitando).
 async function resync() {
   if (busy.value || loading.value) return
   if (!projectName.value) { if (error.value) await load(); return }
-  try { await refresh() } catch { /* segue com o que está na tela; o aviso de cache continua */ }
+  // Permissões vindas do aparelho: relê tudo (sem tirar a cópia da tela antes da resposta), não só a árvore.
+  if (accessCachedAt.value) { await load(false, true); return }
+  const request = loadRequest
+  try { await refresh(request) } catch (err) {
+    // Falha de rede: segue com o que está na tela (o aviso de cache continua). Recusa: sai tudo, como na carga.
+    if (request !== loadRequest || classifyFailure(err) === 'network') return
+    clearState()
+    error.value = errorMessage(err)
+  }
 }
 watch(() => syncState.lastSentAt, () => void resync())
 // A fila do aparelho (liveQuery) chega depois do refresh: quando entra um envio novo do item aberto, o campo
@@ -428,6 +559,9 @@ const onOffline = () => { online.value = false }
 window.addEventListener('online', onOnline)
 window.addEventListener('offline', onOffline)
 onScopeDispose(() => {
+  clientPhotoGuard.invalidate()
+  loadRequest++
+  reads.abort()
   window.removeEventListener('online', onOnline)
   window.removeEventListener('offline', onOffline)
 })
@@ -451,7 +585,7 @@ onScopeDispose(() => {
     />
     <p
       v-if="progress.project.weightsDefaulted"
-      class="tag tag-alerta"
+      class="tag tag-alerta tag-quebra"
     >
       Pesos não definidos na raiz da obra: média simples entre os itens.
     </p>
@@ -478,13 +612,56 @@ onScopeDispose(() => {
       role="status"
     >
       Sem conexão. Mostrando a EAP salva no aparelho em {{ formatDateTime(cachedAt) }}; o progresso pode estar desatualizado.
+      <button
+        type="button"
+        class="button-secondary"
+        :disabled="readOnlyOffline || loading"
+        @click="load(true)"
+      >
+        Tentar de novo
+      </button>
+    </p>
+    <!-- Região viva sempre montada (anuncia o aviso); o botão de fechar fica fora dela. -->
+    <div class="notice-row">
+      <p
+        ref="noticeEl"
+        role="status"
+        tabindex="-1"
+        :class="{ success: notice }"
+      >
+        {{ notice }}
+      </p>
+      <button
+        v-if="notice"
+        type="button"
+        class="link"
+        @click="notice = ''"
+      >
+        Fechar aviso
+      </button>
+    </div>
+    <p
+      class="sr-only"
+      role="status"
+      aria-live="polite"
+    >
+      <template v-if="clientPhotoNodes && validatedWithoutPhotoCount">
+        {{ validatedWithoutPhotoCount === 1 ? '1 serviço validado está sem foto visível ao cliente.'
+          : `${validatedWithoutPhotoCount} serviços validados estão sem foto visível ao cliente.` }}
+      </template>
     </p>
     <p
-      v-if="notice"
-      class="success"
-      role="status"
+      v-if="clientPhotoFailed && !cachedAt"
+      class="warning"
+      role="alert"
     >
-      {{ notice }}
+      Não foi possível conferir quais serviços validados têm foto visível ao cliente.
+      <button
+        type="button"
+        @click="checkClientPhotos()"
+      >
+        Tentar de novo
+      </button>
     </p>
     <p
       v-if="loading"
@@ -511,24 +688,26 @@ onScopeDispose(() => {
         >
           <div class="row-main">
             <button
-              class="link"
+              :id="`wbs-item-${item.node.id}`"
+              class="link item-toggle"
               type="button"
               :aria-expanded="selectedId === item.node.id"
+              :aria-controls="selectedId === item.node.id ? `wbs-painel-${item.node.id}` : undefined"
               @click="select(item.node)"
             >
+              <span aria-hidden="true">{{ selectedId === item.node.id ? '▾' : '▸' }}</span>
               <strong>{{ item.node.name }}</strong>
             </button>
             <span class="row-meta">
               {{ item.node.kind === 'group' ? 'Grupo' : methodLabels[item.node.measurement_method ?? 'percent'] }}
-              · peso {{ formatNumber(item.node.weight) }}
-              <template v-if="item.share !== null">({{ formatNumber(item.share) }}% do nível)</template>
+              · {{ weightSummary(item.node.weight, item.share, formatNumber) }}
               <template v-if="item.node.measurement_method === 'quantity'">
                 · {{ formatNumber(item.node.executed_qty) }} de {{ formatNumber(item.node.planned_qty) }} {{ item.node.unit }}
               </template>
             </span>
             <span
               v-if="progress.byNode.get(item.node.id)?.weightsDefaulted"
-              class="tag tag-alerta"
+              class="tag tag-alerta tag-quebra"
             >Pesos não definidos: média simples</span>
           </div>
           <div class="row-aside">
@@ -538,6 +717,7 @@ onScopeDispose(() => {
               :project-id="projectId"
               :node-id="item.node.id"
               :node-name="item.node.name"
+              :can-choose-visibility="manage"
               @status="photoStatus"
             />
             <span
@@ -563,279 +743,328 @@ onScopeDispose(() => {
               :class="{ 'tag-ok': item.node.quality_status === 'approved', 'tag-alerta': item.node.quality_status !== 'approved' }"
             >{{ qualityLabels[item.node.quality_status] }}</span>
             <span
+              v-if="validatedWithoutClientPhoto(item.node, clientPhotoNodes)"
+              class="tag tag-alerta"
+              title="Este serviço foi validado, mas nenhuma foto dele está marcada como visível ao cliente."
+            >Validado sem foto visível ao cliente</span>
+            <span
               v-if="byTarget.get(item.node.id)"
               class="tag tag-alerta"
               :title="byTarget.get(item.node.id)?.map((o) => o.label).join('\n')"
             >{{ byTarget.get(item.node.id)?.some((o) => o.status === 'error') ? 'erro no envio' : 'salvo no aparelho' }}</span>
-            <span>{{ formatProgress(progress.byNode.get(item.node.id)?.physical ?? null) }}</span>
-            <span class="muted">val. {{ formatProgress(progress.byNode.get(item.node.id)?.validated ?? null) }}</span>
+            <span>Executado {{ formatProgress(progress.byNode.get(item.node.id)?.physical ?? null) }}</span>
+            <span class="muted">Validado {{ formatProgress(progress.byNode.get(item.node.id)?.validated ?? null) }}</span>
           </div>
+          <section
+            v-if="selected && selectedId === item.node.id"
+            :id="`wbs-painel-${item.node.id}`"
+            class="card-narrow item-panel"
+            :aria-labelledby="`wbs-painel-titulo-${item.node.id}`"
+            @keydown.esc="select(item.node)"
+          >
+            <h2
+              :id="`wbs-painel-titulo-${item.node.id}`"
+              data-service-title
+              tabindex="-1"
+            >
+              {{ selected.name }}
+            </h2>
+            <button
+              type="button"
+              class="button-secondary"
+              @click="select(item.node)"
+            >
+              Fechar item
+            </button>
+            <p
+              v-if="selectedInactive"
+              class="hint"
+            >
+              Item inativo ou dentro de grupo inativo: fica fora do cálculo e não recebe lançamentos. Reative para voltar a usar.
+            </p>
+
+            <form
+              v-if="selected.kind === 'service' && canUpdate && !selectedInactive && ['not_started', 'in_progress'].includes(selected.op_status ?? '')"
+              class="inline-form"
+              @submit.prevent="saveProgress"
+            >
+              <label class="field">
+                {{ selected.measurement_method === 'quantity' ? `Quantidade executada (${selected.unit || 'unid.'})` : 'Percentual executado (%)' }}
+                <input
+                  v-model="progressForm.value"
+                  inputmode="decimal"
+                  required
+                  :disabled="readOnlyOffline || busy"
+                >
+              </label>
+              <label
+                v-if="lowering"
+                class="field"
+              >
+                Justificativa da redução
+                <input
+                  v-model="progressForm.justification"
+                  required
+                  maxlength="1000"
+                  :disabled="readOnlyOffline || busy"
+                >
+              </label>
+              <button
+                type="submit"
+                :disabled="readOnlyOffline || busy"
+              >
+                Salvar progresso
+              </button>
+            </form>
+            <p
+              v-else-if="selected.kind === 'group'"
+              class="hint"
+            >
+              O progresso do grupo é calculado pelos itens dentro dele.
+            </p>
+
+            <div
+              v-if="transitions.length"
+              class="actions"
+            >
+              <label
+                v-if="transitions.some((t) => t.reason)"
+                class="field"
+              >
+                Justificativa (obrigatória para suspender, reabrir, cancelar, marcar "não se aplica" ou desfazer)
+                <input
+                  v-model="statusReason"
+                  maxlength="1000"
+                >
+              </label>
+              <button
+                v-for="t in transitions"
+                :key="t.to"
+                :class="{ 'button-secondary': t.to !== 'finished' && t.to !== 'in_progress' }"
+                type="button"
+                :data-transition="t.to"
+                :disabled="readOnlyOffline || busy"
+                @click="applyStatus(t)"
+              >
+                {{ t.label }}
+              </button>
+            </div>
+            <div
+              v-if="confirming"
+              role="alertdialog"
+              aria-labelledby="finish-question"
+              class="actions"
+              @keydown.esc="cancelFinish"
+            >
+              <p
+                id="finish-question"
+                class="warning"
+              >
+                {{ finishConfirmation(selected.name, selected.requires_inspection).question }}
+              </p>
+              <button
+                type="button"
+                :disabled="readOnlyOffline || busy"
+                @click="applyStatus(confirming, true)"
+              >
+                {{ finishConfirmation(selected.name, selected.requires_inspection).confirm }}
+              </button>
+              <button
+                ref="cancelButton"
+                type="button"
+                class="button-secondary"
+                @click="cancelFinish"
+              >
+                {{ finishConfirmation(selected.name, selected.requires_inspection).cancel }}
+              </button>
+            </div>
+
+            <template v-if="manage">
+              <p
+                v-if="offline"
+                class="hint"
+                role="status"
+                data-testid="precisa-internet"
+              >
+                Precisa de internet para editar a estrutura, peso, planejado, inspeção, ordem e visibilidade.
+                Progresso, status e fotos seguem salvos no aparelho.
+              </p>
+              <form
+                class="inline-form"
+                @submit.prevent="saveEdit"
+              >
+                <label class="field">
+                  Nome
+                  <input
+                    v-model="editForm.name"
+                    maxlength="200"
+                    required
+                  >
+                </label>
+                <label class="field">
+                  Dentro de
+                  <select v-model="editForm.parentId">
+                    <option value="">Raiz da obra</option>
+                    <option
+                      v-for="g in moveTargets"
+                      :key="g.id"
+                      :value="g.id"
+                    >{{ g.name }}</option>
+                  </select>
+                </label>
+                <button
+                  class="button-secondary"
+                  type="submit"
+                  :disabled="readOnlyOffline || busy || offline"
+                  :title="offline ? NEEDS_NETWORK : undefined"
+                >
+                  Salvar nome e local
+                </button>
+              </form>
+              <form
+                class="inline-form"
+                @submit.prevent="saveWeight"
+              >
+                <label class="field">
+                  Peso
+                  <input
+                    v-model="weightForm.value"
+                    inputmode="decimal"
+                    required
+                  >
+                </label>
+                <label class="field">
+                  Motivo da mudança
+                  <input
+                    v-model="weightForm.reason"
+                    maxlength="1000"
+                    required
+                  >
+                </label>
+                <button
+                  class="button-secondary"
+                  type="submit"
+                  :disabled="readOnlyOffline || busy || offline"
+                  :title="offline ? NEEDS_NETWORK : undefined"
+                >
+                  Salvar peso
+                </button>
+              </form>
+              <form
+                v-if="selected.kind === 'service' && !selectedInactive"
+                class="inline-form"
+                @submit.prevent="savePlan"
+              >
+                <label
+                  v-if="selected.measurement_method === 'quantity'"
+                  class="field"
+                >
+                  Quantidade planejada ({{ selected.unit || 'unid.' }})
+                  <input
+                    v-model="planForm.planned"
+                    inputmode="decimal"
+                    required
+                  >
+                </label>
+                <label class="field">
+                  Motivo (planejado ou inspeção)
+                  <input
+                    v-model="planForm.reason"
+                    maxlength="1000"
+                  >
+                </label>
+                <button
+                  v-if="selected.measurement_method === 'quantity'"
+                  class="button-secondary"
+                  type="submit"
+                  :disabled="readOnlyOffline || busy || offline"
+                  :title="offline ? NEEDS_NETWORK : undefined"
+                >
+                  Salvar planejado
+                </button>
+                <button
+                  class="button-secondary"
+                  type="button"
+                  :disabled="readOnlyOffline || busy || offline"
+                  :title="offline ? NEEDS_NETWORK : undefined"
+                  @click="toggleInspection"
+                >
+                  {{ selected.requires_inspection ? 'Deixar de exigir inspeção' : 'Exigir inspeção' }}
+                </button>
+              </form>
+              <div class="actions">
+                <button
+                  class="button-secondary"
+                  type="button"
+                  :disabled="readOnlyOffline || busy || offline"
+                  :title="offline ? NEEDS_NETWORK : undefined"
+                  @click="runOnline(() => updateNode(orgId, selected!.id, { active: !selected!.active }), selected.active ? 'Item inativado.' : 'Item reativado.')"
+                >
+                  {{ selected.active ? 'Inativar' : 'Reativar' }}
+                </button>
+                <button
+                  class="button-secondary"
+                  type="button"
+                  :disabled="readOnlyOffline || busy || offline"
+                  :title="offline ? NEEDS_NETWORK : undefined"
+                  @click="toggleVisibility"
+                >
+                  {{ selected.visible_to_client ? 'Ocultar do cliente' : 'Mostrar ao cliente' }}
+                </button>
+                <button
+                  class="button-secondary"
+                  type="button"
+                  :disabled="readOnlyOffline || busy || offline"
+                  :title="offline ? NEEDS_NETWORK : undefined"
+                  aria-label="Subir uma posição"
+                  @click="moveBy(-1)"
+                >
+                  Subir
+                </button>
+                <button
+                  class="button-secondary"
+                  type="button"
+                  :disabled="readOnlyOffline || busy || offline"
+                  :title="offline ? NEEDS_NETWORK : undefined"
+                  aria-label="Descer uma posição"
+                  @click="moveBy(1)"
+                >
+                  Descer
+                </button>
+                <button
+                  class="button-secondary"
+                  type="button"
+                  :disabled="readOnlyOffline || busy || offline"
+                  :title="offline ? NEEDS_NETWORK : undefined"
+                  @click="runOnline(() => duplicateSubtree(selected!.id), 'Item duplicado.')"
+                >
+                  Duplicar
+                </button>
+                <button
+                  v-if="selected.kind === 'service' && selected.op_status === 'not_started' && Number(selected.percent) === 0"
+                  class="button-secondary"
+                  type="button"
+                  :disabled="readOnlyOffline || busy || offline"
+                  :title="offline ? NEEDS_NETWORK : undefined"
+                  @click="runOnline(() => convertToGroup(selected!.id), 'Serviço convertido em grupo.')"
+                >
+                  Converter em grupo
+                </button>
+              </div>
+            </template>
+            <ServicePhotos
+              v-if="selected.kind === 'service'"
+              :org-id="orgId"
+              :project-id="projectId"
+              :node-id="selected.id"
+              :node-name="selected.name"
+              :can-capture="canUpdate && !selectedInactive"
+              :manage="manage"
+              @status="photoStatus"
+            />
+          </section>
         </li>
       </ul>
-
-      <section
-        v-if="selected"
-        class="card-narrow"
-        aria-label="Item selecionado"
-      >
-        <h2>{{ selected.name }}</h2>
-        <p
-          v-if="selectedInactive"
-          class="hint"
-        >
-          Item inativo ou dentro de grupo inativo: fica fora do cálculo e não recebe lançamentos. Reative para voltar a usar.
-        </p>
-
-        <form
-          v-if="selected.kind === 'service' && canUpdate && !selectedInactive && ['not_started', 'in_progress'].includes(selected.op_status ?? '')"
-          class="inline-form"
-          @submit.prevent="saveProgress"
-        >
-          <label class="field">
-            {{ selected.measurement_method === 'quantity' ? `Quantidade executada (${selected.unit || 'unid.'})` : 'Percentual executado (%)' }}
-            <input
-              v-model="progressForm.value"
-              inputmode="decimal"
-              required
-              :disabled="busy"
-            >
-          </label>
-          <label
-            v-if="lowering"
-            class="field"
-          >
-            Justificativa da redução
-            <input
-              v-model="progressForm.justification"
-              required
-              maxlength="1000"
-              :disabled="busy"
-            >
-          </label>
-          <button
-            type="submit"
-            :disabled="busy"
-          >
-            Salvar progresso
-          </button>
-        </form>
-        <p
-          v-else-if="selected.kind === 'group'"
-          class="hint"
-        >
-          O progresso do grupo é calculado pelos itens dentro dele.
-        </p>
-
-        <div
-          v-if="transitions.length"
-          class="actions"
-        >
-          <label
-            v-if="transitions.some((t) => t.reason)"
-            class="field"
-          >
-            Justificativa (obrigatória para suspender, reabrir, cancelar, marcar "não se aplica" ou desfazer)
-            <input
-              v-model="statusReason"
-              maxlength="1000"
-            >
-          </label>
-          <button
-            v-for="t in transitions"
-            :key="t.to"
-            :class="{ 'button-secondary': t.to !== 'finished' && t.to !== 'in_progress' }"
-            type="button"
-            :disabled="busy"
-            @click="applyStatus(t)"
-          >
-            {{ t.label }}
-          </button>
-        </div>
-
-        <template v-if="manage">
-          <p
-            v-if="offline"
-            class="hint"
-            role="status"
-            data-testid="precisa-internet"
-          >
-            Precisa de internet para editar a estrutura, peso, planejado, inspeção, ordem e visibilidade.
-            Progresso, status e fotos seguem salvos no aparelho.
-          </p>
-          <form
-            class="inline-form"
-            @submit.prevent="saveEdit"
-          >
-            <label class="field">
-              Nome
-              <input
-                v-model="editForm.name"
-                maxlength="200"
-                required
-              >
-            </label>
-            <label class="field">
-              Dentro de
-              <select v-model="editForm.parentId">
-                <option value="">Raiz da obra</option>
-                <option
-                  v-for="g in moveTargets"
-                  :key="g.id"
-                  :value="g.id"
-                >{{ g.name }}</option>
-              </select>
-            </label>
-            <button
-              class="button-secondary"
-              type="submit"
-              :disabled="busy || offline"
-              :title="offline ? NEEDS_NETWORK : undefined"
-            >
-              Salvar nome e local
-            </button>
-          </form>
-          <form
-            class="inline-form"
-            @submit.prevent="saveWeight"
-          >
-            <label class="field">
-              Peso
-              <input
-                v-model="weightForm.value"
-                inputmode="decimal"
-                required
-              >
-            </label>
-            <label class="field">
-              Motivo da mudança
-              <input
-                v-model="weightForm.reason"
-                maxlength="1000"
-                required
-              >
-            </label>
-            <button
-              class="button-secondary"
-              type="submit"
-              :disabled="busy || offline"
-              :title="offline ? NEEDS_NETWORK : undefined"
-            >
-              Salvar peso
-            </button>
-          </form>
-          <form
-            v-if="selected.kind === 'service' && !selectedInactive"
-            class="inline-form"
-            @submit.prevent="savePlan"
-          >
-            <label
-              v-if="selected.measurement_method === 'quantity'"
-              class="field"
-            >
-              Quantidade planejada ({{ selected.unit || 'unid.' }})
-              <input
-                v-model="planForm.planned"
-                inputmode="decimal"
-                required
-              >
-            </label>
-            <label class="field">
-              Motivo (planejado ou inspeção)
-              <input
-                v-model="planForm.reason"
-                maxlength="1000"
-              >
-            </label>
-            <button
-              v-if="selected.measurement_method === 'quantity'"
-              class="button-secondary"
-              type="submit"
-              :disabled="busy || offline"
-              :title="offline ? NEEDS_NETWORK : undefined"
-            >
-              Salvar planejado
-            </button>
-            <button
-              class="button-secondary"
-              type="button"
-              :disabled="busy || offline"
-              :title="offline ? NEEDS_NETWORK : undefined"
-              @click="toggleInspection"
-            >
-              {{ selected.requires_inspection ? 'Deixar de exigir inspeção' : 'Exigir inspeção' }}
-            </button>
-          </form>
-          <div class="actions">
-            <button
-              class="button-secondary"
-              type="button"
-              :disabled="busy || offline"
-              :title="offline ? NEEDS_NETWORK : undefined"
-              @click="runOnline(() => updateNode(orgId, selected!.id, { active: !selected!.active }), selected.active ? 'Item inativado.' : 'Item reativado.')"
-            >
-              {{ selected.active ? 'Inativar' : 'Reativar' }}
-            </button>
-            <button
-              class="button-secondary"
-              type="button"
-              :disabled="busy || offline"
-              :title="offline ? NEEDS_NETWORK : undefined"
-              @click="toggleVisibility"
-            >
-              {{ selected.visible_to_client ? 'Ocultar do cliente' : 'Mostrar ao cliente' }}
-            </button>
-            <button
-              class="button-secondary"
-              type="button"
-              :disabled="busy || offline"
-              :title="offline ? NEEDS_NETWORK : undefined"
-              aria-label="Subir uma posição"
-              @click="moveBy(-1)"
-            >
-              Subir
-            </button>
-            <button
-              class="button-secondary"
-              type="button"
-              :disabled="busy || offline"
-              :title="offline ? NEEDS_NETWORK : undefined"
-              aria-label="Descer uma posição"
-              @click="moveBy(1)"
-            >
-              Descer
-            </button>
-            <button
-              class="button-secondary"
-              type="button"
-              :disabled="busy || offline"
-              :title="offline ? NEEDS_NETWORK : undefined"
-              @click="runOnline(() => duplicateSubtree(selected!.id), 'Item duplicado.')"
-            >
-              Duplicar
-            </button>
-            <button
-              v-if="selected.kind === 'service' && selected.op_status === 'not_started' && Number(selected.percent) === 0"
-              class="button-secondary"
-              type="button"
-              :disabled="busy || offline"
-              :title="offline ? NEEDS_NETWORK : undefined"
-              @click="runOnline(() => convertToGroup(selected!.id), 'Serviço convertido em grupo.')"
-            >
-              Converter em grupo
-            </button>
-          </div>
-        </template>
-        <ServicePhotos
-          v-if="selected.kind === 'service'"
-          :org-id="orgId"
-          :project-id="projectId"
-          :node-id="selected.id"
-          :node-name="selected.name"
-          :can-capture="canUpdate && !selectedInactive"
-          :manage="manage"
-          @status="photoStatus"
-        />
-      </section>
 
       <WbsTemplates
         v-if="manage"
@@ -930,7 +1159,8 @@ onScopeDispose(() => {
         </label>
         <button
           type="submit"
-          :disabled="busy || offline"
+          :disabled="readOnlyOffline || busy || offline"
+          :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
           :title="offline ? NEEDS_NETWORK : undefined"
         >
           Incluir
@@ -952,7 +1182,8 @@ onScopeDispose(() => {
           <button
             class="button-secondary"
             type="button"
-            :disabled="busy || offline"
+            :disabled="readOnlyOffline || busy || offline"
+            :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
             :title="offline ? NEEDS_NETWORK : undefined"
             @click="runOnline(() => takeSnapshot(projectId), 'Fotografia registrada.')"
           >
@@ -984,7 +1215,8 @@ onScopeDispose(() => {
                 v-else
                 class="button-secondary"
                 type="button"
-                :disabled="busy || offline"
+                :disabled="readOnlyOffline || busy || offline"
+                :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                 :title="offline ? NEEDS_NETWORK : undefined"
                 @click="runOnline(() => publishSnapshot(s.id), 'Fotografia publicada para o cliente.')"
               >
@@ -997,3 +1229,20 @@ onScopeDispose(() => {
     </template>
   </main>
 </template>
+
+<style scoped>
+.item-panel {
+  flex: 1 1 100%;
+  min-width: 0;
+  width: auto;
+  max-width: 32rem;
+  padding: 1rem;
+  background: var(--concreto);
+  border-radius: var(--raio);
+}
+.item-toggle { display: inline-flex; align-items: center; gap: 0.375rem; text-align: left; }
+.tag-quebra {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+</style>

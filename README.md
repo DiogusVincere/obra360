@@ -22,6 +22,7 @@ Edge Functions locais leem `supabase/functions/.env` (fora do Git). Para PDF e f
 PROJECT_PDF_ALLOWED_ORIGIN=http://localhost:5173
 CLOUDFLARE_ACCOUNT_ID=
 CLOUDFLARE_API_TOKEN=
+APP_NAME=Obra360   # nome do produto impresso no PDF (opcional)
 PROJECT_PHOTO_ALLOWED_ORIGIN=http://localhost:5173,http://localhost:5183   # 5183 = Playwright
 ```
 Em produção, só a origem real do app (nunca `localhost`). Função nova ou `.env` alterado: `npx supabase stop` e `start`.

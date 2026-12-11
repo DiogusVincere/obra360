@@ -29,6 +29,8 @@ jobs:
       - run: npm run lint
       - name: Build de produção (inclui o type-check do vue-tsc)
         run: npm run build
+      - name: Orçamento de bundle do portal e do modo campo (tamanho medido + 10%; arquivos medido + 2)
+        run: npm run bundle:check
       - run: npm test
 
   database:
@@ -54,6 +56,8 @@ jobs:
     timeout-minutes: 30
     env:
       E2E_PORT: 5183
+      # Origem da função de exportação; o E2E de CSP exige o download do ZIP quando ela está definida.
+      DATA_EXPORT_ALLOWED_ORIGIN: http://localhost:5183
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -65,7 +69,8 @@ jobs:
         run: |
           cat > supabase/functions/.env <<ENV
           PROJECT_PDF_ALLOWED_ORIGIN=http://localhost:$E2E_PORT
-          PROJECT_PHOTO_ALLOWED_ORIGIN=http://localhost:$E2E_PORT
+          PROJECT_PHOTO_ALLOWED_ORIGIN=http://localhost:$E2E_PORT,http://localhost:5184
+          DATA_EXPORT_ALLOWED_ORIGIN=$DATA_EXPORT_ALLOWED_ORIGIN
           ENV
       - name: Subir Supabase local com edge runtime
         run: npx supabase start
@@ -97,6 +102,20 @@ jobs:
         run: npx playwright install-deps chromium
       - name: Testes E2E (Playwright)
         run: npx playwright test
+      - name: E2E no build de produção (falha na abertura, CSP estrita)
+        run: npx playwright test -c playwright.build.config.ts
+      - name: Lighthouse do portal e do modo campo (notas só reportam; tempo até a foto falha acima de 6,5 s)
+        run: npx playwright test -c playwright.lighthouse.config.ts
+      - name: Guardar relatórios do Lighthouse
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lighthouse
+          path: lighthouse/
+          retention-days: 14
+          if-no-files-found: ignore
+      - name: Cabeçalhos de segurança no build (CSP sem violação; DEPLOY-01)
+        run: npx playwright test -c playwright.headers.config.ts
       - name: Guardar resultados dos E2E
         if: failure()
         uses: actions/upload-artifact@v4

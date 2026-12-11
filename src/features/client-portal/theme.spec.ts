@@ -53,9 +53,15 @@ describe('tema da marca com contraste WCAG 2.1 AA', () => {
     expect(orgInitials('Construtora Modelo (DEMONSTRATIVO)')).toBe('CM')
     expect(orgInitials('Atelier')).toBe('AT')
     expect(orgInitials('')).toBe('OB')
-    expect(safeLogoUrl('https://cdn.exemplo.com/logo.png')).toBe('https://cdn.exemplo.com/logo.png')
-    expect(safeLogoUrl('javascript:alert(1)')).toBeNull()
-    expect(safeLogoUrl('org/123/logo.png')).toBeNull()
-    expect(safeLogoUrl('http://inseguro.local/logo.png')).toBeNull()
+    const storage = 'https://abc.supabase.co'
+    const logo = 'https://abc.supabase.co/storage/v1/object/public/logos/org/1/logo.png'
+    expect(safeLogoUrl(logo, storage)).toBe(logo)
+    // Outro domínio: a CSP bloquearia (img-src só libera o Supabase), então cai no monograma.
+    expect(safeLogoUrl('https://cdn.exemplo.com/logo.png', storage)).toBeNull()
+    expect(safeLogoUrl('javascript:alert(1)', storage)).toBeNull()
+    expect(safeLogoUrl('org/123/logo.png', storage)).toBeNull()
+    expect(safeLogoUrl('http://abc.supabase.co/logo.png', storage)).toBeNull()
+    expect(safeLogoUrl('http://127.0.0.1:54321/storage/v1/object/public/l.png', 'http://127.0.0.1:54321'))
+      .toBe('http://127.0.0.1:54321/storage/v1/object/public/l.png')
   })
 })

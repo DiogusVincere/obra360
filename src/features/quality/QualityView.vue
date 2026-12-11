@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { readOnlyOffline } from '@/features/offline/readOnlyMode'
 import { computed, ref, watch } from 'vue'
 import { supabase } from '@/services/supabase'
 import { errorMessage } from '@/shared/lib/errors'
@@ -15,7 +16,7 @@ import {
   type TemplateWithVersions,
 } from './api'
 import {
-  LGPD_FIELD_HINT, answerLabels, blockingFvsNcs, conclusionProblem, hasApprovedInspectionAfterNc,
+  LGPD_FIELD_HINT, answerLabels, blockingFvsNcs, blockingNcMessage, conclusionProblem, hasApprovedInspectionAfterNc,
   inspectionConfirmMessage, inspectionLabels, linkedFvsNcs, ncLabels, ncSteps, originLabels, photoProblem, qualityLabels,
   severityLabels,
   type AnswerDraft, type EvidenceLink, type FrozenInspectionAnswer, type NcSeverity, type NcStep,
@@ -179,6 +180,8 @@ watch([() => props.orgId, () => props.projectId], async () => {
   error.value = ''
   loading.value = true
   try {
+    // Qualidade (FVS/NC) não guarda cópia no aparelho: no modo só leitura diz isso em vez de ficar carregando.
+    if (readOnlyOffline.value) throw new Error('A qualidade (FVS e NC) não tem cópia neste aparelho. Conecte-se e entre de novo para ver.')
     const { data, error: e } = await supabase.from('projects').select('name, status, archived_at')
       .eq('organization_id', props.orgId).eq('id', props.projectId).maybeSingle()
     if (e) throw e
@@ -268,7 +271,7 @@ async function conclude(result: 'approved' | 'rejected') {
   if (result === 'approved') {
     const blocker = blockingFvsNcs(ncs.value, ins.wbs_node_id)[0]
     if (blocker) {
-      error.value = `A NC "${blocker.title}" precisa estar Aguardando reinspeção para aprovar.`
+      error.value = blockingNcMessage(blocker)
       return
     }
   }
@@ -435,9 +438,19 @@ async function createNc() {
       title="Qualidade: FVS e não conformidades"
       :cells="project ? [{ label: 'Obra', value: project }] : []"
     />
+    <p
+      v-if="access.field && !access.manager && !access.canValidate"
+      class="hint"
+      role="note"
+    >
+      A ficha de verificação do serviço (FVS) é preenchida pelo profissional habilitado, como o engenheiro ou o responsável técnico.
+      Ao terminar a execução de um serviço que exige inspeção, use "Finalizar execução e enviar para inspeção" na EAP: ele fica como "Execução finalizada"
+      e aparece aqui como "Aguardando inspeção" até a inspeção ser aprovada.
+    </p>
     <p>
-      O sistema registra a ficha de verificação, o resultado, quem concluiu e quando, com hash de integridade.
-      A aprovação técnica do serviço continua com o profissional habilitado.
+      O sistema registra a ficha de verificação, o resultado, quem fez a inspeção e quando, com um código de integridade (hash).
+      A aprovação registrada aqui é uma assinatura eletrônica simples (Lei 14.063/2020): não é assinatura qualificada
+      e não substitui ART, RRT, TRT nem laudo. A decisão técnica continua com o profissional habilitado.
     </p>
     <p
       v-if="error"
@@ -503,7 +516,8 @@ async function createNc() {
                 <button
                   v-if="draftOf(s.id) && draftOf(s.id)!.created_by === access.userId"
                   type="button"
-                  :disabled="busy"
+                  :disabled="readOnlyOffline || busy"
+                  :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                   @click="openInspection(draftOf(s.id)!)"
                 >
                   Continuar FVS
@@ -513,6 +527,20 @@ async function createNc() {
                   class="tag"
                 >FVS em preenchimento por outra pessoa</span>
                 <template v-else>
+                  <p
+                    v-if="!published.length"
+                    class="hint"
+                  >
+                    Nenhum modelo de FVS publicado.
+                    <template v-if="access.manager">
+                      Publique um modelo em
+                      <RouterLink :to="`/org/${orgId}/modelos-fvs`">Modelos de FVS</RouterLink>
+                      para iniciar a inspeção.
+                    </template>
+                    <template v-else>
+                      Peça a quem administra a empresa ou a um profissional com permissão para publicar modelos de FVS que publique um modelo em "Modelos de FVS".
+                    </template>
+                  </p>
                   <label>Modelo
                     <select v-model="chosenTemplate[s.id]">
                       <option value="">Selecione</option>
@@ -525,7 +553,8 @@ async function createNc() {
                   </label>
                   <button
                     type="button"
-                    :disabled="busy || !published.length"
+                    :disabled="readOnlyOffline || busy || !published.length"
+                    :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                     @click="start(s)"
                   >
                     Iniciar FVS
@@ -536,7 +565,8 @@ async function createNc() {
                 v-if="open && access.manager && draftOf(s.id) && draftOf(s.id)!.created_by !== access.userId"
                 class="button-secondary"
                 type="button"
-                :disabled="busy"
+                :disabled="readOnlyOffline || busy"
+                :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                 @click="openInspection(draftOf(s.id)!)"
               >
                 Ver FVS em andamento
@@ -552,7 +582,8 @@ async function createNc() {
                   v-if="s.quality_status === 'rejected'"
                   class="button-secondary"
                   type="button"
-                  :disabled="busy"
+                  :disabled="readOnlyOffline || busy"
+                  :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                   @click="moveQuality(s, 'in_correction')"
                 >
                   Iniciar correção
@@ -561,7 +592,8 @@ async function createNc() {
                   v-else
                   class="button-secondary"
                   type="button"
-                  :disabled="busy"
+                  :disabled="readOnlyOffline || busy"
+                  :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                   @click="moveQuality(s, 'awaiting_reinspection')"
                 >
                   Pedir reinspeção
@@ -580,7 +612,10 @@ async function createNc() {
         aria-labelledby="ficha-title"
         @submit.prevent="save"
       >
-        <fieldset :disabled="busy || active.created_by !== access.userId">
+        <fieldset
+          :disabled="readOnlyOffline || busy || active.created_by !== access.userId"
+          :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
+        >
           <legend id="ficha-title">
             FVS: {{ nodeName(active.wbs_node_id) }} · tentativa {{ active.attempt }}
           </legend>
@@ -605,7 +640,7 @@ async function createNc() {
               v-for="nc in activeBlockingNcs"
               :key="nc.id"
             >
-              A NC "{{ nc.title }}" precisa estar Aguardando reinspeção para aprovar.
+              {{ blockingNcMessage(nc) }}
             </p>
           </div>
           <fieldset
@@ -690,14 +725,18 @@ async function createNc() {
         </fieldset>
         <fieldset
           v-if="active.created_by === access.userId || access.manager"
-          :disabled="busy"
+          :disabled="readOnlyOffline || busy"
+          :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
         >
           <label>Motivo (obrigatório para reprovar ou descartar) <input v-model="reason"></label>
           <p class="hint">
             {{ LGPD_FIELD_HINT }}
           </p>
         </fieldset>
-        <fieldset :disabled="busy || active.created_by !== access.userId">
+        <fieldset
+          :disabled="readOnlyOffline || busy || active.created_by !== access.userId"
+          :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
+        >
           <p>
             Ao concluir, você registra o resultado com assinatura eletrônica simples (Lei 14.063/2020), com data, hora
             e hash. Não é assinatura qualificada, laudo nem substitui ART, RRT ou TRT.
@@ -719,7 +758,8 @@ async function createNc() {
           v-if="active.created_by === access.userId || access.manager"
           class="button-secondary"
           type="button"
-          :disabled="busy"
+          :disabled="readOnlyOffline || busy"
+          :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
           @click="discard"
         >
           Descartar FVS
@@ -764,7 +804,8 @@ async function createNc() {
               <button
                 class="button-secondary"
                 type="button"
-                :disabled="busy || loadingDetail"
+                :disabled="readOnlyOffline || busy || loadingDetail"
+                :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                 @click="openHistory(i)"
               >
                 Ver FVS
@@ -898,6 +939,7 @@ async function createNc() {
               <span
                 v-if="nc.description"
                 class="row-meta"
+                style="white-space: pre-line"
               >{{ nc.description }}</span>
               <span
                 v-if="nc.probable_cause"
@@ -930,7 +972,10 @@ async function createNc() {
                   class="inline-form"
                   @submit.prevent="saveEditNc(nc)"
                 >
-                  <fieldset :disabled="busy">
+                  <fieldset
+                    :disabled="readOnlyOffline || busy"
+                    :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
+                  >
                     <legend>Editar não conformidade</legend>
                     <label>Título <input
                       v-model="ncEdit.title"
@@ -1006,7 +1051,8 @@ async function createNc() {
                     <button
                       class="button-secondary"
                       type="button"
-                      :disabled="busy"
+                      :disabled="readOnlyOffline || busy"
+                      :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                       @click="saveAction(nc)"
                     >Salvar ação</button>
                   </label>
@@ -1016,7 +1062,8 @@ async function createNc() {
                   <button
                     class="button-secondary"
                     type="button"
-                    :disabled="busy"
+                    :disabled="readOnlyOffline || busy"
+                    :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                     @click="startEditNc(nc)"
                   >
                     Editar NC
@@ -1045,7 +1092,8 @@ async function createNc() {
                   :key="step.to"
                   class="button-secondary"
                   type="button"
-                  :disabled="busy"
+                  :disabled="readOnlyOffline || busy"
+                  :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                   @click="stepNc(nc, step)"
                 >
                   {{ step.label }}
@@ -1057,7 +1105,8 @@ async function createNc() {
         <button
           v-if="open && access.manager"
           type="button"
-          :disabled="busy"
+          :disabled="readOnlyOffline || busy"
+          :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
           @click="showNcForm = !showNcForm"
         >
           Registrar NC
@@ -1066,7 +1115,10 @@ async function createNc() {
           v-if="open && access.manager && showNcForm"
           @submit.prevent="createNc"
         >
-          <fieldset :disabled="busy">
+          <fieldset
+            :disabled="readOnlyOffline || busy"
+            :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
+          >
             <legend>Nova não conformidade</legend>
             <label>Título <input
               v-model="ncForm.title"
