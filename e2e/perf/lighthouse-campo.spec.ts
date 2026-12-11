@@ -1,0 +1,81 @@
+// PERF-04: modo campo do colaborador (celular fraco, rede ruim). Lighthouse mobile (mediana de 3 rodadas) em lista de
+// serviços, foto do serviço e RDO do dia, e o tempo até poder fotografar com 4G lento + CPU 4x. Só reporta.
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { chromium, devices, expect, test, type Page } from '@playwright/test'
+import { fieldScenario, signIn } from '../support'
+import { lighthouseTable, report, RUNS } from './lighthouse'
+
+test.setTimeout(1_200_000)
+
+/** JPEG DEMONSTRATIVO gerado pelo navegador, para a galeria do serviço ter uma foto. */
+async function demoJpeg(page: Page) {
+  const base64 = await page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 1600
+    canvas.height = 1200
+    const ctx = canvas.getContext('2d') as CanvasRenderingContext2D
+    ctx.fillStyle = '#5b7f95'
+    ctx.fillRect(0, 0, 1600, 1200)
+    ctx.fillStyle = '#fff'
+    ctx.font = '120px sans-serif'
+    ctx.fillText('DEMONSTRATIVO', 200, 650)
+    return canvas.toDataURL('image/jpeg', 0.85).split(',')[1] as string
+  })
+  return { name: 'campo.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(base64, 'base64') }
+}
+
+test('Lighthouse mobile do modo campo e tempo até poder fotografar (só reporta)', async ({ baseURL }) => {
+  const s = await fieldScenario()
+  const eap = `/org/${s.orgId}/obras/${s.projectId}/eap`
+  const photoButton = { name: 'Tirar foto de Alvenaria DEMONSTRATIVO' }
+
+  // 1) Tempo até poder fotografar: aparelho sem cache, 4G lento e CPU 4x (o mesmo perfil do Lighthouse, aplicado
+  //    pelo DevTools). Conta da navegação até o botão "Foto" do serviço habilitado: é o 1º dos 3 toques
+  //    (os outros 2 são o disparo e a confirmação da câmera do aparelho).
+  const browser = await chromium.launch()
+  const times: number[] = []
+  for (let run = 1; run <= RUNS; run++) {
+    const context = await browser.newContext({ ...devices['Pixel 7'], baseURL })
+    await signIn(context, s)
+    const page = await context.newPage()
+    const cdp = await context.newCDPSession(page)
+    await cdp.send('Network.enable')
+    await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 562.5,
+      downloadThroughput: (1474.56 * 1024) / 8, uploadThroughput: (675 * 1024) / 8 })
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
+    const start = Date.now()
+    await page.goto(eap, { waitUntil: 'commit' })
+    await expect(page.getByRole('button', photoButton)).toBeEnabled({ timeout: 60_000 })
+    times.push((Date.now() - start) / 1000)
+    await context.close()
+  }
+  await browser.close()
+  const sorted = [...times].sort((a, b) => a - b)
+  report('Tempo até poder fotografar (modo campo; 4G lento + CPU 4x; aparelho sem cache)',
+    `| Medida | Mediana | Rodadas |\n|---|---|---|\n| Abrir a EAP até o botão "Foto" do serviço habilitado | ${
+      sorted[Math.floor(sorted.length / 2)]?.toFixed(2)} s | ${times.map((t) => `${t.toFixed(2)} s`).join(' / ')} |`)
+
+  // 2) Lighthouse: o colaborador entra num perfil persistente, tira uma foto pelo app (a galeria do serviço fica com
+  //    ela) e abre as 3 telas; a sessão e a cópia do aparelho ficam no perfil.
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'lighthouse-campo-'))
+  const context = await chromium.launchPersistentContext(profile, { ...devices['Pixel 7'] })
+  const page = context.pages()[0] ?? await context.newPage()
+  await signIn(context, s)
+  await page.goto(`${baseURL}${eap}`)
+  await page.getByTestId(`foto-rapida-${s.nodeId}`).setInputFiles(await demoJpeg(page))
+  await expect(page.getByText('Foto enviada.')).toBeVisible({ timeout: 60_000 })
+  const targets: Array<[string, string, string]> = [
+    ['lista-de-servicos', eap, 'Alvenaria DEMONSTRATIVO'],
+    ['foto-do-servico', `${eap}?servico=${s.nodeId}`, 'Fotos'],
+    ['rdo-do-dia', `/org/${s.orgId}/obras/${s.projectId}/rdo`, 'Salvar rascunho'],
+  ]
+  for (const [, route, text] of targets) {
+    await page.goto(`${baseURL}${route}`)
+    await expect(page.getByText(text).first()).toBeVisible({ timeout: 60_000 })
+  }
+  await context.close()
+  report('Lighthouse do modo campo (mobile, build de produção)',
+    await lighthouseTable(baseURL as string, profile, targets.map(([name, route]) => [name, route])))
+})

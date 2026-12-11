@@ -1,4 +1,6 @@
 {
-  "portal-lista-de-obras": { "routes": ["src/features/client-portal/PortalProjectsView.vue"], "maxGzipKB": 130 },
-  "portal-resumo-da-obra": { "routes": ["src/features/client-portal/PortalProjectLayout.vue", "src/features/client-portal/PortalProjectSummaryView.vue"], "maxGzipKB": 137 }
+  "portal-lista-de-obras": {"routes": ["src/features/client-portal/PortalProjectsView.vue"], "maxGzipKB": 130},
+  "portal-resumo-da-obra": {"routes": ["src/features/client-portal/PortalProjectLayout.vue", "src/features/client-portal/PortalProjectSummaryView.vue"], "maxGzipKB": 137},
+  "campo-lista-de-servicos": {"campo": true, "routes": ["src/features/wbs/WbsView.vue", "src/features/offline/boot.ts", "src/shared/ui/fonts.css"], "maxGzipKB": 176},
+  "campo-rdo-do-dia": {"campo": true, "routes": ["src/features/daily-reports/DailyReportView.vue", "src/features/offline/boot.ts", "src/shared/ui/fonts.css"], "maxGzipKB": 166}
 }

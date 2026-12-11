@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onScopeDispose, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { supabase } from '@/services/supabase'
 import { errorMessage } from '@/shared/lib/errors'
 import { formatDate, formatDateTime } from '@/shared/lib/format'
@@ -24,6 +25,7 @@ import {
 } from './api'
 
 const props = defineProps<{ orgId: string; projectId: string }>()
+const route = useRoute()
 
 const qualityLabels: Record<string, string> = {
   not_applicable: '', awaiting_inspection: 'Aguardando inspeção', approved: 'Inspeção aprovada', rejected: 'Reprovado',
@@ -109,6 +111,9 @@ async function load() {
     canPublish.value = a.publish && a.open
     projectName.value = a.name
     if (projectName.value) await refresh(request)
+    // Link direto para o serviço (?servico=<id>): abre o item já selecionado, com as fotos dele.
+    const linked = nodes.value.find((n) => n.id === route.query.servico)
+    if (request === loadRequest && linked && selectedId.value !== linked.id) select(linked)
   } catch (err) { if (request === loadRequest) error.value = errorMessage(err) }
   finally { if (request === loadRequest) loading.value = false }
 }

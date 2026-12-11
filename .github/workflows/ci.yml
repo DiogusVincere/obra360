@@ -99,13 +99,13 @@ jobs:
         run: npx playwright install-deps chromium
       - name: Testes E2E (Playwright)
         run: npx playwright test
-      - name: Lighthouse do portal logado (build de produção; só reporta as notas)
+      - name: Lighthouse do portal e do modo campo (build de produção; só reporta as notas)
         run: npx playwright test -c playwright.lighthouse.config.ts
       - name: Guardar relatórios do Lighthouse
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: lighthouse-portal
+          name: lighthouse
           path: lighthouse/
           retention-days: 14
           if-no-files-found: ignore
