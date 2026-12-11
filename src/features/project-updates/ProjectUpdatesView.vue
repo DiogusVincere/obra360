@@ -225,6 +225,15 @@ async function archive(row: Update) {
           >
             Aviso informativo; não substitui laudo, ART/RRT/TRT nem aceite formal.
           </p>
+          <p
+            v-if="form.type === 'validation'"
+            class="hint"
+            data-testid="lembrete-fotografia"
+          >
+            Registrar e publicar a fotografia: antes de publicar este aviso, registre a fotografia de progresso na
+            <RouterLink :to="`/org/${orgId}/obras/${projectId}/eap`">EAP</RouterLink>, para o cliente ver o avanço
+            validado junto com o aviso.
+          </p>
           <label>Título <input
             v-model="form.title"
             maxlength="240"
