@@ -177,7 +177,7 @@ para inspeção" quando a inspeção é exigida. Quem mergear o segundo dos dois
 | #21 C-03: relatórios PDF, ciência e links | 8e40f9e | Espera o push do C-03; está empilhado sobre o #12. Perguntas A2 a A4. | Rebase sobre a main depois do #12. |
 | #18 A11Y-01 | 7b9667e | Rascunho, com a main já mesclada e CI verde. | Tirar do rascunho depois do #41. |
 | #23 RDO-UX-01 | 271ef9e | Rascunho, com a main já mesclada e CI verde. | Tirar do rascunho. |
-| #25 → #32 → #33 → #34 → #38 → #44 Desempenho e cópia sem rede | 14c2791 / c1b4a78 / 9fc8d45 / d7dc16a / cfc307f / ca9de5d | Pilha de rascunhos. O Lighthouse da 2ª rodada não rodou por causa do A5. | O #32 entra **depois** do #36 (ver o passo a passo abaixo). Trazer o teste combinado da época. Depois mergear a pilha em ordem. |
+| #25 → #32 → #33 → #34 → #38 → #44 Desempenho e cópia sem rede | 14c2791 / c1b4a78 / 9fc8d45 / d7dc16a / cfc307f / c8ec215 (#44) | Pilha de rascunhos. O Lighthouse da 2ª rodada não rodou por causa do A5. | O #32 entra **depois** do #36 (ver o passo a passo abaixo). Trazer o teste combinado da época. Depois mergear a pilha em ordem. **#44 e #36 conflitam em `cache.ts` (`cacheEpoch`):** quem entrar por último fica com uma única versão, com o `put` condicionado a `epoch === cacheEpoch` (e `!readOnlyOffline.value` se o #52 já estiver na main). |
 | #31 Ensaio de integração | b0f0511 | Nunca mergear. | Fechar quando a ordem acima terminar. |
 
 ## Passo a passo: o #32 depois do #36 (head 534cf35)

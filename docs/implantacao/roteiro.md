@@ -340,6 +340,9 @@ próprio, e `not_found_handling = "none"`.
      - `curl -sI https://<domínio>/org/x/obras/y/eap` dá 200 com HTML (a reescrita do `_redirects`);
      - `curl -sI https://<domínio>/assets/nao-existe.js` dá **404**, sem `immutable`.
      Se o 404 vier com `immutable`, registrar aqui e avaliar um Worker só para `/assets/*` (novo ADR).
+   - **[PR #45, head 38c9e5f]** o 404 usa a página própria (`public/404.html`, `not_found_handling: "404-page"`).
+     No primeiro deploy, conferir com `curl -sI https://<domínio>/nao-existe` e com o `/assets/nao-existe.js` se o
+     `_headers` também vale na resposta 404: CSP, HSTS, `nosniff`, COOP e, em `/assets/*`, CORP.
    - no console do navegador, nenhuma violação de CSP (o E2E `playwright.headers.config.ts` cobre isso no CI).
 5. PWA (#39): `sw.js`, `registerSW.js` e `manifest.webmanifest` já saem com `no-cache, must-revalidate`, e a CSP já
    tem `worker-src 'self'` e `manifest-src 'self'`.
