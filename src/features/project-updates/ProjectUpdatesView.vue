@@ -14,8 +14,9 @@ import { updateTypeDisplay } from '@/features/client-portal/labels'
 import { listServicePhotos } from '@/features/photos/api'
 import { buildTree, flatten } from '@/features/wbs/tree'
 import {
-  canArchive, canEdit, datePrefix, formalTypes, joinList, legalDisclaimer, personalDataKinds, publishedAt, scheduleBecameNow,
-  shortTitle, stateLabels, submitLabels, toLocalInput, updateState, validateUpdate, type FieldErrors, type PublishMode,
+  canArchive, canEdit, datePrefix, formalTypes, joinList, legalDisclaimer, personalDataKinds, photoReminder, publishedAt,
+  scheduleBecameNow, shortTitle, stateLabels, submitLabels, toLocalInput, updateState, validateUpdate, type FieldErrors,
+  type PublishMode,
 } from './rules'
 
 const props = defineProps<{ orgId: string; projectId: string }>()
@@ -170,12 +171,14 @@ async function save() {
     return
   }
   const kinds = f.mode === 'draft' ? [] : personalDataKinds(f.title, f.body)
-  if (f.mode === 'now' || kinds.length) {
+  const needsPhoto = f.mode !== 'draft' && f.type === 'validation'
+  if (f.mode === 'now' || kinds.length || needsPhoto) {
     const messages: string[] = []
     if (kinds.length) messages.push(`O aviso parece conter ${joinList(kinds)}. O cliente verá esse dado no portal. `
       + 'Confirme que ele pode ser divulgado (por exemplo, o telefone da obra).')
+    if (needsPhoto) messages.push(photoReminder)
     if (f.mode === 'now') messages.push('O cliente verá este aviso no portal e ele não poderá ser editado, só arquivado.')
-    const ok = await ask({ title: f.mode === 'now' ? 'Publicar agora?' : 'Agendar publicação?',
+    const ok = await ask({ title: f.mode === 'now' ? 'Publicar agora?' : f.mode === 'schedule' ? 'Agendar publicação?' : 'Confirmar?',
       confirmLabel: submitLabels[f.mode].label, cancelLabel: 'Voltar e revisar', messages })
     if (!ok) return
   }
@@ -310,16 +313,17 @@ async function archive(row: Update) {
           </div>
           <p
             v-if="form.type === 'validation'"
-            class="hint"
+            class="warning"
             data-testid="lembrete-fotografia"
           >
-            Registrar e publicar a fotografia: antes de publicar este aviso, registre a fotografia de progresso na
+            <strong>Atenção:</strong> {{ photoReminder }} Registre a fotografia de progresso na
             <RouterLink
               class="touch-link"
               :to="`/org/${orgId}/obras/${projectId}/eap`"
             >
               EAP
-            </RouterLink>, para o cliente ver o avanço validado junto com o aviso.
+            </RouterLink>
+            e não escreva no texto que o percentual já mudou. A publicação não é bloqueada.
           </p>
           <label for="aviso-titulo">Título</label>
           <input
