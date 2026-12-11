@@ -150,6 +150,16 @@ build passa assim mesmo.
 - A tolerância do `exp` subiu para 60 s.
 - O #52 volta à fila depois da revalidação do C-01B.
 
+**Head c1aa19b (CI verde), substitui o bea03e9.**
+- O modo só leitura entra em 3 a 4 s (antes, cerca de 25 s).
+- A faixa "Verificando conexão…" aparece na hora (`setReadOnlyChecking`).
+- Durante a verificação, o "Sair" é local e imediato.
+- No ensaio (7e26f21), a junção pede só o import `setReadOnlyChecking` junto dos imports lazy (`clearCacheOnSignOut`,
+  `cacheOwnersRaw`).
+
+**Pendência opcional (sugestão B da sessão de CI):** mover `jwtSub`/`jwtTimes` para `src/services/jwt.ts`. Isso
+quebra o ciclo `readOnlyMode`↔`pinnedUser`, que no build aparece como importação circular `nucleo`↔`pinnedUser`.
+
 **Head 547db10 (sobre o #36 b18199b), substituído pelo bea03e9.** Onde diverge do ensaio, vale a versão do #52:
 - `signOut` em modo só leitura mantém o `wasReadOnly`: só limpeza local, sem chamar o supabase-js. O `scope:'local'`
   sem teto trazia de volta os 22 s do "Sair".
