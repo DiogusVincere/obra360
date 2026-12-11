@@ -30,21 +30,34 @@ declare
   v_id uuid;
   v_exp timestamptz := now() + make_interval(hours => least(greatest(p_ttl_hours, 1), 168));
 begin
-  if not app.can_manage_users(p_org) then
+  if coalesce(app.can_manage_users(p_org), false) is not true then
     raise exception 'Sem permissão para convidar' using errcode = 'insufficient_privilege';
   end if;
-  if p_role = 'admin' and not app.has_role(p_org, array['admin']::public.member_role[]) then
+  if p_role = 'admin' and coalesce(app.has_role(p_org, array['admin']::public.member_role[]), false) is not true then
     raise exception 'Somente administradores convidam administradores' using errcode = 'insufficient_privilege';
-  end if;
-  if coalesce(p_can_validate, false) and p_role not in ('admin', 'engineer') then
-    raise exception 'Só administrador ou engenheiro pode validar serviços' using errcode = 'check_violation';
   end if;
   -- Compartilhe a chave com a chamada de convite do cadastro de clientes.
   perform pg_advisory_xact_lock(hashtextextended('client-invitation:' || p_org || ':' || lower(trim(p_email)), 0));
   perform pg_advisory_xact_lock(hashtextextended('invitation-actor:' || auth.uid(), 0));
-  if not app.can_manage_users(p_org)
-    or (p_role = 'admin' and not app.has_role(p_org, array['admin']::public.member_role[])) then
+  if coalesce(not app.org_is_suspended(p_org), false) is not true then
+    raise exception 'Esta empresa está com o acesso suspenso.' using errcode = 'check_violation';
+  end if;
+  if coalesce(app.can_manage_users(p_org), false) is not true
+    or (p_role = 'admin' and coalesce(app.has_role(p_org, array['admin']::public.member_role[]), false) is not true) then
     raise exception 'Sem permissão para convidar' using errcode = '42501';
+  end if;
+  if coalesce(p_can_validate, false) then
+    if coalesce(app.has_role(p_org, array['admin']::public.member_role[]), false) is not true
+      and not exists (
+        select 1 from public.organization_members m
+        where m.organization_id = p_org and m.profile_id = auth.uid()
+          and m.status = 'active' and m.can_validate
+      ) then
+      raise exception 'Você não pode conceder validação de serviços' using errcode = 'insufficient_privilege';
+    end if;
+    if p_role not in ('admin', 'engineer') then
+      raise exception 'Só administrador ou engenheiro pode validar serviços' using errcode = 'check_violation';
+    end if;
   end if;
   if (select count(*) from public.invitations i
       where i.created_by = auth.uid() and i.created_at > now() - interval '1 hour') >= 10 then
@@ -81,12 +94,12 @@ declare
   v_inv public.invitations;
   v_doc uuid;
   v_docs uuid[];
-  v_name text := nullif(btrim(p_full_name), '');
+  v_member_status public.member_status;
+  v_profile_name text;
+  v_name text;
+  v_whitespace constant text := U&'[[:space:]\0085\00A0\1680\2000-\200A\2028\2029\202F\205F\3000]';
+  v_control constant text := U&'[[:cntrl:]\0080-\009F]';
 begin
-  -- Nome opcional na API (compatibilidade); a interface o exige. Quando enviado, tem de ter 2 a 120 caracteres.
-  if p_full_name is not null and (v_name is null or char_length(v_name) not between 2 and 120) then
-    raise exception 'Informe o nome completo (2 a 120 caracteres)' using errcode = 'check_violation';
-  end if;
   select * into v_inv from public.invitations i where i.token_hash = app.token_hash(p_token) for update;
   if v_inv.id is null or v_inv.revoked_at is not null or v_inv.used_at is not null or v_inv.expires_at <= now() then
     raise exception 'Convite inválido, expirado ou já utilizado' using errcode = 'check_violation';
@@ -105,19 +118,32 @@ begin
   if exists (select 1 from public.organizations o where o.id = v_inv.organization_id and o.archived_at is not null) then
     raise exception 'Organização arquivada' using errcode = 'check_violation';
   end if;
-  if app.org_is_suspended(v_inv.organization_id) then
+  if coalesce(not app.org_is_suspended(v_inv.organization_id), false) is not true then
     raise exception 'Esta empresa está com o acesso suspenso. Fale com quem convidou você.' using errcode = 'check_violation';
   end if;
+  select m.status into v_member_status
+  from public.organization_members m
+  where m.organization_id = v_inv.organization_id and m.profile_id = v_uid
+  for update;
+
   -- membro suspenso só volta por reativação explícita de um administrador
-  if exists (select 1 from public.organization_members m
-             where m.organization_id = v_inv.organization_id and m.profile_id = v_uid and m.status = 'suspended') then
+  if v_member_status = 'suspended' then
     raise exception 'Seu acesso a esta organização está suspenso. Fale com o administrador.' using errcode = 'insufficient_privilege';
   end if;
   v_docs := app.assert_latest_documents(p_document_ids, array['terms', 'privacy']::public.legal_document_kind[]);
 
-  if exists (select 1 from public.organization_members m
-             where m.organization_id = v_inv.organization_id and m.profile_id = v_uid and m.status = 'active') then
+  if v_member_status = 'active' then
     raise exception 'Você já participa desta organização' using errcode = 'unique_violation';
+  end if;
+
+  select p.full_name into v_profile_name from public.profiles p where p.id = v_uid for no key update;
+  if nullif(regexp_replace(regexp_replace(v_profile_name, v_whitespace, '', 'g'), v_control, '', 'g'), '') is null then
+    v_name := regexp_replace(p_full_name, v_whitespace, ' ', 'g');
+    v_name := regexp_replace(v_name, v_control, '', 'g');
+    v_name := btrim(regexp_replace(v_name, ' +', ' ', 'g'));
+    if v_name is null or char_length(v_name) not between 2 and 120 then
+      raise exception 'Informe o nome completo (2 a 120 caracteres)' using errcode = 'check_violation';
+    end if;
   end if;
 
   insert into app.trusted_transactions (txid, reason) values (txid_current(), 'accept_invitation');
@@ -125,10 +151,14 @@ begin
   values (v_inv.organization_id, v_uid, v_inv.role, 'active', v_inv.can_validate, v_inv.created_by)
   on conflict (organization_id, profile_id) do update
     set role = excluded.role, status = 'active',
-        can_validate = excluded.can_validate, can_publish = false, can_manage_users = false;
+        can_validate = excluded.can_validate, can_publish = false, can_manage_users = false
+    where organization_members.status <> 'suspended';
+  if not found then
+    raise exception 'Seu acesso a esta organização está suspenso. Fale com o administrador.' using errcode = 'insufficient_privilege';
+  end if;
   delete from app.trusted_transactions where txid = txid_current();
 
-  -- só o próprio perfil de quem aceita (auth.uid()) é alterado
+  -- O perfil está travado e v_name só é preenchido quando falta um nome.
   if v_name is not null then
     update public.profiles set full_name = v_name where id = v_uid;
   end if;

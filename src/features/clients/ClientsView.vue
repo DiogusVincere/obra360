@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatDateTime } from '@/shared/lib/format'
 import { computed, reactive, ref, shallowRef, watch } from 'vue'
 import { supabase } from '@/services/supabase'
 import { errorMessage } from '@/shared/lib/errors'
@@ -21,6 +22,17 @@ const loading = ref(false)
 const saving = ref(false)
 const error = ref('')
 const link = ref('')
+const linkExpires = ref('')
+const copied = ref(false)
+async function copyLink() {
+  try {
+    await navigator.clipboard.writeText(link.value)
+    copied.value = true
+    setTimeout(() => (copied.value = false), 2500)
+  } catch {
+    copied.value = false
+  }
+}
 const notice = ref('')
 const editing = ref<string | null>(null)
 const showForm = ref(false)
@@ -125,6 +137,7 @@ function invite(row: Tables<'clients'>) {
     const { data, error } = await supabase.rpc('create_client_invitation', { p_org: props.orgId, p_client: row.id })
     if (error) throw error
     const token = data[0]?.token
+    linkExpires.value = data[0]?.expires_at ?? ''
     if (token) link.value = new URL(`/convite/${token}`, window.location.origin).href
     else {
       notice.value = 'Conta existente vinculada ao cliente.'
@@ -235,11 +248,24 @@ watch([() => props.orgId, page, query, archived], load, { immediate: true })
         </button>
       </form>
     </section>
-    <label v-if="link">Link do convite <input
-      :value="link"
-      readonly
-      @focus="($event.target as HTMLInputElement).select()"
-    ></label>
+    <div v-if="link">
+      <label>Link do convite <input
+        :value="link"
+        readonly
+        @focus="($event.target as HTMLInputElement).select()"
+      ></label>
+      <p class="hint">
+        {{ linkExpires ? `Funciona uma única vez e vale até ${formatDateTime(linkExpires)}.` : 'Funciona uma única vez.' }}
+        Envie só para o cliente.
+      </p>
+      <button
+        type="button"
+        class="button-secondary"
+        @click="copyLink"
+      >
+        {{ copied ? 'Copiado' : 'Copiar link' }}
+      </button>
+    </div>
     <p
       v-if="loading"
       role="status"
