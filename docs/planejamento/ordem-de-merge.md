@@ -79,6 +79,21 @@ O Actions voltou com o repositório público. O ensaio passou em `0ab3f5e` (run 
   levar esse ajuste ao `e2e/sessao-vencida.spec.ts` quando receber o #32.**
 
 ## #52 (modo só leitura sem rede com login vencido): integração no ensaio
+
+**Head 547db10 (sobre o #36 b18199b, CI verde).** Onde diverge do ensaio, vale a versão do #52:
+- `signOut` em modo só leitura mantém o `wasReadOnly`: só limpeza local, sem chamar o supabase-js. O `scope:'local'`
+  sem teto trazia de volta os 22 s do "Sair".
+- O #52 usa o `clearAllCache` direto. Depois do #32, troca pela versão `Lazy`.
+- Os testes de sessão ficam em dois arquivos, um do #52 e um do #36.
+- O `guardedFetch` isenta `/auth/v1/token` da checagem de dono. Sem isso, a renovação falha com "Sessão alterada".
+
+Integração com o #36 b18199b no ensaio (o 547db10 já resolve):
+- um helper único `identityDeps(previous, email, previousEmail)` com `beginTransition`/`goTo`/`currentPath`, usado
+  também pelo `tryRecover`;
+- o `tryRecover` não zera `session.value`;
+- `isTabCondemned()` primeiro.
+
+O que segue abaixo descreve a primeira integração (3e89100), sobre o #36 antigo.
 Entra depois do #36, do #32 e do #44. No ensaio (3e89100), os conflitos foram em `App.vue`, `session.ts`, `cache.ts`,
 `PhotoButton.vue`, `WbsView.vue` e no ADR-0003. Todos foram resolvidos preservando os dois lados.
 
