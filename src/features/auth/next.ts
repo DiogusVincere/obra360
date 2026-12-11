@@ -18,7 +18,11 @@ export function safeNext(value: unknown): string {
   try {
     const base = typeof location === 'undefined' ? 'http://localhost' : location.origin
     const url = new URL(value, base)
-    return url.origin === new URL(base).origin && url.pathname.startsWith('/') && !url.pathname.startsWith('//') ? value : '/'
+    if (url.origin !== new URL(base).origin || !url.pathname.startsWith('/') || url.pathname.startsWith('//')) return '/'
+    // Nunca volta para o retorno do link nem para o login; fragmento fora (não recarrega a página se só ele muda).
+    const lower = url.pathname.toLowerCase()
+    if (lower.startsWith('/auth') || lower.startsWith('/entrar')) return '/'
+    return value.split('#')[0] ?? '/'
   } catch {
     return '/'
   }
@@ -38,7 +42,8 @@ function read(storage: Storage): Stored | null {
  */
 export function saveNext(path: unknown, storage: Storage = sessionStorage, now = Date.now(), email?: string): void {
   const bound = normalizeEmail(email)
-  storage.setItem(KEY, JSON.stringify({ path: safeNext(path), ...(bound ? { email: bound } : {}), at: now, exp: now + NEXT_TTL_MS }))
+  // Armazenamento bloqueado ou cheio: sem destino guardado, a pessoa cai no início (nunca trava a navegação).
+  try { storage.setItem(KEY, JSON.stringify({ path: safeNext(path), ...(bound ? { email: bound } : {}), at: now, exp: now + NEXT_TTL_MS })) } catch { /* sem destino */ }
 }
 
 /**
@@ -48,6 +53,13 @@ export function bindNextEmail(email: string, storage: Storage = sessionStorage, 
   const stored = read(storage)
   if (!stored) return
   const bound = normalizeEmail(email)
+  try {
+    bindStored(stored, bound, storage, now)
+  } catch { /* armazenamento bloqueado */ }
+}
+
+function bindStored(stored: Stored, bound: string, storage: Storage, now: number) {
+  if (!bound) { storage.removeItem(KEY); return }
   if (typeof stored.email === 'string' && stored.email !== bound) { storage.removeItem(KEY); return }
   if (typeof stored.email !== 'string') {
     // Destino sem dono que ficou parado: descarta em vez de ligar a quem pediu o link agora.
@@ -59,9 +71,10 @@ export function bindNextEmail(email: string, storage: Storage = sessionStorage, 
 /** Usa o destino só se foi ligado ao e-mail de quem acabou de entrar; senão descarta e vai ao início. Sempre apaga. */
 export function consumeNext(userEmail: string | null | undefined, storage: Storage = sessionStorage, now = Date.now()): string {
   const stored = read(storage)
-  storage.removeItem(KEY)
+  try { storage.removeItem(KEY) } catch { /* armazenamento bloqueado */ }
   if (!stored || typeof stored.exp !== 'number' || stored.exp <= now) return '/'
-  if (typeof stored.email !== 'string' || stored.email !== normalizeEmail(userEmail)) return '/'
+  const email = normalizeEmail(userEmail)
+  if (!email || typeof stored.email !== 'string' || stored.email !== email) return '/'
   return safeNext(stored.path)
 }
 

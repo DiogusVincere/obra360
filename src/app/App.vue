@@ -88,6 +88,7 @@ async function signOut() {
   background: var(--fundo, #fff);
   color: var(--nanquim, #111);
   font-size: 1.125rem;
-  z-index: 1000;
+  z-index: 2147483647;
+  pointer-events: all;
 }
 </style>

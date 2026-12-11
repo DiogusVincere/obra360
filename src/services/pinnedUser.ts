@@ -15,7 +15,14 @@ export function pinUser(userId: string | null) {
  * assumir a sessão no aparelho (outra aba), as ações diretas da tela antiga não saem com o token da pessoa nova.
  */
 let expected: string | null = null
-export function setExpectedUser(userId: string | null) { expected = userId }
+/** Aba condenada (sessão perdida ou outra pessoa assumiu): o dono nunca mais muda; só recarregar a página libera. */
+let condemned = false
+export function condemnTab() { condemned = true }
+export const isTabCondemned = () => condemned
+export function setExpectedUser(userId: string | null) {
+  if (!condemned) expected = userId
+}
+export function resetTabForTests() { condemned = false; expected = null }
 export function expectedUser() { return expected }
 
 export function pinnedUser() {

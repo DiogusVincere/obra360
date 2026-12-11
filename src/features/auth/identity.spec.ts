@@ -86,4 +86,16 @@ describe('handleIdentityChange', () => {
     await done
     expect(order).toEqual(['oculta', 'recarrega'])
   })
+
+  it('convite em maiúsculas também não vira destino', async () => {
+    const saveResume = vi.fn()
+    await handleIdentityChange('lost', { ...deps('/CONVITE/TOKEN'), saveResume })
+    expect(saveResume).not.toHaveBeenCalled()
+  })
+
+  it('falha de armazenamento (consumeNext lança) não impede o reload', async () => {
+    const d = { ...deps('/auth/callback'), consumeNext: () => { throw new Error('bloqueado') } }
+    expect(await handleIdentityChange('switched', d)).toBe('/')
+    expect(d.go).toHaveBeenCalledWith('/')
+  })
 })
