@@ -1,4 +1,5 @@
-// Abertura que falha antes de o Vue montar: a tela troca por "Não foi possível abrir o app" com "Tentar de novo".
+// Abertura que falha antes de o Vue montar (servidor de desenvolvimento): a tela troca por "Não foi possível abrir
+// o app" com "Tentar de novo". O build de produção está em e2e/build/falha-no-boot-build.spec.ts.
 import { expect, test } from '@playwright/test'
 
 test('variável de ambiente ausente no boot: mostra a falha e "Tentar de novo" recarrega', async ({ page }) => {
@@ -9,8 +10,9 @@ test('variável de ambiente ausente no boot: mostra a falha e "Tentar de novo" r
     : route.continue())
   await page.goto('/entrar')
   const alert = page.getByRole('alert')
-  await expect(alert).toContainText('Não foi possível abrir o app.')
-  await expect(alert).toContainText('Detalhe: Variável de ambiente ausente: VITE_SUPABASE_URL')
+  await expect(alert.getByRole('heading', { level: 1 })).toHaveText('Não foi possível abrir o app.')
+  await expect(alert).toContainText('Código: BOOT-CONFIG')
+  await expect(alert).not.toContainText('VITE_SUPABASE_URL')
   broken = false
   await alert.getByRole('button', { name: 'Tentar de novo' }).click()
   await expect(page.getByRole('button', { name: 'Enviar link de acesso' })).toBeVisible()
@@ -20,6 +22,5 @@ test('variável de ambiente ausente no boot: mostra a falha e "Tentar de novo" r
 test('código inicial que não baixa: mostra a falha', async ({ page }) => {
   await page.route('**/src/main.ts*', (route) => route.abort('internetdisconnected'))
   await page.goto('/entrar')
-  await expect(page.getByRole('alert')).toContainText('Não foi possível abrir o app.')
-  await expect(page.getByRole('alert')).toContainText('não foi possível baixar')
+  await expect(page.getByRole('alert')).toContainText('Código: BOOT-DOWNLOAD')
 })

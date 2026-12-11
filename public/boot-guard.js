@@ -1,49 +1,90 @@
 // Tela de falha na abertura do app: se o boot quebrar antes de o Vue montar (variável de ambiente ausente, código
 // inicial que não baixou, exceção no main.ts), troca o conteúdo de #app por "Não foi possível abrir o app" com
 // "Tentar de novo", em vez de deixar a tela vazia (ou em "Carregando…") para sempre.
-// Script clássico, fora do bundle: roda antes de qualquer módulo do app (no build, o código do app importa chunks
-// que são avaliados antes do próprio main.ts) e obedece à CSP sem script inline. Sem dependências.
+// Script clássico, fora do bundle e no <head> com defer: roda antes de qualquer módulo do app (no build, o código do
+// app importa chunks avaliados antes do próprio main.ts; módulos com defer executam e disparam "error" na ordem do
+// documento, depois deste). Sem dependências; sem estilo inline (CSP): as classes estão em /boot-guard.css.
 ;(function () {
   'use strict'
 
-  // Detalhe técnico curto, sem query string nem fragmento de URL (podem carregar tokens).
-  function detail(reason) {
-    var raw = reason instanceof Error ? reason.message : typeof reason === 'string' ? reason : 'erro desconhecido'
-    var clean = String(raw).replace(/(https?:\/\/[^\s?#]+)[?#]\S*/g, '$1').replace(/\s+/g, ' ').trim()
-    return clean.length > 160 ? clean.slice(0, 157) + '…' : clean
+  // Nunca mostra a mensagem do erro (pode carregar URL com credencial, token, nome interno): só uma categoria e um
+  // código curto para o suporte.
+  var KINDS = {
+    config: { code: 'BOOT-CONFIG', text: 'O app foi publicado com uma configuração incompleta.' },
+    download: { code: 'BOOT-DOWNLOAD', text: 'Parte do app não baixou. Confira a conexão.' },
+    erro: { code: 'BOOT-ERRO', text: 'Ocorreu um erro ao iniciar o app.' },
   }
 
-  function el(tag, style, text) {
+  function kindOf(reason) {
+    var text = reason && reason.message ? String(reason.message) : String(reason || '')
+    if (reason === 'download' || /dynamically imported module|importing a module script failed|failed to fetch/i.test(text)) {
+      return KINDS.download
+    }
+    if (/vari[aá]vel de ambiente/i.test(text)) return KINDS.config
+    return KINDS.erro
+  }
+
+  function el(tag, className, text) {
     var node = document.createElement(tag)
-    node.setAttribute('style', style)
+    if (className) node.className = className
     if (text) node.textContent = text
     return node
   }
 
-  function fail(reason) {
+  var pending = null
+
+  function render(reason) {
     var root = document.getElementById('app')
+    if (!root) {
+      // #app ainda não existe (erro muito cedo): mostra quando o documento terminar de carregar.
+      if (!pending) {
+        pending = reason
+        document.addEventListener('DOMContentLoaded', function () { render(pending) }, { once: true })
+      }
+      return
+    }
     // O Vue marca o contêiner com data-v-app ao montar: depois disso, erro não é mais de abertura.
-    if (!root || root.hasAttribute('data-v-app') || root.querySelector('[data-boot-failure]')) return
-    var box = el('div', 'max-width:28rem;margin:15vh auto 0;padding:0 20px;font-family:system-ui,sans-serif;color:#1f2933;line-height:1.5')
+    if (root.hasAttribute('data-v-app') || root.querySelector('.boot-failure')) return
+    if (!document.querySelector('link[data-boot-failure]')) {
+      var css = el('link')
+      css.rel = 'stylesheet'
+      css.href = '/boot-guard.css'
+      css.setAttribute('data-boot-failure', '')
+      document.head.append(css)
+    }
+    var kind = kindOf(reason)
+    var box = el('main', 'boot-failure')
     box.setAttribute('role', 'alert')
-    box.setAttribute('data-boot-failure', '')
-    var button = el('button', 'min-height:44px;padding:0 20px;font:inherit;font-weight:600;color:#fff;background:#1b4332;border:0;border-radius:8px;cursor:pointer', 'Tentar de novo')
+    var title = el('h1', 'boot-failure__title', 'Não foi possível abrir o app.')
+    title.tabIndex = -1
+    var button = el('button', 'boot-failure__button', 'Tentar de novo')
     button.type = 'button'
-    button.addEventListener('click', function () { window.location.reload() })
+    button.addEventListener('click', function () {
+      button.disabled = true
+      button.textContent = 'Abrindo…'
+      window.location.reload()
+    })
     box.append(
-      el('p', 'font-size:1.25rem;font-weight:600', 'Não foi possível abrir o app.'),
-      el('p', '', 'Confira a conexão e tente de novo. Se continuar, avise o suporte com o detalhe abaixo.'),
+      title,
+      el('p', '', kind.text + ' Tente de novo. Se continuar, avise o suporte com o código abaixo.'),
       button,
-      el('p', 'margin-top:16px;font-size:0.8125rem;color:#52606d;word-break:break-word', 'Detalhe: ' + detail(reason)),
+      el('p', 'boot-failure__code', 'Código: ' + kind.code),
     )
     root.replaceChildren(box)
+    title.focus()
   }
 
-  // Erro ao avaliar um módulo (inclusive await de topo rejeitado) e script que não baixou (o evento fica no
-  // elemento <script> e não sobe: por isso a captura).
+  var sameOrigin = function (url) { return typeof url === 'string' && url.indexOf(location.origin + '/') === 0 }
+
+  // Erro ao avaliar um módulo do próprio app (inclusive await de topo rejeitado, que o navegador reporta aqui) e
+  // script ou modulepreload do app que não baixou (o evento fica no elemento e não sobe: por isso a captura).
+  // Erro de outra origem (extensão, script de terceiros) não conta. Rejeição solta de promessa também não: pode ser
+  // de algo não fatal (ex.: atualização do service worker) e a abertura seguiria normalmente.
   window.addEventListener('error', function (e) {
-    if (e instanceof ErrorEvent) fail(e.error || e.message)
-    else if (e.target instanceof HTMLScriptElement) fail('não foi possível baixar ' + e.target.src)
+    var t = e.target
+    if (e instanceof ErrorEvent) {
+      if (sameOrigin(e.filename)) render(e.error || e.message)
+    } else if (t instanceof HTMLScriptElement && sameOrigin(t.src)) render('download')
+    else if (t instanceof HTMLLinkElement && t.rel === 'modulepreload' && sameOrigin(t.href)) render('download')
   }, true)
-  window.addEventListener('unhandledrejection', function (e) { fail(e.reason) })
 })()
