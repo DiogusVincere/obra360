@@ -1,25 +1,86 @@
 <script setup lang="ts">
-import { requestUpdate } from './pwa'
+import { nextTick, ref } from 'vue'
+import { pendingPrompt, performUpdate } from './pwa'
+
+type Mode = 'idle' | 'checking' | 'confirm' | 'updating'
+const mode = ref<Mode>('idle')
+const question = ref('')
+const updateButton = ref<HTMLButtonElement | null>(null)
+const confirmButton = ref<HTMLButtonElement | null>(null)
+
+async function apply() {
+  mode.value = 'updating'
+  try {
+    await performUpdate()
+  } catch {
+    mode.value = 'idle'
+  }
+}
+
+async function onUpdate() {
+  if (mode.value !== 'idle') return
+  mode.value = 'checking'
+  const message = await pendingPrompt()
+  if (message === null) return apply()
+  question.value = message
+  mode.value = 'confirm'
+  await nextTick()
+  confirmButton.value?.focus()
+}
+
+async function cancel() {
+  if (mode.value !== 'confirm') return
+  mode.value = 'idle'
+  await nextTick()
+  updateButton.value?.focus()
+}
 </script>
 
 <template>
   <div
-    role="status"
+    :role="mode === 'confirm' ? 'alertdialog' : 'status'"
+    :aria-label="mode === 'confirm' ? 'Confirmar atualização' : undefined"
+    :aria-describedby="mode === 'confirm' ? 'update-banner-question' : undefined"
     class="update-banner"
+    @keydown.esc="cancel"
   >
-    <span>Nova versão disponível</span>
-    <button
-      type="button"
-      @click="requestUpdate()"
-    >
-      Atualizar
-    </button>
+    <template v-if="mode === 'confirm'">
+      <span id="update-banner-question">{{ question }}</span>
+      <button
+        ref="confirmButton"
+        type="button"
+        @click="apply"
+      >
+        Atualizar agora
+      </button>
+      <button
+        type="button"
+        class="secondary"
+        @click="cancel"
+      >
+        Cancelar
+      </button>
+    </template>
+    <template v-else>
+      <span>Nova versão disponível</span>
+      <button
+        ref="updateButton"
+        type="button"
+        :disabled="mode !== 'idle'"
+        :aria-busy="mode !== 'idle'"
+        @click="onUpdate"
+      >
+        Atualizar
+      </button>
+    </template>
   </div>
 </template>
 
 <style scoped>
-.update-banner { display: flex; gap: 12px; align-items: center; justify-content: center; padding: 8px 12px;
+.update-banner { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: center; padding: 8px 12px;
   background: #1b4332; color: #fff; }
 .update-banner button { min-height: 44px; padding: 0 16px; border: 1px solid #fff; border-radius: 6px;
   background: #fff; color: #1b4332; font: inherit; font-weight: 600; cursor: pointer; }
+.update-banner button.secondary { background: transparent; color: #fff; }
+.update-banner button:disabled { opacity: 0.7; cursor: progress; }
 </style>
