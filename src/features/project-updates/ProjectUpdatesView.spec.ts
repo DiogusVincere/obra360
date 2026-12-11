@@ -148,6 +148,15 @@ it('mostra a ressalva só nos tipos Etapa validada e Obra entregue', async () =>
   expect(view.text()).not.toContain(notice)
 })
 
+it('aviso Etapa validada lembra de registrar e publicar a fotografia, sem bloquear', async () => {
+  await open()
+  expect(view.find('[data-testid="lembrete-fotografia"]').exists()).toBe(false)
+  await view.get('select').setValue('validation')
+  expect(view.get('[data-testid="lembrete-fotografia"]').text()).toContain('Registrar e publicar a fotografia')
+  await view.get('select').setValue('progress')
+  expect(view.find('[data-testid="lembrete-fotografia"]').exists()).toBe(false)
+})
+
 it('trocar de obra descarta a resposta antiga', async () => {
   let releaseOld!: () => void
   respond = (query) => {
