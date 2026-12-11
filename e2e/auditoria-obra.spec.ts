@@ -27,7 +27,7 @@ test('admin altera a obra e vê o registro no histórico interno com autor e ró
 
   const newName = `Obra renomeada ${randomUUID().slice(0, 8)} DEMONSTRATIVO`
   // O rótulo pode trazer "(obrigatório)" para leitor de tela.
-  await page.getByLabel(/^Nome( \(obrigatório\))?$/).fill(newName)
+  await page.getByRole('textbox', { name: /^Nome( \(obrigatório\))?$/ }).fill(newName)
   await page.getByRole('button', { name: 'Salvar obra' }).click()
   await expect(page.getByText('Obra salva.')).toBeVisible()
 
