@@ -166,7 +166,7 @@ select ok(
 select ok(
   exists (
     select 1 from public.list_project_audit(tests.org('A'), tests.us21(1))
-    where table_name = 'documents' and row_id = tests.us21(20)::text
+    where table_name = 'projects' and action = 'UPDATE' and new_values ->> 'status' = 'in_progress'
       and actor_name = 'Bruno Engenheiro (DEMONSTRATIVO)'
   )
   and not exists (
