@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canArchive, canEdit, publishedAt, toLocalInput, updateState } from './rules'
+import { canArchive, canEdit, personalDataKinds, publishedAt, toLocalInput, updateState } from './rules'
 
 const now = Date.parse('2026-12-10T12:00:00Z')
 
@@ -23,6 +23,17 @@ describe('linha do tempo do portal', () => {
     const local = toLocalInput('2026-12-11T08:00:00Z')
     expect(local).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/)
     expect(Date.parse(local)).toBe(Date.parse('2026-12-11T08:00:00Z'))
+  })
+  it('aponta CPF, CNPJ, e-mail e telefone no título ou no texto', () => {
+    expect(personalDataKinds('Pagamento ao sr. DEMONSTRATIVO', 'CPF 123.456.789-00')).toEqual(['CPF'])
+    expect(personalDataKinds('Fornecedor 12.345.678/0001-90')).toEqual(['CNPJ'])
+    expect(personalDataKinds('Escreva para obra@demonstrativo.example')).toEqual(['e-mail'])
+    expect(personalDataKinds('Ligue (11) 98765-4321')).toEqual(['telefone'])
+    expect(personalDataKinds('Plantão 11 3456 7890')).toEqual(['telefone'])
+  })
+  it('não confunde datas, valores e quantidades com dado pessoal', () => {
+    expect(personalDataKinds('Laje concluída em 10/12/2026', 'Custo R$ 12.345,67; 1.200 m² e 35 m³ de concreto.')).toEqual([])
+    expect(personalDataKinds('', '')).toEqual([])
   })
   it('agendamento só no futuro', () => {
     expect(publishedAt('draft', '', now)).toEqual({ value: null })

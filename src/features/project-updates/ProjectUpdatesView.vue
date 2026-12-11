@@ -10,7 +10,9 @@ import type { Enums, Tables } from '@/shared/types/database'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 import { workspaceAccess } from '@/features/projects/access'
 import { updateTypeDisplay } from '@/features/client-portal/labels'
-import { canArchive, canEdit, publishedAt, stateLabels, toLocalInput, updateState, type PublishMode } from './rules'
+import { listServicePhotos } from '@/features/photos/api'
+import { buildTree, flatten } from '@/features/wbs/tree'
+import { canArchive, canEdit, personalDataKinds, publishedAt, stateLabels, toLocalInput, updateState, type PublishMode } from './rules'
 
 const props = defineProps<{ orgId: string; projectId: string }>()
 type Update = Tables<'project_updates'>
@@ -21,7 +23,9 @@ const types: UpdateType[] = ['progress', 'milestone', 'photos', 'validation', 'i
 const project = ref<string | null>(null)
 const edit = ref(false)
 const rows = ref<Update[]>([])
-const services = ref<{ id: string; name: string }[]>([])
+const services = ref<{ id: string; name: string; visible_to_client: boolean }[]>([])
+// Serviços (de avisos "Etapa validada") sem nenhuma foto visível ao cliente.
+const withoutPhoto = ref<Set<string>>(new Set())
 const loading = ref(false)
 const busy = ref(false)
 const error = ref('')
@@ -31,14 +35,33 @@ const defaults = () => ({ type: 'progress' as UpdateType, title: '', body: '', w
   scheduledFor: '' })
 const form = ref(defaults())
 let loadRequest = 0
-const serviceName = computed(() => new Map(services.value.map((s) => [s.id, s.name])))
+const serviceName = computed(() => new Map(services.value.map((s) =>
+  [s.id, s.visible_to_client ? s.name : `${s.name} (oculto do cliente)`])))
+// O portal só mostra o vínculo de serviço visível ao cliente; avisamos antes de salvar.
+const hiddenService = computed(() => services.value.find((s) => s.id === form.value.wbsNodeId)?.visible_to_client === false)
+// Só alerta (o telefone pode ser o da obra); publicar ou agendar pede confirmação.
+const personalData = computed(() => personalDataKinds(form.value.title, form.value.body))
+// Tipos que o cliente pode ler como aceite ou laudo: a tela lembra a ressalva a quem escreve.
+const formalLooking = computed(() => form.value.type === 'validation' || form.value.type === 'delivery')
 
 async function loadRows(request = loadRequest) {
   const { data, error: e } = await supabase.from('project_updates').select('*')
     .eq('organization_id', props.orgId).eq('project_id', props.projectId)
     .order('published_at', { ascending: false, nullsFirst: true }).order('created_at', { ascending: false })
   if (e) throw e
-  if (request === loadRequest) rows.value = data
+  if (request !== loadRequest) return
+  rows.value = data
+  await checkPhotos(data, request)
+}
+
+async function checkPhotos(list: Update[], request: number) {
+  const ids = [...new Set(list.filter((r) => r.type === 'validation' && r.wbs_node_id && !r.archived_at)
+    .map((r) => r.wbs_node_id as string))]
+  const missing = new Set<string>()
+  await Promise.all(ids.map(async (id) => {
+    try { if (!(await listServicePhotos(id)).some((p) => p.visible_to_client)) missing.add(id) } catch { /* lembrete é só um apoio */ }
+  }))
+  if (request === loadRequest) withoutPhoto.value = missing
 }
 
 watch([() => props.orgId, () => props.projectId], async () => {
@@ -46,6 +69,7 @@ watch([() => props.orgId, () => props.projectId], async () => {
   project.value = null
   rows.value = []
   services.value = []
+  withoutPhoto.value = new Set()
   notice.value = ''
   editingId.value = null
   form.value = defaults()
@@ -60,11 +84,12 @@ watch([() => props.orgId, () => props.projectId], async () => {
       && !['archived', 'cancelled'].includes(data.status)
     project.value = data?.name ?? null
     if (!data) return
-    const nodes = await supabase.from('wbs_nodes').select('id, name').eq('organization_id', props.orgId)
-      .eq('project_id', props.projectId).eq('kind', 'service').eq('active', true).order('position')
+    // A posição vale entre irmãos: a ordem da EAP vem da árvore (grupos incluídos), não de um order simples.
+    const nodes = await supabase.from('wbs_nodes').select('id, name, visible_to_client, kind, parent_id, position, weight, active')
+      .eq('organization_id', props.orgId).eq('project_id', props.projectId).eq('active', true)
     if (nodes.error) throw nodes.error
     if (request !== loadRequest) return
-    services.value = nodes.data
+    services.value = flatten(buildTree(nodes.data)).map((i) => i.node).filter((n) => n.kind === 'service')
     await loadRows(request)
   } catch (err) { if (request === loadRequest) error.value = errorMessage(err) }
   finally { if (request === loadRequest) loading.value = false }
@@ -102,6 +127,9 @@ async function save() {
   if (!f.title.trim() || !f.body.trim()) { error.value = 'Preencha título e texto.'; return }
   const when = publishedAt(f.mode, f.scheduledFor)
   if ('error' in when) { error.value = when.error; return }
+  const kinds = personalDataKinds(f.title, f.body)
+  if (f.mode !== 'draft' && kinds.length && !window.confirm(`O aviso parece conter ${kinds.join(', ')}. `
+    + 'O cliente verá esse dado no portal. Confirme que ele pode ser divulgado (por exemplo, o telefone da obra).')) return
   if (f.mode === 'now' && !window.confirm('Publicar agora? O cliente verá este aviso no portal e ele não poderá ser editado, só arquivado.')) return
   const fields = { type: f.type, title: f.title.trim(), body: f.body.trim(), wbs_node_id: f.wbsNodeId || null,
     published_at: when.value }
@@ -186,6 +214,12 @@ async function archive(row: Update) {
               >{{ updateTypeDisplay(t).label }}</option>
             </select>
           </label>
+          <p
+            v-if="formalLooking"
+            class="hint"
+          >
+            Aviso informativo; não substitui laudo, ART/RRT/TRT nem aceite formal.
+          </p>
           <label>Título <input
             v-model="form.title"
             maxlength="240"
@@ -202,7 +236,15 @@ async function archive(row: Update) {
             id="aviso-dica"
             class="hint"
           >
-            Linguagem simples, sem prometer conformidade ou garantia. Não inclua dados pessoais de trabalhadores.
+            Linguagem simples, sem prometer conformidade ou garantia. Não inclua dados pessoais (CPF, telefone, e-mail,
+            endereço, nomes de trabalhadores ou de terceiros). Se o perfil de quem escreve tiver nome, ele aparece no portal do cliente.
+          </p>
+          <p
+            v-if="personalData.length"
+            class="hint"
+            role="status"
+          >
+            O texto parece conter {{ personalData.join(', ') }}. Revise antes de publicar: o cliente verá esse dado.
           </p>
           <label>Serviço (opcional)
             <select v-model="form.wbsNodeId">
@@ -211,9 +253,16 @@ async function archive(row: Update) {
                 v-for="s in services"
                 :key="s.id"
                 :value="s.id"
-              >{{ s.name }}</option>
+              >{{ s.visible_to_client ? s.name : `${s.name} (oculto do cliente)` }}</option>
             </select>
           </label>
+          <p
+            v-if="hiddenService"
+            class="hint"
+            role="status"
+          >
+            Este serviço está oculto do cliente: o aviso aparece no portal, mas sem o nome do serviço.
+          </p>
           <fieldset>
             <legend>Quando publicar</legend>
             <label><input
@@ -268,6 +317,11 @@ async function archive(row: Update) {
               <template v-if="row.wbs_node_id"> · {{ serviceName.get(row.wbs_node_id) ?? 'serviço' }}</template>
               <template v-if="row.published_at"> · {{ formatDateTime(row.published_at) }}</template>
             </span>
+            <span
+              v-if="row.type === 'validation' && row.wbs_node_id && withoutPhoto.has(row.wbs_node_id) && !row.archived_at"
+              class="hint"
+              role="status"
+            >Este serviço ainda não tem foto publicada ao cliente.</span>
             <span class="update-body">{{ row.body }}</span>
           </div>
           <div class="row-aside">
@@ -277,6 +331,7 @@ async function archive(row: Update) {
               type="button"
               class="button-secondary"
               :disabled="busy"
+              :aria-label="`Editar aviso ${row.title}`"
               @click="startEdit(row)"
             >
               Editar
@@ -286,6 +341,7 @@ async function archive(row: Update) {
               type="button"
               class="button-secondary"
               :disabled="busy"
+              :aria-label="`Arquivar aviso ${row.title}`"
               @click="archive(row)"
             >
               Arquivar

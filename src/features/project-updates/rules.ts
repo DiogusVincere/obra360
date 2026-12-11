@@ -18,6 +18,20 @@ export const canEdit = (row: UpdateRow, now?: number) => ['draft', 'scheduled'].
 /** Qualquer aviso não arquivado sai da lista ao arquivar (rascunho criado por engano também). */
 export const canArchive = (row: UpdateRow, now?: number) => updateState(row, now) !== 'archived'
 
+// Padrões de dado pessoal no texto ao cliente. Só alertam: o telefone pode ser o da obra.
+const personalPatterns: [string, RegExp][] = [
+  ['CNPJ', /\b\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}\b/],
+  ['CPF', /\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/],
+  ['e-mail', /[^\s@]+@[^\s@]+\.[^\s@]+/],
+  ['telefone', /(?:\+55\s?)?(?:\(\d{2}\)|\b\d{2})[\s-]?9?\d{4}[\s-]?\d{4}\b/],
+]
+
+/** Tipos de dado pessoal que o texto parece conter (CPF, CNPJ, e-mail, telefone), na ordem acima. */
+export function personalDataKinds(...texts: string[]): string[] {
+  const text = texts.join('\n')
+  return personalPatterns.filter(([, pattern]) => pattern.test(text)).map(([kind]) => kind)
+}
+
 /** ISO (UTC) → valor de <input type="datetime-local"> no horário do aparelho. */
 export function toLocalInput(iso: string | null): string {
   if (!iso) return ''
