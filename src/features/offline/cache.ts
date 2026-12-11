@@ -17,7 +17,7 @@ export const currentCacheEpoch = () => cacheEpoch
 export function bumpCacheEpoch() {
   cacheEpoch++
   // Leituras em curso da época que acabou: cancela (não gravam nada e não ficam penduradas).
-  for (const c of running.values()) c.abort()
+  for (const r of running.values()) r.controller.abort()
   running.clear()
 }
 
@@ -48,7 +48,8 @@ const offlineError = () => Object.assign(new Error('Sem conexão'), { status: 0 
 // Última leitura de cada cópia (latest-wins): resposta de uma leitura mais antiga não sobrescreve a de uma mais nova.
 let sequence = 0
 const latest = new Map<string, number>()
-const running = new Map<number, AbortController>()
+type Running = { controller: AbortController; userId: string | null; invalid: boolean }
+const running = new Map<number, Running>()
 
 async function readCopy<T>(userId: string, key: string, unpack: (v: unknown) => T): Promise<Cached<T> | null> {
   // Limpeza que falhou (logout que não conseguiu apagar o cache): a cópia não é confiável até ser limpa. Limpeza só
@@ -87,12 +88,13 @@ export async function cachedRead<T>(key: string, userId: string | null, fetcher:
   const id = ++sequence
   if (userId) latest.set(fullKey, id)
   const controller = new AbortController()
-  running.set(id, controller)
+  const read: Running = { controller, userId, invalid: false }
+  running.set(id, read)
   const abort = () => controller.abort()
   signal?.addEventListener('abort', abort, { once: true })
   if (signal?.aborted) abort()
   const limit = setTimeout(abort, BACKGROUND_READ_LIMIT_MS)
-  const current = () => epoch === cacheEpoch && (!userId || latest.get(fullKey) === id)
+  const current = () => epoch === cacheEpoch && !read.invalid && (!userId || latest.get(fullKey) === id)
   // Pela fila de microtarefas: um erro síncrono do fetcher vira rejeição e passa pela mesma regra (rede x recusa).
   const live = Promise.resolve().then(() => fetcher(controller.signal)).then(async (value) => {
     if (userId && current()) await db.cache.put({ key: fullKey, user_id: userId, value: pack(value), saved_at: new Date().toISOString() })
@@ -144,7 +146,14 @@ export async function hasCachedData() {
 
 /** No login: cache de outra pessoa e cache vencido saem do aparelho. */
 export async function pruneCache(currentUserId: string, now = Date.now()) {
-  bumpCacheEpoch()
+  // Sem subir a época: as leituras do usuário atual (a 1ª tela, ao abrir o app) seguem valendo. Só as de outra
+  // pessoa (troca de conta) são canceladas e não gravam cópia.
+  for (const [id, r] of running) {
+    if (r.userId === currentUserId) continue
+    r.invalid = true
+    r.controller.abort()
+    running.delete(id)
+  }
   await db.cache.filter((c) => c.user_id !== currentUserId || now - Date.parse(c.saved_at) > CACHE_TTL_MS).delete()
 }
 
