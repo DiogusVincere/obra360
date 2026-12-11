@@ -130,6 +130,42 @@ Ordem: o que trava merge de PR ou história do MVP primeiro; depois o que só fo
 - **Hoje o sistema faz:** não tem esses recursos; o guia diz que ficam fora do piloto [FATO: guia #37].
 - **Trava:** nada, só formaliza a expectativa do cliente piloto.
 
+### R22. Quem encerra a NC resolvida
+- **Pergunta:** Depois que a FVS de reinspeção aprovada marca a NC como resolvida, quem passa de "Resolvida" para "Encerrada"?
+- Opções: (a) só engenheiro ou admin, com motivo, como hoje; (b) encerramento automático N dias após a resolução, com aviso; (c) a reinspeção aprovada já encerra.
+- **Hoje o sistema faz:** a passagem para Encerrada é manual, feita por engenheiro ou admin, com motivo. [FATO: análise I5 do ensaio #31, revisão de engenharia civil]
+- **Trava:** nada; a sincronização I5 para em "Resolvida".
+
+### R23. NC que não é de FVS bloqueia a validação?
+- **Pergunta:** NC aberta por visita, pelo cliente ou outra origem, no mesmo serviço, impede aprovar a FVS ou validar o serviço?
+- Opções: (a) não bloqueia, como hoje; (b) bloqueia até ser resolvida ou encerrada; (c) bloqueia só com gravidade alta ou crítica.
+- **Hoje o sistema faz:** só NC de origem FVS bloqueia a aprovação. [FATO: análise I5 do ensaio #31, revisão de engenharia civil]
+- **Trava:** regra de aprovação da FVS.
+
+### R24. Reprovação na reinspeção
+- **Pergunta:** Quando a FVS de reinspeção é reprovada, o que acontece com a NC que estava aguardando reinspeção?
+- Opções: (a) volta para "Em correção" e a nova FVS fica ligada a ela, o que exige ADR porque a NC tem um único `inspection_id`; (b) a NC antiga é encerrada com motivo e nasce uma NC nova; (c) as duas ficam abertas e o RT decide.
+- **Hoje o sistema faz:** cria NC nova e a antiga fica "Aguardando reinspeção", órfã. [FATO: análise I5 do ensaio #31, revisão de engenharia civil]
+- **Trava:** nada no piloto; gera NC duplicada.
+
+### R25. A aprovação da FVS resolve a NC?
+- **Pergunta:** A aprovação da FVS de reinspeção por quem pode validar basta para dar a NC como resolvida, ou a resolução continua sendo decisão separada do engenheiro?
+- Opções: (a) basta, como na sincronização I5; (b) a NC fica "Aguardando reinspeção" até o engenheiro resolver.
+- **Hoje o sistema faz:** depois do PR I5, a aprovação resolve a NC sozinha, desde que a ação corretiva esteja preenchida e fique registrada na trilha. [FATO: análise I5 do ensaio #31, revisão de engenharia civil]
+- **Trava:** se (b), reverter a regra 2 do I5.
+
+### R26. Ação corretiva ao pedir reinspeção
+- **Pergunta:** A ação corretiva deve ser obrigatória antes de pedir reinspeção? Foto ou áudio podem substituir o texto?
+- Opções: (a) texto curto obrigatório, como no I5; (b) opcional; (c) texto ou foto do serviço corrigido.
+- **Hoje o sistema faz:** depois do I5, pedir reinspeção falha se a NC em correção não tiver ação corretiva. [FATO: análise I5 do ensaio #31, revisão de engenharia civil]
+- **Trava:** tela do modo campo (pedir a ação no mesmo toque).
+
+### R27. Serviço reaberto com NC aguardando reinspeção
+- **Pergunta:** Se o serviço volta a "em execução" enquanto a NC aguarda reinspeção, a NC volta sozinha para "Em correção"?
+- Opções: (a) sim, automaticamente; (b) não, o RT decide.
+- **Hoje o sistema faz:** nada acontece com a NC. [FATO: análise I5 do ensaio #31, revisão de engenharia civil]
+- **Trava:** nada no piloto.
+
 ---
 
 ## Advogado (LGPD e contratos)
