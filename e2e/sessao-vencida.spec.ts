@@ -50,6 +50,9 @@ test('sem rede com token vencido: o token fica guardado e o cache de quem está 
   await page.route('**/auth/v1/token**', (route) => route.abort('internetdisconnected'))
   await page.reload()
   await page.waitForLoadState('networkidle')
+  // Sem rede a sessão guardada continua valendo: o app não pode ter caído em /entrar (senão o teste passaria à toa).
+  await expect(page).not.toHaveURL(/\/entrar/)
+  await expect(page.getByRole('button', { name: 'Salvar rascunho' })).toBeVisible()
   expect(await page.evaluate(() => Object.keys(localStorage).some((k) => k.endsWith('-auth-token')))).toBe(true)
   expect(await cacheCount(page)).toBe(before)
 })
