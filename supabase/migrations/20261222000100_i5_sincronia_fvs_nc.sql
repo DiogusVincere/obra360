@@ -115,7 +115,7 @@ begin
       order by x.created_at, x.id
       for update of x
     loop
-      update public.nonconformities set status = 'resolved' where id = fnc.id;
+      update public.nonconformities set status = 'resolved' where id = fnc.id and organization_id = fnc.organization_id;
       insert into public.status_history (organization_id, project_id, entity, entity_id, field, from_value, to_value, reason, created_by)
       values (fnc.organization_id, fnc.project_id, 'nonconformity', fnc.id, 'nc_status', fnc.status::text, 'resolved',
         'FVS de reinspeção aprovada (tentativa ' || ins.attempt || ')', auth.uid());
@@ -165,7 +165,7 @@ begin
         raise exception 'Preencha a ação corretiva da NC «%» antes de pedir reinspeção', fnc.title
           using errcode = 'check_violation';
       end if;
-      update public.nonconformities set status = 'awaiting_reinspection' where id = fnc.id;
+      update public.nonconformities set status = 'awaiting_reinspection' where id = fnc.id and organization_id = fnc.organization_id;
       insert into public.status_history (organization_id, project_id, entity, entity_id, field, from_value, to_value, reason, created_by)
       values (fnc.organization_id, fnc.project_id, 'nonconformity', fnc.id, 'nc_status', fnc.status::text,
         'awaiting_reinspection', 'Reinspeção pedida pelo serviço', auth.uid());

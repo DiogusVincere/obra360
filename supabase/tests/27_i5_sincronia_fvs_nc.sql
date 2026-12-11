@@ -1,6 +1,6 @@
 -- I5 — Sincronia FVS ↔ serviço ↔ NC: pedir reinspeção move a NC de FVS em correção; aprovar a reinspeção a resolve.
 begin;
-select plan(40);
+select plan(54);
 \ir _fixtures.inc
 
 create function tests.i5_id(p_n int) returns uuid language sql immutable as $$
@@ -16,6 +16,11 @@ create function tests.i5_hist(p_nc uuid, p_to text, p_reason text) returns int l
   set search_path = '' as $$
   select count(*)::int from public.status_history
   where entity = 'nonconformity' and entity_id = p_nc and field = 'nc_status' and to_value = p_to and reason = p_reason;
+$$;
+create function tests.i5_snap(p_ids uuid[]) returns text language sql security definer set search_path = '' as $$
+  select coalesce(string_agg(n.id::text || ':' || n.status::text || ':' || (select count(*) from public.status_history h
+    where h.entity = 'nonconformity' and h.entity_id = n.id), ',' order by n.id), '')
+  from public.nonconformities n where n.id = any(p_ids);
 $$;
 -- Conclui o serviço, inicia a FVS e a reprova (item 1 não conforme). Devolve a NC aberta.
 create function tests.i5_reject(p_node uuid, p_tpl uuid) returns uuid language plpgsql as $$
@@ -64,7 +69,7 @@ begin
 end;
 $$;
 grant execute on function tests.i5_id(int), tests.i5_st(uuid), tests.i5_q(uuid), tests.i5_hist(uuid, text, text),
-  tests.i5_reject(uuid, uuid), tests.i5_correct(uuid, uuid, text), tests.i5_reinspect(uuid, uuid) to anon, authenticated;
+  tests.i5_reject(uuid, uuid), tests.i5_correct(uuid, uuid, text), tests.i5_reinspect(uuid, uuid), tests.i5_snap(uuid[]) to anon, authenticated;
 
 insert into public.projects (id, organization_id, code, name, type, contract_mode, status, created_by) values
   (tests.i5_id(1), tests.org('A'), 'I5-1', 'Obra I5 DEMONSTRATIVO', 'residential_new', 'lump_sum', 'in_progress', tests.uid('admin_a'));
@@ -205,6 +210,80 @@ select throws_ok(format('select public.change_quality_status(%L, %L)', tests.i5_
   'Outra empresa não pede reinspeção do serviço');
 select is(tests.i5_st(current_setting('tests.i5_nc6')::uuid), 'correcting', 'Outra empresa não move a NC');
 select is(tests.i5_q(tests.i5_id(16)), 'in_correction', 'Outra empresa não muda o serviço');
+select tests.logout();
+
+-- ---------------------------------------------------------------- S7: papéis negativos e isolamento (outra obra e outra empresa)
+insert into public.wbs_nodes (id, organization_id, project_id, kind, name, measurement_method, requires_inspection, created_by)
+values (tests.i5_id(17), tests.org('A'), tests.i5_id(1), 'service', 'Servico I5-7 DEMONSTRATIVO', 'percent', true, tests.uid('admin_a'));
+insert into public.projects (id, organization_id, code, name, type, contract_mode, status, created_by) values
+  (tests.i5_id(2), tests.org('A'), 'I5-2', 'Obra I5 sem vínculo DEMONSTRATIVO', 'residential_new', 'lump_sum', 'in_progress', tests.uid('admin_a')),
+  (tests.i5_id(3), tests.org('B'), 'I5-3', 'Obra I5 B DEMONSTRATIVO', 'residential_new', 'lump_sum', 'in_progress', tests.uid('admin_b'));
+insert into public.wbs_nodes (id, organization_id, project_id, kind, name, measurement_method, requires_inspection, created_by) values
+  (tests.i5_id(21), tests.org('A'), tests.i5_id(2), 'service', 'Servico I5-21 DEMONSTRATIVO', 'percent', true, tests.uid('admin_a')),
+  (tests.i5_id(22), tests.org('A'), tests.i5_id(2), 'service', 'Servico I5-22 DEMONSTRATIVO', 'percent', true, tests.uid('admin_a')),
+  (tests.i5_id(31), tests.org('B'), tests.i5_id(3), 'service', 'Servico I5-31 DEMONSTRATIVO', 'percent', true, tests.uid('admin_b'));
+-- Outra obra da empresa A: uma NC de FVS em correção (com ação corretiva) e outra aguardando reinspeção.
+select set_config('tests.i5_ncx', tests.i5_reject(tests.i5_id(21), current_setting('tests.i5_tpl')::uuid)::text, true);
+select set_config('tests.i5_ncy', tests.i5_reject(tests.i5_id(22), current_setting('tests.i5_tpl')::uuid)::text, true);
+select tests.login('eng_a');
+select public.change_nonconformity_status(current_setting('tests.i5_ncx')::uuid, 'analysis');
+select public.change_nonconformity_status(current_setting('tests.i5_ncx')::uuid, 'correcting');
+select public.update_nonconformity(current_setting('tests.i5_ncx')::uuid, 'Reprovação na FVS', null, 'medium', null, null, null, 'Refeito', false);
+select public.change_nonconformity_status(current_setting('tests.i5_ncy')::uuid, 'analysis');
+select public.change_nonconformity_status(current_setting('tests.i5_ncy')::uuid, 'correcting');
+select public.update_nonconformity(current_setting('tests.i5_ncy')::uuid, 'Reprovação na FVS', null, 'medium', null, null, null, 'Refeito', false);
+select public.change_nonconformity_status(current_setting('tests.i5_ncy')::uuid, 'awaiting_reinspection');
+select tests.logout();
+-- Empresa B (criada como postgres): NC em correção num serviço da B.
+select set_config('tests.i5_ncb', app.uuid_v7()::text, true);
+insert into public.nonconformities (id, organization_id, project_id, wbs_node_id, origin, title, status, corrective_action, created_by)
+values (current_setting('tests.i5_ncb')::uuid, tests.org('B'), tests.i5_id(3), tests.i5_id(31), 'other', 'NC da B DEMONSTRATIVO',
+  'correcting', 'Refeito', tests.uid('admin_b'));
+select set_config('tests.i5_snap', tests.i5_snap(array[current_setting('tests.i5_ncx')::uuid, current_setting('tests.i5_ncy')::uuid,
+  current_setting('tests.i5_ncb')::uuid]), true);
+select ok(current_setting('tests.i5_snap') like '%:correcting:%' and current_setting('tests.i5_snap') like '%:awaiting_reinspection:%',
+  'Fixture: NCs de outra obra e de outra empresa em correção e aguardando reinspeção');
+
+select set_config('tests.i5_nc7', tests.i5_reject(tests.i5_id(17), current_setting('tests.i5_tpl')::uuid)::text, true);
+select tests.i5_correct(current_setting('tests.i5_nc7')::uuid, tests.i5_id(17), 'Trecho refeito');
+-- Colaborador sem permissão de atualizar serviços e colaborador não vinculado à obra.
+update public.project_members set can_update_services = false where profile_id = tests.uid('col_a') and project_id = tests.i5_id(1);
+select tests.login('col_a');
+select throws_ok(format('select public.change_quality_status(%L, %L)', tests.i5_id(17), 'awaiting_reinspection'), '42501', null,
+  'Colaborador sem permissão de atualizar serviços não pede reinspeção');
+select tests.logout();
+update public.project_members set can_update_services = true where profile_id = tests.uid('col_a') and project_id = tests.i5_id(1);
+select tests.login('col_a');
+select throws_ok(format('select public.change_quality_status(%L, %L)', tests.i5_id(21), 'awaiting_reinspection'), '42501', null,
+  'Colaborador não vinculado à obra não pede reinspeção');
+select is(tests.i5_st(current_setting('tests.i5_nc7')::uuid), 'correcting', 'Recusas de papel deixam a NC intacta');
+select is(tests.i5_snap(array[current_setting('tests.i5_ncx')::uuid, current_setting('tests.i5_ncy')::uuid,
+  current_setting('tests.i5_ncb')::uuid]), current_setting('tests.i5_snap'), 'Recusas de papel não tocam NC de outra obra nem empresa');
+select lives_ok(format('select public.change_quality_status(%L, %L)', tests.i5_id(17), 'awaiting_reinspection'),
+  'Colaborador vinculado pede reinspeção do serviço 7');
+select is(tests.i5_st(current_setting('tests.i5_nc7')::uuid), 'awaiting_reinspection', 'NC do serviço 7 vai para aguardando reinspeção');
+select is(tests.i5_snap(array[current_setting('tests.i5_ncx')::uuid, current_setting('tests.i5_ncy')::uuid,
+  current_setting('tests.i5_ncb')::uuid]), current_setting('tests.i5_snap'),
+  'Pedir reinspeção não muda status nem histórico de NC de outra obra e de outra empresa');
+select set_config('tests.i5_ins7', tests.i5_reinspect(tests.i5_id(17), current_setting('tests.i5_tpl')::uuid)::text, true);
+select tests.login('col_a');
+select throws_ok(format('select public.conclude_inspection(%L, %L)', current_setting('tests.i5_ins7'), 'approved'), '42501', null,
+  'Colaborador não conclui a FVS');
+select tests.logout();
+update public.organization_members set can_validate = false where profile_id = tests.uid('eng_a');
+select tests.login('eng_a');
+select throws_ok(format('select public.conclude_inspection(%L, %L)', current_setting('tests.i5_ins7'), 'approved'), '42501', null,
+  'Engenheiro sem can_validate não conclui a FVS');
+select is(tests.i5_st(current_setting('tests.i5_nc7')::uuid), 'awaiting_reinspection', 'Conclusões recusadas deixam a NC intacta');
+select tests.logout();
+update public.organization_members set can_validate = true where profile_id = tests.uid('eng_a');
+select tests.login('eng_a');
+select matches(public.conclude_inspection(current_setting('tests.i5_ins7')::uuid, 'approved'), '^[0-9a-f]{64}$',
+  'Engenheiro habilitado aprova a reinspeção do serviço 7');
+select is(tests.i5_st(current_setting('tests.i5_nc7')::uuid), 'resolved', 'NC do serviço 7 resolvida');
+select is(tests.i5_snap(array[current_setting('tests.i5_ncx')::uuid, current_setting('tests.i5_ncy')::uuid,
+  current_setting('tests.i5_ncb')::uuid]), current_setting('tests.i5_snap'),
+  'Aprovar não muda status nem histórico de NC de outra obra e de outra empresa');
 select tests.logout();
 
 select * from finish();
