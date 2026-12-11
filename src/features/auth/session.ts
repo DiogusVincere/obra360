@@ -12,7 +12,7 @@ import { setExpectedUser } from '@/services/pinnedUser'
 import { runTransitionHooks, switching } from './transition'
 import { cleanupBarrier } from '@/features/offline/cleanupBarrier'
 
-const RECOVERY_POLL_MS = 30_000
+const RECOVERY_POLL_MS = 10_000
 const SLOW_REFRESH_MS = 3000
 const AUTH_CHANNEL = 'obra360-auth'
 function storedExpired(): boolean {

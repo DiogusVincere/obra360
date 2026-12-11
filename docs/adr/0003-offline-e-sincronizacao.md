@@ -65,7 +65,7 @@ Não mudam a decisão; registram escolhas de detalhe.
 - Nenhuma gravação nova entra na fila e nada é enviado ou apagado enquanto o modo vale (a fila pendente fica intacta).
   Decisão: **bloquear** gravações, em vez de enfileirá-las no uid congelado (mais simples e sem risco de uid errado).
   Botões de gravação (progresso, status, foto, RDO, FVS, NC) ficam desabilitados.
-- Rede de volta (evento `online`, volta ao primeiro plano ou sondagem a cada 30 s): renova a sessão. Mesmo usuário: sai do
+- Rede de volta (evento `online`, volta ao primeiro plano ou sondagem a cada 10 s): renova a sessão. Mesmo usuário: sai do
   modo, recarrega a tela e a fila volta a ser enviada. Token recusado ou revogado (com rede): `/entrar` limpo
   (`loginRedirect`, sem query nem token). Erros 401/403 com rede nunca caem na cópia. Portal do cliente fora do escopo.
 - Implementação: `src/features/offline/readOnlyMode.ts` (flag `readOnlyOffline`, decisão e recuperação), guard em

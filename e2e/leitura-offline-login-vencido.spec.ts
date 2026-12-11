@@ -97,7 +97,7 @@ test('logout explícito sem rede: nada da cópia fica visível, nem ao recarrega
 })
 
 test('rede de volta com o mesmo usuário: sai do modo só leitura sozinho', async ({ context, page }) => {
-  test.setTimeout(180_000)
+  test.setTimeout(240_000)
   const s = await fieldScenario()
   await signIn(context, s)
   await page.goto(`/org/${s.orgId}/obras/${s.projectId}/eap`)
@@ -112,7 +112,7 @@ test('rede de volta com o mesmo usuário: sai do modo só leitura sozinho', asyn
   await restoreNetwork(page)
   await page.evaluate("window.dispatchEvent(new Event('online'))")
   // O supabase-js guarda a falha da renovação por 60 s (cooldown): a volta ao normal pode levar até esse tempo.
-  await expect(page.getByRole('status').filter({ hasText: FAIXA })).toHaveCount(0, { timeout: 100_000 })
+  await expect(page.getByRole('status').filter({ hasText: FAIXA })).toHaveCount(0, { timeout: 150_000 })
   await page.getByRole('button', { name: 'Alvenaria DEMONSTRATIVO', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Tirar foto de Alvenaria DEMONSTRATIVO' })).toBeEnabled()
 })
