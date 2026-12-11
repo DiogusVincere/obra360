@@ -94,7 +94,11 @@ describe('store de sessão: sem rede e login vencido', () => {
     storeSession(A); await saveCache(A); networkDown()
     const s = useSessionStore()
     await s.init()
+    const t0 = Date.now()
     await s.signOut()
+    // Sai na hora, sem esperar o supabase-js: nenhuma chamada de signOut ao servidor.
+    expect(auth.signOut).not.toHaveBeenCalled()
+    expect(Date.now() - t0).toBeLessThan(1000)
     expect(localStorage.getItem(KEY)).toBeNull()
     expect(await db.cache.count()).toBe(0)
     // O modo só termina com o recarregamento em /entrar; até lá as gravações seguem bloqueadas.

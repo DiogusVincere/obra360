@@ -5,6 +5,7 @@ import { READ_ONLY_BANNER, readOnlyIdentity, readOnlyOffline } from './readOnlyM
 <template>
   <div
     v-if="readOnlyOffline"
+    id="faixa-somente-leitura"
     class="readonly-banner"
     role="status"
     data-testid="faixa-somente-leitura"

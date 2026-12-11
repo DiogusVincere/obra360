@@ -139,9 +139,20 @@ export const useSessionStore = defineStore('session', () => {
   }
 
   async function signOut() {
+    // Modo só leitura: o supabase-js seguraria o "sair" por ~25 s (renovação sem rede em andamento). Sai na hora: apaga a
+    // sessão guardada e a cópia e recarrega em /entrar (descarta telas e stores). A revogação no servidor é descartada:
+    // o refresh token vale até expirar. O modo só termina com o recarregamento.
+    if (readOnlyOffline.value) {
+      freezeSubmissions()
+      stopRecoveryWatch()
+      try { localStorage.removeItem(AUTH_STORAGE_KEY) } catch { /* armazenamento bloqueado */ }
+      await clearAllCache().catch(() => undefined)
+      await cleanupBarrier()
+      identityDeps().go('/entrar')
+      return
+    }
     // O cache de leitura sai com o usuário; a fila pendente fica e volta a ser enviada no próximo login dele.
     if (user.value) await clearUserCache(user.value.id).catch(() => undefined)
-    const wasReadOnly = readOnlyOffline.value
     signingOut = true
     try {
       // Sem rede o servidor não responde: encerra só neste aparelho (o token no servidor vale até expirar).
@@ -152,13 +163,6 @@ export const useSessionStore = defineStore('session', () => {
     stopRecoveryWatch()
     try { localStorage.removeItem(AUTH_STORAGE_KEY) } catch { /* armazenamento bloqueado */ }
     await clearAllCache().catch(() => undefined)
-    // Em modo só leitura a tela tem dados do usuário e o supabase-js não emite evento (sem sessão em memória):
-    // recarrega em /entrar para descartar telas e stores. O modo só termina com o recarregamento.
-    if (wasReadOnly) {
-      freezeSubmissions()
-      await cleanupBarrier()
-      identityDeps().go('/entrar')
-    }
   }
 
   return { session, user, ready, init, sendMagicLink, signOut, readOnly: readOnlyOffline, tryRecover }

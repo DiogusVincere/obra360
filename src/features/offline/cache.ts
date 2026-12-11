@@ -14,11 +14,26 @@ let cacheEpoch = 0
 export const currentCacheEpoch = () => cacheEpoch
 export function bumpCacheEpoch() { cacheEpoch++ }
 
+/** Sem cópia deste dado no aparelho (modo só leitura). O nome faz `classifyFailure` tratá-lo como falta de rede. */
+export class NoLocalCopyError extends Error {
+  constructor() {
+    super('Sem cópia deste dado neste aparelho. Conecte-se e entre de novo para carregar.')
+    this.name = 'NetworkError'
+  }
+}
+
 export type Cached<T> = { value: T; fromCache: boolean; savedAt: string | null }
 
 export async function cachedRead<T>(key: string, userId: string | null, fetcher: () => Promise<T>,
   pack: (v: T) => unknown = (v) => v, unpack: (v: unknown) => T = (v) => v as T): Promise<Cached<T>> {
   const epoch = cacheEpoch
+  // Modo só leitura (sem rede e login vencido): não toca a rede (o supabase-js seguraria a chamada pela renovação da
+  // sessão); lê a cópia do aparelho ou diz com clareza que não há cópia.
+  if (readOnlyOffline.value && userId) {
+    const hit = await db.cache.get(`${userId}:${key}`)
+    if (!hit || Date.now() - Date.parse(hit.saved_at) > CACHE_TTL_MS) throw new NoLocalCopyError()
+    return { value: unpack(hit.value), fromCache: true, savedAt: hit.saved_at }
+  }
   try {
     const value = await fetcher()
     if (userId && epoch === cacheEpoch && !readOnlyOffline.value) await db.cache.put({ key: `${userId}:${key}`, user_id: userId, value: pack(value), saved_at: new Date().toISOString() })

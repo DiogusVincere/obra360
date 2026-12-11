@@ -21,11 +21,11 @@ const cutNetwork = async (page: Page) => { for (const g of API) await page.route
 const restoreNetwork = async (page: Page) => { for (const g of API) await page.unroute(g) }
 
 /** Vence o access token guardado (expires_at no passado); o refresh não chega ao servidor. */
-const expireStoredSession = (page: Page) => page.evaluate(() => {
+const expireStoredSession = (page: Page, ageS = 60) => page.evaluate((age) => {
   const key = Object.keys(localStorage).find((k) => k.endsWith('-auth-token')) as string
   const saved = JSON.parse(localStorage.getItem(key) as string)
-  localStorage.setItem(key, JSON.stringify({ ...saved, expires_at: Math.floor(Date.now() / 1000) - 60 }))
-})
+  localStorage.setItem(key, JSON.stringify({ ...saved, expires_at: Math.floor(Date.now() / 1000) - age }))
+}, ageS)
 
 test('sem rede e login vencido: EAP só leitura, faixa e Foto desabilitado', async ({ context, page }) => {
   const s = await fieldScenario()
@@ -90,4 +90,32 @@ test('rede de volta com o mesmo usuário: sai do modo só leitura sozinho', asyn
   await expect(page.getByRole('status').filter({ hasText: FAIXA })).toHaveCount(0, { timeout: 100_000 })
   await page.getByRole('button', { name: 'Alvenaria DEMONSTRATIVO', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Tirar foto de Alvenaria DEMONSTRATIVO' })).toBeEnabled()
+})
+
+test('RDO e Qualidade no modo só leitura: cópia ou aviso claro, nunca carregando; Sair é imediato', async ({ context, page }) => {
+  test.setTimeout(90_000)
+  const s = await fieldScenario()
+  await signIn(context, s)
+  await page.goto(`/org/${s.orgId}/obras/${s.projectId}/rdo`)
+  await expect(page.getByRole('button', { name: 'Salvar rascunho' })).toBeVisible()
+  await expect.poll(() => cacheCount(page)).toBeGreaterThan(0)
+  await expireStoredSession(page)
+  await cutNetwork(page)
+  await page.reload()
+
+  await expect(page.getByRole('status').filter({ hasText: FAIXA })).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: /Cópia de/ })).toBeVisible()
+  await expect(page.getByRole('combobox', { name: 'Clima · Manhã' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Abrir dia' })).toBeDisabled()
+  await expect(page.getByText('Carregando RDO…')).toHaveCount(0)
+
+  await page.goto(`/org/${s.orgId}/obras/${s.projectId}/qualidade`)
+  await expect(page.getByText(/não tem cópia neste aparelho/)).toBeVisible()
+  await expect(page.getByText('Carregando qualidade…')).toHaveCount(0)
+
+  const t0 = Date.now()
+  await page.getByRole('button', { name: 'Sair' }).click()
+  await expect(page).toHaveURL(/\/entrar/, { timeout: 5000 })
+  expect(Date.now() - t0).toBeLessThan(5000)
+  await expect.poll(() => cacheCount(page)).toBe(0)
 })

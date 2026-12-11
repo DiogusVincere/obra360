@@ -2,7 +2,8 @@ import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { db } from './db'
-import { cachedRead, cacheOwners } from './cache'
+import { cachedRead, cacheOwners, NoLocalCopyError } from './cache'
+import { classifyFailure } from './errors'
 import { guardedFetch } from '@/services/pinnedUser'
 import { assertWritable, enterReadOnly, leaveReadOnly, probeRecovery, ReadOnlyError, readOnlyOffline, readStoredIdentity,
   resolveReadOnlyStartup, READ_ONLY_BANNER, READ_ONLY_MAX_AGE_MS, claimRecoveryReload, recentRecoveryReload, type FrozenIdentity } from './readOnlyMode'
@@ -199,14 +200,19 @@ describe('barreiras de gravação em modo só leitura', () => {
     await f('http://x/rest/v1/t', { method: 'POST' })
     expect(calls).toHaveLength(4)
   })
-  it('cachedRead em modo só leitura não grava no cache', async () => {
+  it('cachedRead em modo só leitura lê a cópia sem chamar a rede e diz quando não há cópia', async () => {
     await db.cache.clear()
+    await cachedRead('k', A, async () => 1)
     enterReadOnly(stored())
-    await cachedRead('k', A, async () => 1)
-    expect(await db.cache.count()).toBe(0)
+    let called = false
+    const hit = await cachedRead('k', A, async () => { called = true; return 2 })
+    expect(hit).toMatchObject({ value: 1, fromCache: true })
+    expect(called).toBe(false)
+    const miss = await cachedRead('outra', A, async () => 3).catch((e: unknown) => e)
+    expect(miss).toBeInstanceOf(NoLocalCopyError)
+    expect(classifyFailure(miss)).toBe('network')
+    expect((miss as Error).message).toContain('Sem cópia')
     leaveReadOnly()
-    await cachedRead('k', A, async () => 1)
-    expect(await db.cache.count()).toBe(1)
     await db.cache.clear()
   })
   it('recarregamento de recuperação: no máximo um por janela', () => {

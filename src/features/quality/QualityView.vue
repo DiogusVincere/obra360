@@ -180,6 +180,8 @@ watch([() => props.orgId, () => props.projectId], async () => {
   error.value = ''
   loading.value = true
   try {
+    // Qualidade (FVS/NC) não guarda cópia no aparelho: no modo só leitura diz isso em vez de ficar carregando.
+    if (readOnlyOffline.value) throw new Error('A qualidade (FVS e NC) não tem cópia neste aparelho. Conecte-se e entre de novo para ver.')
     const { data, error: e } = await supabase.from('projects').select('name, status, archived_at')
       .eq('organization_id', props.orgId).eq('id', props.projectId).maybeSingle()
     if (e) throw e
@@ -505,6 +507,7 @@ async function createNc() {
                   v-if="draftOf(s.id) && draftOf(s.id)!.created_by === access.userId"
                   type="button"
                   :disabled="readOnlyOffline || busy"
+                  :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                   @click="openInspection(draftOf(s.id)!)"
                 >
                   Continuar FVS
@@ -527,6 +530,7 @@ async function createNc() {
                   <button
                     type="button"
                     :disabled="readOnlyOffline || busy || !published.length"
+                    :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                     @click="start(s)"
                   >
                     Iniciar FVS
@@ -538,6 +542,7 @@ async function createNc() {
                 class="button-secondary"
                 type="button"
                 :disabled="readOnlyOffline || busy"
+                :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                 @click="openInspection(draftOf(s.id)!)"
               >
                 Ver FVS em andamento
@@ -554,6 +559,7 @@ async function createNc() {
                   class="button-secondary"
                   type="button"
                   :disabled="readOnlyOffline || busy"
+                  :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                   @click="moveQuality(s, 'in_correction')"
                 >
                   Iniciar correção
@@ -563,6 +569,7 @@ async function createNc() {
                   class="button-secondary"
                   type="button"
                   :disabled="readOnlyOffline || busy"
+                  :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                   @click="moveQuality(s, 'awaiting_reinspection')"
                 >
                   Pedir reinspeção
@@ -581,7 +588,10 @@ async function createNc() {
         aria-labelledby="ficha-title"
         @submit.prevent="save"
       >
-        <fieldset :disabled="readOnlyOffline || busy || active.created_by !== access.userId">
+        <fieldset
+          :disabled="readOnlyOffline || busy || active.created_by !== access.userId"
+          :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
+        >
           <legend id="ficha-title">
             FVS: {{ nodeName(active.wbs_node_id) }} · tentativa {{ active.attempt }}
           </legend>
@@ -692,13 +702,17 @@ async function createNc() {
         <fieldset
           v-if="active.created_by === access.userId || access.manager"
           :disabled="readOnlyOffline || busy"
+          :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
         >
           <label>Motivo (obrigatório para reprovar ou descartar) <input v-model="reason"></label>
           <p class="hint">
             {{ LGPD_FIELD_HINT }}
           </p>
         </fieldset>
-        <fieldset :disabled="readOnlyOffline || busy || active.created_by !== access.userId">
+        <fieldset
+          :disabled="readOnlyOffline || busy || active.created_by !== access.userId"
+          :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
+        >
           <p>
             Ao concluir, você registra o resultado com assinatura eletrônica simples (Lei 14.063/2020), com data, hora
             e hash. Não é assinatura qualificada, laudo nem substitui ART, RRT ou TRT.
@@ -721,6 +735,7 @@ async function createNc() {
           class="button-secondary"
           type="button"
           :disabled="readOnlyOffline || busy"
+          :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
           @click="discard"
         >
           Descartar FVS
@@ -766,6 +781,7 @@ async function createNc() {
                 class="button-secondary"
                 type="button"
                 :disabled="readOnlyOffline || busy || loadingDetail"
+                :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                 @click="openHistory(i)"
               >
                 Ver FVS
@@ -931,7 +947,10 @@ async function createNc() {
                   class="inline-form"
                   @submit.prevent="saveEditNc(nc)"
                 >
-                  <fieldset :disabled="readOnlyOffline || busy">
+                  <fieldset
+                    :disabled="readOnlyOffline || busy"
+                    :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
+                  >
                     <legend>Editar não conformidade</legend>
                     <label>Título <input
                       v-model="ncEdit.title"
@@ -1008,6 +1027,7 @@ async function createNc() {
                       class="button-secondary"
                       type="button"
                       :disabled="readOnlyOffline || busy"
+                      :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                       @click="saveAction(nc)"
                     >Salvar ação</button>
                   </label>
@@ -1018,6 +1038,7 @@ async function createNc() {
                     class="button-secondary"
                     type="button"
                     :disabled="readOnlyOffline || busy"
+                    :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                     @click="startEditNc(nc)"
                   >
                     Editar NC
@@ -1047,6 +1068,7 @@ async function createNc() {
                   class="button-secondary"
                   type="button"
                   :disabled="readOnlyOffline || busy"
+                  :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                   @click="stepNc(nc, step)"
                 >
                   {{ step.label }}
@@ -1059,6 +1081,7 @@ async function createNc() {
           v-if="open && access.manager"
           type="button"
           :disabled="readOnlyOffline || busy"
+          :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
           @click="showNcForm = !showNcForm"
         >
           Registrar NC
@@ -1067,7 +1090,10 @@ async function createNc() {
           v-if="open && access.manager && showNcForm"
           @submit.prevent="createNc"
         >
-          <fieldset :disabled="readOnlyOffline || busy">
+          <fieldset
+            :disabled="readOnlyOffline || busy"
+            :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
+          >
             <legend>Nova não conformidade</legend>
             <label>Título <input
               v-model="ncForm.title"

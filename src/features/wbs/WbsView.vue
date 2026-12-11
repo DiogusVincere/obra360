@@ -599,6 +599,7 @@ onScopeDispose(() => {
               inputmode="decimal"
               required
               :disabled="readOnlyOffline || busy"
+              :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
             >
           </label>
           <label
@@ -611,11 +612,13 @@ onScopeDispose(() => {
               required
               maxlength="1000"
               :disabled="readOnlyOffline || busy"
+              :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
             >
           </label>
           <button
             type="submit"
             :disabled="readOnlyOffline || busy"
+            :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
           >
             Salvar progresso
           </button>
@@ -647,6 +650,7 @@ onScopeDispose(() => {
             :class="{ 'button-secondary': t.to !== 'finished' && t.to !== 'in_progress' }"
             type="button"
             :disabled="readOnlyOffline || busy"
+            :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
             @click="applyStatus(t)"
           >
             {{ t.label }}
@@ -690,6 +694,7 @@ onScopeDispose(() => {
               class="button-secondary"
               type="submit"
               :disabled="readOnlyOffline || busy || offline"
+              :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
               :title="offline ? NEEDS_NETWORK : undefined"
             >
               Salvar nome e local
@@ -719,6 +724,7 @@ onScopeDispose(() => {
               class="button-secondary"
               type="submit"
               :disabled="readOnlyOffline || busy || offline"
+              :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
               :title="offline ? NEEDS_NETWORK : undefined"
             >
               Salvar peso
@@ -752,6 +758,7 @@ onScopeDispose(() => {
               class="button-secondary"
               type="submit"
               :disabled="readOnlyOffline || busy || offline"
+              :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
               :title="offline ? NEEDS_NETWORK : undefined"
             >
               Salvar planejado
@@ -760,6 +767,7 @@ onScopeDispose(() => {
               class="button-secondary"
               type="button"
               :disabled="readOnlyOffline || busy || offline"
+              :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
               :title="offline ? NEEDS_NETWORK : undefined"
               @click="toggleInspection"
             >
@@ -771,6 +779,7 @@ onScopeDispose(() => {
               class="button-secondary"
               type="button"
               :disabled="readOnlyOffline || busy || offline"
+              :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
               :title="offline ? NEEDS_NETWORK : undefined"
               @click="runOnline(() => updateNode(orgId, selected!.id, { active: !selected!.active }), selected.active ? 'Item inativado.' : 'Item reativado.')"
             >
@@ -780,6 +789,7 @@ onScopeDispose(() => {
               class="button-secondary"
               type="button"
               :disabled="readOnlyOffline || busy || offline"
+              :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
               :title="offline ? NEEDS_NETWORK : undefined"
               @click="toggleVisibility"
             >
@@ -789,6 +799,7 @@ onScopeDispose(() => {
               class="button-secondary"
               type="button"
               :disabled="readOnlyOffline || busy || offline"
+              :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
               :title="offline ? NEEDS_NETWORK : undefined"
               aria-label="Subir uma posição"
               @click="moveBy(-1)"
@@ -799,6 +810,7 @@ onScopeDispose(() => {
               class="button-secondary"
               type="button"
               :disabled="readOnlyOffline || busy || offline"
+              :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
               :title="offline ? NEEDS_NETWORK : undefined"
               aria-label="Descer uma posição"
               @click="moveBy(1)"
@@ -809,6 +821,7 @@ onScopeDispose(() => {
               class="button-secondary"
               type="button"
               :disabled="readOnlyOffline || busy || offline"
+              :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
               :title="offline ? NEEDS_NETWORK : undefined"
               @click="runOnline(() => duplicateSubtree(selected!.id), 'Item duplicado.')"
             >
@@ -819,6 +832,7 @@ onScopeDispose(() => {
               class="button-secondary"
               type="button"
               :disabled="readOnlyOffline || busy || offline"
+              :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
               :title="offline ? NEEDS_NETWORK : undefined"
               @click="runOnline(() => convertToGroup(selected!.id), 'Serviço convertido em grupo.')"
             >
@@ -932,6 +946,7 @@ onScopeDispose(() => {
         <button
           type="submit"
           :disabled="readOnlyOffline || busy || offline"
+          :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
           :title="offline ? NEEDS_NETWORK : undefined"
         >
           Incluir
@@ -954,6 +969,7 @@ onScopeDispose(() => {
             class="button-secondary"
             type="button"
             :disabled="readOnlyOffline || busy || offline"
+            :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
             :title="offline ? NEEDS_NETWORK : undefined"
             @click="runOnline(() => takeSnapshot(projectId), 'Fotografia registrada.')"
           >
@@ -986,6 +1002,7 @@ onScopeDispose(() => {
                 class="button-secondary"
                 type="button"
                 :disabled="readOnlyOffline || busy || offline"
+                :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                 :title="offline ? NEEDS_NETWORK : undefined"
                 @click="runOnline(() => publishSnapshot(s.id), 'Fotografia publicada para o cliente.')"
               >

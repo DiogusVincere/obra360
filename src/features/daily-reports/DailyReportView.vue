@@ -356,6 +356,7 @@ watch([online, () => syncState.sentCount, failedHere], () => {
         <button
           class="button-secondary"
           :disabled="readOnlyOffline || busy"
+          :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
         >
           Abrir dia
         </button>
@@ -377,6 +378,7 @@ watch([online, () => syncState.sentCount, failedHere], () => {
             type="button"
             class="button-secondary"
             :disabled="readOnlyOffline || busy || item.report_date === date"
+            :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
             @click="chooseDay(item.report_date)"
           >
             Abrir
@@ -445,6 +447,7 @@ watch([online, () => syncState.sentCount, failedHere], () => {
           type="button"
           class="button-secondary"
           :disabled="readOnlyOffline || busy || loading"
+          :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
           @click="discardDraft"
         >
           Descartar dados locais
@@ -557,7 +560,10 @@ watch([online, () => syncState.sentCount, failedHere], () => {
           v-if="!closed && writable"
           class="actions"
         >
-          <button :disabled="readOnlyOffline || busy || loading || refreshRequired || !!failedHere">
+          <button
+            :disabled="readOnlyOffline || busy || loading || refreshRequired || !!failedHere"
+            :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
+          >
             Salvar rascunho
           </button>
           <button
@@ -565,6 +571,7 @@ watch([online, () => syncState.sentCount, failedHere], () => {
             type="button"
             class="button-secondary"
             :disabled="readOnlyOffline || busy || loading || refreshRequired || !online || dirty || queuedHere || !!failedHere"
+            :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
             @click="close"
           >
             Fechar RDO
@@ -608,10 +615,14 @@ watch([online, () => syncState.sentCount, failedHere], () => {
           <label>Texto do adendo <textarea
             v-model="addendum"
             :disabled="readOnlyOffline || busy || loading || refreshRequired"
+            :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
             maxlength="4000"
             required
           /></label>
-          <button :disabled="readOnlyOffline || busy || loading || refreshRequired || !online">
+          <button
+            :disabled="readOnlyOffline || busy || loading || refreshRequired || !online"
+            :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
+          >
             Registrar adendo
           </button>
         </form>
