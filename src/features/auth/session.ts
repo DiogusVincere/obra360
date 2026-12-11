@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { isAuthRetryableFetchError, type Session } from '@supabase/supabase-js'
 import { AUTH_STORAGE_KEY, supabase } from '@/services/supabase'
-import { clearNext, consumeNext, saveNext } from './next'
+import { bindNextEmail, clearNext, consumeNext, saveNext } from './next'
 import { cacheOwners, clearAllCache, clearUserCache } from '@/features/offline/cache'
 import { offlineDbExists } from '@/features/offline/rawDb'
 import { enterReadOnly, leaveReadOnly, probeRecovery, readOnlyIdentity, readOnlyOffline, readStoredIdentity, resolveReadOnlyStartup } from '@/features/offline/readOnlyMode'
@@ -36,10 +36,10 @@ export const useSessionStore = defineStore('session', () => {
   let recovering = false
   let recoveryTimer: ReturnType<typeof setInterval> | null = null
 
-  const identityDeps = () => ({
+  const identityDeps = (email?: string) => ({
     freeze: freezeSubmissions,
     clearNext,
-    consumeNext: () => consumeNext(),
+    consumeNext: () => consumeNext(email),
     saveResume: (path: string) => saveNext(path),
     settle: () => cleanupBarrier(),
     go: (url: string) => window.location.replace(url),
@@ -108,14 +108,15 @@ export const useSessionStore = defineStore('session', () => {
       const previous = session.value?.user.id ?? null
       session.value = s
       // Sessão perdida de vez ou outra pessoa assumiu (outra aba): recarrega a aba, sem deixar tela nem store de quem saiu.
-      void handleIdentityChange(classifyIdentityChange(previous, s?.user.id ?? null), identityDeps(), { intentional: signingOut })
+      void handleIdentityChange(classifyIdentityChange(previous, s?.user.id ?? null), identityDeps(s?.user.email), { intentional: signingOut })
     }).data.subscription
     ready.value = true
   }
 
   async function sendMagicLink(email: string, next?: string) {
     // Sem destino na URL, vale o que já está guardado na aba (ex.: convite); nunca sobrescreve com '/'.
-    if (next) saveNext(next)
+    if (next) saveNext(next, undefined, undefined, email)
+    else bindNextEmail(email)
     const redirectTo = `${window.location.origin}/auth/callback`
     const { error } = await supabase.auth.signInWithOtp({ email: email.trim().toLowerCase(), options: { emailRedirectTo: redirectTo } })
     if (error) throw error

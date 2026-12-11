@@ -12,20 +12,41 @@ export function safeNext(value: unknown): string {
   return typeof value === 'string' && value.startsWith('/') && !value.startsWith('//') && !value.startsWith('/\\') ? value : '/'
 }
 
-export function saveNext(path: unknown, storage: Storage = sessionStorage, now = Date.now()): void {
-  storage.setItem(KEY, JSON.stringify({ path: safeNext(path), exp: now + NEXT_TTL_MS }))
+type Stored = { path?: unknown; email?: unknown; exp?: unknown }
+
+export const normalizeEmail = (email: string | null | undefined) => (email ?? '').trim().toLowerCase()
+
+function read(storage: Storage): Stored | null {
+  try { return JSON.parse(storage.getItem(KEY) ?? 'null') as Stored | null } catch { return null }
 }
 
-export function consumeNext(storage: Storage = sessionStorage, now = Date.now()): string {
-  const raw = storage.getItem(KEY)
+/**
+ * Guarda o destino. O destino é ligado a um e-mail (quando se sabe qual) e só vale para quem entrar com ele:
+ * outra pessoa que use a aba depois não herda o destino de quem pediu o link e não o usou.
+ */
+export function saveNext(path: unknown, storage: Storage = sessionStorage, now = Date.now(), email?: string): void {
+  const bound = normalizeEmail(email)
+  storage.setItem(KEY, JSON.stringify({ path: safeNext(path), ...(bound ? { email: bound } : {}), exp: now + NEXT_TTL_MS }))
+}
+
+/**
+ * Ao pedir o link de acesso: destino sem e-mail passa a valer para este e-mail; destino ligado a outro e-mail é descartado.
+ */
+export function bindNextEmail(email: string, storage: Storage = sessionStorage): void {
+  const stored = read(storage)
+  if (!stored) return
+  const bound = normalizeEmail(email)
+  if (typeof stored.email === 'string' && stored.email !== bound) { storage.removeItem(KEY); return }
+  if (typeof stored.email !== 'string') storage.setItem(KEY, JSON.stringify({ ...stored, email: bound }))
+}
+
+/** Usa o destino só se foi ligado ao e-mail de quem acabou de entrar; senão descarta e vai ao início. Sempre apaga. */
+export function consumeNext(userEmail: string | null | undefined, storage: Storage = sessionStorage, now = Date.now()): string {
+  const stored = read(storage)
   storage.removeItem(KEY)
-  if (!raw) return '/'
-  try {
-    const { path, exp } = JSON.parse(raw) as { path?: unknown; exp?: unknown }
-    return typeof exp === 'number' && exp > now ? safeNext(path) : '/'
-  } catch {
-    return '/'
-  }
+  if (!stored || typeof stored.exp !== 'number' || stored.exp <= now) return '/'
+  if (typeof stored.email !== 'string' || stored.email !== normalizeEmail(userEmail)) return '/'
+  return safeNext(stored.path)
 }
 
 /** Esquece o destino guardado (troca de conta ou sessão encerrada). */
