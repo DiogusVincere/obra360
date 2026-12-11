@@ -3,6 +3,9 @@
 -- precisa lembrar de mover a NC. Esta migração liga os dois:
 --   1. change_quality_status('awaiting_reinspection'): NC de origem FVS do serviço em 'correcting' vai para
 --      'awaiting_reinspection' na mesma transação, exigindo ação corretiva preenchida.
+--   1b. change_quality_status('in_correction'): NC de FVS do serviço em 'open'/'analysis' vai para 'correcting'
+--       (open passa por analysis, pois a máquina da NC não tem open -> correcting). Pedir reinspeção com NC fvs
+--       ainda em open/analysis é recusado.
 --   2. conclude_inspection('approved'): NC de origem FVS do serviço em 'awaiting_reinspection', gerada por tentativa
 --      anterior e com ação corretiva, vai para 'resolved'.
 -- Reprovação na reinspeção não muda nada: a decisão continua sendo do RT. NC em open/analysis não é tocada (a
@@ -154,7 +157,38 @@ begin
   end if;
   -- Pedir reinspeção leva junto as NCs de FVS do serviço que estão em correção (serviço travado acima, depois NC).
   -- NC em aberto/análise não é movida (a aprovação segue bloqueada); as demais são ignoradas. Idempotente.
+  if p_to = 'in_correction' then
+    -- Iniciar a correção do serviço leva junto as NCs de FVS dele ainda em aberto/análise. A máquina da NC não
+    -- tem open -> correcting: NC aberta passa por análise (duas linhas de histórico). Outra origem ou status: intacto.
+    for fnc in
+      select x.* from public.nonconformities x
+      where x.organization_id = n.organization_id and x.wbs_node_id = n.id and x.origin = 'fvs'
+        and x.status in ('open', 'analysis')
+      order by x.created_at, x.id
+      for update of x
+    loop
+      if fnc.status = 'open' then
+        update public.nonconformities set status = 'analysis' where id = fnc.id and organization_id = fnc.organization_id;
+        insert into public.status_history (organization_id, project_id, entity, entity_id, field, from_value, to_value, reason, created_by)
+        values (fnc.organization_id, fnc.project_id, 'nonconformity', fnc.id, 'nc_status', 'open', 'analysis',
+          'Correção iniciada pelo serviço', auth.uid());
+      end if;
+      update public.nonconformities set status = 'correcting' where id = fnc.id and organization_id = fnc.organization_id;
+      insert into public.status_history (organization_id, project_id, entity, entity_id, field, from_value, to_value, reason, created_by)
+      values (fnc.organization_id, fnc.project_id, 'nonconformity', fnc.id, 'nc_status', 'analysis', 'correcting',
+        'Correção iniciada pelo serviço', auth.uid());
+    end loop;
+  end if;
   if p_to = 'awaiting_reinspection' then
+    -- NC de FVS ainda em aberto/análise: a correção precisa ter sido iniciada antes do pedido de reinspeção.
+    select x.* into fnc from public.nonconformities x
+    where x.organization_id = n.organization_id and x.wbs_node_id = n.id and x.origin = 'fvs'
+      and x.status in ('open', 'analysis')
+    order by x.created_at, x.id limit 1 for update of x;
+    if found then
+      raise exception 'A NC «%» ainda não está em correção; inicie a correção antes de pedir reinspeção', fnc.title
+        using errcode = 'check_violation';
+    end if;
     for fnc in
       select x.* from public.nonconformities x
       where x.organization_id = n.organization_id and x.wbs_node_id = n.id and x.origin = 'fvs' and x.status = 'correcting'

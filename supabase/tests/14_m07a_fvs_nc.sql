@@ -169,8 +169,13 @@ select throws_ok(format('select public.change_quality_status(%L, %L)', tests.m7_
   '23514', null, 'Aprovar só pela FVS');
 select lives_ok(format('select public.change_quality_status(%L, %L)', tests.m7_id(11), 'in_correction'),
   'Equipe passa o serviço para correção');
-select lives_ok(format('select public.change_quality_status(%L, %L)', tests.m7_id(11), 'awaiting_reinspection'),
-  'Equipe pede reinspeção');
+select throws_ok(format('select public.change_quality_status(%L, %L)', tests.m7_id(11), 'awaiting_reinspection'),
+  '23514', null, 'Pedir reinspeção exige ação corretiva na NC que entrou em correção (I5)');
+select tests.login('eng_a');
+select public.update_nonconformity(current_setting('tests.m7_nc_fvs')::uuid, 'Reprovação na FVS', null, 'medium', null,
+  null, null, 'Juntas refeitas (primeira)', false);
+select tests.login('col_a');
+select public.change_quality_status(tests.m7_id(11), 'awaiting_reinspection');
 -- Nova versão do modelo depois da primeira FVS.
 select tests.login('eng_a');
 select public.save_inspection_template_draft(current_setting('tests.m7_tpl')::uuid, '[{"text":"Prumo conferido"},{"text":"Juntas refeitas"}]');
@@ -196,12 +201,11 @@ select public.save_inspection_answers(current_setting('tests.m7_ins2')::uuid, (s
   where i.id = current_setting('tests.m7_ins2')::uuid));
 select throws_ok(format('select public.conclude_inspection(%L, %L)', current_setting('tests.m7_ins2'), 'approved'),
   '23514', null, 'Não aprova com NC de FVS ainda aberta');
-select public.change_nonconformity_status(current_setting('tests.m7_nc_fvs')::uuid, 'analysis');
 select tests.login('col_a');
-select lives_ok(format('select public.change_nonconformity_status(%L, %L)', current_setting('tests.m7_nc_fvs'), 'correcting'),
-  'Equipe de campo leva a NC à correção');
-select lives_ok(format('select public.change_nonconformity_status(%L, %L)', current_setting('tests.m7_nc_fvs'),
-  'awaiting_reinspection'), 'Equipe de campo pede reinspeção da NC');
+select is((select status::text from public.nonconformities where id = current_setting('tests.m7_nc_fvs')::uuid),
+  'awaiting_reinspection', 'Iniciar correção e pedir reinspeção do serviço levam a NC de FVS até a reinspeção (I5)');
+select throws_ok(format('select public.change_nonconformity_status(%L, %L)', current_setting('tests.m7_nc_fvs'),
+  'awaiting_reinspection'), '42501', null, 'Equipe de campo não repete o pedido na NC');
 select throws_ok(format('select public.change_nonconformity_status(%L, %L)', current_setting('tests.m7_nc_fvs'), 'resolved'),
   '42501', null, 'Equipe de campo não resolve NC');
 select tests.login('eng_a');

@@ -224,9 +224,9 @@ describe('aviso de NC que bloqueia a aprovação', () => {
     expect(msg).toContain('peça a reinspeção do serviço')
     expect(msg).toContain('resolvida')
   })
-  it('NC aberta ou em análise manda levar até a correção primeiro', () => {
+  it('NC aberta ou em análise manda iniciar a correção do serviço', () => {
     expect(blockingNcMessage({ title: 'X', status: 'open' })).toContain('Aberta')
     expect(blockingNcMessage({ title: 'X', status: 'analysis' })).toContain('Em análise')
-    expect(blockingNcMessage({ title: 'X', status: 'open' })).toContain('Em correção')
+    expect(blockingNcMessage({ title: 'X', status: 'open' })).toContain('Iniciar correção')
   })
 })
