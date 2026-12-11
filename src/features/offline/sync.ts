@@ -96,10 +96,17 @@ async function markError(op: OutboxOp, message: string) {
 
 /** Cobre o ciclo de envio entre abas (Web Locks): duas abas nunca enviam a fila ao mesmo tempo. Sem a API, só a trava da aba. */
 export const FLUSH_LOCK = 'obra360-outbox-flush'
-function withFlushLock<T>(fn: () => Promise<T>): Promise<T> {
+function withFlushLock(fn: () => Promise<void>): Promise<void> {
   const locks = typeof navigator === 'undefined' ? undefined : navigator.locks
-  return locks?.request ? locks.request(FLUSH_LOCK, fn) : fn()
+  if (!locks?.request) return fn()
+  // ifAvailable: se outra aba já está enviando, esta sai (sem esperar por rede lenta nem prender o lock de ninguém)
+  // e confere de novo em instantes, para não deixar item novo parado.
+  return locks.request(FLUSH_LOCK, { ifAvailable: true }, async (lock) => {
+    if (!lock) { schedule(RETRY_BUSY_MS); return }
+    await fn()
+  }) as Promise<void>
 }
+const RETRY_BUSY_MS = 3000
 
 /**
  * Salva no aparelho e tenta enviar na hora. "sent": o servidor aplicou. "queued": fica na fila (sem rede ou
@@ -111,7 +118,7 @@ export async function submit(input: NewOp, files?: FilesInput, options: {
 } = {}): Promise<SubmitResult> {
   if (frozen) throw new Error('Sua sessão mudou. Entre novamente para salvar.')
   const userId = await currentUser()
-  if (!userId) throw new Error('Entre novamente para salvar.')
+  if (!userId || frozen) throw new Error(frozen ? 'Sua sessão mudou. Entre novamente para salvar.' : 'Entre novamente para salvar.')
   const op = await (options.save ?? enqueue)(input, userId, Date.now(), files)
   await flush({ force: true })
   const after = await db.outbox.get(op.op_id)
@@ -155,6 +162,8 @@ async function drain(force: boolean) {
     pinUser(op.user_id)
     try {
       await handler(op.payload, op, isCurrent)
+      // Handler que só retorna depois de ver a sessão mudar não enviou nada: não tira da fila.
+      if (!await isCurrent()) return
       // Relê o status antes de tirar da fila: se outra aba marcou erro, o item fica para o usuário decidir.
       if (await removeIfPending(op.op_id)) {
         syncState.lastSentAt = Date.now()

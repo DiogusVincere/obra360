@@ -8,6 +8,7 @@ import { clearAllCacheLazy, hasCachedDataLazy, pruneCacheLazy, runPendingCacheCl
 import { AUTH_STORAGE_KEY, supabase } from './services/supabase'
 import { watchSessionCache } from './features/offline/sessionCache'
 import { initPwa } from './app/pwa'
+import { setCleanupBarrier } from './features/offline/cleanupBarrier'
 import './shared/ui/base.css'
 
 document.title = config.appName
@@ -18,12 +19,15 @@ await runPendingCacheCleanup()
 // Vale também no portal: o Dexie só é baixado se houver banco local a limpar.
 const sessionCache = watchSessionCache(supabase.auth, {
   clearAll: clearAllCacheLazy,
-  prune: pruneCacheLazy,
-  // Só limpa se o banco local existir e houver leitura guardada (sem baixar o Dexie nem criar o banco à toa).
+  prune: (uid) => pruneCacheLazy(uid),
+  // Só abre o banco se ele já existir neste aparelho (offlineDbExists, sem baixar o Dexie) e só limpa se houver leitura guardada.
   hasData: hasCachedDataLazy,
   onSignedOut: () => whenOfflineStarted((m) => m.resetSyncState()),
-  onSignedIn: () => whenOfflineStarted((m) => m.flush({ force: true })),
+  // Fora do callback do supabase-js (que roda sob o lock de auth): flush lê a sessão e esperaria por esse mesmo lock.
+  onSignedIn: () => { setTimeout(() => whenOfflineStarted((m) => m.flush({ force: true })), 0) },
+  onClearFailed: (error) => console.warn('Limpeza do cache local falhou; será refeita.', error),
 }, () => !!localStorage.getItem(AUTH_STORAGE_KEY))
+setCleanupBarrier(() => sessionCache.settled())
 import.meta.hot?.dispose(() => sessionCache.stop())
 
 // Antes de montar: um chunk que falhe na primeira navegação já encontra o listener.

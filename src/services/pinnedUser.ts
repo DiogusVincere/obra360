@@ -19,7 +19,8 @@ export function jwtSub(token: string): string | null {
   try {
     const part = token.split('.')[1]
     if (!part) return null
-    const json = atob(part.replace(/-/g, '+').replace(/_/g, '/'))
+    const b64 = part.replace(/-/g, '+').replace(/_/g, '/')
+    const json = atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4))
     const sub = (JSON.parse(json) as { sub?: unknown }).sub
     return typeof sub === 'string' ? sub : null
   } catch {

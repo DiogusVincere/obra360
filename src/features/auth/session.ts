@@ -2,9 +2,10 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from '@/services/supabase'
-import { clearNext, saveNext } from './next'
+import { clearNext, consumeNext, saveNext } from './next'
 import { clearUserCacheLazy, whenOfflineStarted } from '@/features/offline/lazy'
 import { classifyIdentityChange, handleIdentityChange } from './identity'
+import { cleanupBarrier } from '@/features/offline/cleanupBarrier'
 
 export const useSessionStore = defineStore('session', () => {
   const session = ref<Session | null>(null)
@@ -22,10 +23,12 @@ export const useSessionStore = defineStore('session', () => {
       const previous = session.value?.user.id ?? null
       session.value = s
       // Sessão perdida de vez ou outra pessoa assumiu (outra aba): recarrega a aba, sem deixar tela nem store de quem saiu.
-      handleIdentityChange(classifyIdentityChange(previous, s?.user.id ?? null), {
+      void handleIdentityChange(classifyIdentityChange(previous, s?.user.id ?? null), {
         // Fila só existe se foi ligada nesta aba (o portal não baixa o Dexie); sem fila, não há o que congelar.
         freeze: () => whenOfflineStarted((m) => m.freezeSubmissions()),
         clearNext,
+        consumeNext: () => consumeNext(),
+        settle: () => cleanupBarrier(),
         go: (url) => window.location.replace(url),
         path: () => window.location.pathname + window.location.search,
       }, { intentional: signingOut })
