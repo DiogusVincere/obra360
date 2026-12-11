@@ -82,11 +82,29 @@ O Actions voltou com o repositório público. O ensaio passou em `0ab3f5e` (run 
 
 | PR | Head |
 |---|---|
-| #32 | abff643 |
-| #33 | c609df9 |
-| #34 | 5cc935c |
-| #38 | 9e7435c |
-| #44 | d256a4b |
+| #32 | 644f753 (lighthouse 12.8.2 fixo em devDependency, `npx --no-install`) |
+| #33 | 4f0b0af |
+| #34 | 9746086 |
+| #38 | 67f4ba5 |
+| #44 | 852c70c |
+| #39 | 56e78f5 (atualização sem recarregar com edição aberta, convite fora do fallback, deploy real no E2E, foto assinada fora do cache) |
+
+**#22:** PASS completo do C-01B em c6af9af.
+
+**Ensaio d64844d (run 48843087802):**
+- e2e passou inteiro: 68/68, build 4/4, Foto em 5,55 s e CSP 7/7 com o ZIP baixado.
+- frontend falhou só no orçamento de bundle: em `campo-lista-de-servicos` a rota tem 17 arquivos, e o limite é 16
+  (PERF-04, medido + 2). Os PRs da pilha somam arquivos na rota. Quem mergear por último reavalia o limite ou
+  agrupa os chunks.
+
+**Junção no ensaio com o #32 644f753:**
+- `lighthouse-portal.spec.ts` fica com o helper `lighthouseTable` (`e2e/perf/lighthouse.ts`).
+- O helper usa `npx --no-install lighthouse`.
+- `package-lock.json` foi regenerado.
+
+**Junção com o #39 56e78f5:**
+- `App.vue`: `UpdateBanner` com `needRefresh || reloadBlocked`.
+- `ci.yml`: `PROJECT_PHOTO_ALLOWED_ORIGIN` com `:5184` e `DATA_EXPORT_ALLOWED_ORIGIN`.
 
 - O #38 deixa o botão Foto em 5,61 s.
 - O #32 separa a limpeza em andamento da limpeza que falhou (`cacheUntrusted`): só a falha tira a cópia de uso.
