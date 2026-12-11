@@ -148,6 +148,8 @@ test('sem violação de CSP em todas as rotas da equipe (admin), inclusive as qu
   const page = await context.newPage()
   await page.goto(`/org/${s.orgId}`)
   // Rotas do próprio router do build: o teste acompanha as telas novas de cada PR sem precisar ser editado.
+  // O mount espera a sessão (e, com a fila sob demanda, mais um pouco): lê o router só depois de o app montar.
+  await page.waitForFunction(() => Boolean((document.querySelector('#app') as unknown as { __vue_app__?: unknown } | null)?.__vue_app__))
   const paths = await page.evaluate(() => {
     const app = (document.querySelector('#app') as unknown as { __vue_app__: { config: { globalProperties: {
       $router: { getRoutes(): { path: string; redirect?: unknown }[] } } } } }).__vue_app__
