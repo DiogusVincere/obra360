@@ -115,7 +115,7 @@ test('Equipamentos e anotações (US-22) aparecem só quando preenchidos', async
   let html = ''
   await renderRdoPdf({ async render(value) { html = value; return new Uint8Array() } }, source, 'rdo-demonstrativo',
     '2026-11-02T02:30:00Z')
-  assert(html.includes('<h3>Equipamentos</h3>') && html.includes('Betoneira &lt;400 L&gt;') && html.includes('Terceiro ou locado'),
+  assert(html.includes('<h3>Equipamentos</h3>') && html.includes('Betoneira &lt;400 L&gt;') && html.includes('Locado ou de terceiro'),
     'Equipamentos devem vir em tabela, escapados')
   assert(html.includes('<h3>Ocorrências</h3>') && html.includes('Falta de &lt;energia&gt; DEMONSTRATIVA')
     && html.includes('<h3>Plano do dia seguinte</h3>'), 'Anotações preenchidas devem vir rotuladas')

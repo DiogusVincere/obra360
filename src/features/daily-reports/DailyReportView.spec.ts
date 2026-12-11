@@ -169,7 +169,7 @@ it('pré-preenche os equipamentos com os do RDO da véspera para confirmar', asy
   })
   const field = view.get<HTMLInputElement>('input[list="rdo-equipment-names"]')
   expect(field.element.value).toBe('Betoneira DEMONSTRATIVA')
-  expect(view.text()).toContain('Revise os equipamentos copiados do RDO de')
+  expect(view.text()).toContain('Equipamentos copiados do RDO de')
   expect(view.text()).not.toContain('Revise o efetivo copiado')
 })
 

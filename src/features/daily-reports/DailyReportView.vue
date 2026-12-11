@@ -50,11 +50,11 @@ const suggestedFrom = ref<string | null>(null)
 const suggestedWorkforce = ref(false)
 const suggestedEquipment = ref(false)
 const extraNotes = [
-  { label: 'Materiais recebidos', key: 'materialsNote' },
-  { label: 'Visitas', key: 'visitsNote' },
-  { label: 'Ocorrências', key: 'occurrencesNote' },
-  { label: 'Pendências', key: 'pendingNote' },
-  { label: 'Plano do dia seguinte', key: 'nextDayPlan' },
+  { label: 'Materiais recebidos', key: 'materialsNote', hint: 'Ex.: 40 sacos de cimento, NF 1234, 14h' },
+  { label: 'Visitas', key: 'visitsNote', hint: 'Ex.: fiscalização, projetista, cliente (função e horário)' },
+  { label: 'Ocorrências', key: 'occurrencesNote', hint: 'Ex.: chuva parou a concretagem às 15h' },
+  { label: 'Pendências', key: 'pendingNote', hint: 'Ex.: aguardando liberação do projeto de elétrica' },
+  { label: 'Plano do dia seguinte', key: 'nextDayPlan', hint: 'Ex.: iniciar alvenaria do 2º pavimento' },
 ] as const
 const form = ref({
   id: uuidv7(), revision: 0, morning: null as Weather | null, afternoon: null as Weather | null,
@@ -260,7 +260,7 @@ function save() {
     return
   }
   if (form.value.equipment.some((entry) => !entry.role_name.trim() || !Number.isInteger(entry.quantity) || entry.quantity < 0)) {
-    error.value = 'Informe a descrição e uma quantidade inteira não negativa em cada linha de equipamentos.'
+    error.value = 'Em cada equipamento, preencha o nome e a quantidade (número inteiro, a partir de 0).'
     return
   }
   return saveToQueue()
@@ -483,7 +483,7 @@ watch([online, () => syncState.sentCount, failedHere], () => {
             v-for="entry in rejectedDraft.equipment ?? []"
             :key="entry.id"
           >
-            Equipamento: {{ entry.role_name }} · {{ entry.own_or_third === 'own' ? 'Próprio' : 'Terceirizado ou locado' }} · {{ entry.quantity }} un.
+            Equipamento: {{ entry.role_name }} · {{ entry.own_or_third === 'own' ? 'Próprio' : 'Locado ou de terceiro' }} · {{ entry.quantity }} un.
           </li>
           <template
             v-for="note in extraNotes"
@@ -618,10 +618,10 @@ watch([online, () => syncState.sentCount, failedHere], () => {
         <fieldset :disabled="!writable || closed || busy || loading || refreshRequired">
           <legend>Equipamentos</legend>
           <p v-if="!closed && writable">
-            Informe os equipamentos usados na obra. É opcional.
+            Informe os equipamentos que estiveram na obra neste dia (próprios, locados ou de terceiros). Pode deixar em branco.
           </p>
           <p v-if="suggestedEquipment && suggestedFrom">
-            Revise os equipamentos copiados do RDO de {{ displayDay(suggestedFrom) }}.
+            Equipamentos copiados do RDO de {{ displayDay(suggestedFrom) }}. Confira o que está hoje na obra: remova o que saiu e ajuste as quantidades.
           </p>
           <div
             v-for="(entry, index) in form.equipment"
@@ -636,10 +636,10 @@ watch([online, () => syncState.sentCount, failedHere], () => {
             <label>Origem
               <select v-model="entry.own_or_third">
                 <option value="own">Próprio</option>
-                <option value="third">Terceirizado ou locado</option>
+                <option value="third">Locado ou de terceiro</option>
               </select>
             </label>
-            <label>Quantidade <input
+            <label>Quantidade (unidades) <input
               v-model.number="entry.quantity"
               type="number"
               min="0"
@@ -677,7 +677,7 @@ watch([online, () => syncState.sentCount, failedHere], () => {
         <fieldset :disabled="!writable || closed || busy || loading || refreshRequired">
           <legend>Outras anotações</legend>
           <p v-if="!closed && writable">
-            Campos opcionais. Não identifique trabalhadores nem inclua dados de saúde.
+            Campos opcionais. Não escreva nomes de trabalhadores, CPF nem dados de saúde ou de acidentes.
           </p>
           <label
             v-for="note in extraNotes"
@@ -685,6 +685,7 @@ watch([online, () => syncState.sentCount, failedHere], () => {
           >{{ note.label }}
             <textarea
               v-model="form[note.key]"
+              :placeholder="note.hint"
               maxlength="2000"
             />
           </label>
