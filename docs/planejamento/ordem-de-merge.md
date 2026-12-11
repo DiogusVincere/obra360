@@ -168,6 +168,16 @@ melhoria de manutenção e não bloqueia nenhum merge.
 `await router.isReady()`. O aviso do `index.html` fica com o texto do #48, mais o `boot-guard.js` depois dos
 `preconnect` do #34. O `testIgnore` do Playwright une `perf`, `headers` e `build`.
 
+**#44 c8ec215 sobre o #36 e o #52 (resolução no ensaio, 0db0d12):**
+- Uma única definição de `cacheEpoch`, a do #44: `bumpCacheEpoch` também aborta as leituras em curso. Remover a do #36,
+  que fica duplicada no merge.
+- No `put`: `userId && current() && !readOnlyOffline.value`, com `current()` = `epoch === cacheEpoch` mais a regra da
+  leitura mais recente por chave.
+- `offlineDbExists()` em `clearUserCache` e `clearAllCache`, para o portal não criar o banco.
+- Telas: manter `readOnlyOffline ||` nos botões mexidos pelo #44 (ex.: "Tentar de novo" do RDO, com
+  `load(false, true, true)`).
+- `ci.yml`: o passo do build do #48 fica antes do Lighthouse.
+
 **Texto entre o #40 e o #26:** o #40 orienta no `QualityView` a usar "Concluir" na EAP, e o E2E
 `e2e/textos-ensaio.spec.ts` espera `/use "Concluir" na EAP/`. O #26 renomeia o botão para "Finalizar execução e enviar
 para inspeção" quando a inspeção é exigida. Quem mergear o segundo dos dois ajusta a orientação e o E2E para o rótulo do
