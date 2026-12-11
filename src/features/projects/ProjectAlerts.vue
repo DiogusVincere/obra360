@@ -11,6 +11,8 @@ const alerts = computed(() => projectAlerts(props.indicators))
   <ul
     v-if="alerts.length"
     class="warning"
+    role="status"
+    aria-label="Alertas da obra"
   >
     <li
       v-for="alert in alerts"

@@ -1,36 +1,51 @@
 import { describe, expect, it } from 'vitest'
-import { projectAlerts } from './rules'
+import { ALERT_TEXTS, PERMIT_WARNING_DAYS, projectAlerts } from './rules'
 
 const none = { missing_execution_responsibility: false, permit_expired: false, permit_expiring: false, closure_reminder: false }
 
 describe('alertas da obra (ART/RRT/TRT e alvará)', () => {
-  it('sem indicadores ou sem alerta: nada', () => {
+  it('sem indicadores, objeto vazio ou sem alerta: nada', () => {
     expect(projectAlerts(null)).toEqual([])
     expect(projectAlerts(undefined)).toEqual([])
+    expect(projectAlerts({})).toEqual([])
     expect(projectAlerts(none)).toEqual([])
-    expect(projectAlerts({ ...none, permit_expired: null, permit_expiring: null })).toEqual([])
   })
-  it('alvará vencido pede renovação', () => {
-    expect(projectAlerts({ ...none, permit_expired: true })).toEqual(['Alvará: validade informada já passou. Confirme a renovação.'])
+  it('valores nulos (view sem dado) não geram alerta', () => {
+    expect(projectAlerts({ missing_execution_responsibility: null, permit_expired: null, permit_expiring: null,
+      closure_reminder: null })).toEqual([])
   })
-  it('alvará vencendo avisa os 30 dias', () => {
-    expect(projectAlerts({ ...none, permit_expiring: true })).toEqual(['Alvará vence em até 30 dias.'])
+  it('alvará vencido: pede para confirmar a situação na prefeitura, sem supor que só a renovação resolve', () => {
+    const [alert] = projectAlerts({ ...none, permit_expired: true })
+    expect(alert).toBe(ALERT_TEXTS.permitExpired)
+    expect(alert).toContain('validade informada')
+    expect(alert).toContain('renovação ou prorrogação')
+    expect(alert).toContain('atualize o cadastro')
+  })
+  it('alvará vencendo: fala da validade informada, usa a janela da constante e pede conferência ao RT', () => {
+    const [alert] = projectAlerts({ ...none, permit_expiring: true })
+    expect(alert).toBe(ALERT_TEXTS.permitExpiring)
+    expect(alert).toContain(`em até ${PERMIT_WARNING_DAYS} dias`)
+    expect(alert).toContain('Validade do alvará informada no cadastro')
+    expect(alert).toContain('responsável técnico')
   })
   it('vencido prevalece sobre vencendo (nunca mostra os dois)', () => {
-    expect(projectAlerts({ ...none, permit_expired: true, permit_expiring: true }))
-      .toEqual(['Alvará: validade informada já passou. Confirme a renovação.'])
+    expect(projectAlerts({ ...none, permit_expired: true, permit_expiring: true })).toEqual([ALERT_TEXTS.permitExpired])
   })
   it('sem ART/RRT/TRT de execução pede confirmação ao responsável técnico, sem afirmar exigência', () => {
     const [alert] = projectAlerts({ ...none, missing_execution_responsibility: true })
     expect(alert).toContain('ART/RRT/TRT de execução')
     expect(alert).toContain('Confirme com o responsável técnico se é exigida')
   })
+  it('lembrete de baixa sozinho diz de qual documento é (ART/RRT/TRT), sem afirmar obrigação', () => {
+    const alerts = projectAlerts({ ...none, closure_reminder: true })
+    expect(alerts).toEqual([ALERT_TEXTS.closureReminder])
+    expect(alerts[0]).toContain('baixa dessa ART/RRT/TRT')
+    expect(alerts[0]).toContain('Confirme com o responsável técnico se é preciso')
+    expect(alerts[0]).toContain('ou se basta atualizar este cadastro')
+  })
   it('todos os alertas na ordem: responsabilidade, alvará, baixa', () => {
     expect(projectAlerts({ missing_execution_responsibility: true, permit_expired: false, permit_expiring: true,
-      closure_reminder: true })).toEqual([
-      'Nenhuma ART/RRT/TRT de execução ativa registrada. Confirme com o responsável técnico se é exigida nesta obra.',
-      'Alvará vence em até 30 dias.',
-      'Verifique com o responsável técnico se é preciso solicitar a baixa no conselho.',
-    ])
+      closure_reminder: true })).toEqual([ALERT_TEXTS.missingResponsibility, ALERT_TEXTS.permitExpiring,
+      ALERT_TEXTS.closureReminder])
   })
 })
