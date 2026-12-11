@@ -151,7 +151,12 @@ rodar o pgTAP (`supabase test db`) num ambiente de homologação com as mesmas m
 ## 5b. Frontend estático e cabeçalhos de segurança **[DEPLOY-01]**
 
 Hospedagem: Cloudflare Workers Static Assets (ADR-0007), configurada em `wrangler.jsonc`: só assets, sem Worker
-próprio, e `not_found_handling = "single-page-application"`, o que dispensa `_redirects`.
+próprio, e `not_found_handling = "none"`.
+- O fallback "single-page-application" ficou de fora porque devolveria `index.html` com 200 para qualquer arquivo
+  ausente, inclusive um chunk antigo em `/assets/*`, que ainda levaria o cache imutável.
+- As rotas do app vão para o `index.html` por `public/_redirects` (reescrita 200). O teste `src/app/spaRoutes.spec.ts`
+  falha se uma rota do router ficar sem linha ali.
+- Endereço fora das rotas do app dá 404.
 
 1. Build com as variáveis **do ambiente de destino**:
    `VITE_SUPABASE_URL=https://<projeto>.supabase.co VITE_SUPABASE_ANON_KEY=<chave pública> npm run build`.
@@ -166,10 +171,17 @@ próprio, e `not_found_handling = "single-page-application"`, o que dispensa `_r
    - `curl -sI https://<domínio>/` traz `content-security-policy`, `strict-transport-security`,
      `x-content-type-options: nosniff`, `referrer-policy` e `permissions-policy`, e `cache-control: no-cache`;
    - `curl -sI https://<domínio>/assets/<arquivo>.js` traz `cache-control: public, max-age=31536000, immutable`;
+   - **[HIPÓTESE a confirmar no 1º deploy]** a documentação não garante estes dois pontos, e ainda não foram testados
+     no Cloudflare:
+     - `curl -sI https://<domínio>/org/x/obras/y/eap` dá 200 com HTML (a reescrita do `_redirects`);
+     - `curl -sI https://<domínio>/assets/nao-existe.js` dá **404**, sem `immutable`.
+     Se o 404 vier com `immutable`, registrar aqui e avaliar um Worker só para `/assets/*` (novo ADR).
    - no console do navegador, nenhuma violação de CSP (o E2E `playwright.headers.config.ts` cobre isso no CI).
 5. PWA (#39): `sw.js`, `registerSW.js` e `manifest.webmanifest` já saem com `no-cache, must-revalidate`, e a CSP já
    tem `worker-src 'self'` e `manifest-src 'self'`.
-6. Domínio e serviço extra:
+6. CSP sem `wss://`: o app não usa Realtime. Logotipo do portal só do Storage do projeto: URL de outro domínio cai
+   no monograma, e a CSP não é afrouxada para ele.
+7. Domínio e serviço extra:
    - Domínio próprio: o DNS precisa estar na Cloudflare (ADR-0007).
    - Se entrar um serviço externo (ex.: monitoramento de erros), a origem dele precisa ser acrescentada à CSP no
      modelo `public/_headers`. Sem isso, o navegador bloqueia.
