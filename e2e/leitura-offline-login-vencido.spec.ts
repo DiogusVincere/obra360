@@ -2,6 +2,36 @@
 import { expect, test, type Page } from '@playwright/test'
 import { authStorageKey, fieldScenario, loginSession, signIn } from './support'
 
+const MAILPIT = process.env.E2E_MAILPIT_URL ?? 'http://127.0.0.1:54324'
+
+type MailpitSummary = { ID: string; Created: string; To: { Address: string }[] }
+
+/** Link mágico mais recente enviado a `email` depois de `since` (ignora mensagens antigas e de outros destinatários). */
+async function magicLink(email: string, since: number): Promise<string> {
+  for (let i = 0; i < 30; i++) {
+    const res = await fetch(`${MAILPIT}/api/v1/search?query=${encodeURIComponent(`to:${email}`)}`)
+    const list = await res.json() as { messages?: MailpitSummary[] }
+    const fresh = (list.messages ?? [])
+      .filter((m) => m.To.some((t) => t.Address.toLowerCase() === email.toLowerCase()) && Date.parse(m.Created) >= since - 2000)
+      .sort((x, y) => Date.parse(y.Created) - Date.parse(x.Created))
+    const latest = fresh[0]
+    if (latest) {
+      const msg = await (await fetch(`${MAILPIT}/api/v1/message/${latest.ID}`)).json() as { Text: string }
+      const url = msg.Text.match(/https?:\/\/\S+verify\S+/)?.[0]
+      if (url) return url.replace(/[)\]>]+$/, '')
+    }
+    await new Promise((r) => setTimeout(r, 500))
+  }
+  throw new Error(`link mágico não chegou para ${email}`)
+}
+
+async function requestLink(page: Page, email: string) {
+  await page.getByLabel('E-mail').fill(email)
+  await page.getByRole('button', { name: 'Enviar link de acesso' }).click()
+  await expect(page.getByText(/link/i).first()).toBeVisible()
+}
+
+
 const FAIXA = 'Sem conexão e com o login vencido. Você está vendo a cópia deste aparelho, só para leitura. Conecte-se e entre de novo para registrar.'
 const API = ['**/rest/v1/**', '**/auth/v1/**', '**/storage/v1/**', '**/functions/v1/**']
 
@@ -25,6 +55,8 @@ const cutNetwork = async (page: Page) => {
   })
   await page.evaluate(() => { sessionStorage.setItem('e2e-offline', '1'); Object.defineProperty(navigator, 'onLine', { get: () => false, configurable: true }) })
 }
+/** Só as chamadas à API caem; o navegador continua dizendo `onLine === true` (rede "ligada" sem alcance). */
+const cutApiOnly = async (page: Page) => { for (const g of API) await page.route(g, (r) => r.abort('internetdisconnected')) }
 const restoreNetwork = async (page: Page) => {
   for (const g of API) await page.unroute(g)
   await page.evaluate(() => { sessionStorage.removeItem('e2e-offline'); delete (navigator as unknown as { onLine?: boolean }).onLine })
@@ -145,4 +177,58 @@ test('RDO e Qualidade no modo só leitura: cópia ou aviso claro, nunca carregan
   // A sessão vencida saiu do aparelho e não voltou.
   expect(await page.evaluate(() => Object.keys(localStorage).some((k) => k.endsWith('-auth-token')))).toBe(false)
   await expect.poll(() => cacheCount(page)).toBe(0)
+})
+
+test('rede ligada sem alcance (onLine true) e JWT vencido de verdade: espera o servidor e abre a cópia só para leitura', async ({ context, page }) => {
+  test.setTimeout(120_000)
+  const s = await fieldScenario()
+  await signIn(context, s)
+  await page.goto(`/org/${s.orgId}/obras/${s.projectId}/eap`)
+  await expect(page.getByRole('button', { name: 'Alvenaria DEMONSTRATIVO', exact: true })).toBeVisible()
+  await expect.poll(() => cacheCount(page)).toBeGreaterThan(0)
+  await expireStoredSession(page)
+  await cutApiOnly(page)
+  await page.reload()
+  // O supabase-js desiste da renovação em ~25 s; sem `onLine` falso a abertura espera esse resultado.
+  await expect(page.getByRole('status').filter({ hasText: FAIXA })).toBeVisible({ timeout: 60_000 })
+  await expect(page).toHaveURL(new RegExp(`/org/${s.orgId}/obras/${s.projectId}/eap$`))
+  await page.getByRole('button', { name: 'Alvenaria DEMONSTRATIVO', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Tirar foto de Alvenaria DEMONSTRATIVO' })).toBeDisabled()
+})
+
+test('editar só o expires_at (JWT ainda válido) não abre a cópia: vai a /entrar', async ({ context, page }) => {
+  test.setTimeout(120_000)
+  const s = await fieldScenario()
+  await signIn(context, s)
+  await page.goto(`/org/${s.orgId}/obras/${s.projectId}/eap`)
+  await expect(page.getByRole('button', { name: 'Alvenaria DEMONSTRATIVO', exact: true })).toBeVisible()
+  await expect.poll(() => cacheCount(page)).toBeGreaterThan(0)
+  await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((k) => k.endsWith('-auth-token')) as string
+    const saved = JSON.parse(localStorage.getItem(key) as string)
+    localStorage.setItem(key, JSON.stringify({ ...saved, expires_at: Math.floor(Date.now() / 1000) - 60 }))
+  })
+  await cutApiOnly(page)
+  await page.reload()
+  await expect(page).toHaveURL(/\/entrar$/, { timeout: 60_000 })
+  await expect(page.getByRole('status').filter({ hasText: FAIXA })).toHaveCount(0)
+})
+
+test('login real pelo link de acesso (PKCE no navegador): vencida a sessão e sem rede, abre a cópia só para leitura', async ({ page }) => {
+  test.setTimeout(150_000)
+  const s = await fieldScenario()
+  const since = Date.now()
+  await page.goto('/entrar')
+  await requestLink(page, s.email)
+  await page.goto(await magicLink(s.email, since))
+  await expect(page).not.toHaveURL(/\/entrar|\/auth\/callback/)
+  await page.goto(`/org/${s.orgId}/obras/${s.projectId}/eap`)
+  await expect(page.getByRole('button', { name: 'Alvenaria DEMONSTRATIVO', exact: true })).toBeVisible()
+  await expect.poll(() => cacheCount(page)).toBeGreaterThan(0)
+  await expireStoredSession(page)
+  await cutApiOnly(page)
+  await page.reload()
+  await expect(page.getByRole('status').filter({ hasText: FAIXA })).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByRole('status').filter({ hasText: s.email })).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`/org/${s.orgId}/obras/${s.projectId}/eap$`))
 })

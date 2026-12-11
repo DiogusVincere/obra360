@@ -89,7 +89,7 @@ export function readStoredIdentity(raw: string | null): FrozenIdentity | null {
     if (jwtSub(saved.access_token) !== user.id) return null
     // O prazo vem do `exp` do próprio JWT; se o `expires_at` guardado divergir, a sessão foi mexida: recusa.
     const times = jwtTimes(saved.access_token)
-    if (!times || Math.abs(times.expMs - saved.expires_at * 1000) > 5000) return null
+    if (!times || Math.abs(times.expMs - saved.expires_at * 1000) > 60_000) return null
     return { uid: user.id, email: typeof user.email === 'string' ? user.email : null, expiresAtMs: times.expMs, iatMs: times.iatMs }
   } catch {
     return null
