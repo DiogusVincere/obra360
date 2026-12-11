@@ -9,6 +9,8 @@ import DailyReportView from './DailyReportView.vue'
 vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }) }))
 vi.mock('@/features/auth/session', () => ({ useSessionStore: () => ({ user: { id: 'user' } }) }))
 vi.mock('@/features/projects/access', () => ({ workspaceAccess: async () => ({ staff: true, edit: true }) }))
+// A exportação em PDF tem teste próprio; aqui fica fora da tela.
+vi.mock('./RdoPdfExport.vue', () => ({ default: { render: () => null } }))
 vi.mock('./api', () => ({
   addAddendum: vi.fn(), closeReport: vi.fn(), readReport: vi.fn(),
   readProject: async () => ({ name: 'Obra DEMONSTRATIVA', status: 'in_progress', archived_at: null }),
