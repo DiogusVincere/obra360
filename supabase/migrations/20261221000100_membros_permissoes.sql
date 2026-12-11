@@ -5,6 +5,7 @@
 --   drop function public.create_invitation(uuid, text, public.member_role, int, boolean);
 --   drop function public.accept_invitation(text, uuid[], text);
 --   reaplicar public.create_invitation (20261205000100) e public.accept_invitation (20261203000100);
+--   reaplicar app.guard_member_change (20261202000100);
 --   alter table public.invitations drop constraint invitations_can_validate_role_check, drop column can_validate;
 
 alter table public.invitations add column can_validate boolean not null default false;
@@ -115,12 +116,23 @@ begin
   ) then
     raise exception 'Convite inválido: quem convidou não tem mais permissão. Peça um novo convite.' using errcode = 'check_violation';
   end if;
+  -- convite com "pode validar": quem convidou ainda precisa poder conceder a flag (admin ou membro ativo com can_validate)
+  if v_inv.can_validate and not exists (
+    select 1 from public.organization_members m
+    where m.organization_id = v_inv.organization_id and m.profile_id = v_inv.created_by and m.status = 'active'
+      and (m.role = 'admin' or m.can_validate)
+  ) then
+    raise exception 'Este convite não pode mais conceder validação de serviços. Peça um novo convite.'
+      using errcode = 'insufficient_privilege';
+  end if;
   if exists (select 1 from public.organizations o where o.id = v_inv.organization_id and o.archived_at is not null) then
     raise exception 'Organização arquivada' using errcode = 'check_violation';
   end if;
   if coalesce(not app.org_is_suspended(v_inv.organization_id), false) is not true then
     raise exception 'Esta empresa está com o acesso suspenso. Fale com quem convidou você.' using errcode = 'check_violation';
   end if;
+  -- serializa aceites concorrentes do mesmo usuário na mesma organização (o FOR UPDATE abaixo não trava linha inexistente)
+  perform pg_advisory_xact_lock(hashtextextended('invitation-accept:' || v_inv.organization_id || ':' || v_uid, 0));
   select m.status into v_member_status
   from public.organization_members m
   where m.organization_id = v_inv.organization_id and m.profile_id = v_uid
@@ -155,8 +167,14 @@ begin
   on conflict (organization_id, profile_id) do update
     set role = excluded.role, status = 'active',
         can_validate = excluded.can_validate, can_publish = false, can_manage_users = false
-    where organization_members.status <> 'suspended';
+    where organization_members.status not in ('active', 'suspended');
   if not found then
+    -- vínculo ativo (criado por outro convite) nunca é sobrescrito; suspenso só volta por um administrador
+    select m.status into v_member_status from public.organization_members m
+    where m.organization_id = v_inv.organization_id and m.profile_id = v_uid;
+    if v_member_status = 'active' then
+      raise exception 'Você já participa desta organização' using errcode = 'unique_violation';
+    end if;
     raise exception 'Seu acesso a esta organização está suspenso. Fale com o administrador.' using errcode = 'insufficient_privilege';
   end if;
   delete from app.trusted_transactions where txid = txid_current();
@@ -176,3 +194,75 @@ end;
 $$;
 revoke execute on function public.accept_invitation(text, uuid[], text) from public, anon;
 grant execute on function public.accept_invitation(text, uuid[], text) to authenticated;
+
+-- ---------------------------------------------------------------- guard: UPDATE direto de membros (can_validate e reativação)
+-- Mesma regra do create_invitation para conceder can_validate; papel só admin/engenheiro valida; suspenso -> ativo só admin.
+create or replace function app.guard_member_change()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_actor_is_admin boolean := app.has_role(old.organization_id, array['admin']::public.member_role[]);
+begin
+  if auth.uid() is null or exists (select 1 from app.trusted_transactions t where t.txid = txid_current()) then
+    return new;
+  end if;
+
+  if new.role is distinct from old.role then
+    if new.role = 'client' then
+      new.can_validate := false;
+      new.can_publish := false;
+      new.can_manage_users := false;
+    elsif new.role = 'collaborator' then
+      new.can_validate := false;
+      new.can_manage_users := false;
+    end if;
+  end if;
+
+  if old.profile_id = auth.uid() and (new.role, new.can_validate, new.can_publish, new.can_manage_users, new.status)
+       is distinct from (old.role, old.can_validate, old.can_publish, old.can_manage_users, old.status) then
+    raise exception 'Não é permitido alterar as próprias permissões' using errcode = 'insufficient_privilege';
+  end if;
+  if not v_actor_is_admin and (old.role = 'admin' or new.role = 'admin' or new.can_manage_users <> old.can_manage_users) then
+    raise exception 'Somente administradores alteram administradores ou a permissão de gerenciar usuários'
+      using errcode = 'insufficient_privilege';
+  end if;
+  if new.profile_id <> old.profile_id then
+    raise exception 'profile_id é imutável' using errcode = 'check_violation';
+  end if;
+
+  -- só administrador ou engenheiro valida serviços (colaborador e cliente nunca)
+  if new.can_validate and new.role not in ('admin', 'engineer') then
+    raise exception 'Só administrador ou engenheiro pode validar serviços' using errcode = 'check_violation';
+  end if;
+  -- ligar can_validate exige ser administrador ou membro ativo com can_validate
+  if new.can_validate and not old.can_validate
+    and coalesce(v_actor_is_admin, false) is not true
+    and not exists (
+      select 1 from public.organization_members m
+      where m.organization_id = old.organization_id and m.profile_id = auth.uid()
+        and m.status = 'active' and m.can_validate
+    ) then
+    raise exception 'Você não pode conceder validação de serviços' using errcode = 'insufficient_privilege';
+  end if;
+  -- reativar membro suspenso é decisão de administrador
+  if old.status = 'suspended' and new.status = 'active' and coalesce(v_actor_is_admin, false) is not true then
+    raise exception 'Somente administradores reativam um membro suspenso' using errcode = 'insufficient_privilege';
+  end if;
+
+  perform 1 from public.organization_members m
+  where m.organization_id = old.organization_id and m.role = 'admin' and m.status = 'active'
+  for update;
+  if old.role = 'admin' and old.status = 'active' and (new.role <> 'admin' or new.status <> 'active')
+     and not exists (
+       select 1 from public.organization_members m
+       where m.organization_id = old.organization_id and m.id <> old.id and m.role = 'admin' and m.status = 'active'
+     ) then
+    raise exception 'A organização precisa de ao menos um administrador ativo' using errcode = 'check_violation';
+  end if;
+  return new;
+end;
+$$;
+revoke execute on function app.guard_member_change() from public, anon, authenticated;
