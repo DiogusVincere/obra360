@@ -17,27 +17,9 @@ test('A8: depois de usar o portal não há banco local nem cache de API ou image
   await expect(page.getByRole('heading').first()).toBeVisible()
   await page.waitForLoadState('networkidle')
 
-  // Nesta base a fila pode abrir o banco offline (vazio) ao iniciar; o #32 (Dexie sob demanda) corrige.
-  // Depois do merge do #32, trocar por: expect(dbs).not.toContain('obra360-offline').
+  // O portal não abre nem cria o banco offline (fila e cache são só da equipe).
   const dbs = await page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name))
-  if (dbs.includes('obra360-offline')) {
-    test.info().annotations.push({ type: 'pendente', description: 'banco offline aberto no portal: depende do #32' })
-    const rows = await page.evaluate(() => new Promise<number>((resolve, reject) => {
-      const req = indexedDB.open('obra360-offline')
-      req.onerror = () => reject(req.error)
-      req.onsuccess = () => {
-        const db = req.result
-        let total = 0
-        const names = Array.from(db.objectStoreNames)
-        if (!names.length) { db.close(); resolve(0); return }
-        const tx = db.transaction(names, 'readonly')
-        for (const n of names) tx.objectStore(n).count().onsuccess = (e) => { total += (e.target as IDBRequest<number>).result }
-        tx.oncomplete = () => { db.close(); resolve(total) }
-      }
-    }))
-    // Mesmo aberto, o banco não guarda nenhum dado do portal.
-    expect(rows).toBe(0)
-  }
+  expect(dbs).not.toContain('obra360-offline')
 
   const urls = await cacheUrls(page)
   expect(urls.length).toBeGreaterThan(0)

@@ -26,6 +26,9 @@ const sessionCache = watchSessionCache(supabase.auth, {
 }, () => !!localStorage.getItem(AUTH_STORAGE_KEY))
 import.meta.hot?.dispose(() => sessionCache.stop())
 
+// Antes de montar: um chunk que falhe na primeira navegação já encontra o listener.
+initPwa()
+
 const app = createApp(App)
 app.use(createPinia())
 const session = useSessionStore()
@@ -51,4 +54,3 @@ app.use(router)
 // index.html mostra "Carregando…" (sem tela branca na rede fraca do campo).
 await router.isReady().catch(() => undefined)
 app.mount('#app')
-initPwa()

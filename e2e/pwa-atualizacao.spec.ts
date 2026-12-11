@@ -25,7 +25,7 @@ test('A5: sem pendências, Atualizar recarrega já na versão nova', async ({ pa
   // A versão N segue em uso até a pessoa tocar: a N+1 fica esperando.
   expect(await hasWaitingWorker(page)).toBe(true)
 
-  await page.getByRole('button', { name: 'Atualizar' }).click()
+  await page.getByRole('button', { name: 'Atualizar', exact: true }).click()
   await expect(page.getByRole('status').filter({ hasText: 'Nova versão disponível' })).toBeHidden()
   await page.waitForFunction(() => !!navigator.serviceWorker.controller)
   await expect.poll(() => hasWaitingWorker(page)).toBe(false)
@@ -57,16 +57,17 @@ test('A6: com 2 itens na fila pede confirmação; cancelar não muda, confirmar 
   const banner = page.getByRole('status').filter({ hasText: 'Nova versão disponível' })
   await expect(banner).toBeVisible()
 
-  const messages: string[] = []
-  page.once('dialog', (d) => { messages.push(d.message()); void d.dismiss() })
-  await page.getByRole('button', { name: 'Atualizar' }).click()
-  await expect.poll(() => messages.length).toBe(1)
-  expect(messages[0]).toContain('2 itens')
+  await page.getByRole('button', { name: 'Atualizar', exact: true }).click()
+  const question = page.getByRole('alertdialog')
+  await expect(question).toContainText('Há 2 itens ainda não enviados')
+  await expect(page.getByRole('button', { name: 'Atualizar agora' })).toBeFocused()
+  await page.getByRole('button', { name: 'Cancelar' }).click()
+  await expect(question).toBeHidden()
   await expect(banner).toBeVisible()
   expect(await hasWaitingWorker(page)).toBe(true)
 
-  page.once('dialog', (d) => { void d.accept() })
-  await page.getByRole('button', { name: 'Atualizar' }).click()
+  await page.getByRole('button', { name: 'Atualizar', exact: true }).click()
+  await page.getByRole('button', { name: 'Atualizar agora' }).click()
   await expect.poll(() => hasWaitingWorker(page), { timeout: 15_000 }).toBe(false)
   await expect(page.getByTestId('sync-indicator')).toContainText('2 itens salvos no aparelho')
 })

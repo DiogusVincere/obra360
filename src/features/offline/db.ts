@@ -2,6 +2,8 @@
 import Dexie, { type EntityTable } from 'dexie'
 import { OFFLINE_DB_NAME } from './names'
 
+export const OFFLINE_DB_NAME = 'obra360-offline'
+
 export type OutboxStatus = 'pending' | 'error'
 
 /** Operação salva no aparelho, enviada ao servidor por RPC idempotente (mesmo op_id = mesmo efeito). */
@@ -45,3 +47,21 @@ export class OfflineDb extends Dexie {
 }
 
 export const db = new OfflineDb()
+
+
+/** Portal do cliente: caminho sem fila nem cache local. */
+export const isPortalPath = (path: string) => /^\/portal(\/|$)/.test(path)
+
+/**
+ * Já existe banco offline neste aparelho? Consulta sem criar o banco (abrir pelo Dexie o criaria).
+ * Sem `indexedDB.databases()` (navegador antigo), devolve `unknown` para quem decide o que fazer.
+ */
+export async function offlineDbExists(): Promise<boolean | 'unknown'> {
+  if (typeof indexedDB === 'undefined') return false
+  if (typeof indexedDB.databases !== 'function') return 'unknown'
+  try {
+    return (await indexedDB.databases()).some((d) => d.name === OFFLINE_DB_NAME)
+  } catch {
+    return 'unknown'
+  }
+}

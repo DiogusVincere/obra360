@@ -37,7 +37,7 @@ export default defineConfig(({ mode }) => {
         workbox: {
           globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
           navigateFallback: 'index.html',
-          navigateFallbackDenylist: [/^\/auth\/callback/],
+          navigateFallbackDenylist: [/^\/auth\/callback/, /^\/storage\//, /^\/functions\//, /^\/rest\//, /^\/auth\/v1\//],
           cleanupOutdatedCaches: true,
         },
       }),

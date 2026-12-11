@@ -5,13 +5,14 @@ import { ref } from 'vue'
 export const needRefresh = ref(false)
 
 const RELOAD_KEY = 'pwa:preload-reload'
+/** Nova recarga automática só depois deste prazo (evita laço, mas não bloqueia a sessão inteira). */
+export const RELOAD_TTL_MS = 5 * 60_000
 let applyUpdate: ((reload?: boolean) => Promise<void>) | null = null
+let initialized = false
 
-export type UpdateDeps = {
-  /** Itens ainda não enviados da pessoa atual (rejeita se não for possível contar). */
+export type PendingDeps = {
+  /** Itens ainda não enviados neste aparelho (rejeita se não for possível contar). */
   countPending: () => Promise<number>
-  confirm: (message: string) => boolean
-  update: () => Promise<void>
 }
 
 export function pendingMessage(count: number): string {
@@ -22,41 +23,65 @@ export function pendingMessage(count: number): string {
 export const UNKNOWN_PENDING_MESSAGE = 'Não foi possível verificar os itens não enviados. '
   + 'Eles continuam guardados neste aparelho. Atualizar agora?'
 
-/** Pergunta só quando há pendências (ou a contagem falha). Não bloqueia: a fila fica no IndexedDB. */
-export async function requestUpdate(deps: UpdateDeps = defaultDeps()): Promise<boolean> {
-  let message: string | null = null
+/** Pergunta a mostrar antes de atualizar: null quando não há pendências. Não bloqueia: a fila fica no IndexedDB. */
+export async function pendingPrompt(deps: PendingDeps = { countPending: countPendingOps }): Promise<string | null> {
   try {
     const count = await deps.countPending()
-    if (count > 0) message = pendingMessage(count)
+    return count > 0 ? pendingMessage(count) : null
   } catch {
-    message = UNKNOWN_PENDING_MESSAGE
+    return UNKNOWN_PENDING_MESSAGE
   }
-  if (message !== null && !deps.confirm(message)) return false
-  await deps.update()
-  return true
 }
 
-function defaultDeps(): UpdateDeps {
+/** Ativa a versão nova e recarrega. */
+export async function performUpdate(): Promise<void> {
+  await applyUpdate?.(true)
+}
+
+export type CountDeps = {
+  dbExists: () => Promise<boolean | 'unknown'>
+  isPortal: () => boolean
+  userId: () => Promise<string | null | undefined>
+  countAll: () => Promise<number>
+  countByUser: (uid: string) => Promise<number>
+}
+
+function realCountDeps(): CountDeps {
   return {
-    countPending: countPendingOps,
-    confirm: (m) => window.confirm(m),
-    update: async () => { await applyUpdate?.(true) },
+    // rawDb não importa o Dexie: conferir se o banco existe não pode baixá-lo (PERF-02a).
+    dbExists: async () => (await import('@/features/offline/rawDb')).offlineDbExists(),
+    isPortal: () => /^\/portal(\/|$)/.test(location.pathname),
+    userId: async () => (await (await import('@/services/supabase')).supabase.auth.getSession()).data.session?.user.id,
+    countAll: async () => (await import('@/features/offline/db')).db.outbox.count(),
+    countByUser: async (uid) => (await import('@/features/offline/lazy')).pendingOpsCount(uid),
   }
 }
 
-/** Fila do usuário atual. O portal do cliente não tem fila e não abre o banco local; sem banco, não há pendência. */
-async function countPendingOps(): Promise<number> {
-  if (location.pathname.startsWith('/portal')) return 0
-  const [{ supabase }, { pendingOpsCount }] = await Promise.all([import('@/services/supabase'), import('@/features/offline/lazy')])
-  const uid = (await supabase.auth.getSession()).data.session?.user.id
-  return uid ? pendingOpsCount(uid) : 0
+/**
+ * Pendências no aparelho. Com sessão: as da pessoa atual; sem sessão: a fila inteira (de todas as pessoas),
+ * nunca 0 por falta de sessão. Sem banco (ou no portal sem como saber), 0 sem criar o banco.
+ */
+export async function countPendingOps(deps: CountDeps = realCountDeps()): Promise<number> {
+  const exists = await deps.dbExists()
+  if (exists === false) return 0
+  if (exists === 'unknown' && deps.isPortal()) return 0
+  const uid = await deps.userId()
+  return uid ? deps.countByUser(uid) : deps.countAll()
 }
 
-/** Chunk que sumiu do servidor: recarrega uma vez por sessão; se repetir, deixa o erro aparecer. */
-export function handlePreloadError(event: Event, storage: Storage = sessionStorage, reload: () => void = () => location.reload()) {
+/** Chunk que sumiu do servidor: recarrega uma vez por janela de TTL; offline ou repetido, deixa o erro aparecer. */
+export function handlePreloadError(
+  event: Event,
+  storage: Storage = sessionStorage,
+  reload: () => void = () => location.reload(),
+  now: number = Date.now(),
+  online: boolean = typeof navigator === 'undefined' || navigator.onLine !== false,
+) {
+  if (!online) return
   try {
-    if (storage.getItem(RELOAD_KEY)) return
-    storage.setItem(RELOAD_KEY, '1')
+    const last = Number(storage.getItem(RELOAD_KEY))
+    if (last && now - last < RELOAD_TTL_MS) return
+    storage.setItem(RELOAD_KEY, String(now))
   } catch {
     return
   }
@@ -64,7 +89,10 @@ export function handlePreloadError(event: Event, storage: Storage = sessionStora
   reload()
 }
 
+/** Idempotente: chamar mais de uma vez não registra outro listener nem outro service worker. */
 export function initPwa() {
+  if (initialized) return
+  initialized = true
   window.addEventListener('vite:preloadError', (e) => handlePreloadError(e))
   if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return
   void import('virtual:pwa-register').then(({ registerSW }) => {
@@ -76,4 +104,11 @@ export function initPwa() {
     })
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check() })
   })
+}
+
+/** Somente para testes. */
+export function resetPwaForTests() {
+  initialized = false
+  applyUpdate = null
+  needRefresh.value = false
 }
