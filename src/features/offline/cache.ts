@@ -31,6 +31,11 @@ export async function clearAllCache() {
   await db.cache.clear()
 }
 
+/** Há alguma leitura guardada no aparelho? */
+export async function hasCachedData() {
+  return (await db.cache.count()) > 0
+}
+
 /** No login: cache de outra pessoa e cache vencido saem do aparelho. */
 export async function pruneCache(currentUserId: string, now = Date.now()) {
   await db.cache.filter((c) => c.user_id !== currentUserId || now - Date.parse(c.saved_at) > CACHE_TTL_MS).delete()
