@@ -60,7 +60,7 @@ Ajustes que só existem no ensaio e precisam ir para os PRs reais:
 | 13 | #36 Limpar o cache quando a sessão vence | 534cf35 | — | verde | — | Entrar **antes** do #32 e do #44. O ensaio usou 145eaf8; o head novo entra na próxima rodada. |
 | 14 | #43 Membros e convites | cf70675 | — | verde | itens 1 a 5 passaram (head anterior) | Regenerar os tipos. O ensaio usou ae9bfe5; o cf70675 entra na próxima rodada. |
 | 15 | #41 EAP no celular | 6291252 | — | verde | — | Rebase depois do #17 e do #28: os links "Avisos ao cliente" e "Histórico interno" vão para o bloco de atalhos. O `NOTICE_MS` saiu (avisos ficam até "Fechar aviso"). |
-| 16 | #45 Cabeçalhos de segurança e CSP (DEPLOY-01) | cfe1692 | — | verde | — | Depois do #43, receber a main e acrescentar `/perfil` a `_redirects`. O teste de CSP ainda não rodou no ensaio, porque o A5 do #39 o bloqueou. |
+| 16 | #45 Cabeçalhos de segurança e CSP (DEPLOY-01) | cfe1692 | — | verde | — | Depois do #43, receber a main e acrescentar `/perfil` a `_redirects`. **Depende do #32 d4159b0:** o aviso "Carregando…" do `index.html` (vindo do #32) tinha `style` inline, que a CSP bloqueia em /entrar. A correção, trocar por `.carregando-app`, está no #32. Se o #45 entrar antes do #32, aplique a mesma troca no PR que trouxer o aviso, ou estenda a trava do build ao `index.html`. O teste de CSP ainda não rodou no ensaio, porque o A5 do #39 o bloqueou. |
 | 17 | #24 Roteiro, perguntas, ADR-0015, ADR-0016, cobertura e esta ordem | — | — | só docs | — | Nenhuma. Os ADRs 0015 e 0016 entram como **Propostos**. |
 | 18 | #37 Guia de uso do piloto | c4290d7 | — | verde | — | Conferir os textos dos botões depois dos merges acima. |
 
