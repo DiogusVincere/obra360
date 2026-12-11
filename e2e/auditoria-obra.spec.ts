@@ -26,7 +26,8 @@ test('admin altera a obra e vê o registro no histórico interno com autor e ró
   await page.goto(`/org/${s.orgId}/obras/${s.projectId}`)
 
   const newName = `Obra renomeada ${randomUUID().slice(0, 8)} DEMONSTRATIVO`
-  await page.getByLabel('Nome', { exact: true }).fill(newName)
+  // O rótulo pode trazer "(obrigatório)" para leitor de tela.
+  await page.getByLabel(/^Nome( \(obrigatório\))?$/).fill(newName)
   await page.getByRole('button', { name: 'Salvar obra' }).click()
   await expect(page.getByText('Obra salva.')).toBeVisible()
 
