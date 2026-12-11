@@ -60,14 +60,21 @@ Depois deles:
 
 O #29 entrou em 11/12/2026, com o OK do usuário. A main ficou em `770a9bb`, com CI verde.
 
-## Heads que precisam de CI quando o GitHub Actions voltar
-O Actions está parado para todo o repositório desde cerca de 13:57 UTC de 11/12/2026, por falha de pagamento ou por
-limite de gastos da conta. A regularização cabe ao usuário. Até lá, todo CI falha em 2 s sem rodar: esses vermelhos não
-indicam falha de código.
-
-| PR | Head | O que o CI precisa confirmar |
-|---|---|---|
-| #31 (ensaio) | 3e89100 | Rodada com o #52 a7bed2b e com #40 0b0c970, #38 4c00c69, #44 8ffc7fd, #45 aa699e8 e #36 9c69f97. Lint, tipos, build e 406 testes Vitest passaram localmente; o chunk do Dexie fica fora da entrada. Medir o tempo até o botão "Foto" (meta: no máximo 6 s); E2E (incluindo `destino-pos-login-outra-pessoa`, que usa o Mailpit), Lighthouse e CSP. |
+## 4ª rodada do ensaio (verde, 11/12/2026)
+O Actions voltou com o repositório público. O ensaio passou em `0ab3f5e` (run 48824577253). A rodada tinha a main
+`770a9bb`, o #52 a7bed2b, o #40 1543b61, o #38 4c00c69, o #44 8ffc7fd, o #45 aa699e8 e o #36 9c69f97.
+- **frontend:** 451/451 testes Vitest.
+- **database:** pgTAP com 26 arquivos e 2147 testes.
+- **e2e:** 57/57, inclusive `destino-pos-login-outra-pessoa`, `leitura-offline-login-vencido` e "portal não baixa o
+  Dexie".
+- **Lighthouse:** acessibilidade 100 em todas as páginas. Performance: obras 94, resumo 91, RDO 87, foto 85, serviços
+  83.
+- **CSP:** 7/7, e a exportação baixou o ZIP.
+- **Tempo até o botão "Foto":** **5,61 s** (5,64 / 5,58 / 5,61). Fica abaixo da meta de 6 s.
+- **Integração do #52:** o teste "Sair sem rede" precisou de ajuste só no ensaio. Agora o Sair sem rede encerra a sessão
+  e leva a `/entrar`. No servidor de desenvolvimento essa navegação cai na página de erro do navegador, e o `signIn` dos
+  E2E grava o token de novo a cada carregamento. O teste passou a conferir o cache depois, com rede. **O #52 precisa
+  levar esse ajuste ao `e2e/sessao-vencida.spec.ts` quando receber o #32.**
 
 ## #52 (modo só leitura sem rede com login vencido): integração no ensaio
 Entra depois do #36, do #32 e do #44. No ensaio (3e89100), os conflitos foram em `App.vue`, `session.ts`, `cache.ts`,
@@ -134,6 +141,7 @@ Conferência dos tipos:
 | 14 | #43 Membros e convites | fd66f45 | — | verde | itens 1 a 5 passaram (head anterior) | Corrige o bloqueante do convite (emissor sem `can_validate` não concede validação), a ligação direta de `can_validate`, a reativação de suspenso só por admin e o segundo convite sobre vínculo ativo; 15 pgTAP novos (plan 47). Regenerar os tipos se o job `database` acusar. Entra no ensaio na próxima rodada. |
 | 15 | #41 EAP no celular | 6291252 | — | verde | — | Rebase depois do #17 e do #28: os links "Avisos ao cliente" e "Histórico interno" vão para o bloco de atalhos. O `NOTICE_MS` saiu (avisos ficam até "Fechar aviso"). |
 | 16 | #45 Cabeçalhos de segurança e CSP (DEPLOY-01) | cfe1692 | — | verde | — | Depois do #43, receber a main e acrescentar `/perfil` a `_redirects`. **Depende do #32 d4159b0:** o aviso "Carregando…" do `index.html` (vindo do #32) tinha `style` inline, que a CSP bloqueia em /entrar. A correção, trocar por `.carregando-app`, está no #32. Se o #45 entrar antes do #32, aplique a mesma troca no PR que trouxer o aviso, ou estenda a trava do build ao `index.html`. O teste de CSP ainda não rodou no ensaio, porque o A5 do #39 o bloqueou. |
+| 16a | #55 PDF do RDO: template v2 (a v1 fica congelada, adendo do ADR-0006) | 6a95bd1 | #12 (já na main) | verde | — | **Antes do merge:** com o link vencido, `openRdoPdfLink` faz `window.location.assign` e tira a aba do app do RDO, mesmo com `target="_blank"`. Abrir uma aba de forma síncrona no clique ou só renovar o link e pedir novo clique. O E2E `rdo-pdf-link-vencido` do ensaio cobre o caso. O texto "SHA-256 do PDF" mudou: ajustar `e2e/headers/csp-fluxos.spec.ts` (#51), que espera `/^SHA-256 do PDF/` no ramo com credenciais. **Pendências:** a empresa e o RT no PDF exigem nova versão da fonte; o texto novo do aviso precisa de revisão jurídica. |
 | 16b | #51 E2E de CSP: PDF do RDO, exportação, auditoria e NC com reinspeção (rascunho) | test/csp-fluxos | #45, #12, #22, #28, #42 | vermelho até as dependências entrarem; verde no ensaio (run 48791674654) | — | Empilhado no #45: quando o #45 entrar, trocar a base para `main`. Tirar do rascunho depois de #12, #22, #28 e #42. O CI passa a definir `DATA_EXPORT_ALLOWED_ORIGIN`. O PDF só valida a mensagem 503 no CI, porque falta credencial de renderização. |
 | 17 | #24 Roteiro, perguntas, ADR-0015, ADR-0016, cobertura e esta ordem | — | — | só docs | — | Nenhuma. Os ADRs 0015 e 0016 entram como **Propostos**. |
 | 18 | #37 Guia de uso do piloto | c4290d7 | — | verde | — | Conferir os textos dos botões depois dos merges acima. |
