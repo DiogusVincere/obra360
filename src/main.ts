@@ -4,28 +4,33 @@ import App from './app/App.vue'
 import { router } from './app/router'
 import { useSessionStore } from './features/auth/session'
 import { config } from './shared/config'
-import { clearAllCacheLazy, pruneCacheLazy, startOfflineQueue, whenOfflineStarted } from './features/offline/lazy'
-import { supabase } from './services/supabase'
+import { clearAllCacheLazy, hasOfflineDb, pruneCacheLazy, runPendingCacheCleanup, startOfflineQueue, whenOfflineStarted } from './features/offline/lazy'
+import { AUTH_STORAGE_KEY, supabase } from './services/supabase'
 import { watchSessionCache } from './features/offline/sessionCache'
 import './shared/ui/base.css'
 
 document.title = config.appName
+// Limpeza de cache que ficou pendente (logout sem o chunk do Dexie e sem IndexedDB): antes de qualquer leitura.
+await runPendingCacheCleanup()
 
 // Vigia do cache registrado antes de ler a sessão salva: um refresh inválido ao abrir o app emite SIGNED_OUT cedo.
 // Vale também no portal: o Dexie só é baixado se houver banco local a limpar.
-const storageKey = (supabase.auth as unknown as { storageKey: string }).storageKey
 const sessionCache = watchSessionCache(supabase.auth, {
   clearAll: clearAllCacheLazy,
   prune: pruneCacheLazy,
+  // Só limpa se o banco local já existir neste aparelho (sem baixar o Dexie nem criar o banco).
+  hasData: hasOfflineDb,
   onSignedOut: () => whenOfflineStarted((m) => m.resetSyncState()),
   onSignedIn: () => whenOfflineStarted((m) => m.flush({ force: true })),
-}, () => !!localStorage.getItem(storageKey))
+}, () => !!localStorage.getItem(AUTH_STORAGE_KEY))
+import.meta.hot?.dispose(() => sessionCache.stop())
 
 const app = createApp(App)
 app.use(createPinia())
 const session = useSessionStore()
 await session.init()
-sessionCache.afterInit(session.session)
+// Em segundo plano: a abertura não espera o banco local.
+void sessionCache.afterInit(session.session)
 // Fila offline (ADR-0003) só para a equipe: ligada antes de abrir a primeira rota fora do portal, para os handlers
 // estarem registrados quando a tela montar (PERF-02a: o portal do cliente não baixa o Dexie).
 // Também as fontes Barlow: o portal fica com a fonte do sistema e não baixa webfont (PERF-02b).
@@ -36,6 +41,7 @@ router.beforeResolve(async (to) => {
 })
 app.use(router)
 // Montar só com a rota inicial resolvida: antes disso o App via a rota vazia (START_LOCATION) como "fora do portal"
-// e montava o indicador da fila, baixando o Dexie e criando o banco local também no portal.
+// e montava o indicador da fila, baixando o Dexie e criando o banco local também no portal. Enquanto isso, o
+// index.html mostra "Carregando…" (sem tela branca na rede fraca do campo).
 await router.isReady().catch(() => undefined)
 app.mount('#app')
