@@ -166,6 +166,12 @@ Ordem: o que trava merge de PR ou história do MVP primeiro; depois o que só fo
 - **Hoje o sistema faz:** nada acontece com a NC. [FATO: análise I5 do ensaio #31, revisão de engenharia civil]
 - **Trava:** nada no piloto.
 
+### R28. Percentual do grupo no portal com serviços não publicados
+- **Pergunta:** no portal, o percentual de um grupo (etapa) deve considerar os serviços que o cliente não vê (ocultos ou ainda não publicados)?
+- Opções: (a) manter a média de todos os serviços ativos, com o aviso "Inclui serviços ainda não publicados"; (b) calcular só sobre os serviços visíveis ao cliente; (c) mostrar os dois, "x% publicado de y% total".
+- **Hoje o sistema faz:** (a) desde o #40. O retrato congelado faz a média ponderada de todos os serviços ativos, e o portal filtra depois os nós visíveis. Por isso o serviço não visível entra como 0%, enquanto "1 de 1 concluído" conta só os visíveis [FATO: achado I7 do ensaio #31].
+- **Trava:** nada; o aviso evita a leitura errada.
+
 ---
 
 ## Advogado (LGPD e contratos)
