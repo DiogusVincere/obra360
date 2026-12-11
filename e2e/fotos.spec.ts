@@ -129,7 +129,7 @@ test('serviço oculto preserva o original (restrito) e o cliente baixa foto publ
   await expect(page.getByLabel(/Local \(pavimento/)).toBeFocused()
   expect(chooser).toBe(0)
   await page.getByLabel(/Local \(pavimento/).fill('Térreo · banheiro · parede hidráulica')
-  await page.getByLabel('Visível ao cliente', { exact: true }).check()
+  await page.getByRole('region', { name: 'Fotos do serviço' }).getByLabel('Visível ao cliente', { exact: true }).check()
   const file = await cameraJpeg(page, 9)
   await page.getByTestId('foto-detalhada').setInputFiles(file)
   await expect(page.getByText('Foto enviada.')).toBeVisible()

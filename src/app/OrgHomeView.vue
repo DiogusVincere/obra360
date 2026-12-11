@@ -62,7 +62,7 @@ onMounted(async () => {
       O acesso a esta empresa está suspenso ou foi encerrado. Fale com o administrador da empresa ou com o suporte da plataforma.
     </p>
     <ul
-      v-if="org"
+      v-if="org && me?.role !== 'collaborator'"
       class="nav-grid"
     >
       <li>
