@@ -53,3 +53,16 @@ test('sem rede com token vencido: o token fica guardado e o cache de quem está 
   expect(await page.evaluate(() => Object.keys(localStorage).some((k) => k.endsWith('-auth-token')))).toBe(true)
   expect(await cacheCount(page)).toBe(before)
 })
+
+test('Sair sem rede: o cache de leitura do usuário sai do aparelho', async ({ context, page }) => {
+  const s = await fieldScenario()
+  await signIn(context, s)
+  await page.goto(`/org/${s.orgId}/obras/${s.projectId}/rdo`)
+  await expect(page.getByRole('button', { name: 'Salvar rascunho' })).toBeVisible()
+  await expect.poll(() => cacheCount(page)).toBeGreaterThan(0)
+
+  await context.setOffline(true)
+  page.on('dialog', (dialog) => void dialog.accept())
+  await page.getByRole('button', { name: 'Sair' }).click()
+  await expect.poll(() => cacheCount(page)).toBe(0)
+})
