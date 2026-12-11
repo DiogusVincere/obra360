@@ -1226,7 +1226,7 @@ isOneToOne: false
             }[]
                            },
 "finalize_rdo_pdf":
-{ Args: { "p_actor": string,"p_export": string,"p_org": string,"p_project": string,"p_sha256": string,"p_size": number }; Returns: string
+{ Args: { "p_actor": string,"p_export": string,"p_lease": string,"p_org": string,"p_project": string,"p_sha256": string,"p_size": number }; Returns: string
                            },
 "get_invitation":
 { Args: { "p_token": string }; Returns: {
