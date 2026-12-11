@@ -14,6 +14,8 @@ export type IdentityDeps = {
   freeze: () => void
   /** Apaga o destino pós-login guardado (pode conter token de convite da conta anterior). */
   clearNext: () => void
+  /** Esconde e desativa a tela já (antes da espera pela limpeza). */
+  begin?: () => void
   /** Guarda o caminho (sem query) para voltar depois do login; a URL de /entrar fica sempre limpa. */
   saveResume?: (path: string) => void
   /** Lê e apaga o destino pós-login guardado (usado quando a conta nova acaba de entrar pelo link de acesso). */
@@ -45,6 +47,7 @@ export function safeResumePath(path: string): string | null {
 export async function handleIdentityChange(change: IdentityChange, deps: IdentityDeps, options: { intentional?: boolean } = {}): Promise<string | null> {
   if (change === 'none') return null
   deps.freeze()
+  deps.begin?.()
   const path = deps.path()
   const onCallback = isPath(path, '/auth/callback')
   let url: string

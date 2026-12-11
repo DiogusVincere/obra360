@@ -1,9 +1,9 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { db } from '@/features/offline/db'
-import { discard, enqueue, flush, resetSyncForTests, setUserProvider } from '@/features/offline/sync'
+import { discard, enqueue, flush, freezeSubmissions, resetSyncForTests, setUserProvider } from '@/features/offline/sync'
 import { saveDraft, type DraftInput } from './api'
-import { confirmedDraft, pendingDraft, queueDraft, RDO_DRAFT_OP, registerRdoHandlers } from './offline'
+import { confirmedDraft, pendingDraft, persistDraftForOwner, queueDraft, RDO_DRAFT_OP, registerRdoHandlers } from './offline'
 
 vi.mock('./api', () => ({ saveDraft: vi.fn() }))
 
@@ -51,6 +51,34 @@ it('coalesce gravações offline sobre a revisão base e guarda a revisão confi
   expect(await confirmed('outra-pessoa')).toBeUndefined()
 })
 
+it('envia equipamentos e anotações novos e guarda a confirmação sem espaços nas pontas', async () => {
+  const complete: DraftInput = { ...draft, equipment: [{ id: 'eq', role_name: ' Betoneira DEMONSTRATIVA ', own_or_third: 'third', quantity: 1 }],
+    materialsNote: ' Cimento DEMONSTRATIVO ', visitsNote: '', occurrencesNote: '', pendingNote: '', nextDayPlan: 'Concretar DEMONSTRATIVO' }
+  expect(await queueDraft(complete, false)).toBe('queued')
+  network.onLine = true
+  vi.mocked(saveDraft).mockResolvedValue(2)
+  await flush({ force: true })
+  expect(saveDraft).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    equipment: complete.equipment, materialsNote: ' Cimento DEMONSTRATIVO ', nextDayPlan: 'Concretar DEMONSTRATIVO',
+  }), expect.any(String))
+  expect(await confirmed()).toMatchObject({ revision: 2, materialsNote: 'Cimento DEMONSTRATIVO',
+    equipment: [{ id: 'eq', role_name: 'Betoneira DEMONSTRATIVA' }] })
+})
+
+it('mantém válida uma operação antiga da fila sem equipamentos nem anotações', async () => {
+  await enqueue({ type: RDO_DRAFT_OP, org_id: draft.orgId, project_id: draft.projectId, target_id: draft.id, label: 'RDO',
+    payload: { ...draft, confirmedBase: true } }, 'user')
+  network.onLine = true
+  vi.mocked(saveDraft).mockResolvedValue(2)
+  await flush({ force: true })
+  const sent = vi.mocked(saveDraft).mock.calls[0]?.[0]
+  expect(sent).toBeDefined()
+  expect(sent).not.toHaveProperty('equipment')
+  expect(sent).not.toHaveProperty('materialsNote')
+  expect(await confirmed()).toMatchObject({ revision: 2 })
+  expect(await confirmed()).not.toHaveProperty('equipment')
+})
+
 it('preserva o conteúdo e a chave de uma tentativa com resposta perdida', async () => {
   network.onLine = true
   vi.mocked(saveDraft).mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce(2)
@@ -84,4 +112,13 @@ it('descartar o primeiro envio legado não autoriza uma revisão especulativa se
   await discard(first.op_id)
   expect(saveDraft).not.toHaveBeenCalled()
   expect(await db.outbox.get(second.op_id)).toMatchObject({ status: 'error', payload: speculative })
+})
+
+it('troca de conta obrigatória: a edição fora da fila é guardada sob o dono A, mesmo congelado, sem enviar', async () => {
+  setUserProvider(async () => 'outra-pessoa')
+  freezeSubmissions()
+  expect(await persistDraftForOwner('user', draft, false)).toBe(true)
+  expect(await stored()).toMatchObject({ id: 'rdo' })
+  expect(vi.mocked(saveDraft)).not.toHaveBeenCalled()
+  expect((await db.outbox.toArray()).every((o) => o.user_id === 'user')).toBe(true)
 })

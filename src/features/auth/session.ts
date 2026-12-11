@@ -8,7 +8,11 @@ import { offlineDbExists } from '@/features/offline/rawDb'
 import { claimRecoveryReload, enterReadOnly, lockWrites, probeRecovery, readOnlyExpired, readOnlyIdentity, readOnlyOffline, readStoredIdentity, READ_ONLY_MAX_AGE_MS, recentRecoveryReload, resolveReadOnlyStartup, tokenIsFresh, unlockWrites, type FrozenIdentity } from '@/features/offline/readOnlyMode'
 import { freezeSubmissions } from '@/features/offline/sync'
 import { classifyIdentityChange, handleIdentityChange } from './identity'
+import { setExpectedUser } from '@/services/pinnedUser'
+import { runTransitionHooks, switching } from './transition'
 import { cleanupBarrier } from '@/features/offline/cleanupBarrier'
+import { setExpectedUser } from '@/services/pinnedUser'
+import { runTransitionHooks, switching } from './transition'
 
 const RECOVERY_POLL_MS = 30_000
 const SLOW_REFRESH_MS = 3000
@@ -38,12 +42,14 @@ export const useSessionStore = defineStore('session', () => {
   let recovering = false
   let recoveryTimer: ReturnType<typeof setInterval> | null = null
 
-  const identityDeps = (email?: string) => ({
+  const identityDeps = (email?: string, previousEmail?: string) => ({
     freeze: freezeSubmissions,
     clearNext,
     consumeNext: () => consumeNext(email),
-    saveResume: (path: string) => saveNext(path),
-    settle: () => cleanupBarrier(),
+    // A rota de quem perdeu a sessão só vale para o e-mail dele.
+    saveResume: (path: string) => saveNext(path, undefined, undefined, previousEmail ?? readOnlyIdentity.value?.email ?? undefined),
+    begin: () => { switching.value = true },
+    settle: async () => { await runTransitionHooks(); await cleanupBarrier() },
     go: (url: string) => window.location.replace(url),
     path: () => window.location.pathname + window.location.search,
   })
@@ -140,6 +146,7 @@ export const useSessionStore = defineStore('session', () => {
       ? await Promise.race([pending, new Promise<'slow'>((r) => setTimeout(() => r('slow'), SLOW_REFRESH_MS))]) : await pending
     const { data, error } = slow === 'slow' ? { data: { session: null }, error: null } : slow
     session.value = data.session
+    setExpectedUser(data.session?.user.id ?? null)
     // Sem rede e com o login vencido: mostra a cópia do aparelho só para leitura, se (e só se) ela for do mesmo dono.
     const frozen = await resolveReadOnlyStartup({
       sessionUid: data.session?.user.id ?? null,
@@ -152,6 +159,7 @@ export const useSessionStore = defineStore('session', () => {
     if (data.session && !tokenIsFresh(data.session.access_token)) lockWrites()
     if (frozen) {
       enterReadOnly(frozen)
+      setExpectedUser(frozen.uid)
       scheduleExpiry(frozen)
       startRecoveryWatch()
       if (slow === 'slow') void pending.then(() => undefined, () => undefined).then(() => tryRecover())
@@ -162,11 +170,14 @@ export const useSessionStore = defineStore('session', () => {
       // Em modo só leitura o dono da tela é a identidade congelada: logout ou troca em outra aba também recarrega esta.
       const frozenUid = event === 'SIGNED_OUT' || event === 'SIGNED_IN' ? readOnlyIdentity.value?.uid ?? null : null
       const previous = session.value?.user.id ?? frozenUid
+      const previousEmail = session.value?.user.email ?? readOnlyIdentity.value?.email ?? undefined
       session.value = s
+      // Login nesta aba (não havia ninguém): a aba passa a pertencer a quem entrou.
+      if (!previous && s) setExpectedUser(s.user.id)
       if (s && tokenIsFresh(s.access_token) && event !== 'INITIAL_SESSION') unlockWrites()
       if (s && readOnlyIdentity.value?.uid === s.user.id) setTimeout(() => void tryRecover(), 0)
       // Sessão perdida de vez ou outra pessoa assumiu (outra aba): recarrega a aba, sem deixar tela nem store de quem saiu.
-      void handleIdentityChange(classifyIdentityChange(previous, s?.user.id ?? null), identityDeps(s?.user.email), { intentional: signingOut })
+      void handleIdentityChange(classifyIdentityChange(previous, s?.user.id ?? null), identityDeps(s?.user.email, previousEmail), { intentional: signingOut })
     }).data.subscription
     ready.value = true
   }

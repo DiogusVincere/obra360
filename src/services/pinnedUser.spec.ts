@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { guardedFetch, jwtSub, pinUser, SESSION_CHANGED } from './pinnedUser'
+import { guardedFetch, jwtSub, pinUser, SESSION_CHANGED, setExpectedUser } from './pinnedUser'
 
 const b64 = (o: unknown) => btoa(JSON.stringify(o)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 const jwt = (sub?: string) => `${b64({ alg: 'HS256' })}.${b64(sub ? { sub, role: 'authenticated' } : { role: 'anon' })}.sig`
 const call = (fetcher: typeof fetch, token?: string) =>
   fetcher('https://x.test/rest/v1/rpc/y', { headers: token ? { Authorization: `Bearer ${token}`, apikey: 'k' } : { apikey: 'k' } })
 
-afterEach(() => pinUser(null))
+afterEach(() => { pinUser(null); setExpectedUser(null) })
 
 describe('jwtSub', () => {
   it('lê o sub; lixo vira null', () => {
@@ -60,5 +60,21 @@ describe('guardedFetch', () => {
     const g = guardedFetch(inner)
     await expect(g('https://x.test', { headers: new Headers({ authorization: `Bearer ${jwt('u2')}` }) })).rejects.toBeTruthy()
     await expect(g(new Request('https://x.test', { headers: { Authorization: `Bearer ${jwt('u2')}` } }))).rejects.toBeTruthy()
+  })
+
+  it('dono da aba: ação direta da tela de A com o token de B é abortada, mesmo sem envio em curso', async () => {
+    const inner = vi.fn(async () => new Response('ok'))
+    setExpectedUser('u1')
+    await expect(call(guardedFetch(inner), jwt('u2'))).rejects.toMatchObject({ name: SESSION_CHANGED })
+    await call(guardedFetch(inner), jwt('u1'))
+    expect(inner).toHaveBeenCalledOnce()
+  })
+
+  it('o dono da operação em envio vale mais que o dono da aba', async () => {
+    const inner = vi.fn(async () => new Response('ok'))
+    setExpectedUser('u1')
+    pinUser('u2')
+    await call(guardedFetch(inner), jwt('u2'))
+    await expect(call(guardedFetch(inner), jwt('u1'))).rejects.toBeTruthy()
   })
 })

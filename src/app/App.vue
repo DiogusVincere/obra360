@@ -8,6 +8,7 @@ import ReadOnlyBanner from '@/features/offline/ReadOnlyBanner.vue'
 import { useSessionStore } from '@/features/auth/session'
 import { config } from '@/shared/config'
 import { useOutbox } from '@/features/offline/useOutbox'
+import { switching } from '@/features/auth/transition'
 
 const session = useSessionStore()
 const route = useRoute()
@@ -29,39 +30,66 @@ async function signOut() {
 </script>
 
 <template>
-  <header
-    v-if="!isPortal"
-    class="topbar"
+  <div
+    :inert="switching || undefined"
+    :aria-hidden="switching || undefined"
+    :class="{ 'app-switching': switching }"
   >
-    <RouterLink
-      to="/"
-      class="brand"
-    >
-      {{ config.appName }}
-    </RouterLink>
-    <div
-      v-if="session.user"
-      class="topbar-user"
+    <header
+      v-if="!isPortal"
+      class="topbar"
     >
       <RouterLink
-        v-if="platform"
-        to="/dev"
-        class="topbar-link"
+        to="/"
+        class="brand"
       >
-        Plataforma
+        {{ config.appName }}
       </RouterLink>
-      <span class="email">{{ session.user.email }}</span>
-      <button
-        type="button"
-        class="link"
-        @click="signOut"
+      <div
+        v-if="session.user"
+        class="topbar-user"
       >
-        Sair
-      </button>
-    </div>
-  </header>
-  <ReadOnlyBanner v-if="!isPortal" />
-  <SyncIndicator v-if="!isPortal" />
-  <AnnouncementsBar v-if="!isPortal" />
-  <RouterView />
+        <RouterLink
+          v-if="platform"
+          to="/dev"
+          class="topbar-link"
+        >
+          Plataforma
+        </RouterLink>
+        <span class="email">{{ session.user.email }}</span>
+        <button
+          type="button"
+          class="link"
+          @click="signOut"
+        >
+          Sair
+        </button>
+      </div>
+    </header>
+    <ReadOnlyBanner v-if="!isPortal" />
+    <SyncIndicator v-if="!isPortal" />
+    <AnnouncementsBar v-if="!isPortal" />
+    <RouterView />
+  </div>
+  <div
+    v-if="switching"
+    class="switching-overlay"
+    role="alert"
+  >
+    Trocando de conta…
+  </div>
 </template>
+
+<style scoped>
+.app-switching { visibility: hidden; }
+.switching-overlay {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--fundo, #fff);
+  color: var(--nanquim, #111);
+  font-size: 1.125rem;
+  z-index: 1000;
+}
+</style>

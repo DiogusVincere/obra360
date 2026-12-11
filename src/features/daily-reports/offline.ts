@@ -1,7 +1,7 @@
 import { db, type OutboxOp } from '@/features/offline/db'
 import { CACHE_TTL_MS } from '@/features/offline/cache'
-import { enqueue, registerHandler, submit, type Handler, type NewOp } from '@/features/offline/sync'
-import { saveDraft, type DraftInput } from './api'
+import { enqueueAs, registerHandler, submit, type Handler, type NewOp } from '@/features/offline/sync'
+import { saveDraft, type DraftInput, type Workforce } from './api'
 
 export const RDO_DRAFT_OP = 'daily_report.upsert_draft'
 export const RDO_ENTRY_OP = 'daily_report_entry.create'
@@ -50,9 +50,16 @@ export function registerRdoHandlers() {
       await db.transaction('rw', db.cache, async () => {
         const previous = await db.cache.get(key)
         if (previous && (previous.value as DraftInput).revision >= revision) return
-        const value = { ...payload, revision, workforce: payload.workforce.map((entry) =>
-          ({ ...entry, role_name: entry.role_name.replace(/^ +| +$/g, '') })),
-        morningNote: payload.morningNote.trim(), afternoonNote: payload.afternoonNote.trim() }
+        const clean = (entries: Workforce[]) => entries.map((entry) =>
+          ({ ...entry, role_name: entry.role_name.replace(/^ +| +$/g, '') }))
+        const value: DraftInput = { ...payload, revision, workforce: clean(payload.workforce),
+          morningNote: payload.morningNote.trim(), afternoonNote: payload.afternoonNote.trim() }
+        // Campos novos só existem em envios novos; os antigos seguem sem eles.
+        if (payload.equipment) value.equipment = clean(payload.equipment)
+        for (const key of ['materialsNote', 'visitsNote', 'occurrencesNote', 'pendingNote', 'nextDayPlan'] as const) {
+          const text = payload[key]
+          if (text !== undefined) value[key] = text.trim()
+        }
         await db.cache.put({ key, user_id: op.user_id, value, saved_at: new Date().toISOString() })
       })
     } catch (error) {
@@ -67,13 +74,27 @@ export function registerRdoHandlers() {
   registerHandler(RDO_ENTRY_OP, save)
 }
 
-export function queueDraft(input: DraftInput, onlyNewEntries: boolean) {
-  return submit({
+function draftOp(input: DraftInput, onlyNewEntries: boolean): NewOp {
+  return {
     type: onlyNewEntries ? RDO_ENTRY_OP : RDO_DRAFT_OP,
     org_id: input.orgId, project_id: input.projectId, target_id: input.id,
     payload: { ...input, confirmedBase: true } satisfies DraftPayload,
     label: `RDO · ${input.date.split('-').reverse().join('/')}`,
-  }, undefined, { save: saveQueuedDraft, keepRejected: true })
+  }
+}
+
+export function queueDraft(input: DraftInput, onlyNewEntries: boolean) {
+  return submit(draftOp(input, onlyNewEntries), undefined, { save: saveQueuedDraft, keepRejected: true })
+}
+
+/** Guarda a edição ainda fora da fila sob o dono da tela, sem enviar (troca de conta obrigatória). Falha de conflito não derruba o reload. */
+export async function persistDraftForOwner(ownerId: string, input: DraftInput, onlyNewEntries: boolean): Promise<boolean> {
+  try {
+    await saveQueuedDraft(draftOp(input, onlyNewEntries), ownerId)
+    return true
+  } catch {
+    return false
+  }
 }
 
 function saveQueuedDraft(input: NewOp, userId: string) {
@@ -82,7 +103,7 @@ function saveQueuedDraft(input: NewOp, userId: string) {
     const ops = await db.outbox.where('user_id').equals(userId)
       .filter((op) => matchesRdo(op, draft.orgId, draft.projectId, draft.date)).toArray()
     const [op] = ops
-    if (!op) return enqueue(input, userId)
+    if (!op) return enqueueAs(input, userId)
     const previous = op.payload as DraftPayload
     if (ops.length !== 1 || op.status !== 'pending' || previous.started || !previous.confirmedBase
       || draft.id !== previous.id || draft.revision !== previous.revision) {

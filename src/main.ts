@@ -4,6 +4,7 @@ import App from './app/App.vue'
 import { router } from './app/router'
 import { useSessionStore } from './features/auth/session'
 import { config } from './shared/config'
+import { clearLegacyNext } from './features/auth/next'
 import { resetSyncState, setUserProvider, startSync, flush } from './features/offline/sync'
 import { clearAllCache, hasCachedData, pruneCache } from './features/offline/cache'
 import { registerWbsHandlers } from './features/wbs/offline'
@@ -16,6 +17,7 @@ import { offlineDbExists } from './features/offline/rawDb'
 import './shared/ui/base.css'
 
 document.title = config.appName
+clearLegacyNext()
 
 // Fila offline (ADR-0003): a sessão local basta para saber de quem são as pendências, mesmo sem rede.
 // Ligada antes do vigia abaixo, que pode pedir envio (flush) já no SIGNED_IN da recuperação da sessão.

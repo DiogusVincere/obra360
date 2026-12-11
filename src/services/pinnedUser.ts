@@ -12,6 +12,14 @@ export function pinUser(userId: string | null) {
   pinned = userId
 }
 
+/**
+ * Dono da aba: usuário com que a aba abriu (ou entrou). Toda requisição autenticada precisa ser dele; se outra pessoa
+ * assumir a sessão no aparelho (outra aba), as ações diretas da tela antiga não saem com o token da pessoa nova.
+ */
+let expected: string | null = null
+export function setExpectedUser(userId: string | null) { expected = userId }
+export function expectedUser() { return expected }
+
 export function pinnedUser() {
   return pinned
 }
@@ -62,10 +70,11 @@ export function guardedFetch(inner: typeof fetch = (...args) => fetch(...args)):
         return Promise.reject(new TypeError('Failed to fetch'))
       }
     }
-    if (pinned) {
+    const owner = pinned ?? expected
+    if (owner) {
       const token = bearer(input, init)
       // Sem Authorization (ex.: renovação do token no endpoint de auth) não há identidade a conferir.
-      if (token && jwtSub(token) !== pinned) {
+      if (token && jwtSub(token) !== owner) {
         return Promise.reject(Object.assign(new Error('Sessão alterada durante o envio.'), { name: SESSION_CHANGED, status: 401 }))
       }
     }
