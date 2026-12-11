@@ -580,7 +580,8 @@ onScopeDispose(() => {
             <span class="muted">val. {{ formatProgress(progress.byNode.get(item.node.id)?.validated ?? null) }}</span>
           </div>
           <section
-            v-if="selected"
+            v-if="selected && selectedId === item.node.id"
+            :id="`wbs-painel-${item.node.id}`"
             class="card-narrow"
             aria-label="Item selecionado"
           >
