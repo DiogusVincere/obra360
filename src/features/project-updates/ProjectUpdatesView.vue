@@ -521,6 +521,7 @@ async function archive(row: Update) {
       Obra não encontrada.
     </p>
     <ConfirmDialog
+      return-focus="#lista-avisos"
       :open="!!dialog"
       :title="dialog?.title ?? ''"
       :confirm-label="dialog?.confirmLabel ?? ''"
