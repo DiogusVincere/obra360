@@ -127,11 +127,12 @@ async function fetchAccess() {
   const userId = session.user?.id ?? null
   const [access, project, link] = await Promise.all([
     workspaceAccess(props.orgId),
+    // Sem nova tentativa automática: o cache do aparelho é o plano B (ADR-0003, OFFLINE-02).
     supabase.from('projects').select('name, status, archived_at').eq('organization_id', props.orgId)
-      .eq('id', props.projectId).maybeSingle(),
+      .eq('id', props.projectId).retry(false).maybeSingle(),
     userId ? supabase.from('project_members').select('can_update_services, can_publish')
       .eq('organization_id', props.orgId).eq('project_id', props.projectId).eq('profile_id', userId)
-      .is('archived_at', null).maybeSingle() : null,
+      .is('archived_at', null).retry(false).maybeSingle() : null,
   ])
   if (project.error) throw project.error
   const open = !!project.data && !project.data.archived_at && !['archived', 'cancelled'].includes(project.data.status)

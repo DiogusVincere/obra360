@@ -10,6 +10,10 @@ export type Cached<T> = { value: T; fromCache: boolean; savedAt: string | null }
 export async function cachedRead<T>(key: string, userId: string | null, fetcher: () => Promise<T>,
   pack: (v: T) => unknown = (v) => v, unpack: (v: unknown) => T = (v) => v as T): Promise<Cached<T>> {
   try {
+    // Aparelho sabidamente sem rede: nem tenta (a 1ª ida falharia de qualquer jeito); vai direto para a cópia local.
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      throw Object.assign(new Error('Sem conexão'), { status: 0 })
+    }
     const value = await fetcher()
     if (userId) await db.cache.put({ key: `${userId}:${key}`, user_id: userId, value: pack(value), saved_at: new Date().toISOString() })
     return { value, fromCache: false, savedAt: null }

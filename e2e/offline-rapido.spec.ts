@@ -1,0 +1,133 @@
+// OFFLINE-02 (ADR-0003): sem rede, cada tela de campo mostra a cópia do aparelho em menos de 2 s, sem esperar as
+// novas tentativas automáticas do postgrest-js em GET (1 s + 2 s + 4 s). Também: "Sair" com itens na fila antes de
+// a fila offline carregar (pendência do #32).
+import { expect, test, type BrowserContext, type Page } from '@playwright/test'
+import { fieldScenario, signIn, type FieldScenario } from './support'
+
+const API = /127\.0\.0\.1:\d+\/(rest|auth|functions)\//
+const LIMIT_MS = 2_000
+const eapPath = (s: FieldScenario) => `/org/${s.orgId}/obras/${s.projectId}/eap`
+const rdoPath = (s: FieldScenario) => `/org/${s.orgId}/obras/${s.projectId}/rdo`
+
+/** Servidor inalcançável (rede do aparelho "ligada", mas sem resposta): abre a tela e mede da tela montada até a
+ *  cópia do aparelho aparecer. É o caso que esperava as novas tentativas automáticas. */
+async function unreachable(context: BrowserContext, path: string, cached: (page: Page) => Promise<void>) {
+  const page = await context.newPage()
+  await page.route(API, (route) => route.abort('internetdisconnected'))
+  await page.goto(path)
+  await expect(page.getByRole('link', { name: 'Voltar à obra' })).toBeVisible()
+  const start = Date.now()
+  await cached(page)
+  const elapsed = Date.now() - start
+  await page.close()
+  return elapsed
+}
+
+/** Aparelho sem rede (navigator.onLine falso): com o app já aberto, navega pela SPA para a tela e mede. */
+async function offlineSpa(context: BrowserContext, from: string, path: string, cached: (page: Page) => Promise<void>) {
+  const page = await context.newPage()
+  await page.goto(from)
+  await expect(page.getByRole('link', { name: 'Voltar à obra' })).toBeVisible()
+  await context.setOffline(true)
+  const start = Date.now()
+  await page.evaluate((to) => {
+    history.pushState({}, '', to)
+    window.dispatchEvent(new PopStateEvent('popstate'))
+  }, path)
+  await cached(page)
+  const elapsed = Date.now() - start
+  await context.setOffline(false)
+  await page.close()
+  return elapsed
+}
+
+test('sem rede, EAP e RDO mostram a cópia do aparelho em menos de 2 s', async ({ context, page }) => {
+  const s = await fieldScenario()
+  await signIn(context, s)
+  // Online: a EAP e o RDO (com efetivo salvo no servidor) ficam guardados no aparelho.
+  await page.goto(eapPath(s))
+  await expect(page.getByRole('button', { name: 'Alvenaria DEMONSTRATIVO', exact: true })).toBeVisible()
+  await page.goto(rdoPath(s))
+  await page.getByRole('button', { name: 'Adicionar função' }).click()
+  await page.getByLabel('Função', { exact: true }).fill('Equipe DEMONSTRATIVA')
+  await page.getByLabel('Pessoas', { exact: true }).fill('2')
+  await page.getByRole('button', { name: 'Salvar rascunho' }).click()
+  await expect(page.getByText('Rascunho salvo.', { exact: true })).toBeVisible()
+  await page.close()
+
+  const eapCached = async (p: Page) => {
+    await expect(p.getByText(/Mostrando a EAP salva no aparelho/)).toBeVisible({ timeout: 10_000 })
+    await expect(p.getByRole('button', { name: 'Alvenaria DEMONSTRATIVO', exact: true })).toBeVisible()
+  }
+  const rdoCached = async (p: Page) => {
+    await expect(p.getByLabel('Função', { exact: true })).toHaveValue('Equipe DEMONSTRATIVA', { timeout: 10_000 })
+  }
+  const results = {
+    'servidor inalcançável': { EAP: await unreachable(context, eapPath(s), eapCached), RDO: await unreachable(context, rdoPath(s), rdoCached) },
+    'aparelho sem rede': { EAP: await offlineSpa(context, rdoPath(s), eapPath(s), eapCached),
+      RDO: await offlineSpa(context, eapPath(s), rdoPath(s), rdoCached) },
+  }
+  const times = Object.entries(results).map(([mode, r]) => `${mode}: EAP ${r.EAP} ms, RDO ${r.RDO} ms`)
+  for (const [mode, r] of Object.entries(results)) {
+    expect(r.EAP, `EAP (${mode})`).toBeLessThan(LIMIT_MS)
+    expect(r.RDO, `RDO (${mode})`).toBeLessThan(LIMIT_MS)
+  }
+  console.log(`OFFLINE-02 tempo até a cópia do aparelho — ${times.join(' · ')}`)
+})
+
+/** Deixa 1 progresso na fila do aparelho (salvo sem rede) e fecha a aba. */
+async function queueOneItem(context: BrowserContext, s: FieldScenario) {
+  const page = await context.newPage()
+  await page.goto(eapPath(s))
+  await page.getByRole('button', { name: 'Alvenaria DEMONSTRATIVO', exact: true }).click()
+  await context.setOffline(true)
+  await page.getByLabel(/Percentual executado/).first().fill('30')
+  await page.getByRole('button', { name: /Salvar progresso/i }).click()
+  await expect(page.getByTestId('sync-indicator')).toContainText('1 item salvo no aparelho')
+  await page.close()
+  await context.setOffline(false)
+}
+
+/** Itens na fila (IndexedDB cru, sem o Dexie da página). */
+const outboxCount = (page: Page) => page.evaluate(() => new Promise<number>((resolve, reject) => {
+  const open = indexedDB.open('obra360-offline')
+  open.onerror = () => reject(open.error)
+  open.onsuccess = () => {
+    const req = open.result.transaction('outbox').objectStore('outbox').count()
+    req.onsuccess = () => { open.result.close(); resolve(req.result) }
+    req.onerror = () => reject(req.error)
+  }
+}))
+
+test('Sair com item na fila antes de a fila offline ligar: o aviso mostra a contagem certa e a fila fica', async ({ context }) => {
+  const s = await fieldScenario()
+  await signIn(context, s)
+  await queueOneItem(context, s)
+
+  // Nova aba sem rede para a API e com o boot da fila bloqueado: a fila nunca liga nesta aba.
+  const page = await context.newPage()
+  await page.route(API, (route) => route.abort('internetdisconnected'))
+  await page.route(/\/(src\/features\/offline\/boot\.ts|assets\/boot-)/, (route) => route.abort('failed'))
+  await page.goto(`/org/${s.orgId}`)
+  const message = new Promise<string>((resolve) => page.once('dialog', (d) => { resolve(d.message()); void d.accept() }))
+  await page.getByRole('button', { name: 'Sair' }).click()
+  expect(await message).toContain('Há 1 item ainda não enviado. Ele fica guardado neste aparelho')
+  expect(await outboxCount(page)).toBe(1)
+})
+
+test('Sair sem o Dexie disponível (chunk indisponível): pergunta mesmo sem conseguir contar a fila', async ({ context }) => {
+  const s = await fieldScenario()
+  await signIn(context, s)
+  await queueOneItem(context, s)
+
+  const page = await context.newPage()
+  await page.route(API, (route) => route.abort('internetdisconnected'))
+  await page.route(/\/(node_modules\/\.vite\/deps\/dexie|src\/features\/offline\/db\.ts|assets\/db-)/, (route) => route.abort('failed'))
+  await page.goto(`/org/${s.orgId}`)
+  const message = new Promise<string>((resolve) => page.once('dialog', (d) => { resolve(d.message()); void d.dismiss() }))
+  await page.getByRole('button', { name: 'Sair' }).click()
+  expect(await message).toContain('Não foi possível conferir se há itens ainda não enviados')
+  // Cancelou: continua logado, e a fila segue intacta.
+  await expect(page.getByRole('button', { name: 'Sair' })).toBeEnabled()
+  expect(await outboxCount(page)).toBe(1)
+})

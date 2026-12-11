@@ -205,6 +205,20 @@ describe('cache de leitura', () => {
     const r = await cachedRead('k', 'u1', async () => { throw offline })
     expect(r).toMatchObject({ value: { v: 1 }, fromCache: true })
   })
+  it('aparelho sem rede (navigator.onLine falso) vai direto à cópia local, sem chamar o servidor', async () => {
+    await cachedRead('k', 'u1', async () => ({ v: 1 }))
+    const fetcher = vi.fn(async () => ({ v: 2 }))
+    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    try {
+      const r = await cachedRead('k', 'u1', fetcher)
+      expect(r).toMatchObject({ value: { v: 1 }, fromCache: true })
+      expect(fetcher).not.toHaveBeenCalled()
+      // Sem cópia local: o erro de rede chega à tela.
+      await expect(cachedRead('nada', 'u1', fetcher)).rejects.toMatchObject({ status: 0 })
+    } finally {
+      onLine.mockRestore()
+    }
+  })
   it('erro de regra não usa cache', async () => {
     await cachedRead('k', 'u1', async () => 1)
     await expect(cachedRead('k', 'u1', async () => { throw rejected })).rejects.toEqual(rejected)
