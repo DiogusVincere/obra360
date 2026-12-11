@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { loginRedirect } from '@/features/auth/loginRedirect'
 import { useSessionStore } from '@/features/auth/session'
 import { isPlatformAdmin } from '@/features/platform/api'
 
@@ -75,7 +76,7 @@ export const router = createRouter({
 router.beforeEach(async (to) => {
   const session = useSessionStore()
   if (!to.meta.public && !session.user) {
-    return { path: '/entrar', query: { next: to.fullPath } }
+    return loginRedirect(to.path)
   }
   if (to.meta.platform && !(await isPlatformAdmin())) return { path: '/' }
   return true

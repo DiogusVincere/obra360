@@ -9,6 +9,7 @@ import { formatDateTime } from '@/shared/lib/format'
 import { foreignPendingCount } from './cache'
 import { db } from './db'
 import { offlineDbExists } from './rawDb'
+import { orphanText } from './orphanText'
 import { discard, flush, retry, syncState } from './sync'
 import { useOutbox } from './useOutbox'
 
@@ -78,8 +79,7 @@ const visible = computed(() => !online.value || !!status.value || syncState.sess
     data-testid="sync-indicator-orfao"
   >
     <span>
-      Há {{ deviceCount }} {{ deviceCount === 1 ? 'envio' : 'envios' }} guardados neste aparelho. Entre para enviá-los;
-      sair sem enviar não apaga nada, mas eles só seguem com o login de quem os criou.
+      {{ orphanText(deviceCount) }}
     </span>
   </div>
   <div

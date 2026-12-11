@@ -36,8 +36,9 @@ export const useSessionStore = defineStore('session', () => {
     ready.value = true
   }
 
-  async function sendMagicLink(email: string, next = '/') {
-    saveNext(next)
+  async function sendMagicLink(email: string, next?: string) {
+    // Sem destino na URL, vale o que já está guardado na aba (ex.: convite); nunca sobrescreve com '/'.
+    if (next) saveNext(next)
     const redirectTo = `${window.location.origin}/auth/callback`
     const { error } = await supabase.auth.signInWithOtp({ email: email.trim().toLowerCase(), options: { emailRedirectTo: redirectTo } })
     if (error) throw error

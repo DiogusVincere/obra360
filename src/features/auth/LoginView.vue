@@ -16,7 +16,7 @@ async function submit() {
   error.value = ''
   loading.value = true
   try {
-    await store.sendMagicLink(email.value, String(route.query.next ?? '/'))
+    await store.sendMagicLink(email.value, typeof route.query.next === 'string' ? route.query.next : undefined)
     sent.value = true
   } catch (e) {
     error.value = errorMessage(e)
