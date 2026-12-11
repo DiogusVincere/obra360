@@ -1,5 +1,7 @@
-// PERF-01: orçamento do JavaScript que o celular do cliente baixa ao abrir o portal (rede fraca).
-// Soma, em gzip, o fechamento de imports estáticos da entrada + rota do portal, lido do manifest do build.
+// PERF-01/04: orçamento do JavaScript que o celular baixa ao abrir o portal do cliente e as telas do modo campo
+// (rede fraca). Soma, em gzip, o fechamento de imports estáticos da entrada + rota, lido do manifest do build.
+// Entradas do modo campo ("campo": true) incluem o que o roteador carrega antes de abrir a tela da equipe (fila
+// offline e fontes) e não passam pelas checagens do portal.
 // Uso: `npm run build && node scripts/bundle-budget.mjs`. Falha se passar do limite de bundle-budget.json.
 import fs from 'node:fs'
 import zlib from 'node:zlib'
@@ -25,11 +27,11 @@ const entry = Object.keys(manifest).find((key) => manifest[key].isEntry)
 const internal = /src\/(app\/(OrgHome|Home)View|features\/(projects|wbs|daily-reports|quality|photos|organizations|clients|platform|technical-responsibility)\/)/
 let failed = false
 const lines = []
-for (const [name, { routes, maxGzipKB }] of Object.entries(budget)) {
+for (const [name, { routes, maxGzipKB, campo = false }] of Object.entries(budget)) {
   const chunks = closure([entry, ...routes])
-  const leaked = chunks.filter((key) => internal.test(key))
+  const leaked = campo ? [] : chunks.filter((key) => internal.test(key))
   // PERF-02a: a fila offline da equipe (Dexie) não pode voltar para o portal.
-  const dexie = chunks.filter((key) => fs.readFileSync(`dist/${manifest[key].file}`, 'utf8').includes('Dexie'))
+  const dexie = campo ? [] : chunks.filter((key) => fs.readFileSync(`dist/${manifest[key].file}`, 'utf8').includes('Dexie'))
   const kb = chunks.reduce((sum, key) => sum + gzip(manifest[key].file) + (manifest[key].css ?? []).reduce((s, c) => s + gzip(c), 0), 0) / 1024
   const ok = kb <= maxGzipKB && leaked.length === 0 && dexie.length === 0
   failed ||= !ok
@@ -39,8 +41,8 @@ for (const [name, { routes, maxGzipKB }] of Object.entries(budget)) {
 }
 const report = ['| Página | JS+CSS gzip | Limite | Chunks | Situação |', '|---|---|---|---|---|', ...lines].join('\n')
 console.log(report)
-if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Orçamento de bundle do portal\n\n${report}\n`)
+if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Orçamento de bundle (portal e modo campo)\n\n${report}\n`)
 if (failed) {
-  console.error('Orçamento de bundle do portal estourado (limite = medido em PERF-01 + 10%).')
+  console.error('Orçamento de bundle estourado (limite = medido + 10%: portal em PERF-01/02, campo em PERF-04).')
   process.exit(1)
 }
