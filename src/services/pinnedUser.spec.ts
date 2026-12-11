@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { guardedFetch, jwtSub, pinUser, SESSION_CHANGED, setExpectedUser } from './pinnedUser'
+import { condemnTab, expectedUser, resetTabForTests, guardedFetch, jwtSub, pinUser, SESSION_CHANGED, setExpectedUser } from './pinnedUser'
 
 const b64 = (o: unknown) => btoa(JSON.stringify(o)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 const jwt = (sub?: string) => `${b64({ alg: 'HS256' })}.${b64(sub ? { sub, role: 'authenticated' } : { role: 'anon' })}.sig`
 const call = (fetcher: typeof fetch, token?: string) =>
   fetcher('https://x.test/rest/v1/rpc/y', { headers: token ? { Authorization: `Bearer ${token}`, apikey: 'k' } : { apikey: 'k' } })
 
-afterEach(() => { pinUser(null); setExpectedUser(null) })
+afterEach(() => { pinUser(null); resetTabForTests() })
 
 describe('jwtSub', () => {
   it('lê o sub; lixo vira null', () => {
@@ -76,5 +76,14 @@ describe('guardedFetch', () => {
     pinUser('u2')
     await call(guardedFetch(inner), jwt('u2'))
     await expect(call(guardedFetch(inner), jwt('u1'))).rejects.toBeTruthy()
+  })
+
+  it('aba condenada: o dono não é re-fixado (A -> sem sessão -> B)', async () => {
+    setExpectedUser('u1')
+    condemnTab()
+    setExpectedUser('u2')
+    expect(expectedUser()).toBe('u1')
+    const inner = vi.fn(async () => new Response('ok'))
+    await expect(call(guardedFetch(inner), jwt('u2'))).rejects.toMatchObject({ name: SESSION_CHANGED })
   })
 })
