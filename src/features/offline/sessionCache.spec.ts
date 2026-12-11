@@ -85,6 +85,38 @@ describe('cache de leitura acompanha a sessão', () => {
     expect(deps.clearAll).not.toHaveBeenCalled()
   })
 
+  it('alguém entrou enquanto o init conferia o banco: o cache novo não é apagado (afterInit)', async () => {
+    const { emit, deps, watcher } = setup()
+    let release!: (v: boolean) => void
+    deps.hasData.mockImplementationOnce(() => new Promise<boolean>((r) => { release = r }))
+    const done = watcher.afterInit(null)
+    emit('SIGNED_IN', session('b'))
+    release(true)
+    await done
+    expect(deps.clearAll).not.toHaveBeenCalled()
+  })
+
+  it('alguém já entrou antes do afterInit: nada é apagado', async () => {
+    const { emit, deps, watcher } = setup()
+    emit('SIGNED_IN', session('b'))
+    await watcher.afterInit(null)
+    expect(deps.hasData).not.toHaveBeenCalled()
+    expect(deps.clearAll).not.toHaveBeenCalled()
+  })
+
+  it('falha na limpeza é avisada e refeita no próximo evento sem usuário', async () => {
+    const { emit, deps } = setup()
+    deps.clearAll.mockRejectedValueOnce(new Error('IndexedDB indisponível'))
+    const failed = vi.fn()
+    // onClearFailed entra pelos deps do setup
+    Object.assign(deps, { onClearFailed: failed })
+    emit('SIGNED_OUT', null)
+    await Promise.resolve(); await Promise.resolve()
+    expect(failed).toHaveBeenCalledOnce()
+    emit('INITIAL_SESSION', null)
+    expect(deps.clearAll).toHaveBeenCalledTimes(2)
+  })
+
   it('stop() cancela a inscrição no supabase-js', () => {
     const { watcher, unsubscribe } = setup()
     watcher.stop()
