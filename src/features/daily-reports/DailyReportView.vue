@@ -62,6 +62,9 @@ const busy = ref(false)
 const online = ref(navigator.onLine)
 const error = ref('')
 const notice = ref('')
+// Aviso de rascunho no aparelho: só vale enquanto o rascunho desta data ainda estiver na fila.
+const QUEUED_NOTICE = 'Rascunho salvo neste aparelho. A fila envia quando houver conexão.'
+const queuedNotice = ref(false)
 const addendum = ref('')
 const addendumId = ref(uuidv7())
 const queuedHere = computed(() => pending.value.some((op) => matchesRdo(op, props.orgId, props.projectId, date.value)))
@@ -173,6 +176,7 @@ function openDay(value: string) {
   date.value = value
   dateInput.value = value
   notice.value = ''
+  queuedNotice.value = false
   return load()
 }
 
@@ -190,6 +194,7 @@ function addWorker() {
 
 async function refreshAfterWrite(message: string) {
   notice.value = message
+  queuedNotice.value = false
   refreshRequired.value = true
   await load(true)
 }
@@ -199,6 +204,7 @@ async function act(action: () => Promise<void>, message: string, onConfirmed?: (
   busy.value = true
   error.value = ''
   notice.value = ''
+  queuedNotice.value = false
   try {
     const request = loadRequest
     await action()
@@ -222,6 +228,7 @@ async function saveToQueue() {
   busy.value = true
   error.value = ''
   notice.value = ''
+  queuedNotice.value = false
   const request = loadRequest
   const values = form.value
   const previous = JSON.parse(saved.value) as typeof values
@@ -238,7 +245,7 @@ async function saveToQueue() {
       await refreshAfterWrite('Rascunho salvo.')
     } else {
       saved.value = JSON.stringify(form.value)
-      notice.value = 'Rascunho salvo neste aparelho. A fila envia quando houver conexão.'
+      queuedNotice.value = true
     }
   } catch (err) { if (request === loadRequest) error.value = errorMessage(err) }
   finally { busy.value = false }
@@ -328,6 +335,12 @@ watch([online, () => syncState.sentCount, failedHere], () => {
       role="status"
     >
       {{ notice }}
+    </p>
+    <p
+      v-if="queuedNotice && queuedHere"
+      role="status"
+    >
+      {{ QUEUED_NOTICE }}
     </p>
     <p
       v-if="loading"
