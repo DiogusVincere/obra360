@@ -27,7 +27,8 @@ test('cabeçalhos de segurança e cache vêm do _headers gerado no build', async
   const html = await page.goto('/entrar')
   const h = html?.headers() ?? {}
   expect(h['content-security-policy']).toContain(`connect-src 'self' ${supabase}`)
-  expect(h['content-security-policy']).toContain(`img-src 'self' blob: data: ${supabase}`)
+  expect(h['content-security-policy']).toContain(`img-src 'self' blob: ${supabase}`)
+  expect(h['content-security-policy']).not.toContain('data:')
   expect(h['content-security-policy']).toContain("frame-ancestors 'none'")
   expect(h['content-security-policy']).not.toContain('unsafe-inline')
   expect(h['content-security-policy']).not.toContain('{{')
@@ -36,19 +37,29 @@ test('cabeçalhos de segurança e cache vêm do _headers gerado no build', async
   expect(h['referrer-policy']).toBe('strict-origin-when-cross-origin')
   expect(h['permissions-policy']).toContain('camera=(self)')
   expect(h['cache-control']).toBe('no-cache')
+  expect(h['cross-origin-opener-policy']).toBe('same-origin')
   const asset = await page.evaluate(() => (document.querySelector('script[type=module]') as HTMLScriptElement).src)
   const res = await page.request.get(asset)
   expect(res.headers()['cache-control']).toBe('public, max-age=31536000, immutable')
+  expect(res.headers()['cross-origin-resource-policy']).toBe('same-origin')
 
   // Rota do app aberta direto (link, F5): HTML com 200 pela reescrita do _redirects.
   const deep = await page.request.get('/org/x/obras/y/eap')
   expect(deep.status()).toBe(200)
   expect(deep.headers()['content-type']).toContain('text/html')
-  // Chunk ausente (ex.: de um deploy anterior): 404, nunca o index.html com 200 e cache imutável.
-  const missing = await page.request.get('/assets/nao-existe-abc123.js')
-  expect(missing.status()).toBe(404)
-  expect(missing.headers()['content-type'] ?? '').not.toContain('text/html')
-  expect(missing.headers()['cache-control'] ?? '').not.toContain('immutable')
+  // Chunk ausente (ex.: de um deploy anterior) e rota inexistente: o 404.html próprio com status 404, nunca o
+  // index.html com 200, sem cache imutável e com os cabeçalhos de segurança.
+  for (const path of ['/assets/nao-existe-abc123.js', '/nao-existe']) {
+    const missing = await page.request.get(path)
+    expect(missing.status(), path).toBe(404)
+    expect(await missing.text()).toContain('Página não encontrada')
+    expect(await missing.text()).not.toContain('id="app"')
+    const m = missing.headers()
+    expect(m['cache-control'] ?? '', path).not.toContain('immutable')
+    expect(m['content-security-policy'], path).toContain("default-src 'self'")
+    expect(m['strict-transport-security'], path).toContain('max-age=31536000')
+    expect(m['x-content-type-options'], path).toBe('nosniff')
+  }
 })
 
 test('sem violação de CSP (sem unsafe-inline): login, EAP, foto do serviço, RDO e todas as abas do portal', async ({ browser, baseURL }) => {

@@ -1,11 +1,14 @@
 // DEPLOY-01: servidor estático só para o E2E de cabeçalhos. Serve dist/ como o Cloudflare com o wrangler.jsonc do
 // projeto: aplica dist/_headers (regras somadas na ordem, "*" como curinga, "! Nome" desfaz), reescreve as rotas de
-// dist/_redirects (200) e devolve 404 para o resto (not_found_handling = none). Uso: node scripts/serve-dist.mjs <porta>
+// dist/_redirects (200) e devolve o dist/404.html com status 404 para o resto (not_found_handling = "404-page").
+// No 404 aplica as regras do _headers pela URL pedida, sem o cache de asset: [HIPÓTESE] do comportamento do Cloudflare,
+// conferida com curl no 1º deploy (docs/implantacao/roteiro.md). Escuta só em 127.0.0.1.
+// Uso: node scripts/serve-dist.mjs <porta>
 import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
 
-const root = path.resolve('dist')
+const root = fs.realpathSync(path.resolve('dist'))
 const port = Number(process.argv[2] ?? 4173)
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml',
   '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.woff': 'font/woff', '.json': 'application/json',
@@ -53,19 +56,35 @@ function rewrite(pathname) {
   return hit ? hit[1] : null
 }
 
+/** Arquivo dentro de dist/ (depois de resolver links simbólicos), ou null. Sem startsWith: "dist-x" não passa. */
+function inside(file) {
+  let real
+  try { real = fs.realpathSync(file) } catch { return null }
+  const rel = path.relative(root, real)
+  if (rel === '' || rel.startsWith('..') || path.isAbsolute(rel)) return null
+  return fs.statSync(real).isFile() ? real : null
+}
+
+function notFound(res, pathname) {
+  res.statusCode = 404
+  for (const [name, value] of headersFor(pathname)) res.setHeader(name, value)
+  // Cache de asset nunca vai no 404: um chunk ausente não pode ficar guardado como "não existe" por 1 ano.
+  res.setHeader('cache-control', 'no-store')
+  const page = inside(path.join(root, '404.html'))
+  res.setHeader('content-type', page ? types['.html'] : 'text/plain; charset=utf-8')
+  if (page) fs.createReadStream(page).pipe(res)
+  else res.end('Não encontrado')
+}
+
 http.createServer((req, res) => {
-  const pathname = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname)
+  let pathname
+  try { pathname = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname) } catch { return notFound(res, '/') }
   const target = rewrite(pathname) ?? pathname
-  let file = path.join(root, target === '/' ? 'index.html' : target)
   const hidden = ['/_headers', '/_redirects'].includes(pathname)
-  if (hidden || !file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
-    res.statusCode = 404
-    res.setHeader('content-type', 'text/plain; charset=utf-8')
-    res.end('Não encontrado')
-    return
-  }
+  const file = hidden ? null : inside(path.join(root, target === '/' ? 'index.html' : target))
+  if (!file) return notFound(res, pathname)
   // Os cabeçalhos casam com o caminho pedido (como no Cloudflare).
   for (const [name, value] of headersFor(pathname)) res.setHeader(name, value)
   res.setHeader('content-type', types[path.extname(file)] ?? 'application/octet-stream')
   fs.createReadStream(file).pipe(res)
-}).listen(port, () => console.log(`dist/ com _headers e _redirects em http://localhost:${port}`))
+}).listen(port, '127.0.0.1', () => console.log(`dist/ com _headers e _redirects em http://127.0.0.1:${port}`))
