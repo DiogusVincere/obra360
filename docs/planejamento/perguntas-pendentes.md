@@ -192,6 +192,12 @@ Ordem: o que trava merge de PR ou história do MVP primeiro; depois o que só fo
 - **Hoje o sistema faz:** nome configurável, sem registro [FATO: ADR-0007 pendências; README pendência 5].
 - **Trava:** nada, só formaliza (risco R7).
 
+### A16. Fila offline de outro usuário no mesmo aparelho (pergunta também ao Renan)
+- **Pergunta:** quando um usuário sai com pendências e outro entra no mesmo aparelho, o que o sistema deve fazer?
+- Opções: (a) manter como está, com o aviso no "Sair"; (b) oferecer "descartar pendências e sair"; (c) cifrar a fila por usuário; (d) bloquear outro login enquanto houver pendências de outro usuário.
+- **Hoje o sistema faz:** (a). "Sair" não apaga a fila offline (ADR-0003): o rascunho do RDO do engenheiro fica em claro no IndexedDB do aparelho, e um cliente que entre depois no mesmo aparelho o teria no armazenamento local [FATO: achado da C-01B].
+- **Trava:** uso em aparelho compartilhado (Renan decide o produto; o advogado, se (a) é aceitável sob a LGPD).
+
 ---
 
 ## Fontes consultadas
