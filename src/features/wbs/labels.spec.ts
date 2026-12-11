@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseDecimal, serviceStatus } from './labels'
+import { parseDecimal, serviceStatus, validatedWithoutClientPhoto } from './labels'
 
 describe('rótulo do status (concluído derivado, ADR-0002)', () => {
   it('finalizado sem inspeção exigida é Concluído', () => {
@@ -28,5 +28,18 @@ describe('número digitado em pt-BR', () => {
   it('vazio ou inválido vira null', () => {
     expect(parseDecimal('')).toBeNull()
     expect(parseDecimal('abc')).toBeNull()
+  })
+})
+
+describe('lembrete de validado sem foto ao cliente', () => {
+  const node = { id: 'n1', kind: 'service', quality_status: 'approved' }
+  it('avisa só quando aprovado e sem foto visível', () => {
+    expect(validatedWithoutClientPhoto(node, new Set())).toBe(true)
+    expect(validatedWithoutClientPhoto(node, new Set(['n1']))).toBe(false)
+    expect(validatedWithoutClientPhoto({ ...node, quality_status: 'rejected' }, new Set())).toBe(false)
+    expect(validatedWithoutClientPhoto({ ...node, kind: 'group' }, new Set())).toBe(false)
+  })
+  it('não avisa quando a consulta não foi feita', () => {
+    expect(validatedWithoutClientPhoto(node, null)).toBe(false)
   })
 })

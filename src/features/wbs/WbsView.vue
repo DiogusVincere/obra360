@@ -16,9 +16,9 @@ import ServicePhotos from '@/features/photos/ServicePhotos.vue'
 import type { CaptureStatus } from '@/features/photos/useCapture'
 import { formatProgress, validateProgressChange } from './progress'
 import { buildTree, flatten, inactiveChain, orderedSiblings, subtreeIds } from './tree'
-import { parseDecimal, serviceStatus, transitionLabel } from './labels'
+import { parseDecimal, serviceStatus, transitionLabel, validatedWithoutClientPhoto } from './labels'
 import {
-  convertToGroup, createNode, duplicateSubtree, getProgress, listSnapshots, listWbs, publishSnapshot,
+  convertToGroup, createNode, duplicateSubtree, getProgress, listNodesWithClientPhoto, listSnapshots, listWbs, publishSnapshot,
   setPlannedQuantity, setRequiresInspection, setWeight, takeSnapshot, updateNode,
   type LiveProgress, type OpStatus, type ProgressUpdate, type WbsRow,
 } from './api'
@@ -33,6 +33,7 @@ const methodLabels = { percent: 'Percentual', quantity: 'Quantidade', milestones
 
 const projectName = ref('')
 const nodes = ref<WbsRow[]>([])
+const clientPhotoNodes = ref<Set<string> | null>(null)
 const progress = ref<LiveProgress>({ project: { physical: null, validated: null, weightsDefaulted: false }, byNode: new Map() })
 const snapshots = ref<Awaited<ReturnType<typeof listSnapshots>>>([])
 const manage = ref(false)
@@ -147,6 +148,10 @@ async function refresh(request = loadRequest) {
   const shots = !tree.fromCache && (manage.value || canPublish.value)
     ? await listSnapshots(props.orgId, props.projectId) : []
   if (request !== loadRequest) return
+  // Lembrete é só informativo: sem rede ou com falha na consulta, simplesmente não aparece.
+  const withPhoto = tree.fromCache ? null : await listNodesWithClientPhoto(props.orgId, props.projectId).catch(() => null)
+  if (request !== loadRequest) return
+  clientPhotoNodes.value = withPhoto
   nodes.value = list
   progress.value = live
   snapshots.value = shots
@@ -562,6 +567,11 @@ onScopeDispose(() => {
               class="tag"
               :class="{ 'tag-ok': item.node.quality_status === 'approved', 'tag-alerta': item.node.quality_status !== 'approved' }"
             >{{ qualityLabels[item.node.quality_status] }}</span>
+            <span
+              v-if="validatedWithoutClientPhoto(item.node, clientPhotoNodes)"
+              class="tag tag-alerta"
+              title="Este serviço foi validado, mas nenhuma foto dele está marcada como visível ao cliente."
+            >Validado sem foto publicada ao cliente</span>
             <span
               v-if="byTarget.get(item.node.id)"
               class="tag tag-alerta"
