@@ -148,6 +148,32 @@ para `20261214000200`, depois da última da main. Não é preciso `--include-all
 Antes de aplicar em produção: `supabase db push --dry-run`, backup (ou PITR, conforme o plano: conferir na data) e
 rodar o pgTAP (`supabase test db`) num ambiente de homologação com as mesmas migrações.
 
+## 5b. Frontend estático e cabeçalhos de segurança **[DEPLOY-01]**
+
+Hospedagem: Cloudflare Workers Static Assets (ADR-0007), configurada em `wrangler.jsonc`: só assets, sem Worker
+próprio, e `not_found_handling = "single-page-application"`, o que dispensa `_redirects`.
+
+1. Build com as variáveis **do ambiente de destino**:
+   `VITE_SUPABASE_URL=https://<projeto>.supabase.co VITE_SUPABASE_ANON_KEY=<chave pública> npm run build`.
+   - O build gera `dist/_headers` a partir do modelo `public/_headers`, com a origem de `VITE_SUPABASE_URL` na CSP
+     (`connect-src` e `img-src`).
+   - **Sem a variável, o build falha.** Nada de origem fixa no código.
+   - Build feito para um projeto e publicado em outro quebra a API e as fotos por CSP. Refazer o build por ambiente.
+2. Conferir `dist/_headers` antes de publicar: nenhum `{{SUPABASE_ORIGIN}}` sobrando, e a origem é a do projeto certo.
+3. Publicar: `npx wrangler deploy`, ou a action no CI quando existir. Precisa de `CLOUDFLARE_API_TOKEN` e
+   `CLOUDFLARE_ACCOUNT_ID` como segredos do GitHub, nunca no repositório.
+4. Conferir na URL publicada:
+   - `curl -sI https://<domínio>/` traz `content-security-policy`, `strict-transport-security`,
+     `x-content-type-options: nosniff`, `referrer-policy` e `permissions-policy`, e `cache-control: no-cache`;
+   - `curl -sI https://<domínio>/assets/<arquivo>.js` traz `cache-control: public, max-age=31536000, immutable`;
+   - no console do navegador, nenhuma violação de CSP (o E2E `playwright.headers.config.ts` cobre isso no CI).
+5. PWA (#39): `sw.js`, `registerSW.js` e `manifest.webmanifest` já saem com `no-cache, must-revalidate`, e a CSP já
+   tem `worker-src 'self'` e `manifest-src 'self'`.
+6. Domínio e serviço extra:
+   - Domínio próprio: o DNS precisa estar na Cloudflare (ADR-0007).
+   - Se entrar um serviço externo (ex.: monitoramento de erros), a origem dele precisa ser acrescentada à CSP no
+     modelo `public/_headers`. Sem isso, o navegador bloqueia.
+
 ## 6. Checklist de fumaça pós-deploy
 
 Usar uma empresa e uma obra **DEMONSTRATIVO**, nunca dados de cliente real.
@@ -172,7 +198,9 @@ Usar uma empresa e uma obra **DEMONSTRATIVO**, nunca dados de cliente real.
 
 ## 7. Reversão
 
-- **Frontend**: publicar de novo o build anterior (o app não guarda estado no servidor do frontend).
+- **Frontend**: publicar de novo o build anterior (o app não guarda estado no servidor do frontend). No Workers:
+  `npx wrangler rollback`, ou `wrangler deploy` a partir do commit anterior. Se uma CSP nova bloquear algo, reverter
+  o `public/_headers` e refazer o build.
 - **Edge Functions**: `supabase functions deploy <nome>` a partir do commit anterior. Remover uma função nova:
   `supabase functions delete <nome>` (os dados no banco ficam).
 - **Banco**: não há "down" automático. Cada migração documenta a reversão (cabeçalho do arquivo ou
