@@ -78,3 +78,29 @@ Não mudam a decisão; registram um detalhe de leitura sem rede.
   tela é apagada. Permissão revogada não continua valendo offline.
 - **`navigator.onLine` falso por engano** (VPN, WebView): o aviso de cópia na EAP e no RDO tem "Tentar de novo",
   que vai ao servidor ignorando o `navigator.onLine`.
+
+## Decisão do produto: sem rede e com o login vencido, só leitura (dezembro/2026)
+**[FATO]** Decidido pelo usuário (produto): "sem rede e login vencido: só leitura".
+- Quando o aparelho está sem rede **e** a sessão está vencida (o refresh falha por falta de rede), o app não manda para
+  `/entrar`: mostra a cópia do aparelho do último usuário, só para leitura, com uma faixa persistente (`role="status"`).
+- Só vale se (a) a sessão vencida ainda está guardada no aparelho e (b) **todo** o cache de leitura pertence ao uid dessa
+  sessão. Sem sessão guardada (logout explícito), cache vazio, de outra conta ou misto: vai para `/entrar` como antes.
+  O logout explícito continua apagando sessão e cache, inclusive sem rede.
+- Nenhuma gravação nova entra na fila e nada é enviado ou apagado enquanto o modo vale (a fila pendente fica intacta).
+  Decisão: **bloquear** gravações, em vez de enfileirá-las no uid congelado (mais simples e sem risco de uid errado).
+  Botões de gravação (progresso, status, foto, RDO, FVS, NC) ficam desabilitados.
+- Rede de volta (evento `online`, volta ao primeiro plano ou sondagem a cada 30 s): renova a sessão. Mesmo usuário: sai do
+  modo, recarrega a tela e a fila volta a ser enviada. Token recusado ou revogado (com rede): `/entrar` limpo
+  (`loginRedirect`, sem query nem token). Erros 401/403 com rede nunca caem na cópia. Portal do cliente fora do escopo.
+- Implementação: `src/features/offline/readOnlyMode.ts` (flag `readOnlyOffline`, decisão e recuperação), guard em
+  `src/features/auth/guard.ts`, faixa `ReadOnlyBanner.vue`. O `cachedRead` só deixa de gravar a cópia no modo. Nas telas com "Tentar de novo" (EAP, RDO) o botão fica desabilitado: a rede volta pela store de sessão. Na abertura, a decisão lê os donos do cache com IndexedDB cru (`cacheOwnersRaw`) e a fila é congelada só se já foi ligada (`whenOfflineStarted`): o modo não baixa o Dexie no caminho de entrada.
+- Custo/limite: o supabase-js guarda a falha do refresh por 60 s; a saída do modo pode levar até esse tempo. Token vencido
+  sem rede não trava a abertura: após 3 s o app segue como "sem rede" (o supabase-js tentaria ~25 s).
+- Endurecimento (revisão do #52): a cópia só abre até 7 dias depois do `expires_at` (`READ_ONLY_MAX_AGE_MS`); a sessão
+  guardada precisa ter tokens, `expires_at` e `sub` do JWT igual ao `user.id`; registro de cache sem dono recusa o modo;
+  resposta definitiva de autenticação (401/403, token recusado) vence sempre, mesmo com `navigator.onLine` falso.
+  Barreira central de gravação: `guardedFetch` recusa tudo que não seja GET/HEAD (exceto `/auth/v1/token`) com erro de
+  rede; `cachedRead` não grava no cache. O modo só termina no recarregamento (no máximo um por aba a cada 2 min, para
+  não haver laço com rede lenta ou relógio errado) ou na troca de identidade; até lá as gravações ficam bloqueadas.
+  "Sair" em qualquer modo apaga sessão guardada e cópia e, em modo só leitura, recarrega em `/entrar`; sem rede o
+  refresh token continua válido no servidor até expirar (a tela não avisa isso).

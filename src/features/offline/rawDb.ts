@@ -57,3 +57,32 @@ export function cacheCleanupPending() {
 export function unmarkCacheCleanupPending() {
   try { localStorage.removeItem(PENDING_KEY) } catch { /* idem */ }
 }
+
+/**
+ * Donos (uid) das leituras guardadas, com IndexedDB cru (sem Dexie): a abertura em modo só leitura decide aqui sem
+ * baixar o chunk offline. Registro sem user_id vem como '' (dono desconhecido: recusa o modo). Banco ausente: [].
+ */
+export function cacheOwnersRaw(): Promise<string[]> {
+  return new Promise((resolve, reject) => {
+    let missing = false
+    const req = indexedDB.open(OFFLINE_DB_NAME)
+    req.onupgradeneeded = () => { missing = true; req.transaction?.abort() }
+    req.onerror = () => (missing ? resolve([]) : reject(req.error))
+    req.onsuccess = () => {
+      const db = req.result
+      if (!db.objectStoreNames.contains('cache')) { db.close(); resolve([]); return }
+      const owners = new Set<string>()
+      const tx = db.transaction('cache', 'readonly')
+      const cursor = tx.objectStore('cache').openCursor()
+      cursor.onsuccess = () => {
+        const c = cursor.result
+        if (!c) return
+        const uid = (c.value as RawCacheEntry).user_id
+        owners.add(typeof uid === 'string' ? uid : '')
+        c.continue()
+      }
+      tx.oncomplete = () => { db.close(); resolve([...owners]) }
+      tx.onerror = tx.onabort = () => { db.close(); reject(tx.error) }
+    }
+  })
+}

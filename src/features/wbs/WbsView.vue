@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onScopeDispose, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { readOnlyOffline } from '@/features/offline/readOnlyMode'
 import { supabase } from '@/services/supabase'
 import { errorMessage } from '@/shared/lib/errors'
 import { formatDate, formatDateTime } from '@/shared/lib/format'
@@ -518,7 +519,7 @@ onScopeDispose(() => {
       <button
         type="button"
         class="button-secondary"
-        :disabled="loading"
+        :disabled="readOnlyOffline || loading"
         @click="load(true)"
       >
         Tentar de novo
@@ -658,7 +659,7 @@ onScopeDispose(() => {
                   v-model="progressForm.value"
                   inputmode="decimal"
                   required
-                  :disabled="busy"
+                  :disabled="readOnlyOffline || busy"
                 >
               </label>
               <label
@@ -670,12 +671,12 @@ onScopeDispose(() => {
                   v-model="progressForm.justification"
                   required
                   maxlength="1000"
-                  :disabled="busy"
+                  :disabled="readOnlyOffline || busy"
                 >
               </label>
               <button
                 type="submit"
-                :disabled="busy"
+                :disabled="readOnlyOffline || busy"
               >
                 Salvar progresso
               </button>
@@ -706,7 +707,7 @@ onScopeDispose(() => {
                 :key="t.to"
                 :class="{ 'button-secondary': t.to !== 'finished' && t.to !== 'in_progress' }"
                 type="button"
-                :disabled="busy"
+                :disabled="readOnlyOffline || busy"
                 @click="applyStatus(t)"
               >
                 {{ t.label }}
@@ -749,7 +750,7 @@ onScopeDispose(() => {
                 <button
                   class="button-secondary"
                   type="submit"
-                  :disabled="busy || offline"
+                  :disabled="readOnlyOffline || busy || offline"
                   :title="offline ? NEEDS_NETWORK : undefined"
                 >
                   Salvar nome e local
@@ -778,7 +779,7 @@ onScopeDispose(() => {
                 <button
                   class="button-secondary"
                   type="submit"
-                  :disabled="busy || offline"
+                  :disabled="readOnlyOffline || busy || offline"
                   :title="offline ? NEEDS_NETWORK : undefined"
                 >
                   Salvar peso
@@ -811,7 +812,7 @@ onScopeDispose(() => {
                   v-if="selected.measurement_method === 'quantity'"
                   class="button-secondary"
                   type="submit"
-                  :disabled="busy || offline"
+                  :disabled="readOnlyOffline || busy || offline"
                   :title="offline ? NEEDS_NETWORK : undefined"
                 >
                   Salvar planejado
@@ -819,7 +820,7 @@ onScopeDispose(() => {
                 <button
                   class="button-secondary"
                   type="button"
-                  :disabled="busy || offline"
+                  :disabled="readOnlyOffline || busy || offline"
                   :title="offline ? NEEDS_NETWORK : undefined"
                   @click="toggleInspection"
                 >
@@ -830,7 +831,7 @@ onScopeDispose(() => {
                 <button
                   class="button-secondary"
                   type="button"
-                  :disabled="busy || offline"
+                  :disabled="readOnlyOffline || busy || offline"
                   :title="offline ? NEEDS_NETWORK : undefined"
                   @click="runOnline(() => updateNode(orgId, selected!.id, { active: !selected!.active }), selected.active ? 'Item inativado.' : 'Item reativado.')"
                 >
@@ -839,7 +840,7 @@ onScopeDispose(() => {
                 <button
                   class="button-secondary"
                   type="button"
-                  :disabled="busy || offline"
+                  :disabled="readOnlyOffline || busy || offline"
                   :title="offline ? NEEDS_NETWORK : undefined"
                   @click="toggleVisibility"
                 >
@@ -848,7 +849,7 @@ onScopeDispose(() => {
                 <button
                   class="button-secondary"
                   type="button"
-                  :disabled="busy || offline"
+                  :disabled="readOnlyOffline || busy || offline"
                   :title="offline ? NEEDS_NETWORK : undefined"
                   aria-label="Subir uma posição"
                   @click="moveBy(-1)"
@@ -858,7 +859,7 @@ onScopeDispose(() => {
                 <button
                   class="button-secondary"
                   type="button"
-                  :disabled="busy || offline"
+                  :disabled="readOnlyOffline || busy || offline"
                   :title="offline ? NEEDS_NETWORK : undefined"
                   aria-label="Descer uma posição"
                   @click="moveBy(1)"
@@ -868,7 +869,7 @@ onScopeDispose(() => {
                 <button
                   class="button-secondary"
                   type="button"
-                  :disabled="busy || offline"
+                  :disabled="readOnlyOffline || busy || offline"
                   :title="offline ? NEEDS_NETWORK : undefined"
                   @click="runOnline(() => duplicateSubtree(selected!.id), 'Item duplicado.')"
                 >
@@ -878,7 +879,7 @@ onScopeDispose(() => {
                   v-if="selected.kind === 'service' && selected.op_status === 'not_started' && Number(selected.percent) === 0"
                   class="button-secondary"
                   type="button"
-                  :disabled="busy || offline"
+                  :disabled="readOnlyOffline || busy || offline"
                   :title="offline ? NEEDS_NETWORK : undefined"
                   @click="runOnline(() => convertToGroup(selected!.id), 'Serviço convertido em grupo.')"
                 >
@@ -993,7 +994,7 @@ onScopeDispose(() => {
         </label>
         <button
           type="submit"
-          :disabled="busy || offline"
+          :disabled="readOnlyOffline || busy || offline"
           :title="offline ? NEEDS_NETWORK : undefined"
         >
           Incluir
@@ -1015,7 +1016,7 @@ onScopeDispose(() => {
           <button
             class="button-secondary"
             type="button"
-            :disabled="busy || offline"
+            :disabled="readOnlyOffline || busy || offline"
             :title="offline ? NEEDS_NETWORK : undefined"
             @click="runOnline(() => takeSnapshot(projectId), 'Fotografia registrada.')"
           >
@@ -1047,7 +1048,7 @@ onScopeDispose(() => {
                 v-else
                 class="button-secondary"
                 type="button"
-                :disabled="busy || offline"
+                :disabled="readOnlyOffline || busy || offline"
                 :title="offline ? NEEDS_NETWORK : undefined"
                 @click="runOnline(() => publishSnapshot(s.id), 'Fotografia publicada para o cliente.')"
               >

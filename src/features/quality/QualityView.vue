@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { readOnlyOffline } from '@/features/offline/readOnlyMode'
 import { computed, ref, watch } from 'vue'
 import { supabase } from '@/services/supabase'
 import { errorMessage } from '@/shared/lib/errors'
@@ -510,7 +511,7 @@ async function createNc() {
                 <button
                   v-if="draftOf(s.id) && draftOf(s.id)!.created_by === access.userId"
                   type="button"
-                  :disabled="busy"
+                  :disabled="readOnlyOffline || busy"
                   @click="openInspection(draftOf(s.id)!)"
                 >
                   Continuar FVS
@@ -546,7 +547,7 @@ async function createNc() {
                   </label>
                   <button
                     type="button"
-                    :disabled="busy || !published.length"
+                    :disabled="readOnlyOffline || busy || !published.length"
                     @click="start(s)"
                   >
                     Iniciar FVS
@@ -557,7 +558,7 @@ async function createNc() {
                 v-if="open && access.manager && draftOf(s.id) && draftOf(s.id)!.created_by !== access.userId"
                 class="button-secondary"
                 type="button"
-                :disabled="busy"
+                :disabled="readOnlyOffline || busy"
                 @click="openInspection(draftOf(s.id)!)"
               >
                 Ver FVS em andamento
@@ -573,7 +574,7 @@ async function createNc() {
                   v-if="s.quality_status === 'rejected'"
                   class="button-secondary"
                   type="button"
-                  :disabled="busy"
+                  :disabled="readOnlyOffline || busy"
                   @click="moveQuality(s, 'in_correction')"
                 >
                   Iniciar correção
@@ -582,7 +583,7 @@ async function createNc() {
                   v-else
                   class="button-secondary"
                   type="button"
-                  :disabled="busy"
+                  :disabled="readOnlyOffline || busy"
                   @click="moveQuality(s, 'awaiting_reinspection')"
                 >
                   Pedir reinspeção
@@ -601,7 +602,7 @@ async function createNc() {
         aria-labelledby="ficha-title"
         @submit.prevent="save"
       >
-        <fieldset :disabled="busy || active.created_by !== access.userId">
+        <fieldset :disabled="readOnlyOffline || busy || active.created_by !== access.userId">
           <legend id="ficha-title">
             FVS: {{ nodeName(active.wbs_node_id) }} · tentativa {{ active.attempt }}
           </legend>
@@ -711,14 +712,14 @@ async function createNc() {
         </fieldset>
         <fieldset
           v-if="active.created_by === access.userId || access.manager"
-          :disabled="busy"
+          :disabled="readOnlyOffline || busy"
         >
           <label>Motivo (obrigatório para reprovar ou descartar) <input v-model="reason"></label>
           <p class="hint">
             {{ LGPD_FIELD_HINT }}
           </p>
         </fieldset>
-        <fieldset :disabled="busy || active.created_by !== access.userId">
+        <fieldset :disabled="readOnlyOffline || busy || active.created_by !== access.userId">
           <p>
             Ao concluir, você registra o resultado com assinatura eletrônica simples (Lei 14.063/2020), com data, hora
             e hash. Não é assinatura qualificada, laudo nem substitui ART, RRT ou TRT.
@@ -740,7 +741,7 @@ async function createNc() {
           v-if="active.created_by === access.userId || access.manager"
           class="button-secondary"
           type="button"
-          :disabled="busy"
+          :disabled="readOnlyOffline || busy"
           @click="discard"
         >
           Descartar FVS
@@ -785,7 +786,7 @@ async function createNc() {
               <button
                 class="button-secondary"
                 type="button"
-                :disabled="busy || loadingDetail"
+                :disabled="readOnlyOffline || busy || loadingDetail"
                 @click="openHistory(i)"
               >
                 Ver FVS
@@ -952,7 +953,7 @@ async function createNc() {
                   class="inline-form"
                   @submit.prevent="saveEditNc(nc)"
                 >
-                  <fieldset :disabled="busy">
+                  <fieldset :disabled="readOnlyOffline || busy">
                     <legend>Editar não conformidade</legend>
                     <label>Título <input
                       v-model="ncEdit.title"
@@ -1028,7 +1029,7 @@ async function createNc() {
                     <button
                       class="button-secondary"
                       type="button"
-                      :disabled="busy"
+                      :disabled="readOnlyOffline || busy"
                       @click="saveAction(nc)"
                     >Salvar ação</button>
                   </label>
@@ -1038,7 +1039,7 @@ async function createNc() {
                   <button
                     class="button-secondary"
                     type="button"
-                    :disabled="busy"
+                    :disabled="readOnlyOffline || busy"
                     @click="startEditNc(nc)"
                   >
                     Editar NC
@@ -1067,7 +1068,7 @@ async function createNc() {
                   :key="step.to"
                   class="button-secondary"
                   type="button"
-                  :disabled="busy"
+                  :disabled="readOnlyOffline || busy"
                   @click="stepNc(nc, step)"
                 >
                   {{ step.label }}
@@ -1079,7 +1080,7 @@ async function createNc() {
         <button
           v-if="open && access.manager"
           type="button"
-          :disabled="busy"
+          :disabled="readOnlyOffline || busy"
           @click="showNcForm = !showNcForm"
         >
           Registrar NC
@@ -1088,7 +1089,7 @@ async function createNc() {
           v-if="open && access.manager && showNcForm"
           @submit.prevent="createNc"
         >
-          <fieldset :disabled="busy">
+          <fieldset :disabled="readOnlyOffline || busy">
             <legend>Nova não conformidade</legend>
             <label>Título <input
               v-model="ncForm.title"
