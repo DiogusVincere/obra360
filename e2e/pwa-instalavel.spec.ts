@@ -1,7 +1,8 @@
 // PWA-01 A1, A4 e A9: manifest, service worker ativo, nada de API/URL assinada em cache e callback na rede.
 import { expect, test } from '@playwright/test'
 import { fieldScenario, signIn } from './support'
-import { cacheUrls, PWA_URL, waitForControlled } from './pwa-support'
+import { existsSync } from 'node:fs'
+import { cacheUrls, demoJpeg, PWA_URL, waitForControlled } from './pwa-support'
 
 test.use({ baseURL: PWA_URL })
 
@@ -47,6 +48,40 @@ test('A4: nenhuma API, storage ou URL assinada entra no Cache Storage', async ({
     expect(new URL(u).origin, u).toBe(PWA_URL)
     expect(u).not.toContain(supabaseHost)
     expect(u).not.toMatch(/token=|\/storage\/v1\/|\/rest\/v1\/|\/auth\/v1\//)
+  }
+})
+
+test('A4b: foto privada aberta por URL assinada não entra no Cache Storage (só arquivos do build)', async ({ context, page }) => {
+  const s = await fieldScenario()
+  await signIn(context, s)
+  await page.goto(`/org/${s.orgId}/obras/${s.projectId}/eap`)
+  await waitForControlled(page)
+  await page.getByRole('button', { name: 'Alvenaria DEMONSTRATIVO', exact: true }).click()
+
+  // A miniatura da foto enviada é aberta por URL assinada do Storage privado.
+  const signed = page.waitForResponse((r) => /\/storage\/v1\/object\/sign\/org-files\//.test(r.url()) && r.ok())
+  await page.getByTestId(`foto-rapida-${s.nodeId}`).setInputFiles(await demoJpeg(page, 'DEMO-CACHE'))
+  await expect(page.getByText('Foto enviada.')).toBeVisible()
+  expect(new URL((await signed).url()).searchParams.get('token')).toBeTruthy()
+
+  // Também depois de recarregar (com o service worker controlando desde o início).
+  for (const round of ['antes', 'depois de recarregar']) {
+    if (round !== 'antes') {
+      const again = page.waitForResponse((r) => /\/storage\/v1\/object\/sign\//.test(r.url()) && r.ok())
+      await page.reload()
+      await page.getByRole('button', { name: 'Alvenaria DEMONSTRATIVO', exact: true }).click()
+      await again
+    }
+    await page.waitForLoadState('networkidle')
+    const urls = await cacheUrls(page)
+    expect(urls.length, round).toBeGreaterThan(0)
+    for (const u of urls) {
+      const url = new URL(u)
+      expect(url.origin, `${round}: ${u}`).toBe(PWA_URL)
+      expect(url.search, `${round}: ${u}`).toMatch(/^(\?__WB_REVISION__=[0-9a-f]+)?$/)
+      // Cada entrada é um arquivo deste build (precache), nunca mídia ou resposta de API.
+      expect(existsSync(`dist${url.pathname === '/' ? '/index.html' : url.pathname}`), `${round}: ${u}`).toBe(true)
+    }
   }
 })
 

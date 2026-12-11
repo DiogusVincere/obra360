@@ -5,7 +5,7 @@ import { isPlatformAdmin } from '@/features/platform/api'
 import AnnouncementsBar from '@/shared/ui/AnnouncementsBar.vue'
 import SyncIndicator from '@/features/offline/SyncIndicator.vue'
 import UpdateBanner from './UpdateBanner.vue'
-import { needRefresh } from './pwa'
+import { needRefresh, reloadBlocked } from './pwa'
 import { useSessionStore } from '@/features/auth/session'
 import { config } from '@/shared/config'
 import { useOutbox } from '@/features/offline/useOutbox'
@@ -62,7 +62,7 @@ async function signOut() {
       </button>
     </div>
   </header>
-  <UpdateBanner v-if="needRefresh" />
+  <UpdateBanner v-if="needRefresh || reloadBlocked" />
   <!-- Só depois de a rota resolver: antes dela, a rota inicial "/" faria o portal abrir o banco offline. -->
   <SyncIndicator v-if="route.matched.length && !isPortal" />
   <AnnouncementsBar v-if="!isPortal" />

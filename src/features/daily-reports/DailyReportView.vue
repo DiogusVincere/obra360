@@ -9,6 +9,7 @@ import { useOutbox } from '@/features/offline/useOutbox'
 import { workspaceAccess } from '@/features/projects/access'
 import { errorMessage } from '@/shared/lib/errors'
 import { formatDateTime } from '@/shared/lib/format'
+import { trackUnsavedEdits } from '@/shared/lib/unsavedEdits'
 import { uuidv7 } from '@/shared/lib/uuid'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 import { addAddendum, closeReport, listReportDates, readProject, readReport } from './api'
@@ -53,6 +54,8 @@ const form = ref({
 })
 const saved = ref('')
 const dirty = computed(() => JSON.stringify(form.value) !== saved.value)
+// Atualização do app em outra aba não recarrega esta enquanto houver rascunho não salvo (pwa.ts).
+trackUnsavedEdits(() => dirty.value && !closed.value)
 const conflictingWorkforce = computed(() => form.value.noActivity && form.value.workforce.some((entry) => entry.quantity > 0))
 const closed = computed(() => report.value?.status === 'closed')
 const canManage = ref(false)
