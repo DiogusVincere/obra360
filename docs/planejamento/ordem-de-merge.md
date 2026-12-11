@@ -66,7 +66,36 @@ indicam falha de código.
 | PR | Head | O que o CI precisa confirmar |
 |---|---|---|
 | #22 | db710ee | Main aplicada, com o conflito de `database.ts` resolvido. Confirmar o job `database` (diff de tipos). Comando: `gh run rerun 48798743219`. |
-| #31 (ensaio) | 011fbc4 | Rodada com #40 0b0c970, #38 4c00c69, #44 8ffc7fd, #45 aa699e8 e #36 9c69f97. Lint, tipos, build e 406 testes Vitest passaram localmente; o chunk do Dexie fica fora da entrada. Medir o tempo até o botão "Foto" (meta: no máximo 6 s); E2E (incluindo `destino-pos-login-outra-pessoa`, que usa o Mailpit), Lighthouse e CSP. |
+| #31 (ensaio) | 3e89100 | Rodada com o #52 a7bed2b e com #40 0b0c970, #38 4c00c69, #44 8ffc7fd, #45 aa699e8 e #36 9c69f97. Lint, tipos, build e 406 testes Vitest passaram localmente; o chunk do Dexie fica fora da entrada. Medir o tempo até o botão "Foto" (meta: no máximo 6 s); E2E (incluindo `destino-pos-login-outra-pessoa`, que usa o Mailpit), Lighthouse e CSP. |
+
+## #52 (modo só leitura sem rede com login vencido): integração no ensaio
+Entra depois do #36, do #32 e do #44. No ensaio (3e89100), os conflitos foram em `App.vue`, `session.ts`, `cache.ts`,
+`PhotoButton.vue`, `WbsView.vue` e no ADR-0003. Todos foram resolvidos preservando os dois lados.
+
+O que o #52 real precisa antes do merge:
+- **`session.ts`:** não importar `offline/cache` nem `offline/sync` de forma estática. Usar `clearUserCacheLazy`,
+  `clearAllCacheLazy` e `whenOfflineStarted((m) => m.freezeSubmissions())` de `lazy.ts`, e `cacheOwnersRaw` de
+  `rawDb.ts`.
+- **`rawDb.ts`:** acrescentar `cacheOwnersRaw()`, que lê os donos do cache pelo IndexedDB cru, sem Dexie, e o teste
+  correspondente.
+- **`vite.config.ts`:** incluir `readOnlyMode` e `ReadOnlyBanner.vue` no grupo `nucleo` do #38. Sem isso, o chunk
+  `offline`, que traz o Dexie, entra no `index.html` por modulepreload.
+- **`App.vue`:**
+  - manter o `UpdateBanner` do #39;
+  - `SyncIndicator` só com `route.matched.length && !isPortal`;
+  - `ReadOnlyBanner` com `!isPortal`.
+- **`cache.ts`:** usar o `cachedRead` do #44, com o tempo-limite de 2,5 s e o atalho offline. O put ganha a condição
+  `epoch === cacheEpoch && !readOnlyOffline.value`.
+- **`WbsView.vue` e `DailyReportView.vue`:**
+  - "Tentar de novo" com `:disabled="readOnlyOffline || loading"`;
+  - todo botão de gravação com `readOnlyOffline || …`, incluindo os do painel no item (#41) e o lembrete de foto
+    (#40).
+- **`PhotoButton.vue`:** manter o grupo e a caixa "Foto visível ao cliente", e só acrescentar `readOnlyOffline` ao
+  `:disabled` e ao `:title`.
+- **ADR-0003:** unir com as notas do OFFLINE-02 (#44).
+- **Conferir:** suíte inteira e `bundle:check`.
+
+O registro completo dos conflitos está fora do repositório, no 4º arquivo de conflitos do ensaio.
 
 ## Simulação da fila seguinte (11/12/2026, sobre a main 11b1d3b)
 Simulação feita numa branch local descartável, sem push, mesclando cada head em ordem. O que cada PR precisa logo
