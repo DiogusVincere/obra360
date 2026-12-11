@@ -4,6 +4,9 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Obra360</title>
+    <!-- PERF-03: conexão antecipada ao Supabase (API e fotos do Storage); origem vem da config (VITE_SUPABASE_URL). -->
+    <link rel="preconnect" href="%VITE_SUPABASE_URL%" crossorigin />
+    <link rel="preconnect" href="%VITE_SUPABASE_URL%" />
   </head>
   <body>
     <div id="app"></div>

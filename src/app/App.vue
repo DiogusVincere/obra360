@@ -12,8 +12,9 @@ const route = useRoute()
 const router = useRouter()
 const isPortal = computed(() => route.meta.portal === true)
 const platform = ref(false)
-watch(() => session.user?.id, async (uid) => {
-  platform.value = uid ? await isPlatformAdmin() : false
+// O portal do cliente não consulta permissão de plataforma (uma ida ao servidor a menos no caminho do LCP).
+watch([() => session.user?.id, isPortal], async ([uid, portal]) => {
+  platform.value = uid && !portal ? await isPlatformAdmin() : false
 }, { immediate: true })
 
 // Indicador da fila só nas telas da equipe; o portal do cliente não baixa o Dexie (PERF-02a).

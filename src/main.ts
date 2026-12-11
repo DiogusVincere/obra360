@@ -22,6 +22,9 @@ router.beforeResolve(async (to) => {
   await startOfflineQueue().catch(() => undefined)
 })
 app.use(router)
+// Montar só com a rota inicial resolvida: antes disso o App via a rota vazia como "fora do portal" e montava o
+// indicador da fila (baixando o Dexie) e a barra de avisos também no portal (PERF-03).
+await router.isReady().catch(() => undefined)
 app.mount('#app')
 
 // Cache de leitura sai do aparelho também quando a sessão termina sem clicar em "Sair" (outra aba, expiração).
