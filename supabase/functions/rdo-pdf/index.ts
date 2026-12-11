@@ -90,7 +90,11 @@ Deno.serve(async (request) => {
       if (!reservation.canRender) return fail('Este PDF está sendo preparado. Tente novamente em instantes.', 503)
       try {
         if (reservation.source?.version !== 1) return release(fail('Versão do RDO indisponível para exportação', 409))
-        const renderer = new CloudflarePdfRenderer(Deno.env.get('CLOUDFLARE_ACCOUNT_ID') ?? '', Deno.env.get('CLOUDFLARE_API_TOKEN') ?? '')
+        const account = Deno.env.get('CLOUDFLARE_ACCOUNT_ID') ?? ''
+        const apiToken = Deno.env.get('CLOUDFLARE_API_TOKEN') ?? ''
+        // Sem segredos não adianta tentar de novo: avisa que falta configuração.
+        if (!/^[a-z0-9]+$/i.test(account) || !apiToken) return release(fail('Geração de PDF não configurada', 503))
+        const renderer = new CloudflarePdfRenderer(account, apiToken)
         const bytes = await renderRdoPdf(renderer, reservation.source, reservation.id, reservation.createdAt)
         const { error: uploadError } = await bucket.upload(key, bytes, { contentType: 'application/pdf', upsert: false })
         // Conflito de gravação é tratado abaixo: prevalecem os bytes já armazenados.
