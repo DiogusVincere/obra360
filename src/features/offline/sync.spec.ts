@@ -329,6 +329,23 @@ describe('cache de leitura', () => {
     await read
     expect(await db.cache.get('u1:k')).toBeUndefined()
   })
+  it('limpeza do login (prune) não cancela a leitura da 1ª tela do usuário atual, só a de outra pessoa', async () => {
+    const { pruneCache } = await import('./cache')
+    const answers: Record<string, (v: number) => void> = {}
+    const signals: Record<string, AbortSignal> = {}
+    const mine = cachedRead('k', 'u1', (s) => { signals.u1 = s; return new Promise<number>((resolve) => { answers.u1 = resolve }) })
+    const other = cachedRead('k', 'u2', (s) => { signals.u2 = s; return new Promise<number>((resolve) => { answers.u2 = resolve }) })
+    await vi.waitFor(() => expect(signals.u1 && signals.u2).toBeTruthy())
+    await pruneCache('u1')
+    expect(signals.u1?.aborted).toBe(false)
+    expect(signals.u2?.aborted).toBe(true)
+    answers.u1?.(1)
+    answers.u2?.(2)
+    await expect(mine).resolves.toMatchObject({ value: 1, fromCache: false })
+    await other.catch(() => undefined)
+    expect((await db.cache.get('u1:k'))?.value).toBe(1)
+    expect(await db.cache.get('u2:k')).toBeUndefined()
+  })
   it('respostas fora de ordem: a leitura mais antiga não sobrescreve a cópia da mais nova', async () => {
     let oldAnswer: (v: string) => void = () => undefined
     const older = cachedRead('k', 'u1', () => new Promise<string>((resolve) => { oldAnswer = resolve }))

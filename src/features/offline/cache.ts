@@ -31,19 +31,6 @@ export function bumpCacheEpoch() {
 }
 
 /**
- * Login (pruneCache): só as leituras de OUTRA pessoa param e não gravam. As do usuário atual seguem: cancelá-las
- * deixava a primeira tela com "AbortError" quando a poda do login corria junto com a leitura (integração #36 + #44).
- */
-function dropOtherUsersReads(currentUserId: string) {
-  for (const [id, r] of running) {
-    if (r.userId === currentUserId) continue
-    stale.add(id)
-    r.controller.abort()
-    running.delete(id)
-  }
-}
-
-/**
  * Tempo-limite de uma leitura quando HÁ cópia no aparelho: Wi-Fi sem internet ou rede que descarta pacotes deixam o
  * fetch pendurado por dezenas de segundos, e o modo campo não espera. Sem cópia, a leitura segue esperando a rede
  * (no 4G lento ela pode passar disso e ainda assim responder).
@@ -70,11 +57,12 @@ const offlineError = () => Object.assign(new Error('Sem conexão'), { status: 0 
 // Última leitura de cada cópia (latest-wins): resposta de uma leitura mais antiga não sobrescreve a de uma mais nova.
 let sequence = 0
 const latest = new Map<string, number>()
-const running = new Map<number, { controller: AbortController; userId: string | null }>()
-const stale = new Set<number>()
+type Running = { controller: AbortController; userId: string | null; invalid: boolean }
+const running = new Map<number, Running>()
 
 async function readCopy<T>(userId: string, key: string, unpack: (v: unknown) => T): Promise<Cached<T> | null> {
-  // Limpeza que falhou: a cópia não é confiável até uma limpeza dar certo.
+  // Limpeza que falhou (logout que não conseguiu apagar o cache): a cópia não é confiável até ser limpa. Limpeza só
+  // em andamento (login, logout) não conta: a cópia do usuário atual vale.
   if (cacheUntrusted()) return null
   const hit = await db.cache.get(`${userId}:${key}`)
   if (!hit || Date.now() - Date.parse(hit.saved_at) > CACHE_TTL_MS) return null
@@ -119,12 +107,13 @@ export async function cachedRead<T>(key: string, userId: string | null, fetcher:
   const id = ++sequence
   if (userId) latest.set(fullKey, id)
   const controller = new AbortController()
-  running.set(id, { controller, userId })
+  const read: Running = { controller, userId, invalid: false }
+  running.set(id, read)
   const abort = () => controller.abort()
   signal?.addEventListener('abort', abort, { once: true })
   if (signal?.aborted) abort()
   const limit = setTimeout(abort, BACKGROUND_READ_LIMIT_MS)
-  const current = () => epoch === cacheEpoch && !stale.has(id) && (!userId || latest.get(fullKey) === id)
+  const current = () => epoch === cacheEpoch && !read.invalid && (!userId || latest.get(fullKey) === id)
   // Pela fila de microtarefas: um erro síncrono do fetcher vira rejeição e passa pela mesma regra (rede x recusa).
   const live = Promise.resolve().then(() => fetcher(controller.signal)).then(async (value) => {
     if (userId && current() && !readOnlyOffline.value) await db.cache.put({ key: fullKey, user_id: userId, value: pack(value), saved_at: new Date().toISOString() })
@@ -134,7 +123,6 @@ export async function cachedRead<T>(key: string, userId: string | null, fetcher:
   live.catch(() => undefined).finally(() => {
     clearTimeout(limit)
     running.delete(id)
-    stale.delete(id)
     signal?.removeEventListener('abort', abort)
   })
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -179,7 +167,14 @@ export async function hasCachedData() {
 
 /** No login: cache de outra pessoa e cache vencido saem do aparelho. */
 export async function pruneCache(currentUserId: string, now = Date.now()) {
-  dropOtherUsersReads(currentUserId)
+  // Sem subir a época: as leituras do usuário atual (a 1ª tela, ao abrir o app) seguem valendo. Só as de outra
+  // pessoa (troca de conta) são canceladas e não gravam cópia.
+  for (const [id, r] of running) {
+    if (r.userId === currentUserId) continue
+    r.invalid = true
+    r.controller.abort()
+    running.delete(id)
+  }
   await db.cache.filter((c) => c.user_id !== currentUserId || now - Date.parse(c.saved_at) > CACHE_TTL_MS).delete()
 }
 
