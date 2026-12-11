@@ -92,8 +92,21 @@ O Actions voltou com o repositório público. O ensaio passou em `0ab3f5e` (run 
 - O #32 separa a limpeza em andamento da limpeza que falhou (`cacheUntrusted`): só a falha tira a cópia de uso.
   `clearCacheOnSignOut` evita repetir a limpeza no SIGNED_OUT.
 - O #44 já traz o ajuste do ensaio: o `pruneCache` do login só invalida leituras de outra pessoa.
-- O #32 conflita com o #52 e o #36 em `session.ts`, `cache.ts`, `sync.ts`, `main.ts` e `daily-reports/offline.ts`
-  (integração em curso no ensaio).
+- O #32 conflita com o #52 e o #36. O ensaio está em d64844d, com a pilha, o #52 bea03e9, o #55 a356a3b e o #51
+  70ecb2c. Para se juntarem, os PRs reais precisam do seguinte:
+  - **`session.ts`:** usar a estrutura do #52 e do #36. O logout normal chama
+    `within(clearCacheOnSignOut(uid), 3000)` no lugar do `clearUserCacheLazy`. O `cacheUntrusted` vem de `rawDb`.
+  - **`lazy.ts` e `sync.ts`:** `SyncControls` e `noteSyncLoaded` passam a incluir o `freezeSubmissions` do #52.
+  - **`cache.ts`:** a checagem `cacheUntrusted()` fica no `readCopy`, o que cobre a queda por rede e o ramo
+    "lenta". Vale uma única implementação da poda do login: a do #44 (`running` com `invalid`). Saem o `stale` e o
+    `dropOtherUsersReads` do ensaio. O `put` mantém `!readOnlyOffline.value`, e o bloco `NoLocalCopyError` do #52
+    continua no início do `cachedRead`.
+  - **`daily-reports/offline.ts`:** manter `enqueueAs` e `Workforce`.
+  - **`main.ts`:** manter o `beforeEach` do PERF-04 e as flags `failed`/`mounted` (#48). O retorno do
+    `beforeResolve` vai para o `stopGuard`.
+- **#55 a356a3b:** o `template-v2.ts` reexporta o `RdoPdfTooLargeError`. Antes a função `rdo-pdf` não subia
+  ("worker boot error"), e só o CSP de fluxos (#51), que sobe a função de verdade, pegou o erro.
+- **#51 70ecb2c:** "Pronta para baixar" com `exact: true`, porque a região `sr-live` repete o texto.
 
 ## #52 (modo só leitura sem rede com login vencido): integração no ensaio
 
