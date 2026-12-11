@@ -2,8 +2,6 @@
 import Dexie, { type EntityTable } from 'dexie'
 import { OFFLINE_DB_NAME } from './names'
 
-export const OFFLINE_DB_NAME = 'obra360-offline'
-
 export type OutboxStatus = 'pending' | 'error'
 
 /** Operação salva no aparelho, enviada ao servidor por RPC idempotente (mesmo op_id = mesmo efeito). */
