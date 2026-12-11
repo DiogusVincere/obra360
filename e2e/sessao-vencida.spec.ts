@@ -66,9 +66,9 @@ test('Sair sem rede: o cache de leitura do usuário sai do aparelho', async ({ c
   await page.getByRole('button', { name: 'Sair' }).click()
   // Sem rede o Sair encerra a sessão neste aparelho e leva a /entrar. No servidor de desenvolvimento (sem service
   // worker) essa navegação cai na página de erro do navegador, onde o IndexedDB é negado: confere depois, com rede.
+  // O token não é conferido aqui: o signIn dos E2E o grava de novo a cada carregamento (init script).
   await expect.poll(() => page.url()).not.toMatch(/\/rdo$/)
   await context.setOffline(false)
   await page.goto('/entrar')
   expect(await cacheCount(page)).toBe(0)
-  expect(await page.evaluate(() => Object.keys(localStorage).some((k) => k.endsWith('-auth-token')))).toBe(false)
 })
