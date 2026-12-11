@@ -123,9 +123,9 @@ Conferência dos tipos:
 
 | # | PR | Head | Depende de | CI | Navegador (C-01B) | Pendências antes do merge |
 |---|---|---|---|---|---|---|
-| 6 | #17 G-02: tela de avisos ao cliente | 9171a86 | — | verde | — | Receber a main e regenerar os tipos. |
-| 7 | #19 G-02c: publicar agora e arquivar com a hora do servidor | 99a90be | #17 | verde | — | Trocar a base para `main`. |
-| 8 | #22 C-04: exportação completa dos dados da empresa | db710ee | — | verde (com a main de 11b1d3b, inclusive o job `database`) | — | Regenerar os tipos. Ativa o `pg_cron` (por isso o #27 precisava do cast). No conflito em `docs/planejamento/cobertura-backlog.md`, manter a versão do #24. |
+| 6 | #17 G-02: tela de avisos ao cliente | b583e09 | — | verde | — | Correções de acessibilidade aplicadas. Entra depois do #27 e do #30. Cria `src/shared/ui/ConfirmDialog.vue` (alertdialog genérico). |
+| 7 | #19 G-02c: publicar agora e arquivar com a hora do servidor | fe1dd2a (já contém o #17) | #17 | verde | — | Depois do #17: trocar a base para `main` (`gh pr edit 19 --base main`). |
+| 8 | #22 C-04: exportação completa dos dados da empresa | c199c5c | — | verde | — | Entra depois do #19. Link de 120 s, limpeza só pela ação `cleanup` com agendador externo (roteiro, seção 4) e e-mails de convites mascarados. Ativa o `pg_cron` (por isso o #27 tem o cast). No conflito em `docs/planejamento/cobertura-backlog.md`, manter a versão do #24. |
 | 9 | #27 US-14: agendamento do snapshot semanal | 8b34409 (919fd2a + main 770a9bb) | — | verde | — | Precisa entrar com o head 919fd2a (cast `current_database()::text`). Sem ele, o pgTAP 25 quebra depois do #22. |
 | 10 | #26 US-27: concluir envia para inspeção | 6f7a1ee (f614f1f + main 770a9bb) | — | em revisão | — | Correções de UX em andamento (rótulo, confirmação, mensagens offline). Fora da fila até terminarem. |
 | 11 | #28 US-21: histórico interno de auditoria por obra | 46b7d1a | — | verde | — | Regenerar os tipos. |
@@ -137,6 +137,11 @@ Conferência dos tipos:
 | 16b | #51 E2E de CSP: PDF do RDO, exportação, auditoria e NC com reinspeção (rascunho) | test/csp-fluxos | #45, #12, #22, #28, #42 | vermelho até as dependências entrarem; verde no ensaio (run 48791674654) | — | Empilhado no #45: quando o #45 entrar, trocar a base para `main`. Tirar do rascunho depois de #12, #22, #28 e #42. O CI passa a definir `DATA_EXPORT_ALLOWED_ORIGIN`. O PDF só valida a mensagem 503 no CI, porque falta credencial de renderização. |
 | 17 | #24 Roteiro, perguntas, ADR-0015, ADR-0016, cobertura e esta ordem | — | — | só docs | — | Nenhuma. Os ADRs 0015 e 0016 entram como **Propostos**. |
 | 18 | #37 Guia de uso do piloto | c4290d7 | — | verde | — | Conferir os textos dos botões depois dos merges acima. |
+
+Fila sugerida: #27 e #30, depois #17, #19 (base `main`) e #22.
+
+**Depois do #17 e do #39:** unificar os alertdialogs. O `ConfirmDialog.vue` do #17 e o alertdialog próprio do
+`UpdateBanner` do #39 fazem o mesmo papel. Melhoria de manutenção, sem bloquear nenhum dos dois.
 
 ## 2. Pronto, depende de decisão
 

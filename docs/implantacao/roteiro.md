@@ -163,7 +163,7 @@ passa pelas funções (service role), depois da checagem de permissão no banco,
 | Bucket | Origem | Tipos | Tamanho máx. | Observações |
 |---|---|---|---|---|
 | `org-files` | main | `application/pdf`, `image/jpeg`, `image/webp` | 15 MB | Documentos, fotos (display, miniatura, original) e PDFs de RDO/relatório **[PR #12/#21]**. Trigger `protect_photo_objects` impede apagar ou trocar objeto de foto registrada (evidência, ADR-0004). |
-| `org-exports` | **[PR #22]** | `application/zip` | 100 MB | Partes do ZIP da exportação; links de 10 min; arquivos removidos depois de 24 h pela limpeza. |
+| `org-exports` | **[PR #22]** | `application/zip` | 100 MB | Partes do ZIP da exportação; links de 120 s (head c199c5c); arquivos removidos depois de 24 h pela limpeza agendada (seção 4). |
 
 Conferir depois das migrações: `select id, public, file_size_limit, allowed_mime_types from storage.buckets;` (todos
 com `public = false`). O limite global de upload do projeto precisa ser de pelo menos 100 MB para o `org-exports`
@@ -207,8 +207,9 @@ Conferir o que já existe: `select jobname, schedule, command from cron.job;`
 - o snapshot semanal só precisa ser criado se `cron.job` ainda não tiver `obra360-weekly-progress-snapshots`, porque a
   migração `m03_eap_progresso` já o cria quando o `pg_cron` existe.
 
-A chamada de `data-export` manda também o cabeçalho `apikey`. As de `project-pdf` e `project-photo` não precisam dele
-com a chave legada. Se o gateway recusar com a chave nova, acrescentar o mesmo `'apikey', …` nas três chamadas.
+As chamadas de `project-pdf` e `project-photo` não mandam o cabeçalho `apikey`, porque com a chave legada ele não é
+preciso. Se o gateway recusar com a chave nova, acrescentar
+`'apikey', (select decrypted_secret from vault.decrypted_secrets where name = 'obra360_service_key')` nas duas.
 
 ```sql
 -- Snapshot semanal de progresso (main): domingo 23h em America/Sao_Paulo = segunda 02h UTC.
@@ -235,16 +236,24 @@ com a chave legada. Se o gateway recusar com a chave nova, acrescentar o mesmo `
 --     body := '{}'::jsonb)
 -- $$);
 
--- [PR #22] ZIPs de exportação vencidos e processamentos abandonados, diária às 03h20 UTC.
--- select cron.schedule('obra360-cleanup-data-export', '20 3 * * *', $$
---   select net.http_post(
---     url := 'https://<projeto>.supabase.co/functions/v1/data-export',
---     headers := jsonb_build_object('Authorization', 'Bearer ' ||
---       (select decrypted_secret from vault.decrypted_secrets where name = 'obra360_service_key'),
---       'apikey', (select decrypted_secret from vault.decrypted_secrets where name = 'obra360_service_key')),
---     body := '{"action": "cleanup"}'::jsonb)
--- $$);
+-- [PR #22] ZIPs de exportação vencidos: agendador externo, não pg_cron (ver abaixo).
 ```
+
+**[PR #22] Limpeza dos ZIPs vencidos (obrigatória, agendador externo):**
+- **Por que não `pg_cron`:** desde o head c199c5c a limpeza só acontece pela ação `cleanup`. Apagar objetos exige a API
+  do Storage, e a resposta precisa de retentativa (C-04-execucao.md).
+- **Quando:** uma vez por dia, por exemplo às 03:00 UTC, com o agendador fora do banco (por exemplo, um GitHub Actions
+  agendado).
+- **Chamada:**
+  `curl -fsS -X POST "$SUPABASE_URL/functions/v1/data-export" -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" -H "Content-Type: application/json" -d '{"action":"cleanup"}'`.
+- **Respostas:**
+  - 200 quando tudo foi limpo;
+  - 502 enquanto restar lote pendente: repetir a cada 5 min, até 12 vezes, até vir 200;
+  - alertar se não houver 200 em 48 h.
+- **Chave:** a service key fica só no segredo do agendador, nunca no repositório nem no texto do workflow. Na rotação
+  (acima), atualizar também esse segredo.
+- **Sem o agendamento:** um ZIP vencido de empresa que nunca mais gera links fica no bucket. Mesmo assim, nenhum link
+  novo é assinado depois do vencimento.
 
 - **[PR #12]** RDO em PDF: as tentativas antigas (`app.daily_report_pdf_attempts`) são apagadas dentro de cada
   preparação; não há agendamento.
