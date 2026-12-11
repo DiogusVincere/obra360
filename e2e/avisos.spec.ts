@@ -31,7 +31,7 @@ test('engenheiro publica aviso, cliente vê no portal; arquivar retira do portal
   await page.getByRole('button', { name: 'Publicar agora' }).click()
   await page.getByRole('alertdialog').getByRole('button', { name: 'Publicar agora' }).click()
   await expect(page.getByText('Aviso publicado no portal.')).toBeVisible()
-  await expect(page.getByText('Publicado no portal')).toBeVisible()
+  await expect(page.getByText('Publicado no portal', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Editar' })).toHaveCount(0)
 
   // Rascunho criado por engano pode ser arquivado sem ir ao portal.
