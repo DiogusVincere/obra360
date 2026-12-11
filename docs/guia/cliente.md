@@ -1,56 +1,62 @@
 # Guia do cliente
 
-> `APP_NAME` = nome configurado do produto. "(depois do merge do #N)" = recurso ainda em PR aberto.
+> Textos entre aspas são os da tela. Itens marcados **(em liberação)** podem ainda não aparecer na sua versão do app.
 
 Este portal mostra o andamento da sua obra. Você só vê o que a empresa **publicou**. Você não edita nada.
 
-## O que o portal faz e o que continua com o profissional habilitado
-- O portal organiza o avanço publicado, fotos, atualizações e documentos que a empresa liberou.
-- Execução, fiscalização, critérios técnicos e ART/RRT/TRT continuam com o profissional habilitado.
+## O que o portal faz e o que ele não faz
+- O portal mostra o avanço publicado, fotos, atualizações e documentos que a empresa liberou.
+- A execução da obra, a fiscalização, os critérios técnicos e os documentos do engenheiro (ART, RRT ou TRT, que ficam no conselho profissional) continuam com o profissional habilitado.
 - Acompanhar o avanço, a conferência do engenheiro, a sua ciência e o aceite da obra são coisas diferentes.
-- O aceite definitivo da obra é um ato contratual entre as partes e não é feito por este portal.
-- Ciência (depois do merge do #21): significa que **você viu** o conteúdo. Não é aprovação técnica nem aceite da obra. É uma assinatura eletrônica simples (Lei 14.063/2020): o sistema guarda quem, quando, IP, navegador e a versão vista. Não é laudo nem assinatura qualificada.
+- O aceite da obra é um ato do contrato entre você e a empresa. Não é feito neste portal.
+- Fotos e relatórios mostram a data e a hora do servidor. **Não são laudo, perícia nem prova técnica.**
+- **Ciência** **(em liberação)**: significa que **você viu** o conteúdo. Não é aprovação técnica nem aceite da obra. É uma assinatura eletrônica simples (Lei 14.063/2020): o sistema guarda quem viu, quando, o endereço de internet (IP), o navegador e a versão vista. Não é laudo nem assinatura qualificada.
 
 ## Como usar
 
 ### 1. Entrar
 1. Abra o link de convite que a empresa enviou e toque em "Entrar para aceitar".
 2. Digite o seu e-mail e toque em "Enviar link de acesso".
-3. Abra o e-mail no mesmo aparelho e toque no link. Vale pouco tempo e só uma vez.
+3. Abra o e-mail no mesmo aparelho e toque no link. Ele vale pouco tempo e só uma vez.
 4. Nas próximas vezes, use só o "Entrar" com o mesmo e-mail.
 
 ### 2. Ver suas obras
 1. Em "Minhas obras", toque na sua obra.
-2. Aparecem o avanço físico publicado, a previsão de entrega (informada pela empresa; pode mudar) e a última atualização.
-3. "Avanço ainda não publicado pelo responsável técnico" quer dizer que a empresa ainda não publicou.
+2. Aparecem o avanço publicado (quanto da obra já foi feito), a previsão de entrega (informada pela empresa; pode mudar) e a última atualização.
+3. "Avanço ainda não publicado pelo responsável técnico" quer dizer que a empresa ainda não publicou. Não é erro.
 4. "Nenhuma obra disponível": fale com o responsável pela obra.
 
 ### 3. Navegar na obra
-Use o menu: Resumo, Etapas (ou "Etapas da obra"), Fotos (ou "Galeria de fotos"), Atualizações (ou "Linha do tempo") e Documentos.
+No celular, o menu mostra: Resumo, Etapas, Fotos, Atualizações e Documentos. No computador, os nomes são: Resumo, Etapas da obra, Galeria de fotos, Linha do tempo e Documentos.
 - **Etapas:** avanço por etapa. Só aparecem itens liberados.
 - **Fotos:** toque para ampliar. Use "Filtrar fotos por etapa" e "Carregar mais fotos". As fotos não trazem localização.
-- **Serviços ocultos:** fundações, tubulações e outros que ficam dentro das paredes. Toque em "Entenda os serviços ocultos".
+- **Serviços ocultos:** serviços que depois ficam cobertos, como a armação antes de concretar, a fundação e as tubulações dentro das paredes. Toque em "Entenda os serviços ocultos".
 - **Atualizações:** filtros Todas, Conferências, Avanço, Fotos, Documentos, Prazos e Atenção.
 - **Documentos:** toque em "Baixar PDF".
 
-### 4. Registrar ciência (depois do merge do #21)
+### 4. Registrar ciência **(em liberação)**
 1. Abra o resumo ou uma atualização que peça ciência.
 2. Leia o aviso na tela.
 3. Toque em "Registrar ciência". Depois aparece "Ciência registrada em" e a data.
-4. Se o conteúdo mudou, reabra e leia de novo antes de registrar.
+4. Se o conteúdo mudou, abra de novo e leia antes de registrar.
 
-### 5. Abrir um relatório compartilhado (depois do merge do #21)
-1. Abra o link recebido. Toque em "Acessar relatório" e depois "Abrir PDF".
-2. O link não pede login: quem o tiver abre o relatório até vencer ou ser revogado pela empresa. Não repasse.
-3. Relatório é registro de dados da obra, não laudo técnico nem aceite.
+### 5. Abrir um relatório compartilhado **(em liberação)**
+1. Abra o link recebido. Toque em "Acessar relatório" e depois em "Abrir PDF".
+2. O link não pede login: quem o tiver abre o relatório até vencer ou ser cancelado pela empresa. Não repasse.
+3. O relatório é um registro de dados da obra. Não é laudo técnico nem aceite.
 
-## Se algo der errado
-- Tela com "Tentar novamente": toque e espere.
-- Sem internet, o portal não abre. Volte quando tiver sinal.
-- Para sair, toque em "Sair" no topo.
-- Dúvida técnica: fale com o responsável técnico da obra.
+## Se der errado
+- **Tela com "Tentar novamente":** toque e espere.
+- **Sem internet, o portal não abre.** Volte quando tiver sinal.
+- **O e-mail de acesso não chegou:** olhe a caixa de spam, confira se escreveu o e-mail certo e peça um novo link.
+- **O link não abre ou diz que venceu:** ele vale pouco tempo, só uma vez e só no aparelho em que você pediu. Peça outro link de acesso. Se for o convite, peça um novo à empresa.
+- **O link do relatório venceu:** peça um novo à empresa.
+- **Não aparece a sua obra ou uma foto:** a empresa pode ainda não ter publicado. Pergunte ao responsável pela obra.
+- **Para sair,** toque em "Sair" no topo.
+- **Dúvida técnica:** fale com o responsável técnico da obra.
 
 ## Privacidade
-- Seus dados ficam com a empresa responsável pela obra.
+- Seus dados ficam com a empresa responsável pela obra. Para pedir correção ou explicação sobre os seus dados, fale com essa empresa.
 - Não passe o link de acesso a outras pessoas.
-- Fotos publicadas não têm localização. A empresa pode guardar a foto original de serviços ocultos, com localização, como prova técnica.
+- As fotos publicadas não têm localização. A empresa pode guardar, com acesso restrito, a foto original de serviços ocultos, com localização.
+- Se aparecer uma pessoa, documento ou placa com dados numa foto, avise a empresa para retirar.
