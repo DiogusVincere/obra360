@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onScopeDispose, ref, watch } from 'vue'
+import { computed, nextTick, onScopeDispose, ref, watch } from 'vue'
 import { supabase } from '@/services/supabase'
 import { errorMessage } from '@/shared/lib/errors'
 import { formatDate, formatDateTime } from '@/shared/lib/format'
@@ -16,7 +16,7 @@ import ServicePhotos from '@/features/photos/ServicePhotos.vue'
 import type { CaptureStatus } from '@/features/photos/useCapture'
 import { formatProgress, validateProgressChange } from './progress'
 import { buildTree, flatten, inactiveChain, orderedSiblings, subtreeIds } from './tree'
-import { finishLabel, parseDecimal, queueStatusLabel, serviceStatus, statusMessage } from './labels'
+import { finishConfirmation, finishLabel, parseDecimal, QUEUED_MESSAGE, queueLabel, serviceStatus, statusMessage } from './labels'
 import {
   convertToGroup, createNode, duplicateSubtree, getProgress, listSnapshots, listWbs, publishSnapshot,
   setPlannedQuantity, setRequiresInspection, setWeight, takeSnapshot, updateNode,
@@ -171,8 +171,8 @@ async function run(action: () => Promise<unknown>, done: string | ((result: unkn
   }
   Object.assign(synced, fields)
   // A ação já foi gravada (no servidor ou no aparelho): falha ao recarregar não pode sugerir repetir a ação.
-  const saved = result === ('queued' satisfies SubmitResult)
-    ? 'Salvo no aparelho. Será enviado quando a internet voltar (com o app aberto).' : ''
+  const queued = result === ('queued' satisfies SubmitResult)
+  const saved = queued && typeof done !== 'function' ? QUEUED_MESSAGE : ''
   try {
     await refresh()
     // O servidor pode ter mudado o item (ex.: concluir leva a 100%): os campos voltam ao valor gravado.
@@ -180,7 +180,8 @@ async function run(action: () => Promise<unknown>, done: string | ((result: unkn
     // Só avisa depois de recarregar: quem digita após o aviso não tem o campo sobrescrito pelo valor antigo.
     notice.value = saved || (typeof done === 'function' ? done(result) : done)
   } catch (err) {
-    error.value = `${saved || (typeof done === 'function' ? '' : done)} Não foi possível atualizar a tela: ${errorMessage(err)} Recarregue a página antes de repetir.`
+    const recorded = saved || (typeof done === 'function' ? (queued ? done(result) : 'A ação foi gravada.') : done) || 'A ação foi gravada.'
+    error.value = `${recorded} Não foi possível atualizar a tela: ${errorMessage(err)} Recarregue a página antes de repetir.`
     notice.value = ''
   } finally { busy.value = false }
   return true
@@ -222,6 +223,7 @@ function select(node: WbsRow) {
   selectedId.value = selectedId.value === node.id ? null : node.id
   progressForm.value.justification = ''
   statusReason.value = ''
+  confirming.value = null
   weightForm.value.reason = ''
   planForm.value.reason = ''
   syncValues(node, true)
@@ -309,23 +311,45 @@ const transitions = computed<Transition[]>(() => {
   return list.filter((t) => (t.manager ? manage.value : canUpdate.value))
 })
 
-async function applyStatus(t: Transition) {
+// Finalizar não pode ser desfeito por quem toca (só o engenheiro reabre): pede confirmação antes.
+const confirming = ref<Transition | null>(null)
+const cancelButton = ref<HTMLButtonElement | null>(null)
+const noticeEl = ref<HTMLElement | null>(null)
+
+async function askFinish(t: Transition) {
+  confirming.value = t
+  await nextTick()
+  cancelButton.value?.focus()
+}
+
+async function cancelFinish() {
+  confirming.value = null
+  await nextTick()
+  document.querySelector<HTMLElement>('[data-transition="finished"]')?.focus()
+}
+
+async function applyStatus(t: Transition, confirmed = false) {
   const n = selected.value
   if (!n || blockedByError(n)) return
+  if (t.to === 'finished' && !manage.value && !confirmed) { await askFinish(t); return }
+  confirming.value = null
   if (t.reason && !statusReason.value.trim()) { error.value = 'Escreva a justificativa desta mudança de status.'; return }
   const payload: StatusPayload = { nodeId: n.id, to: t.to, reason: statusReason.value.trim() || null }
   const sent = () => submit({
     type: STATUS_OP, payload, org_id: props.orgId, project_id: props.projectId, target_id: n.id,
-    label: `Status: ${n.name} → ${queueStatusLabel(t.to)}`,
+    label: queueLabel(n.name, t.to, n.requires_inspection),
   })
   const confirmation = (result: unknown) => {
     // Estado já relido do servidor (run recarrega antes do aviso); fila offline não afirma o destino.
     const fresh = nodes.value.find((x) => x.id === n.id)
-    return statusMessage(t.to, result === 'queued' || cachedAt.value || !fresh ? null : fresh)
+    return statusMessage(t.to, result === 'queued' || cachedAt.value || !fresh ? null : fresh, n.requires_inspection)
   }
-  if (await run(sent, confirmation)) {
-    statusReason.value = ''
-  }
+  const ok = await run(sent, confirmation)
+  if (ok) statusReason.value = ''
+  // Se o botão acionado sumiu, o foco iria para o <body>: leva à mensagem de status.
+  await nextTick()
+  const active = document.activeElement
+  if (!active || active === document.body) (noticeEl.value ?? document.querySelector<HTMLElement>('[data-service-title]'))?.focus()
 }
 
 async function saveWeight() {
@@ -486,8 +510,10 @@ onScopeDispose(() => {
     </p>
     <p
       v-if="notice"
+      ref="noticeEl"
       class="success"
       role="status"
+      tabindex="-1"
     >
       {{ notice }}
     </p>
@@ -583,7 +609,12 @@ onScopeDispose(() => {
         class="card-narrow"
         aria-label="Item selecionado"
       >
-        <h2>{{ selected.name }}</h2>
+        <h2
+          data-service-title
+          tabindex="-1"
+        >
+          {{ selected.name }}
+        </h2>
         <p
           v-if="selectedInactive"
           class="hint"
@@ -650,10 +681,40 @@ onScopeDispose(() => {
             :key="t.to"
             :class="{ 'button-secondary': t.to !== 'finished' && t.to !== 'in_progress' }"
             type="button"
+            :data-transition="t.to"
             :disabled="busy"
             @click="applyStatus(t)"
           >
             {{ t.label }}
+          </button>
+        </div>
+        <div
+          v-if="confirming"
+          role="alertdialog"
+          aria-labelledby="finish-question"
+          class="actions"
+          @keydown.esc="cancelFinish"
+        >
+          <p
+            id="finish-question"
+            class="warning"
+          >
+            {{ finishConfirmation(selected.name, selected.requires_inspection).question }}
+          </p>
+          <button
+            type="button"
+            :disabled="busy"
+            @click="applyStatus(confirming, true)"
+          >
+            {{ finishConfirmation(selected.name, selected.requires_inspection).confirm }}
+          </button>
+          <button
+            ref="cancelButton"
+            type="button"
+            class="button-secondary"
+            @click="cancelFinish"
+          >
+            {{ finishConfirmation(selected.name, selected.requires_inspection).cancel }}
           </button>
         </div>
 
