@@ -85,7 +85,7 @@ it('exportação pronta gera links das partes com tamanho e SHA-256', async () =
   expect(links.map((a) => a.text())).toEqual(['Baixar parte 1 (2 KB)', 'Baixar parte 2 (40 MB)'])
   expect(links[1]!.attributes('href')).toContain('/org-exports/p2')
   expect(view.text()).toContain(`SHA-256 ${'a'.repeat(64)}`)
-  expect(view.text()).toContain('Links válidos por 10 minutos')
+  expect(view.text()).toContain('Links válidos por 2 minutos')
   expect(button('Gerar links de novo')).toBeDefined()
 })
 

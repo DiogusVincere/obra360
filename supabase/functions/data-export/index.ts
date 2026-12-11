@@ -36,7 +36,8 @@ const MAX_ZIP_BYTES = 90 * 1024 * 1024
 // Passado este tempo desde o início da requisição, a invocação devolve a reserva e chama a próxima.
 const BUDGET_MS = 60_000
 const BUCKET = 'org-exports'
-const LINK_TTL_S = 600
+// Link assinado curto (máx. 120 s): quem o recebe pode repassá-lo só dentro dessa janela.
+const LINK_TTL_S = 120
 
 type Part = { n: number; path: string; bytes: number; sha256: string; files: number }
 
@@ -283,7 +284,12 @@ Deno.serve(async (request) => {
     const { data: id, error } = await caller.rpc('request_data_export', { p_org: orgId })
     if (error || !id) {
       if (error?.code === 'P0429') return fail(error.message, 429)
-      return fail(error?.code === '42501' ? error.message : 'Não foi possível solicitar a exportação', 403)
+      // Mensagem fixa: 42501 também pode vir de falha interna de permissão e vazaria nome de objeto do banco.
+      if (error?.code === '42501') {
+        console.error('data-export: solicitação negada', { code: error.code })
+        return fail('Somente administradores da empresa podem exportar os dados', 403)
+      }
+      return fail('Não foi possível solicitar a exportação', 403)
     }
     // A limpeza não roda aqui: não pode consumir o tempo nem travar a exportação nova.
     background(run(server, url, serviceKey, id, startedAt))
@@ -297,7 +303,6 @@ Deno.serve(async (request) => {
       .select('id, organization_id, status, expires_at, parts').eq('id', exportId).maybeSingle()
     if (!row) return fail('Exportação indisponível', 404)
     const remaining = Math.floor((Date.parse(row.expires_at ?? '') - Date.now()) / 1000)
-    background(cleanup(server))
     if (row.status !== 'ready' || !(remaining > 0)) return fail('Exportação vencida ou ainda em preparo', 409)
     // Sem trilha gravada (quem gerou), não há link.
     const { error: trailError } = await server.rpc('record_data_export_links', { p_export: row.id, p_actor: user.id })
@@ -309,7 +314,7 @@ Deno.serve(async (request) => {
     const links = []
     for (const part of (row.parts as Part[]).toSorted((a, b) => a.n - b.n)) {
       if (!partPath.test(part.path)) return fail('Exportação inválida', 409)
-      // Link curto: o arquivo fica 24 h, mas cada link vale 10 min e a tela gera outro quando precisar.
+      // Link curto: o arquivo fica 24 h, mas cada link vale 2 min e a tela gera outro quando precisar.
       const { data, error } = await server.storage.from(BUCKET)
         .createSignedUrl(part.path, Math.min(remaining, LINK_TTL_S), { download: part.path.split('/').pop() })
       if (error) return fail('Não foi possível gerar o link', 502)

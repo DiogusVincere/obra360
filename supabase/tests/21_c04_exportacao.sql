@@ -1,7 +1,7 @@
 -- Brief C-04 — Exportação completa dos dados da empresa: só admin, cotas, filtro estrito por empresa, segredos fora,
 -- contagens, reserva do processamento, limpeza e auditoria.
 begin;
-select plan(107);
+select plan(110);
 \ir _fixtures.inc
 
 create function tests.c04(n int) returns uuid language sql immutable as $$
@@ -56,6 +56,10 @@ insert into public.audit_logs (organization_id, table_name, row_id, action, old_
   (tests.org('A'), 'terms_acceptances', 'demonstrativo', 'UPDATE', '{"ip": "10.0.0.1", "phone": "11999990000"}',
    '{"ip": "10.0.0.1", "user_agent": "Navegador DEMONSTRATIVO", "accepted": true,
      "nested": {"lista": [{"user_agent": "Aninhado DEMONSTRATIVO", "keep": 1}]}}');
+
+insert into public.audit_logs (organization_id, table_name, row_id, action, old_data, new_data) values
+  (tests.org('A'), 'invitations', 'demonstrativo', 'UPDATE', '{"email": "convite@demonstrativo.example", "used_by": null}',
+   '{"email": "convite@demonstrativo.example", "revoked_at": "2026-01-01T00:00:00Z"}');
 
 -- RDO fechado com efetivo nas duas empresas (pelas RPCs, como no app).
 create function tests.c04_rdo(p_user text, p_org uuid, p_project uuid, p_report uuid, p_entry uuid)
@@ -152,7 +156,7 @@ select ok((select bool_and(not has_function_privilege(r, p.oid, 'execute')) and 
     'data_export_page', 'data_export_count', 'data_export_files', 'record_data_export_part', 'finish_data_export',
     'fail_data_export', 'data_exports_to_clean', 'mark_data_export_cleaned', 'record_data_export_links',
     'renew_data_export'))
-    or (n.nspname = 'app' and p.proname in ('data_export_org', 'data_export_source', 'data_export_strip'))),
+    or (n.nspname = 'app' and p.proname in ('data_export_org', 'data_export_source', 'data_export_strip', 'data_export_mask_invite'))),
   'anon e authenticated não executam RPCs de servidor');
 -- Reserva vencida não serve; outra invocação retoma; release devolve a vez.
 update public.data_exports set lease_until = now() - interval '1 second' where id = current_setting('tests.c04_first')::uuid;
@@ -212,6 +216,12 @@ select ok((select bool_and(not ((e -> 'new_data') ?| array['ip', 'user_agent', '
   'Colunas excluídas também saem das cópias guardadas na auditoria');
 select ok((select bool_or(e -> 'new_data' ? 'accepted') from c04_pages, jsonb_array_elements(rows) e
   where table_name = 'audit_logs' and jsonb_typeof(e -> 'new_data') = 'object'), 'Demais campos da auditoria são mantidos');
+select ok((select bool_and(e ->> 'email' = '[omitido: convite sem vínculo]') from c04_pages, jsonb_array_elements(rows) e
+  where table_name = 'invitations'), 'E-mail de convite sem vínculo sai como marcador');
+select ok((select bool_and(rows::text !~ 'convite@demonstrativo') from c04_pages where table_name in ('invitations', 'audit_logs')),
+  'E-mail de convite sem vínculo não aparece nem nas cópias da auditoria');
+select is(app.data_export_mask_invite('{"email": "a@b.example", "used_by": "00000000-0000-7000-8000-000000000001"}'),
+  '{"email": "a@b.example", "used_by": "00000000-0000-7000-8000-000000000001"}'::jsonb, 'Convite com vínculo mantém o e-mail');
 select ok((select bool_and(not (e ? 'phone')) from c04_pages, jsonb_array_elements(rows) e where table_name = 'profiles'),
   'Telefone do perfil fica fora');
 select ok((select bool_and(array(select jsonb_object_keys(e)) <@ array['id', 'full_name', 'professional_council',

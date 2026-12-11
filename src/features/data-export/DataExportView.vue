@@ -125,7 +125,7 @@ async function showLinks(row: DataExport) {
           Fotos e documentos vêm em partes de até 40 MB.
         </p>
         <p class="hint">
-          O arquivo de exportação fica disponível por 24 horas. Cada link de download vale 10 minutos; se vencer, gere um novo link nesta tela. Não enviamos e-mail: baixe por esta tela. Até 3 exportações a cada 24 horas, uma por vez.
+          O arquivo de exportação fica disponível por 24 horas. Cada link de download vale 2 minutos; se vencer, gere um novo link nesta tela. Não enviamos e-mail: baixe por esta tela. Até 3 exportações a cada 24 horas, uma por vez.
           O arquivo inclui as fotos originais de serviço oculto, que podem conter a localização de onde foram tiradas, e a
           localização registrada das fotos: material de uso interno e de prova, que não deve ser repassado a clientes.
           O arquivo contém dados pessoais de clientes e da equipe e não é criptografado: guarde em local restrito, não
@@ -175,7 +175,7 @@ async function showLinks(row: DataExport) {
             v-if="links[row.id]"
             class="hint"
           >
-            Links válidos por 10 minutos. Se vencerem, gere de novo.
+            Links válidos por 2 minutos. Se vencerem, gere de novo.
           </p>
           <ol v-if="links[row.id]">
             <li
