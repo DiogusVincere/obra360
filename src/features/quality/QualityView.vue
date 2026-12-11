@@ -441,7 +441,7 @@ async function createNc() {
       class="hint"
     >
       A FVS é preenchida pelo engenheiro ou RT. Quando terminar um serviço que exige inspeção,
-      use "Concluir e enviar para inspeção" na EAP: ele aparece aqui como "Aguardando inspeção".
+      use "Finalizar execução e enviar para inspeção" na EAP: ele aparece aqui como "Aguardando inspeção".
     </p>
     <p>
       O sistema registra a ficha de verificação, o resultado, quem concluiu e quando, com hash de integridade.

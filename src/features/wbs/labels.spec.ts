@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { finishLabel, parseDecimal, queueStatusLabel, serviceStatus, statusMessage, validatedWithoutClientPhoto } from './labels'
+import {
+  finishConfirmation, finishLabel, parseDecimal, QUEUED_MESSAGE, queueLabel, queueStatusLabel, serviceStatus, statusMessage,
+  validatedWithoutClientPhoto,
+} from './labels'
 
 describe('rótulo do status (concluído derivado, ADR-0002)', () => {
   it('finalizado sem inspeção exigida é Concluído', () => {
@@ -34,10 +37,16 @@ describe('número digitado em pt-BR', () => {
 describe('enviar para inspeção ao concluir (US-27)', () => {
   const server = (over: Partial<Parameters<typeof statusMessage>[1] & object> = {}) =>
     ({ op_status: 'finished', quality_status: 'awaiting_inspection', requires_inspection: true, ...over }) as const
-  it('o botão avisa que o serviço vai para inspeção quando ela é exigida', () => {
-    expect(finishLabel(true)).toBe('Concluir e enviar para inspeção')
+  it('o botão fala em finalizar a execução, não em concluir, quando há inspeção', () => {
+    expect(finishLabel(true)).toBe('Finalizar execução e enviar para inspeção')
     expect(finishLabel(false)).toBe('Concluir')
     expect(finishLabel(null)).toBe('Concluir')
+  })
+  it('a confirmação pergunta com o nome do serviço e avisa que só o engenheiro reabre', () => {
+    const c = finishConfirmation('Alvenaria', true)
+    expect(c.question).toBe('Finalizar a execução de Alvenaria e enviar para inspeção? Depois disso, só o engenheiro pode reabrir.')
+    expect([c.confirm, c.cancel]).toEqual(['Finalizar e enviar', 'Cancelar'])
+    expect(finishConfirmation('Alvenaria', false).question).toBe('Concluir Alvenaria? Depois disso, só o engenheiro pode reabrir.')
   })
   it('a confirmação segue o estado devolvido pelo servidor', () => {
     expect(statusMessage('finished', server())).toBe('Execução finalizada e enviada para inspeção.')
@@ -51,14 +60,27 @@ describe('enviar para inspeção ao concluir (US-27)', () => {
     // Exige inspeção, mas não está aguardando: não afirma o envio.
     expect(statusMessage('finished', server({ quality_status: 'rejected' }))).toBe('Execução finalizada.')
   })
-  it('offline: não afirma o destino e diz que será confirmado ao sincronizar', () => {
-    expect(statusMessage('finished', null)).toMatch(/confirmado ao sincronizar/)
-    expect(statusMessage('finished', null)).not.toMatch(/enviada para inspeção/)
+  it('offline: diz que a finalização ficou guardada e o envio acontece com a internet e o app aberto', () => {
+    const m = statusMessage('finished', null, true)
+    expect(m).toBe('A finalização ficou guardada neste aparelho. O envio para inspeção acontece quando a internet voltar, com o app aberto.')
+    expect(statusMessage('finished', null, false)).not.toMatch(/inspeção/)
   })
-  it('outras transições e rótulo da fila', () => {
-    expect(statusMessage('suspended', null)).toBe('Status: Suspenso.')
+  it('offline em outra transição usa a mensagem genérica com aviso de erro', () => {
+    expect(statusMessage('suspended', null)).toBe(QUEUED_MESSAGE)
+    expect(QUEUED_MESSAGE).toMatch(/com o app aberto.*avisaremos aqui/)
+  })
+  it('servidor sem op_status: mensagem neutra; status diferente do pedido: explica', () => {
+    expect(statusMessage('finished', server({ op_status: null }))).toBe('Não foi possível confirmar o novo status. Atualize a tela para conferir.')
+    expect(statusMessage('finished', server({ op_status: 'in_progress' }))).toMatch(/não mudou para "Concluído".*continua "Em andamento"/)
+  })
+  it('rótulo curto do destino na fila', () => {
     expect(queueStatusLabel('finished')).toBe('Finalizar execução')
     expect(queueStatusLabel('in_progress')).toBe('Em andamento')
+  })
+  it('rótulo da fila sem seta nem prefixo técnico', () => {
+    expect(queueLabel('Alvenaria', 'finished', true)).toBe('Alvenaria: finalizar execução e enviar para inspeção')
+    expect(queueLabel('Alvenaria', 'finished', false)).toBe('Alvenaria: concluir')
+    expect(queueLabel('Alvenaria', 'in_progress', null)).not.toMatch(/→|Status/)
   })
 })
 

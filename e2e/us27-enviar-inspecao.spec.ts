@@ -19,7 +19,15 @@ async function openService(page: Page, s: FieldScenario) {
   await page.getByRole('button', { name: 'Alvenaria DEMONSTRATIVO', exact: true }).click()
 }
 
-const finishButton = (page: Page) => page.getByRole('button', { name: 'Concluir e enviar para inspeção' })
+const finishButton = (page: Page) => page.getByRole('button', { name: 'Finalizar execução e enviar para inspeção' })
+
+/** Colaborador não reabre: confirma antes de finalizar. */
+async function finish(page: Page) {
+  await finishButton(page).click()
+  const dialog = page.getByRole('alertdialog')
+  await expect(dialog).toContainText('Depois disso, só o engenheiro pode reabrir.')
+  await dialog.getByRole('button', { name: 'Finalizar e enviar' }).click()
+}
 
 /** O engenheiro abre a Qualidade da obra em outro contexto de navegador. */
 async function engineerSeesAwaiting(browser: Browser, engineer: FieldScenario) {
@@ -38,13 +46,25 @@ test('colaborador conclui serviço que exige inspeção e o engenheiro o vê agu
   await signIn(context, field)
   await openService(page, field)
 
-  await finishButton(page).click()
+  await finish(page)
   await expect(page.getByText('Execução finalizada e enviada para inspeção.')).toBeVisible()
 
   const { data, error } = await admin().from('wbs_nodes').select('op_status, quality_status').eq('id', field.nodeId).single()
   expect(error).toBeNull()
   expect(data).toEqual({ op_status: 'finished', quality_status: 'awaiting_inspection' })
   await engineerSeesAwaiting(browser, engineer)
+})
+
+test('cancelar a confirmação não finaliza o serviço', async ({ context, page }) => {
+  const { field } = await inspectionScenario()
+  await signIn(context, field)
+  await openService(page, field)
+  await finishButton(page).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Cancelar' }).click()
+  await expect(page.getByRole('alertdialog')).toBeHidden()
+  await expect(finishButton(page)).toBeFocused()
+  const { data } = await admin().from('wbs_nodes').select('op_status').eq('id', field.nodeId).single()
+  expect(data?.op_status).toBe('in_progress')
 })
 
 test('concluir sem rede fica pendente e entra na lista de inspeção ao sincronizar', async ({ browser, context, page }) => {
@@ -56,8 +76,8 @@ test('concluir sem rede fica pendente e entra na lista de inspeção ao sincroni
   await expect(page.getByTestId('sync-indicator')).toBeHidden()
 
   await context.setOffline(true)
-  await finishButton(page).click()
-  await expect(page.getByText(/Salvo no aparelho/)).toBeVisible()
+  await finish(page)
+  await expect(page.getByText(/A finalização ficou guardada neste aparelho/)).toBeVisible()
   await expect(page.getByTestId('sync-indicator')).toContainText('1 item salvo no aparelho')
   // Offline a tela não afirma o destino do serviço.
   await expect(page.getByText('Execução finalizada e enviada para inspeção.')).toBeHidden()

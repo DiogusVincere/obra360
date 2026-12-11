@@ -55,7 +55,7 @@ test('Qualidade orienta o colaborador de campo sobre o envio para inspeção', a
   if (error) throw error
 
   const path = `/org/${field.orgId}/obras/${field.projectId}/qualidade`
-  const guidance = /Concluir e enviar para inspeção/
+  const guidance = /Finalizar execução e enviar para inspeção/
   await signIn(context, field)
   await page.goto(path)
   await expect(page.getByRole('heading', { name: 'Serviços com inspeção' })).toBeVisible()
