@@ -1,6 +1,6 @@
 -- US-21 · Linha do tempo interna (auditoria) por obra: permissões, isolamento, saneamento e paginação por cursor.
 begin;
-select plan(30);
+select plan(31);
 \ir _fixtures.inc
 
 create function tests.us21(p_n int) returns uuid language sql immutable as $$
@@ -147,6 +147,14 @@ insert into public.audit_logs (organization_id, table_name, row_id, action, old_
     tests.org('A'), 'daily_reports', tests.us21(32)::text, 'INSERT', null,
     jsonb_build_object('id', tests.us21(32), 'project_id', tests.us21(1), 'report_date', '2026-12-07', 'status', 'draft'),
     null, '2026-12-07T12:00:00Z'::timestamptz
+  );
+
+-- Evento de convite com project_id: fora da lista de tabelas da obra, não aparece.
+insert into public.audit_logs (organization_id, table_name, row_id, action, old_data, new_data, actor_id, at) values
+  (
+    tests.org('A'), 'invitations', tests.us21(33)::text, 'INSERT', null,
+    jsonb_build_object('id', tests.us21(33), 'project_id', tests.us21(1), 'email', 'convidado@exemplo.invalid'),
+    tests.uid('admin_a'), '2026-12-06T12:00:00Z'::timestamptz
   );
 
 -- ---------------------------------------------------------------- Admin da Org A
@@ -469,6 +477,15 @@ select throws_ok(
 );
 select tests.logout();
 update public.organizations set suspended_at = null where id = tests.org('A');
+
+
+select tests.login('admin_a');
+select ok(
+  not exists (select 1 from public.list_project_audit(tests.org('A'), tests.us21(1), null, null, 200)
+              where table_name = 'invitations'),
+  'Convites não entram no histórico da obra, mesmo com project_id'
+);
+select tests.logout();
 
 select * from finish();
 rollback;

@@ -198,11 +198,14 @@ begin
   ) s
   where a.organization_id = p_org
     and a.organization_id is not null
-    and (
-      a.table_name in ('projects', 'inspection_answers')
-      or a.new_data ? 'project_id'
-      or a.old_data ? 'project_id'
-    )
+    -- Só tabelas de negócio da obra: convites, aceites de termos, vínculos da empresa e links
+    -- compartilhados ficam fora mesmo que tragam project_id.
+    and a.table_name = any (array[
+      'projects', 'wbs_nodes', 'daily_reports', 'daily_report_entries', 'daily_report_addenda',
+      'documents', 'document_versions', 'attachments', 'inspections', 'inspection_answers',
+      'inspection_photos', 'nonconformities', 'nonconformity_photos', 'progress_snapshots',
+      'project_updates', 'project_members', 'project_clients', 'technical_responsibilities'
+    ])
     and (
       (a.table_name = 'projects' and a.row_id = p_project::text)
       or a.new_data ->> 'project_id' = p_project::text
@@ -211,9 +214,10 @@ begin
       or (a.table_name = 'inspection_answers' and exists (
         select 1 from public.inspections i
         where i.organization_id = p_org and i.project_id = p_project
-          and i.id::text in (a.new_data ->> 'inspection_id', a.old_data ->> 'inspection_id')))
+          and i.id in ((a.new_data ->> 'inspection_id')::uuid, (a.old_data ->> 'inspection_id')::uuid)))
     )
-    and (p_before is null or (a.at, a.id) < (p_before, p_before_id))
+    -- Sem OR: o cursor continua usável pelo índice (at desc, id desc) também em plano genérico.
+    and (a.at, a.id) < (coalesce(p_before, 'infinity'::timestamptz), coalesce(p_before_id, 9223372036854775807))
   order by a.at desc, a.id desc
   limit v_limit;
 end;
