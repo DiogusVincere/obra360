@@ -1,0 +1,35 @@
+# Cabeçalhos HTTP do frontend estático (ADR-0007: Cloudflare Workers Static Assets; o formato vale também no Pages).
+# MODELO: {{SUPABASE_ORIGIN}} é trocado no build pela origem de VITE_SUPABASE_URL (plugin securityHeaders em
+# scripts/security-headers.ts). Nada de origem fixa aqui. Limites do Cloudflare: 100 regras, 2.000 caracteres/linha.
+# Regras que casam com o mesmo caminho se somam; "! Nome" desfaz um cabeçalho de uma regra anterior.
+# connect-src sem wss://: o app não usa Realtime do Supabase (nenhum .channel()). Se passar a usar, acrescentar
+# wss://<host do Supabase> (ws:// no local) aqui, com revisão.
+# img-src só com o Supabase: logotipo do portal precisa estar no Storage do projeto (safeLogoUrl, client-portal/theme.ts).
+
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' blob: data: {{SUPABASE_ORIGIN}}; font-src 'self'; connect-src 'self' {{SUPABASE_ORIGIN}}; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(self), geolocation=(self), microphone=(), payment=(), usb=()
+  X-Frame-Options: DENY
+  Cache-Control: no-cache
+
+# Arquivos com hash de conteúdo no nome: nunca mudam, cache de 1 ano.
+/assets/*
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
+
+# Entrada da SPA e arquivos do PWA (#39): sempre revalidar, para a versão nova chegar logo.
+/index.html
+  ! Cache-Control
+  Cache-Control: no-cache, must-revalidate
+/sw.js
+  ! Cache-Control
+  Cache-Control: no-cache, must-revalidate
+/registerSW.js
+  ! Cache-Control
+  Cache-Control: no-cache, must-revalidate
+/manifest.webmanifest
+  ! Cache-Control
+  Cache-Control: no-cache, must-revalidate

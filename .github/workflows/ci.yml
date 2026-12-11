@@ -109,6 +109,8 @@ jobs:
           path: lighthouse/
           retention-days: 14
           if-no-files-found: ignore
+      - name: Cabeçalhos de segurança no build (CSP sem violação; DEPLOY-01)
+        run: npx playwright test -c playwright.headers.config.ts
       - name: Guardar resultados dos E2E
         if: failure()
         uses: actions/upload-artifact@v4
