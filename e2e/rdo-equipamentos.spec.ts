@@ -81,7 +81,7 @@ test('RDO de hoje sugere os equipamentos copiados do RDO da véspera', async ({ 
   const [year, month, day] = yesterday.split('-')
   await expect(page.getByText(`Equipamentos copiados do RDO de ${day}/${month}/${year}.`)).toBeVisible()
   await expect(page.getByLabel('Equipamento', { exact: true })).toHaveValue('Retroescavadeira DEMONSTRATIVA')
-  await expect(page.getByLabel('Origem')).toHaveValue('third')
+  await expect(page.getByRole('group', { name: 'Equipamentos' }).getByLabel('Origem')).toHaveValue('third')
   await expect(page.getByLabel('Quantidade (unidades)')).toHaveValue('1')
   await expect(page.getByRole('button', { name: 'Remover equipamento' })).toBeVisible()
 })
@@ -89,6 +89,8 @@ test('RDO de hoje sugere os equipamentos copiados do RDO da véspera', async ({ 
 test('RDO fechado mostra equipamentos e anotações', async ({ context, page }) => {
   const scenario = await fieldScenario()
   await seedDraft(scenario, saoPauloDay(), {
+    // Fechar exige clima e condição de trabalho nos dois turnos.
+    p_morning: 'sun', p_afternoon: 'cloud', p_workable_morning: true, p_workable_afternoon: true,
     p_equipment: [{ id: randomUUID(), role_name: 'Gerador DEMONSTRATIVO', own_or_third: 'own', quantity: 3 }],
     p_materials_note: 'Cimento recebido (DEMONSTRATIVO)', p_pending_note: 'Aguardando projeto elétrico (DEMONSTRATIVO)',
   })
