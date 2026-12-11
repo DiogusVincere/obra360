@@ -68,7 +68,8 @@ test('PDF do RDO: fecha o RDO, gera o PDF e baixa pelo link assinado sem violaç
     // (connect-src) e a mensagem não podem violar a CSP.
     test.info().annotations.push({ type: 'aviso', description: 'rdo-pdf sem credenciais de renderização: validada a mensagem 503, não o download.' })
   } else {
-    await expect(page.getByText(/^SHA-256 do PDF/)).toBeVisible()
+    // O #55 trocou "SHA-256 do PDF" por "Código de verificação do arquivo PDF (SHA-256)…": aceita os dois textos.
+    await expect(page.getByText(/SHA-256/).first()).toBeVisible()
     const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Baixar PDF' }).click()])
     expect(download.suggestedFilename()).toMatch(/^rdo-\d{4}-\d{2}-\d{2}-\d{4}-\d{2}-\d{2}\.pdf$/)
     expect(await head(download, 4)).toBe('%PDF')
