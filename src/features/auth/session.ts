@@ -2,14 +2,16 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from '@/services/supabase'
-import { saveNext } from './next'
-import { clearUserCacheLazy } from '@/features/offline/lazy'
+import { clearNext, saveNext } from './next'
+import { clearUserCacheLazy, whenOfflineStarted } from '@/features/offline/lazy'
+import { classifyIdentityChange, handleIdentityChange } from './identity'
 
 export const useSessionStore = defineStore('session', () => {
   const session = ref<Session | null>(null)
   const ready = ref(false)
   const user = computed(() => session.value?.user ?? null)
   let subscription: { unsubscribe(): void } | null = null
+  let signingOut = false
 
   async function init() {
     const { data } = await supabase.auth.getSession()
@@ -17,7 +19,16 @@ export const useSessionStore = defineStore('session', () => {
     // Uma inscrição só, mesmo com init repetido (HMR, testes).
     subscription?.unsubscribe()
     subscription = supabase.auth.onAuthStateChange((_event, s) => {
+      const previous = session.value?.user.id ?? null
       session.value = s
+      // Sessão perdida de vez ou outra pessoa assumiu (outra aba): recarrega a aba, sem deixar tela nem store de quem saiu.
+      handleIdentityChange(classifyIdentityChange(previous, s?.user.id ?? null), {
+        // Fila só existe se foi ligada nesta aba (o portal não baixa o Dexie); sem fila, não há o que congelar.
+        freeze: () => whenOfflineStarted((m) => m.freezeSubmissions()),
+        clearNext,
+        go: (url) => window.location.replace(url),
+        path: () => window.location.pathname + window.location.search,
+      }, { intentional: signingOut })
     }).data.subscription
     ready.value = true
   }
@@ -32,7 +43,8 @@ export const useSessionStore = defineStore('session', () => {
   async function signOut() {
     // O cache de leitura sai com o usuário; a fila pendente fica e volta a ser enviada no próximo login dele.
     if (user.value) await clearUserCacheLazy(user.value.id).catch(() => undefined)
-    await supabase.auth.signOut()
+    signingOut = true
+    try { await supabase.auth.signOut() } finally { signingOut = false }
   }
 
   return { session, user, ready, init, sendMagicLink, signOut }

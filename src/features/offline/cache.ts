@@ -5,13 +5,22 @@ import { classifyFailure } from './errors'
 /** Cache de leitura vale 30 dias; depois disso a tela pede conexão (minimização de dados no aparelho). */
 export const CACHE_TTL_MS = 30 * 24 * 60 * 60_000
 
+/**
+ * Época do cache de leitura: sobe a cada limpeza (sair, trocar de conta, vencer a sessão). Uma leitura iniciada numa
+ * época anterior (ex.: dados de A pedidos antes do logout) não grava depois da limpeza, nem repõe dado de outra pessoa.
+ */
+let cacheEpoch = 0
+export const currentCacheEpoch = () => cacheEpoch
+export function bumpCacheEpoch() { cacheEpoch++ }
+
 export type Cached<T> = { value: T; fromCache: boolean; savedAt: string | null }
 
 export async function cachedRead<T>(key: string, userId: string | null, fetcher: () => Promise<T>,
   pack: (v: T) => unknown = (v) => v, unpack: (v: unknown) => T = (v) => v as T): Promise<Cached<T>> {
+  const epoch = cacheEpoch
   try {
     const value = await fetcher()
-    if (userId) await db.cache.put({ key: `${userId}:${key}`, user_id: userId, value: pack(value), saved_at: new Date().toISOString() })
+    if (userId && epoch === cacheEpoch) await db.cache.put({ key: `${userId}:${key}`, user_id: userId, value: pack(value), saved_at: new Date().toISOString() })
     return { value, fromCache: false, savedAt: null }
   } catch (err) {
     if (!userId || classifyFailure(err) !== 'network') throw err
@@ -23,11 +32,13 @@ export async function cachedRead<T>(key: string, userId: string | null, fetcher:
 
 /** Ao sair, apaga o cache do usuário (dados da empresa não ficam no aparelho). A fila pendente fica. */
 export async function clearUserCache(userId: string) {
+  bumpCacheEpoch()
   await db.cache.where('user_id').equals(userId).delete()
 }
 
 /** Sessão encerrada sem saber de quem (ex.: token vencido ao abrir o app): sai todo o cache. A fila fica. */
 export async function clearAllCache() {
+  bumpCacheEpoch()
   await db.cache.clear()
 }
 
@@ -38,6 +49,7 @@ export async function hasCachedData() {
 
 /** No login: cache de outra pessoa e cache vencido saem do aparelho. */
 export async function pruneCache(currentUserId: string, now = Date.now()) {
+  bumpCacheEpoch()
   await db.cache.filter((c) => c.user_id !== currentUserId || now - Date.parse(c.saved_at) > CACHE_TTL_MS).delete()
 }
 

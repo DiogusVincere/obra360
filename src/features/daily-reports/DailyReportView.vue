@@ -93,13 +93,21 @@ function readOverNetwork<T>(read: () => Promise<T>) {
   if (!navigator.onLine) throw Object.assign(new Error('Sem conexão'), { status: 0 })
   return read()
 }
+// Edições ainda fora da fila: se a aba for recarregada (troca de conta, sessão vencida), o navegador pergunta antes.
+function warnBeforeUnload(event: BeforeUnloadEvent) {
+  if (!dirty.value && !addendum.value) return
+  event.preventDefault()
+  event.returnValue = ''
+}
 onMounted(() => {
   window.addEventListener('online', updateOnline)
   window.addEventListener('offline', updateOnline)
+  window.addEventListener('beforeunload', warnBeforeUnload)
 })
 onUnmounted(() => {
   window.removeEventListener('online', updateOnline)
   window.removeEventListener('offline', updateOnline)
+  window.removeEventListener('beforeunload', warnBeforeUnload)
 })
 
 function applyDraft(input: DraftInput, base: Pick<DraftInput, 'id' | 'revision'> = input) {

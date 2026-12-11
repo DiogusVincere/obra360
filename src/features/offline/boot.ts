@@ -3,9 +3,9 @@ import { supabase } from '@/services/supabase'
 import { registerRdoHandlers } from '@/features/daily-reports/offline'
 import { registerPhotoHandlers } from '@/features/photos/offline'
 import { registerWbsHandlers } from '@/features/wbs/offline'
-import { flush, resetSyncState, setUserProvider, startSync } from './sync'
+import { flush, freezeSubmissions, resetSyncState, setUserProvider, startSync } from './sync'
 
-export { flush, resetSyncState }
+export { flush, freezeSubmissions, resetSyncState }
 
 export function start() {
   // A sessão local basta para saber de quem são as pendências, mesmo sem rede.
