@@ -183,3 +183,20 @@ test('navegação por teclado: acordeão, diálogo de serviço oculto e lightbox
   await expect(lightbox).toHaveCount(0)
   await expect(firstTile).toBeFocused()
 })
+
+test('portal em aparelho limpo não baixa a fila offline da equipe (Dexie) nem cria o banco local', async ({ context, page }) => {
+  const s = await createPortalScenario(page)
+  await signIn(context, s.clientA1)
+  // Dev (vite): módulos e deps servidos um a um; build: chunk db-*.js. Qualquer um deles indica a fila da equipe.
+  const offlineModule = /\/node_modules\/\.vite\/deps\/dexie|\/src\/features\/offline\/(db|sync|cache|useOutbox|SyncIndicator)\b|\/assets\/db-/i
+  const requested: string[] = []
+  page.on('request', (request) => { if (offlineModule.test(request.url())) requested.push(request.url()) })
+
+  for (const route of ['/portal/obras', `/portal/obras/${s.projectA1Id}`]) {
+    await page.goto(route)
+    await expect(page.getByText(/Obra A1 .* DEMONSTRATIVO/).first()).toBeVisible()
+  }
+  expect(requested).toEqual([])
+  const databases = await page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name))
+  expect(databases).not.toContain('obra360-offline')
+})

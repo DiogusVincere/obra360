@@ -12,8 +12,9 @@ const route = useRoute()
 const router = useRouter()
 const isPortal = computed(() => route.meta.portal === true)
 const platform = ref(false)
-watch(() => session.user?.id, async (uid) => {
-  platform.value = uid ? await isPlatformAdmin() : false
+// O portal do cliente não consulta permissão de plataforma.
+watch([() => session.user?.id, isPortal], async ([uid, portal]) => {
+  platform.value = uid && !portal ? await isPlatformAdmin() : false
 }, { immediate: true })
 
 // Indicador da fila só nas telas da equipe; o portal do cliente não baixa o Dexie (PERF-02a).
@@ -61,7 +62,8 @@ async function signOut() {
       </button>
     </div>
   </header>
-  <SyncIndicator v-if="!isPortal" />
-  <AnnouncementsBar v-if="!isPortal" />
+  <!-- route.matched: com a rota ainda vazia não se sabe se é portal; nada da equipe monta antes disso (PERF-02a). -->
+  <SyncIndicator v-if="route.matched.length && !isPortal" />
+  <AnnouncementsBar v-if="route.matched.length && !isPortal" />
   <RouterView />
 </template>
