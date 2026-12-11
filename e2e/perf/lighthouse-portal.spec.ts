@@ -51,7 +51,8 @@ test('Lighthouse mobile do portal logado (só reporta)', async ({ baseURL }) => 
       try {
         await expect.poll(() => fetch(`http://127.0.0.1:${DEBUG_PORT}/json/version`).then((r) => r.ok).catch(() => false),
           { timeout: 30_000 }).toBe(true)
-        execFileSync('npx', ['--yes', 'lighthouse@12', `${baseURL}${route}`, `--port=${DEBUG_PORT}`,
+        // Versão exata no package-lock (devDependency): sem baixar do registro na hora do teste.
+        execFileSync('npx', ['--no-install', 'lighthouse', `${baseURL}${route}`, `--port=${DEBUG_PORT}`,
           '--disable-storage-reset', '--only-categories=performance,accessibility', '--output=json', '--output=html',
           `--output-path=${OUT}/${name}-${run}`, '--quiet'], { stdio: 'inherit', shell: process.platform === 'win32', timeout: 180_000 })
       } finally {
