@@ -4,7 +4,7 @@
 
 ## O que entrou
 
-- **Equipamentos** no RDO, na mesma tabela `daily_report_entries` com `type = 'equipment'` (descrição em `role_name`, próprio ou terceirizado/locado, quantidade inteira >= 0, até 200 linhas). O rascunho de um dia novo sugere os equipamentos do RDO da véspera, só da véspera, para o usuário confirmar, como já ocorre com o efetivo.
+- **Equipamentos** no RDO, na mesma tabela `daily_report_entries` com `type = 'equipment'` (descrição em `role_name`, próprio, locado ou de terceiro, quantidade inteira >= 0, até 200 linhas). O rascunho de um dia novo sugere os equipamentos do RDO da véspera, só da véspera, para o usuário confirmar, como já ocorre com o efetivo.
 - **Cinco anotações livres opcionais** em `daily_reports`: `materials_note`, `visits_note`, `occurrences_note`, `pending_note`, `next_day_plan` (até 2000 caracteres, sem número no formato de CPF). Rótulos: Materiais recebidos, Visitas, Ocorrências, Pendências, Plano do dia seguinte. A auditoria omite esses textos.
 - `save_daily_report_draft` ganhou, no fim e com padrão nulo, `p_equipment` e as cinco notas. `p_equipment` nulo não mexe nos equipamentos; lista substitui só as linhas `equipment`. `p_workforce` passou a substituir só as linhas `workforce`. Nota nula não altera; texto vazio limpa. Chamadas e fila antigas continuam válidas, e o digest de idempotência não muda quando os campos novos não são enviados.
 - `app.rdo_close_payload` inclui `equipment` e as notas somente quando há conteúdo: o hash de RDOs já fechados continua reproduzível. `close_daily_report` passou a contar só o efetivo (`type = 'workforce'`) para exigir efetivo ou "sem atividade".

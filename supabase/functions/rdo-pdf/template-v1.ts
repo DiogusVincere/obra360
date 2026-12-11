@@ -44,9 +44,9 @@ function reportHtml(report: Rdo) {
       <td>${entry.own_or_third === 'own' ? 'Própria' : 'Terceirizada'}</td><td>${quantity.format(entry.quantity)}</td></tr>`).join('')}</tbody>
     </table>`
   const equipment = report.equipment?.length ? `<h3>Equipamentos</h3><table>
-    <thead><tr><th>Equipamento</th><th>Origem</th><th>Quantidade</th></tr></thead>
+    <thead><tr><th>Equipamento</th><th>Origem</th><th>Qtd. (un.)</th></tr></thead>
     <tbody>${report.equipment.map((entry) => `<tr><td>${escape(entry.role_name)}</td>
-      <td>${entry.own_or_third === 'own' ? 'Próprio' : 'Terceiro ou locado'}</td><td>${quantity.format(entry.quantity)}</td></tr>`).join('')}</tbody>
+      <td>${entry.own_or_third === 'own' ? 'Próprio' : 'Locado ou de terceiro'}</td><td>${quantity.format(entry.quantity)}</td></tr>`).join('')}</tbody>
     </table>` : ''
   const notes = extraNotes.filter(([key]) => report[key])
     .map(([key, label]) => `<h3>${label}</h3><p class="note">${escape(report[key]!)}</p>`).join('')
@@ -94,7 +94,7 @@ function rdoPdfTemplateV1(source: RdoPdfSource, id: string, createdAt: string) {
     .aviso{border:1px solid #666;padding:6px 8px;font-size:10pt} .note{white-space:pre-wrap;overflow-wrap:anywhere} p,td{overflow-wrap:anywhere}</style></head>
     <body><h1>Relatório Diário de Obra</h1><p>${escape(source.project_code)} · ${escape(source.project_name)}</p>
     <p>Período de ${escape(day(source.from))} a ${escape(day(source.to))}</p>
-    <p>Este documento reúne o clima, a condição de trabalho, o efetivo, os equipamentos e as anotações dos RDOs fechados no período selecionado,
+    <p>Este documento reúne o clima, a condição de trabalho, o efetivo, os equipamentos e as anotações livres registradas pela equipe de obra nos RDOs fechados no período selecionado,
     com os adendos registrados até a geração deste PDF. RDOs ainda abertos não constam.</p>
     <p class="aviso">${RDO_PDF_NOTICE}</p>
     ${source.reports.map(reportHtml).join('')}</body></html>`
