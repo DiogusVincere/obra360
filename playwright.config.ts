@@ -22,6 +22,9 @@ process.env.E2E_SUPABASE_URL = stack.API_URL
 process.env.E2E_ANON_KEY = stack.ANON_KEY
 process.env.E2E_SERVICE_ROLE_KEY = stack.SERVICE_ROLE_KEY
 const port = Number(process.env.E2E_PORT ?? 5183)
+// PWA-01: o service worker só existe no build; os specs pwa-*.spec.ts usam este servidor (vite preview).
+const pwaPort = Number(process.env.E2E_PWA_PORT ?? 5184)
+const viteEnv = { VITE_SUPABASE_URL: stack.API_URL ?? '', VITE_SUPABASE_ANON_KEY: stack.ANON_KEY ?? '', VITE_APP_NAME: 'Obra360' }
 
 export default defineConfig({
   testDir: 'e2e',
@@ -33,10 +36,19 @@ export default defineConfig({
   retries: 0,
   reporter: [['list']],
   use: { ...devices['Pixel 7'], baseURL: `http://localhost:${port}`, trace: 'retain-on-failure' },
-  webServer: {
-    command: `npx vite --port ${port} --strictPort`,
-    url: `http://localhost:${port}`,
-    reuseExistingServer: false,
-    env: { VITE_SUPABASE_URL: stack.API_URL ?? '', VITE_SUPABASE_ANON_KEY: stack.ANON_KEY ?? '', VITE_APP_NAME: 'Obra360' },
-  },
+  webServer: [
+    {
+      command: `npx vite --port ${port} --strictPort`,
+      url: `http://localhost:${port}`,
+      reuseExistingServer: false,
+      env: viteEnv,
+    },
+    {
+      command: `npx vite build && npx vite preview --port ${pwaPort} --strictPort`,
+      url: `http://localhost:${pwaPort}`,
+      reuseExistingServer: false,
+      timeout: 240_000,
+      env: viteEnv,
+    },
+  ],
 })

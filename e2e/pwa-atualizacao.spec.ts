@@ -1,0 +1,71 @@
+// PWA-01 A5 e A6: nova versão sob controle da pessoa. O "build N+1" é simulado trocando um caractere do
+// /sw.js servido (o navegador vê bytes diferentes e instala um service worker novo, que fica esperando).
+import { expect, test, type Page } from '@playwright/test'
+import { fieldScenario, signIn } from './support'
+import { checkForUpdate, hasWaitingWorker, publishNewServiceWorker, PWA_URL, waitForControlled } from './pwa-support'
+
+test.use({ baseURL: PWA_URL })
+
+let restore: (() => void) | undefined
+test.afterEach(() => { restore?.(); restore = undefined })
+
+async function setProgress(page: Page, value: string) {
+  await page.getByLabel(/Percentual executado/).first().fill(value)
+  await page.getByRole('button', { name: /Salvar progresso/i }).click()
+}
+
+test('A5: sem pendências, Atualizar recarrega já na versão nova', async ({ page }) => {
+  await page.goto('/')
+  await waitForControlled(page)
+  expect(await hasWaitingWorker(page)).toBe(false)
+
+  restore = publishNewServiceWorker()
+  await checkForUpdate(page)
+  await expect(page.getByRole('status').filter({ hasText: 'Nova versão disponível' })).toBeVisible()
+  // A versão N segue em uso até a pessoa tocar: a N+1 fica esperando.
+  expect(await hasWaitingWorker(page)).toBe(true)
+
+  await page.getByRole('button', { name: 'Atualizar' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Nova versão disponível' })).toBeHidden()
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller)
+  await expect.poll(() => hasWaitingWorker(page)).toBe(false)
+})
+
+test('A6: com 2 itens na fila pede confirmação; cancelar não muda, confirmar atualiza e a fila fica com 2', async ({ context, page }) => {
+  const s = await fieldScenario()
+  await signIn(context, s)
+  await page.goto(`/org/${s.orgId}/obras/${s.projectId}/eap`)
+  // Antes de abrir o serviço: esperar o controle pode recarregar a página.
+  await waitForControlled(page)
+  await page.getByRole('button', { name: 'Alvenaria DEMONSTRATIVO', exact: true }).click()
+  await setProgress(page, '30')
+  await expect(page.getByText('Progresso salvo.')).toBeVisible()
+  await expect(page.getByRole('button', { name: /Salvar progresso/i })).toBeEnabled()
+
+  await context.setOffline(true)
+  await setProgress(page, '50')
+  await expect(page.getByTestId('sync-indicator')).toContainText('1 item salvo no aparelho')
+  await setProgress(page, '70')
+  await expect(page.getByTestId('sync-indicator')).toContainText('2 itens salvos no aparelho')
+
+  // A nova versão é buscada com a rede do servidor local, não com a internet: libera só o /sw.js.
+  await context.setOffline(false)
+  await page.route(/127\.0\.0\.1:\d+\/(rest|auth)\//, (route) => route.abort('internetdisconnected'))
+  restore = publishNewServiceWorker()
+  await checkForUpdate(page)
+  const banner = page.getByRole('status').filter({ hasText: 'Nova versão disponível' })
+  await expect(banner).toBeVisible()
+
+  const messages: string[] = []
+  page.once('dialog', (d) => { messages.push(d.message()); void d.dismiss() })
+  await page.getByRole('button', { name: 'Atualizar' }).click()
+  await expect.poll(() => messages.length).toBe(1)
+  expect(messages[0]).toContain('2 itens')
+  await expect(banner).toBeVisible()
+  expect(await hasWaitingWorker(page)).toBe(true)
+
+  page.once('dialog', (d) => { void d.accept() })
+  await page.getByRole('button', { name: 'Atualizar' }).click()
+  await expect.poll(() => hasWaitingWorker(page), { timeout: 15_000 }).toBe(false)
+  await expect(page.getByTestId('sync-indicator')).toContainText('2 itens salvos no aparelho')
+})

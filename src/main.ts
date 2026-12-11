@@ -7,6 +7,7 @@ import { config } from './shared/config'
 import { clearAllCacheLazy, hasCachedDataLazy, pruneCacheLazy, runPendingCacheCleanup, startOfflineQueue, whenOfflineStarted } from './features/offline/lazy'
 import { AUTH_STORAGE_KEY, supabase } from './services/supabase'
 import { watchSessionCache } from './features/offline/sessionCache'
+import { initPwa } from './app/pwa'
 import './shared/ui/base.css'
 
 document.title = config.appName
@@ -45,3 +46,4 @@ app.use(router)
 // index.html mostra "Carregando…" (sem tela branca na rede fraca do campo).
 await router.isReady().catch(() => undefined)
 app.mount('#app')
+initPwa()
