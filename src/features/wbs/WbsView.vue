@@ -16,7 +16,7 @@ import ServicePhotos from '@/features/photos/ServicePhotos.vue'
 import type { CaptureStatus } from '@/features/photos/useCapture'
 import { formatProgress, validateProgressChange } from './progress'
 import { buildTree, flatten, inactiveChain, orderedSiblings, subtreeIds } from './tree'
-import { parseDecimal, serviceStatus, transitionLabel } from './labels'
+import { finishLabel, parseDecimal, serviceStatus, statusMessage, transitionLabel } from './labels'
 import {
   convertToGroup, createNode, duplicateSubtree, getProgress, listSnapshots, listWbs, publishSnapshot,
   setPlannedQuantity, setRequiresInspection, setWeight, takeSnapshot, updateNode,
@@ -290,7 +290,7 @@ const transitions = computed<Transition[]>(() => {
   if (!n || n.kind !== 'service' || selectedInactive.value) return []
   const all: Record<OpStatus, Transition[]> = {
     not_started: [{ to: 'in_progress', label: 'Iniciar', manager: false, reason: false }],
-    in_progress: [{ to: 'finished', label: 'Concluir', manager: false, reason: false }],
+    in_progress: [{ to: 'finished', label: finishLabel(n.requires_inspection), manager: false, reason: false }],
     suspended: [{ to: 'in_progress', label: 'Retomar', manager: true, reason: false }],
     finished: [{ to: 'in_progress', label: 'Reabrir', manager: true, reason: true }],
     cancelled: [],
@@ -318,7 +318,7 @@ async function applyStatus(t: Transition) {
     type: STATUS_OP, payload, org_id: props.orgId, project_id: props.projectId, target_id: n.id,
     label: `Status: ${n.name} → ${transitionLabel(t.to)}`,
   })
-  if (await run(sent, `Status: ${transitionLabel(t.to)}.`)) {
+  if (await run(sent, statusMessage(t.to, n.requires_inspection))) {
     statusReason.value = ''
   }
 }

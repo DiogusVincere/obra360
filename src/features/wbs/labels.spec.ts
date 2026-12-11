@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseDecimal, serviceStatus } from './labels'
+import { finishLabel, parseDecimal, serviceStatus, statusMessage } from './labels'
 
 describe('rótulo do status (concluído derivado, ADR-0002)', () => {
   it('finalizado sem inspeção exigida é Concluído', () => {
@@ -28,5 +28,18 @@ describe('número digitado em pt-BR', () => {
   it('vazio ou inválido vira null', () => {
     expect(parseDecimal('')).toBeNull()
     expect(parseDecimal('abc')).toBeNull()
+  })
+})
+
+describe('enviar para inspeção ao concluir (US-27)', () => {
+  it('serviço que exige inspeção: o botão e a mensagem dizem que vai para inspeção', () => {
+    expect(finishLabel(true)).toBe('Concluir e enviar para inspeção')
+    expect(statusMessage('finished', true)).toBe('Execução finalizada e enviada para inspeção.')
+  })
+  it('serviço sem inspeção exigida: só concluir', () => {
+    expect(finishLabel(false)).toBe('Concluir')
+    expect(finishLabel(null)).toBe('Concluir')
+    expect(statusMessage('finished', false)).toBe('Status: Concluído.')
+    expect(statusMessage('suspended', true)).toBe('Status: Suspenso.')
   })
 })

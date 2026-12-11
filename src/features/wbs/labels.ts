@@ -8,6 +8,16 @@ const opLabels: Record<OpStatus, string> = {
 export const transitionLabel = (to: OpStatus) => opLabels[to]
 
 /**
+ * US-27: concluir um serviço que exige inspeção já o envia para inspeção (banco: `change_service_status`
+ * passa a qualidade para "aguardando inspeção"). O botão e a mensagem dizem isso a quem está em campo.
+ */
+export const finishLabel = (requiresInspection: boolean | null) =>
+  requiresInspection ? 'Concluir e enviar para inspeção' : 'Concluir'
+
+export const statusMessage = (to: OpStatus, requiresInspection: boolean | null) =>
+  to === 'finished' && requiresInspection ? 'Execução finalizada e enviada para inspeção.' : `Status: ${opLabels[to]}.`
+
+/**
  * Rótulo do status operacional. "Concluído" é estado derivado (ADR-0002, modelo de domínio §3 item 4):
  * execução finalizada e, quando a inspeção é exigida, inspeção aprovada. Sem isso, "Execução finalizada".
  */
