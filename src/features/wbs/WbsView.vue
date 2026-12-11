@@ -18,6 +18,7 @@ import ServicePhotos from '@/features/photos/ServicePhotos.vue'
 import type { CaptureStatus } from '@/features/photos/useCapture'
 import { formatProgress, validateProgressChange } from './progress'
 import { buildTree, flatten, inactiveChain, orderedSiblings, subtreeIds } from './tree'
+import { latestOnly } from './latest'
 import { finishLabel, parseDecimal, queueStatusLabel, serviceStatus, statusMessage, validatedWithoutClientPhoto } from './labels'
 import { weightSummary } from './rules'
 import {
@@ -38,6 +39,11 @@ const methodLabels = { percent: 'Percentual', quantity: 'Quantidade', milestones
 const projectName = ref('')
 const nodes = ref<WbsRow[]>([])
 const clientPhotoNodes = ref<Set<string> | null>(null)
+// A consulta do lembrete roda em segundo plano: cada uma ganha um número, e só a mais recente escreve.
+const clientPhotoFailed = ref(false)
+const clientPhotoGuard = latestOnly()
+const validatedWithoutPhotoCount = computed(() =>
+  nodes.value.filter((n) => validatedWithoutClientPhoto(n, clientPhotoNodes.value)).length)
 const progress = ref<LiveProgress>({ project: { physical: null, validated: null, weightsDefaulted: false }, byNode: new Map() })
 const snapshots = ref<Awaited<ReturnType<typeof listSnapshots>>>([])
 const manage = ref(false)
@@ -171,16 +177,27 @@ async function refresh(request = loadRequest, pending = readTree()) {
   nodes.value = list
   progress.value = live
   // Lembrete é só informativo: sem rede ou com falha na consulta, simplesmente não aparece.
-  if (tree.fromCache) clientPhotoNodes.value = null
-  else {
-    void listNodesWithClientPhoto(props.orgId, props.projectId).catch(() => null)
-      .then((withPhoto) => { if (request === loadRequest) clientPhotoNodes.value = withPhoto })
-  }
+  if (tree.fromCache) { clientPhotoGuard.invalidate(); clientPhotoNodes.value = null; clientPhotoFailed.value = false }
+  else void checkClientPhotos(request)
   // Cópias de prancha não ficam no aparelho: sem rede, a lista some em vez de mostrar dado velho.
   const shots = !tree.fromCache && (manage.value || canPublish.value)
     ? await listSnapshots(props.orgId, props.projectId) : []
   if (request !== loadRequest) return
   snapshots.value = shots
+}
+/** Lembrete de foto ao cliente, em segundo plano. Resposta antiga (outra obra ou refresh mais novo) é descartada. */
+async function checkClientPhotos(request = loadRequest) {
+  const isCurrent = clientPhotoGuard.start()
+  clientPhotoFailed.value = false
+  try {
+    const withPhoto = await listNodesWithClientPhoto(props.orgId, props.projectId)
+    if (!isCurrent() || request !== loadRequest) return
+    clientPhotoNodes.value = withPhoto
+  } catch {
+    if (!isCurrent() || request !== loadRequest) return
+    clientPhotoNodes.value = null
+    clientPhotoFailed.value = true
+  }
 }
 /** Ação que só o servidor executa: sem rede, avisa em vez de tentar (o botão já fica desabilitado). */
 async function runOnline(action: () => Promise<unknown>, done = '', fields: Partial<typeof synced> = {}) {
@@ -466,6 +483,7 @@ const onOffline = () => { online.value = false }
 window.addEventListener('online', onOnline)
 window.addEventListener('offline', onOffline)
 onScopeDispose(() => {
+  clientPhotoGuard.invalidate()
   window.removeEventListener('online', onOnline)
   window.removeEventListener('offline', onOffline)
 })
@@ -537,6 +555,28 @@ onScopeDispose(() => {
         @click="notice = ''"
       >
         Fechar aviso
+      </button>
+    </p>
+    <p
+      class="sr-only"
+      role="status"
+      aria-live="polite"
+    >
+      <template v-if="clientPhotoNodes && validatedWithoutPhotoCount">
+        {{ validatedWithoutPhotoCount === 1 ? '1 serviço validado está sem foto publicada ao cliente.'
+          : `${validatedWithoutPhotoCount} serviços validados estão sem foto publicada ao cliente.` }}
+      </template>
+    </p>
+    <p
+      v-if="clientPhotoFailed && !cachedAt"
+      class="warning"
+    >
+      Não foi possível conferir quais serviços validados têm foto publicada ao cliente.
+      <button
+        type="button"
+        @click="checkClientPhotos()"
+      >
+        Tentar de novo
       </button>
     </p>
     <p
