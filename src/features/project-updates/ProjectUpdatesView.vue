@@ -14,8 +14,9 @@ import { updateTypeDisplay } from '@/features/client-portal/labels'
 import { listServicePhotos } from '@/features/photos/api'
 import { buildTree, flatten } from '@/features/wbs/tree'
 import {
-  canArchive, canEdit, datePrefix, formalTypes, joinList, legalDisclaimer, personalDataKinds, photoReminder, publishedAt, shortTitle,
-  stateLabels, submitLabels, toLocalInput, updateState, validateUpdate, type FieldErrors, type PublishMode,
+  canArchive, canEdit, datePrefix, formalTypes, joinList, legalDisclaimer, personalDataKinds, photoReminder, publishedAt,
+  scheduleBecameNow, shortTitle, stateLabels, submitLabels, toLocalInput, updateState, validateUpdate, type FieldErrors,
+  type PublishMode,
 } from './rules'
 
 const props = defineProps<{ orgId: string; projectId: string }>()
@@ -143,12 +144,12 @@ async function startEdit(row: Update) {
 
 const notSaved = 'Não foi possível salvar: sem permissão ou a obra não aceita mais alterações. Recarregue a página.'
 
-async function run(action: () => Promise<void>, done: string) {
+async function run(action: () => Promise<string | void>, done: string) {
   busy.value = true
   error.value = ''
   notice.value = ''
   try {
-    await action()
+    done = (await action()) || done
     notice.value = done
     await loadRows().catch(() => { notice.value = `${done} A lista não foi atualizada; recarregue a página.` })
     return true
@@ -191,11 +192,16 @@ async function save() {
     // select('id'): sem permissão a RLS devolve 0 linhas sem erro; aí avisamos em vez de mostrar sucesso.
     const { data, error: e } = id
       ? await supabase.from('project_updates').update(fields).eq('id', id).eq('organization_id', props.orgId)
-        .eq('project_id', props.projectId).select('id')
+        .eq('project_id', props.projectId).select('id, published_at')
       : await supabase.from('project_updates').insert({ ...fields, id: uuidv7(), organization_id: props.orgId,
-        project_id: props.projectId }).select('id')
+        project_id: props.projectId }).select('id, published_at')
     if (e) throw e
     if (!data?.length) throw new Error(notSaved)
+    // O servidor carimba "agora" o horário a menos de 5 min do relógio dele; com o aparelho atrasado,
+    // um agendamento aceito aqui pode ter sido publicado na hora.
+    if (f.mode === 'schedule' && scheduleBecameNow(when.value, data[0]?.published_at ?? null)) {
+      return 'O relógio deste aparelho parece atrasado: o servidor publicou o aviso agora, no portal.'
+    }
   }, done)
   if (ok) { resetForm(); await focusList() }
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  canArchive, canEdit, datePrefix, formalTypes, joinList, personalDataKinds, publishedAt, shortTitle, stateLabels, toLocalInput,
-  updateState, validateUpdate,
+  canArchive, canEdit, datePrefix, formalTypes, joinList, personalDataKinds, publishedAt, scheduleBecameNow, shortTitle,
+  stateLabels, toLocalInput, updateState, validateUpdate,
 } from './rules'
 
 const now = Date.parse('2026-12-10T12:00:00Z')
@@ -44,6 +44,16 @@ describe('linha do tempo do portal', () => {
     expect(publishedAt('schedule', '', now)).toEqual({ error: 'Informe a data e a hora do agendamento.' })
     expect('error' in publishedAt('schedule', '2026-12-09T08:00', now)).toBe(true)
     expect(publishedAt('schedule', '2026-12-11T08:00:00Z', now)).toEqual({ value: '2026-12-11T08:00:00.000Z' })
+  })
+  it('agendamento a menos de 6 min é recusado (o servidor publicaria na hora)', () => {
+    expect('error' in publishedAt('schedule', '2026-12-10T12:02:00Z', now)).toBe(true)
+    expect('error' in publishedAt('schedule', '2026-12-10T12:05:59Z', now)).toBe(true)
+    expect(publishedAt('schedule', '2026-12-10T12:06:00Z', now)).toEqual({ value: '2026-12-10T12:06:00.000Z' })
+  })
+  it('detecta agendamento que o servidor publicou na hora', () => {
+    expect(scheduleBecameNow('2026-12-10T12:07:00.000Z', '2026-12-10T12:07:00+00:00')).toBe(false)
+    expect(scheduleBecameNow('2026-12-10T12:07:00.000Z', '2026-12-10T12:03:12.5+00:00')).toBe(true)
+    expect(scheduleBecameNow(null, '2026-12-10T12:03:12+00:00')).toBe(false)
   })
   it('rótulos de estado concordam com "aviso" (masculino)', () => {
     expect(Object.values(stateLabels)).toEqual(['Rascunho', 'Agendado', 'Publicado no portal', 'Arquivado (fora do portal)'])
