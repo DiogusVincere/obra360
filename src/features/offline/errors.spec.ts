@@ -1,9 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { backoffMs, classifyFailure } from './errors'
+import { allPreferRefusal, backoffMs, classifyFailure } from './errors'
 
 describe('classifyFailure', () => {
-  it('sem rede é sempre falha de rede', () => {
-    expect(classifyFailure({ code: '23514', message: 'x' }, false)).toBe('network')
+  it('navigator.onLine falso sem resposta do servidor é falha de rede', () => {
+    expect(classifyFailure({ code: '', message: 'TypeError: Failed to fetch' }, false)).toBe('network')
+    expect(classifyFailure({ message: 'qualquer coisa' }, false)).toBe('network')
+  })
+  it('resposta do servidor vence o navigator.onLine falso (VPN, WebView, "Tentar de novo")', () => {
+    expect(classifyFailure({ code: 'PGRST301', message: 'JWT inválido' }, false)).toBe('session')
+    expect(classifyFailure({ status: 401, message: 'Unauthorized' }, false)).toBe('session')
+    expect(classifyFailure({ code: '42501', message: 'permission denied', status: 403 }, false)).toBe('rejected')
+    expect(classifyFailure({ code: '23514', message: 'Transição inválida' }, false)).toBe('rejected')
+    expect(classifyFailure({ status: 503, message: 'x' }, false)).toBe('network')
   })
   it('falha de fetch do PostgREST (code vazio, status 0) é rede', () => {
     expect(classifyFailure({ code: '', message: 'TypeError: Failed to fetch' }, true)).toBe('network')
@@ -48,5 +56,20 @@ describe('classifyFailure em funções de servidor', () => {
     expect(classifyFailure({ status: 409, message: 'Obra arquivada' }, true)).toBe('rejected')
     expect(classifyFailure({ name: 'FunctionsFetchError', message: 'Failed to send a request to the Edge Function' }, true))
       .toBe('network')
+  })
+})
+
+describe('allPreferRefusal', () => {
+  const network = { code: '', message: 'TypeError: Failed to fetch' }
+  const refused = { code: '42501', message: 'permission denied', status: 403 }
+  it('a recusa de uma consulta vence a falha de rede de outra, mesmo chegando depois', async () => {
+    const late = new Promise((_, reject) => setTimeout(() => reject(refused), 20))
+    await expect(allPreferRefusal([Promise.reject(network), late])).rejects.toEqual(refused)
+  })
+  it('só falhas de rede: devolve a primeira', async () => {
+    await expect(allPreferRefusal([Promise.resolve(1), Promise.reject(network)])).rejects.toEqual(network)
+  })
+  it('tudo certo: os valores na ordem', async () => {
+    await expect(allPreferRefusal([Promise.resolve(1), Promise.resolve('b')])).resolves.toEqual([1, 'b'])
   })
 })

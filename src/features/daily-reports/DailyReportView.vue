@@ -4,7 +4,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useSessionStore } from '@/features/auth/session'
 import { cachedRead } from '@/features/offline/cache'
-import { classifyFailure } from '@/features/offline/errors'
+import { allPreferRefusal, classifyFailure } from '@/features/offline/errors'
 import { discard, syncState } from '@/features/offline/sync'
 import { useOutbox } from '@/features/offline/useOutbox'
 import { workspaceAccess } from '@/features/projects/access'
@@ -80,9 +80,13 @@ const notice = ref('')
 // Aviso de rascunho no aparelho: só vale enquanto o rascunho desta data ainda estiver na fila.
 const QUEUED_NOTICE = 'Rascunho salvo neste aparelho. Ele será enviado automaticamente quando houver conexão; você pode continuar trabalhando.'
 const queuedNotice = ref(false)
-// Tela montada com a cópia do aparelho (sem rede): aviso com a data, como na EAP.
+// Tela montada com a cópia do aparelho (sem rede): aviso com a data, como na EAP. A origem de cada leitura decide o
+// texto: o dia salvo no aparelho, o dia que não está no aparelho (formulário vazio) ou só os dados da obra.
 const fromCache = ref(false)
 const cachedAt = ref<string | null>(null)
+const cacheSource = ref<'dia' | 'dia-ausente' | 'obra' | null>(null)
+// Leituras da carga atual: canceladas quando outra carga começa, a conta muda ou a tela sai.
+let reads = new AbortController()
 const addendum = ref('')
 const addendumId = ref(uuidv7())
 const queuedHere = computed(() => pending.value.some((op) => matchesRdo(op, props.orgId, props.projectId, date.value)))
@@ -93,7 +97,7 @@ const writable = computed(() => !!project.value && !project.value.archived_at
 let loadRequest = 0
 
 function updateOnline() { online.value = navigator.onLine }
-function readOverNetwork<T>(read: () => Promise<T>, force = false) {
+function readOverNetwork<T>(read: () => Promise<T>, force = false): Promise<T> {
   if (!force && !navigator.onLine) throw Object.assign(new Error('Sem conexão'), { status: 0 })
   return read()
 }
@@ -109,6 +113,8 @@ onMounted(() => {
   window.addEventListener('beforeunload', warnBeforeUnload)
 })
 onUnmounted(() => {
+  loadRequest++
+  reads.abort()
   window.removeEventListener('online', updateOnline)
   window.removeEventListener('offline', updateOnline)
   window.removeEventListener('beforeunload', warnBeforeUnload)
@@ -135,9 +141,26 @@ function resetAddendum() {
   addendumId.value = uuidv7()
 }
 
-/** force: ignora o "sem rede" do navegador (que às vezes erra: VPN, WebView) e tenta o servidor ("Tentar de novo"). */
-async function load(requireFresh = false, force = false) {
+/** Recusa do servidor (401/403) que chega depois de a tela usar a cópia: sai do dado guardado e mostra o erro. */
+function lateRefusal(request: number) {
+  return (err: unknown) => {
+    if (request !== loadRequest) return
+    project.value = null
+    report.value = null
+    fromCache.value = false
+    cacheSource.value = null
+    error.value = errorMessage(err)
+  }
+}
+/**
+ * force: ignora o "sem rede" do navegador (que às vezes erra: VPN, WebView) e tenta o servidor ("Tentar de novo").
+ * keepEdits: o "Tentar de novo" não sobrescreve o que a pessoa está digitando nem disputa com uma gravação em curso.
+ */
+async function load(requireFresh = false, force = false, keepEdits = false) {
   const request = ++loadRequest
+  reads.abort()
+  reads = new AbortController()
+  const { signal } = reads
   const { orgId, projectId } = props
   const selected = date.value
   const userId = session.user?.id ?? null
@@ -148,12 +171,14 @@ async function load(requireFresh = false, force = false) {
   loading.value = true
   error.value = ''
   try {
-    const [workspace, day] = await Promise.all([
-      cachedRead(`rdo:${orgId}:${projectId}`, userId, () => readOverNetwork(() =>
-        Promise.all([readProject(orgId, projectId), workspaceAccess(orgId), listReportDates(orgId, projectId)]), force),
-      undefined, undefined, { force }),
-      cachedRead(`rdo:${orgId}:${projectId}:${selected}`, userId, () => readOverNetwork(() =>
-        readReport(orgId, projectId, selected), force), undefined, undefined, { force }).catch((err: unknown) => {
+    const options = { force, signal, onLateRefusal: lateRefusal(request) }
+    // Recusa de uma leitura vence a falha de rede de outra (permissão revogada não cai na cópia).
+    const [workspace, day] = await allPreferRefusal([
+      cachedRead(`rdo:${orgId}:${projectId}`, userId, (s) => readOverNetwork(() => allPreferRefusal([
+        readProject(orgId, projectId, s), workspaceAccess(orgId, s), listReportDates(orgId, projectId, s)]), force),
+      undefined, undefined, options),
+      cachedRead(`rdo:${orgId}:${projectId}:${selected}`, userId, (s) => readOverNetwork(() =>
+        readReport(orgId, projectId, selected, s), force), undefined, undefined, options).catch((err: unknown) => {
         if (requireFresh || classifyFailure(err) !== 'network') throw err
         return { fromCache: true, savedAt: null, value: { report: null, workforce: [], equipment: [], addenda: [], suggestedFrom: null } }
       }),
@@ -170,7 +195,8 @@ async function load(requireFresh = false, force = false) {
     if (request !== loadRequest) return false
     project.value = projectRow
     fromCache.value = workspace.fromCache || day.fromCache
-    cachedAt.value = fromCache.value ? (day.savedAt ?? workspace.savedAt) : null
+    cacheSource.value = day.fromCache ? (day.savedAt ? 'dia' : 'dia-ausente') : workspace.fromCache ? 'obra' : null
+    cachedAt.value = cacheSource.value === 'obra' ? workspace.savedAt : day.savedAt
     canManage.value = access.edit
     report.value = data.report
     reportDates.value = dates
@@ -178,6 +204,11 @@ async function load(requireFresh = false, force = false) {
     const source = data.suggestedFrom
     suggestedFrom.value = source && Date.parse(selected) - Date.parse(source) === 86_400_000 ? source : null
     const row = data.report
+    // "Tentar de novo" com edição aberta ou gravação em curso: atualiza o resto da tela e deixa o formulário como está.
+    if (keepEdits && (dirty.value || busy.value)) {
+      if (requireFresh) refreshRequired.value = false
+      return true
+    }
     const workforce = row || suggestedFrom.value ? data.workforce : []
     // Dados em cache de antes dos equipamentos não trazem a lista.
     const equipment = row || suggestedFrom.value ? data.equipment ?? [] : []
@@ -213,6 +244,8 @@ async function load(requireFresh = false, force = false) {
         if (classifyFailure(err) !== 'network') {
           project.value = null
           report.value = null
+          fromCache.value = false
+          cacheSource.value = null
         }
       }
     }
@@ -392,13 +425,22 @@ watch([online, () => syncState.sentCount, failedHere], () => {
       class="warning"
       role="status"
     >
-      Sem conexão. Mostrando o RDO salvo no aparelho{{ cachedAt ? ` em ${formatDateTime(cachedAt)}` : '' }}; pode estar
-      desatualizado. O que você registrar fica no aparelho e é enviado quando a internet voltar.
+      <template v-if="cacheSource === 'dia'">
+        Sem conexão. Mostrando o RDO salvo no aparelho{{ cachedAt ? ` em ${formatDateTime(cachedAt)}` : '' }}; pode estar
+        desatualizado.
+      </template>
+      <template v-else-if="cacheSource === 'dia-ausente'">
+        Sem conexão. Este dia não está salvo no aparelho: o formulário começa vazio.
+      </template>
+      <template v-else>
+        Sem conexão com o servidor. Os dados da obra vêm do aparelho{{ cachedAt ? ` (salvos em ${formatDateTime(cachedAt)})` : '' }}.
+      </template>
+      O que você registrar fica no aparelho e é enviado quando a internet voltar.
       <button
         type="button"
         class="button-secondary"
-        :disabled="readOnlyOffline || loading"
-        @click="load(false, true)"
+        :disabled="readOnlyOffline || loading || busy"
+        @click="load(false, true, true)"
       >
         Tentar de novo
       </button>

@@ -6,15 +6,18 @@ import { readOnlyOffline } from './readOnlyMode'
 /** Cache de leitura vale 30 dias; depois disso a tela pede conexão (minimização de dados no aparelho). */
 export const CACHE_TTL_MS = 30 * 24 * 60 * 60_000
 
-/**
- * Época do cache de leitura: sobe a cada limpeza (sair, trocar de conta, vencer a sessão). Uma leitura iniciada numa
- * época anterior (ex.: dados de A pedidos antes do logout) não grava depois da limpeza, nem repõe dado de outra pessoa.
- */
+export type Cached<T> = { value: T; fromCache: boolean; savedAt: string | null }
+
+// Época do cache (mesmos nomes do #36): sobe a cada limpeza (logout, troca de conta, sessão encerrada). Resposta de
+// leitura iniciada numa época anterior não grava cópia: dado de quem saiu não volta para o aparelho.
 let cacheEpoch = 0
 export const currentCacheEpoch = () => cacheEpoch
-export function bumpCacheEpoch() { cacheEpoch++ }
-
-export type Cached<T> = { value: T; fromCache: boolean; savedAt: string | null }
+export function bumpCacheEpoch() {
+  cacheEpoch++
+  // Leituras em curso da época que acabou: cancela (não gravam nada e não ficam penduradas).
+  for (const c of running.values()) c.abort()
+  running.clear()
+}
 
 /**
  * Tempo-limite de uma leitura quando HÁ cópia no aparelho: Wi-Fi sem internet ou rede que descarta pacotes deixam o
@@ -22,14 +25,28 @@ export type Cached<T> = { value: T; fromCache: boolean; savedAt: string | null }
  * (no 4G lento ela pode passar disso e ainda assim responder).
  */
 export const CACHE_READ_TIMEOUT_MS = 2_500
+/** Limite de uma leitura que continua em segundo plano depois de a tela usar a cópia (ou que não tem cópia). */
+export const BACKGROUND_READ_LIMIT_MS = 30_000
 
 export type CachedReadOptions = {
   /** Ignora o navigator.onLine (que às vezes erra: VPN, WebView) e tenta o servidor ("Tentar de novo"). */
   force?: boolean
   timeoutMs?: number
+  /**
+   * A tela já usou a cópia e a resposta do servidor chegou depois com recusa (401/403, permissão revogada): a cópia
+   * sai do aparelho e a tela é avisada para sair do dado guardado e seguir a regra de sessão/permissão.
+   */
+  onLateRefusal?: (err: unknown) => void
+  /** Cancelamento por quem chama (tela desmontada, leitura substituída). */
+  signal?: AbortSignal
 }
 
 const offlineError = () => Object.assign(new Error('Sem conexão'), { status: 0 })
+
+// Última leitura de cada cópia (latest-wins): resposta de uma leitura mais antiga não sobrescreve a de uma mais nova.
+let sequence = 0
+const latest = new Map<string, number>()
+const running = new Map<number, AbortController>()
 
 async function readCopy<T>(userId: string, key: string, unpack: (v: unknown) => T): Promise<Cached<T> | null> {
   const hit = await db.cache.get(`${userId}:${key}`)
@@ -40,16 +57,18 @@ async function readCopy<T>(userId: string, key: string, unpack: (v: unknown) => 
 /**
  * Lê do servidor e guarda a cópia; sem rede (ou rede pendurada, com cópia), devolve a cópia do aparelho.
  * Resposta do servidor que não é falha de rede (401/403, recusa) nunca cai na cópia, e a cópia daquela tela sai do
- * aparelho: permissão revogada não continua valendo offline.
+ * aparelho: permissão revogada não continua valendo offline. Isso vale também quando a recusa chega depois de a
+ * tela já ter usado a cópia (onLateRefusal).
  */
-export async function cachedRead<T>(key: string, userId: string | null, fetcher: () => Promise<T>,
+export async function cachedRead<T>(key: string, userId: string | null, fetcher: (signal: AbortSignal) => Promise<T>,
   pack: (v: T) => unknown = (v) => v, unpack: (v: unknown) => T = (v) => v as T,
-  { force = false, timeoutMs = CACHE_READ_TIMEOUT_MS }: CachedReadOptions = {}): Promise<Cached<T>> {
-  const epoch = cacheEpoch
+  { force = false, timeoutMs = CACHE_READ_TIMEOUT_MS, onLateRefusal, signal }: CachedReadOptions = {}): Promise<Cached<T>> {
+  const fullKey = `${userId}:${key}`
+  const dropCopy = () => (userId ? db.cache.delete(fullKey).catch(() => undefined) : Promise.resolve())
   const fallback = async (err: unknown) => {
     if (!userId) throw err
     if (classifyFailure(err) !== 'network') {
-      await db.cache.delete(`${userId}:${key}`).catch(() => undefined)
+      await dropCopy()
       throw err
     }
     const copy = await readCopy(userId, key, unpack)
@@ -59,19 +78,41 @@ export async function cachedRead<T>(key: string, userId: string | null, fetcher:
   // Aparelho sabidamente sem rede: nem tenta (a 1ª ida falharia de qualquer jeito); vai direto para a cópia local.
   if (!force && typeof navigator !== 'undefined' && navigator.onLine === false) return fallback(offlineError())
 
-  const live = fetcher().then(async (value) => {
-    if (userId && epoch === cacheEpoch && !readOnlyOffline.value) await db.cache.put({ key: `${userId}:${key}`, user_id: userId, value: pack(value), saved_at: new Date().toISOString() })
+  const epoch = cacheEpoch
+  const id = ++sequence
+  if (userId) latest.set(fullKey, id)
+  const controller = new AbortController()
+  running.set(id, controller)
+  const abort = () => controller.abort()
+  signal?.addEventListener('abort', abort, { once: true })
+  if (signal?.aborted) abort()
+  const limit = setTimeout(abort, BACKGROUND_READ_LIMIT_MS)
+  const current = () => epoch === cacheEpoch && (!userId || latest.get(fullKey) === id)
+  // Pela fila de microtarefas: um erro síncrono do fetcher vira rejeição e passa pela mesma regra (rede x recusa).
+  const live = Promise.resolve().then(() => fetcher(controller.signal)).then(async (value) => {
+    if (userId && current() && !readOnlyOffline.value) await db.cache.put({ key: fullKey, user_id: userId, value: pack(value), saved_at: new Date().toISOString() })
     return { value, fromCache: false, savedAt: null } as Cached<T>
   })
   // A leitura pendurada pode terminar (ou falhar) depois que a tela já usou a cópia: não vira rejeição solta.
-  live.catch(() => undefined)
+  live.catch(() => undefined).finally(() => {
+    clearTimeout(limit)
+    running.delete(id)
+    signal?.removeEventListener('abort', abort)
+  })
   let timer: ReturnType<typeof setTimeout> | undefined
   const slow = new Promise<'lenta'>((resolve) => { timer = setTimeout(() => resolve('lenta'), timeoutMs) })
   try {
     const first = await Promise.race([live, slow])
     if (first !== 'lenta') return first
     const copy = userId ? await readCopy(userId, key, unpack) : null
-    return copy ?? await live
+    if (!copy) return await live
+    // A tela segue com a cópia; se o servidor recusar depois, a recusa vence: cópia apagada e tela avisada.
+    live.catch(async (err: unknown) => {
+      if (classifyFailure(err) === 'network' || epoch !== cacheEpoch) return
+      await dropCopy()
+      onLateRefusal?.(err)
+    })
+    return copy
   } catch (err) {
     return fallback(err)
   } finally {

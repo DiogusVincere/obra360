@@ -285,6 +285,68 @@ describe('cache de leitura', () => {
       await expect(cachedRead('k', 'u1', async () => { throw offline })).rejects.toEqual(offline)
     }
   })
+  it('recusa (403) que chega depois do tempo-limite vence: apaga a cópia e avisa a tela', async () => {
+    await cachedRead('k', 'u1', async () => 1)
+    const refused = { status: 403, code: '42501', message: 'permission denied' }
+    let fail: (e: unknown) => void = () => undefined
+    const late = new Promise<number>((_, reject) => { fail = reject })
+    const onLateRefusal = vi.fn()
+    const r = await cachedRead('k', 'u1', () => late, undefined, undefined, { timeoutMs: 20, onLateRefusal })
+    expect(r).toMatchObject({ value: 1, fromCache: true })
+    fail(refused)
+    await vi.waitFor(() => expect(onLateRefusal).toHaveBeenCalledWith(refused))
+    expect(await db.cache.get('u1:k')).toBeUndefined()
+  })
+  it('falha de rede tardia não avisa nem apaga a cópia', async () => {
+    await cachedRead('k', 'u1', async () => 1)
+    let fail: (e: unknown) => void = () => undefined
+    const late = new Promise<number>((_, reject) => { fail = reject })
+    const onLateRefusal = vi.fn()
+    await cachedRead('k', 'u1', () => late, undefined, undefined, { timeoutMs: 20, onLateRefusal })
+    fail(offline)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(onLateRefusal).not.toHaveBeenCalled()
+    expect((await db.cache.get('u1:k'))?.value).toBe(1)
+  })
+  it('"Tentar de novo" com navigator.onLine falso e 401 real: recusa, nunca a cópia', async () => {
+    await cachedRead('k', 'u1', async () => 1)
+    const spy = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    try {
+      const err = { status: 401, code: 'PGRST301', message: 'JWT inválido' }
+      await expect(cachedRead('k', 'u1', async () => { throw err }, undefined, undefined, { force: true })).rejects.toEqual(err)
+      expect(await db.cache.get('u1:k')).toBeUndefined()
+    } finally { spy.mockRestore() }
+  })
+  it('resposta que chega depois do logout não grava cópia e a leitura é cancelada', async () => {
+    const { clearUserCache } = await import('./cache')
+    let answer: (v: number) => void = () => undefined
+    let signal: AbortSignal | undefined
+    const read = cachedRead('k', 'u1', (s) => { signal = s; return new Promise<number>((resolve) => { answer = resolve }) })
+    await vi.waitFor(() => expect(signal).toBeDefined())
+    await clearUserCache('u1')
+    expect(signal?.aborted).toBe(true)
+    answer(9)
+    await read
+    expect(await db.cache.get('u1:k')).toBeUndefined()
+  })
+  it('respostas fora de ordem: a leitura mais antiga não sobrescreve a cópia da mais nova', async () => {
+    let oldAnswer: (v: string) => void = () => undefined
+    const older = cachedRead('k', 'u1', () => new Promise<string>((resolve) => { oldAnswer = resolve }))
+    await cachedRead('k', 'u1', async () => 'novo')
+    oldAnswer('velho')
+    await expect(older).resolves.toMatchObject({ value: 'velho', fromCache: false })
+    expect((await db.cache.get('u1:k'))?.value).toBe('novo')
+  })
+  it('cancelamento por quem chama (tela fechada) aborta a leitura', async () => {
+    const controller = new AbortController()
+    let signal: AbortSignal | undefined
+    const read = cachedRead('k', 'u1', (s) => { signal = s; return new Promise<number>(() => undefined) }, undefined, undefined,
+      { signal: controller.signal, timeoutMs: 10 })
+    await vi.waitFor(() => expect(signal).toBeDefined())
+    controller.abort()
+    expect(signal?.aborted).toBe(true)
+    void read.catch(() => undefined)
+  })
 })
 
 describe('pendência antiga', () => {

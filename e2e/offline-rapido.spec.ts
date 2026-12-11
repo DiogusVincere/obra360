@@ -176,3 +176,21 @@ test('Sair sem o Dexie disponível (chunk indisponível): pergunta mesmo sem con
   await expect(page.getByRole('button', { name: 'Sair' })).toBeEnabled()
   expect(await outboxCount(page)).toBe(1)
 })
+
+test('Sair em outra aba: a EAP aberta tira da tela os dados da conta que saiu, sem navegar', async ({ context }) => {
+  const s = await fieldScenario()
+  await signIn(context, s)
+  const eap = await context.newPage()
+  await eap.goto(`/org/${s.orgId}/obras/${s.projectId}/eap`)
+  const service = eap.getByRole('button', { name: 'Alvenaria DEMONSTRATIVO', exact: true })
+  await expect(service).toBeVisible()
+
+  const other = await context.newPage()
+  other.on('dialog', (d) => void d.accept())
+  await other.goto(`/org/${s.orgId}`)
+  await other.getByRole('button', { name: 'Sair' }).click()
+  await expect(other).toHaveURL(/\/entrar/)
+
+  // A aba da EAP não navegou: o vigia da conta limpa a árvore e descarta as leituras da sessão anterior.
+  await expect(service).toBeHidden({ timeout: 10_000 })
+})
