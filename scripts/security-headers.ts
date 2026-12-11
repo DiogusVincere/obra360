@@ -55,6 +55,15 @@ export function securityHeaders(): Plugin {
       supabaseUrl = config.env.VITE_SUPABASE_URL as string | undefined
       outDir = path.resolve(config.root, config.build.outDir)
     },
+    // Sem 'unsafe-inline' na CSP, style="" só funciona aplicado pelo Vue via CSSOM. Bloco estático grande o
+    // bastante vira HTML pronto (innerHTML) no build e aí o navegador bloqueia o estilo: o build falha antes.
+    generateBundle(_options, bundle) {
+      const offenders = Object.values(bundle)
+        .filter((c) => c.type === 'chunk' && /<[a-z][^<>]*\sstyle=["'\\]/i.test(c.code)).map((c) => c.fileName)
+      if (offenders.length) {
+        this.error(`HTML estático com style="" (a CSP bloqueia): ${offenders.join(', ')}. Use uma classe no CSS.`)
+      }
+    },
     writeBundle() {
       const file = path.join(outDir, '_headers')
       fs.writeFileSync(file, renderHeaders(fs.readFileSync(file, 'utf8'), supabaseUrl))
