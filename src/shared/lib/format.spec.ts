@@ -3,14 +3,18 @@ import { formatBRL, formatDate, formatDateTime, onlyDigits } from './format'
 
 describe('format pt-BR', () => {
   it('formata data em dd/mm/aaaa no fuso de São Paulo', () => {
-    // 02:30 UTC de 02/01 ainda é 01/01 em São Paulo (UTC-3)
-    expect(formatDate('2027-01-02T02:30:00Z')).toBe('01/01/2027')
+    expect(formatDate('2026-01-01T02:30:00Z')).toBe('31/12/2025')
   })
   it('formata data e hora', () => {
     expect(formatDateTime('2027-01-02T15:04:00Z')).toBe('02/01/2027, 12:04')
+    expect(formatDateTime('2026-01-01T02:30:00Z')).toBe('31/12/2025, 23:30')
   })
-  it('formata moeda BRL', () => {
-    expect(formatBRL(1234.56).replace(/\s/g, ' ')).toBe('R$ 1.234,56')
+  it.each([
+    [1234.56, 'R$ 1.234,56'],
+    [-1234.56, '-R$ 1.234,56'],
+    [0, 'R$ 0,00'],
+  ])('formata %s em BRL', (value, expected) => {
+    expect(formatBRL(value).replace(/[\u00a0\u202f]/g, ' ')).toBe(expected)
   })
   it('vazio vira travessão', () => {
     expect(formatDate(null)).toBe('—')
