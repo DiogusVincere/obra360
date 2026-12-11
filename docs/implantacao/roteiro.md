@@ -34,6 +34,10 @@ supabase functions deploy report-pdf    # [PR #21]
 supabase functions deploy data-export   # [PR #22]
 ```
 
+**[FATO] PR #34 (PERF-03): publicar a Edge Function `project-photo` junto com o front.** O portal passa a pedir as
+capas pelo modo `{ covers: true }` da função. Front novo com a função antiga não quebra a tela: o pedido de capas falha,
+e cada miniatura cai no pedido normal. Mas aí o ganho de LCP some. Publicar a função antes, ou no mesmo deploy do front.
+
 ## 2. Variáveis e segredos por função
 
 `SUPABASE_URL`, `SUPABASE_ANON_KEY` e `SUPABASE_SERVICE_ROLE_KEY` são injetadas pela plataforma em todas as funções.
