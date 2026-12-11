@@ -12,6 +12,7 @@ export const router = createRouter({
     { path: '/criar-empresa', component: () => import('@/features/organizations/CreateOrganizationView.vue') },
     { path: '/org/:orgId', component: () => import('./OrgHomeView.vue'), props: true },
     { path: '/org/:orgId/membros', component: () => import('@/features/organizations/MembersView.vue'), props: true },
+    { path: '/org/:orgId/exportar-dados', component: () => import('@/features/data-export/DataExportView.vue'), props: true },
     { path: '/org/:orgId/clientes', component: () => import('@/features/clients/ClientsView.vue'), props: true },
     { path: '/org/:orgId/obras/nova', component: () => import('@/features/projects/ProjectView.vue'), props: true },
     { path: '/org/:orgId/obras/:projectId', component: () => import('@/features/projects/ProjectView.vue'), props: true },
