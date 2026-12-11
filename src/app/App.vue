@@ -19,7 +19,8 @@ watch(() => session.user?.id, async (uid) => {
   platform.value = uid ? await isPlatformAdmin() : false
 }, { immediate: true })
 
-const { ops } = useOutbox(computed(() => session.user?.id))
+// Portal (e a rota ainda não resolvida) não consulta nem cria o banco offline.
+const { ops } = useOutbox(computed(() => (route.matched.length && !isPortal.value ? session.user?.id : null)))
 async function signOut() {
   // Sair não apaga a fila: os itens ficam no aparelho e são enviados no próximo login desta pessoa.
   if (ops.value.length && !window.confirm(`Há ${ops.value.length} ${ops.value.length === 1 ? 'item' : 'itens'} ainda não `
