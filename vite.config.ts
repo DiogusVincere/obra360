@@ -58,9 +58,9 @@ export default defineConfig(({ mode }) => {
             // arrastava Vue e Supabase e ia parar na entrada, com o Dexie no portal).
             includeDependenciesRecursively: false,
             groups: [
-              // Núcleo de boot (já vai no index): o que main.ts importa da fila offline sem o Dexie, e os helpers.
+              // Núcleo de boot (já vai no index): o que main.ts importa da fila offline sem o Dexie (inclui readOnlyMode, só Vue), e os helpers.
               { name: 'nucleo', priority: 2,
-                test: /src[\\/]features[\\/]offline[\\/](names|rawDb|lazy|cleanupBarrier|sessionCache)\.ts|vite\/preload-helper|plugin-vue:export-helper/ },
+                test: /src[\\/]features[\\/]offline[\\/](names|rawDb|lazy|cleanupBarrier|sessionCache|readOnlyMode)\.ts|src[\\/]features[\\/]offline[\\/]ReadOnlyBanner\.vue|vite\/preload-helper|plugin-vue:export-helper/ },
               // Fila offline + Dexie: só as telas da equipe baixam (o portal não importa nada daqui; o bundle-budget confere).
               { name: 'offline', priority: 1,
                 test: /src[\\/]features[\\/]offline[\\/][^\\/]+\.ts|src[\\/]features[\\/][^\\/]+[\\/]offline\.ts|src[\\/]shared[\\/]lib[\\/]uuid\.ts|node_modules[\\/](dexie|uuid)[\\/]/ },

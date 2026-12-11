@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { db } from './db'
+import { cacheOwnersRaw } from './rawDb'
 import { cachedRead, cacheOwners } from './cache'
 import { guardedFetch } from '@/services/pinnedUser'
 import { assertWritable, enterReadOnly, leaveReadOnly, probeRecovery, ReadOnlyError, readOnlyOffline, readStoredIdentity,
@@ -79,10 +80,12 @@ describe('resolveReadOnlyStartup (segurança do aparelho compartilhado)', () => 
       { key: `${B}:x`, user_id: B, value: 1, saved_at: new Date().toISOString() },
     ])
     expect((await cacheOwners()).sort()).toEqual([A, B])
+    expect((await cacheOwnersRaw()).sort()).toEqual([A, B])
     expect(await resolveReadOnlyStartup({ ...base, cacheOwners })).toBeNull()
     await db.cache.where('user_id').equals(B).delete()
     await db.cache.add({ key: 'orfao', value: 1, saved_at: new Date().toISOString() } as never)
     expect(await cacheOwners()).toContain('')
+    expect(await cacheOwnersRaw()).toContain('')
     expect(await resolveReadOnlyStartup({ ...base, cacheOwners })).toBeNull()
     await db.cache.delete('orfao')
     expect(await resolveReadOnlyStartup({ ...base, cacheOwners })).toEqual(stored())
