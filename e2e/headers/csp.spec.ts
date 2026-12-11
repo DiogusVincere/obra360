@@ -134,6 +134,8 @@ test('sem violação de CSP em todas as rotas da equipe (admin), inclusive as qu
   // O app monta depois de iniciar a sessão (e, com o #32, a fila sob demanda): espere o Vue antes de ler o router.
   await page.waitForFunction(() => Boolean((document.querySelector('#app') as unknown as { __vue_app__?: unknown }).__vue_app__))
   // Rotas do próprio router do build: o teste acompanha as telas novas de cada PR sem precisar ser editado.
+  // O mount espera a sessão (e, com a fila sob demanda, mais um pouco): lê o router só depois de o app montar.
+  await page.waitForFunction(() => Boolean((document.querySelector('#app') as unknown as { __vue_app__?: unknown } | null)?.__vue_app__))
   const paths = await page.evaluate(() => {
     const app = (document.querySelector('#app') as unknown as { __vue_app__: { config: { globalProperties: {
       $router: { getRoutes(): { path: string; redirect?: unknown }[] } } } } }).__vue_app__
