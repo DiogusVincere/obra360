@@ -102,6 +102,17 @@ Ordem: o que trava merge de PR ou história do MVP primeiro; depois o que só fo
 - **Hoje o sistema faz:** gera PDF comum, sem PDF/A [FATO: ADR-0006 pendência 1].
 - **Trava:** nada, só formaliza.
 
+### R18. Equipamentos e anotações do RDO (US-22, PR #29)
+- **Pergunta:** confirme as cinco escolhas abaixo (responda com as letras).
+- Opções:
+  1. Quantidade 0 de equipamento: (a) permitida, equipamento parado; (b) mínimo 1.
+  2. Unidade: (a) só unidades; (b) também horas de uso, em outro recorte.
+  3. Lista sugerida de nomes: (a) manter os 6; (b) incluir serra circular, vibrador, martelete e guincho; (c) tirar a lista.
+  4. "Pendências": (a) texto livre; (b) renomear para "Pendências e impedimentos" ou "Pendências da obra". E "Plano do dia seguinte" vira "Previsão para o dia seguinte"?
+  5. Pré-preenchimento: (a) só da véspera; (b) último RDO fechado dentro de 7 dias (cobre fim de semana e feriado).
+- **Hoje o sistema faz:** (a) em todas; campos opcionais; textos revisados pela revisão de engenharia (commit 02c20c2).
+- **Trava:** nada no #29; ajustes depois.
+
 ---
 
 ## Advogado (LGPD e contratos)
