@@ -16,16 +16,19 @@ function splitEntries(rows: EntryRow[] | null | undefined) {
   return { workforce: pick('workforce'), equipment: pick('equipment') }
 }
 
+// Leituras do RDO: o cache do aparelho é o plano B (cachedRead). Sem a nova tentativa automática do postgrest-js
+// em GET (1 s + 2 s + 4 s), elas falham na hora quando o servidor está inalcançável e a tela cai na cópia do
+// aparelho em vez de esperar ~7 s (ADR-0003, OFFLINE-02).
 export async function readProject(orgId: string, projectId: string) {
   const { data, error } = await supabase.from('projects').select('name, status, archived_at')
-    .eq('organization_id', orgId).eq('id', projectId).maybeSingle()
+    .eq('organization_id', orgId).eq('id', projectId).retry(false).maybeSingle()
   if (error) throw error
   return data
 }
 
 export async function listReportDates(orgId: string, projectId: string) {
   const { data, error } = await supabase.from('daily_reports').select('report_date, status')
-    .eq('organization_id', orgId).eq('project_id', projectId).order('report_date', { ascending: false }).limit(30)
+    .eq('organization_id', orgId).eq('project_id', projectId).order('report_date', { ascending: false }).limit(30).retry(false)
   if (error) throw error
   return data
 }
@@ -34,14 +37,14 @@ export async function readReport(orgId: string, projectId: string, date: string)
   // A revisão, o efetivo e os equipamentos precisam vir do mesmo snapshot. O banco limita cada lista a 200 linhas.
   const result = await supabase.from('daily_reports').select(`*, daily_report_entries(${entryColumns})`)
     .eq('organization_id', orgId).eq('project_id', projectId).eq('report_date', date)
-    .order('id', { referencedTable: 'daily_report_entries' }).maybeSingle()
+    .order('id', { referencedTable: 'daily_report_entries' }).retry(false).maybeSingle()
   if (result.error) throw result.error
   if (!result.data) {
     const previousDay = new Date(`${date}T00:00:00Z`)
     previousDay.setUTCDate(previousDay.getUTCDate() - 1)
     const previous = await supabase.from('daily_reports').select(`report_date, daily_report_entries(${entryColumns})`)
       .eq('organization_id', orgId).eq('project_id', projectId).eq('report_date', previousDay.toISOString().slice(0, 10))
-      .order('id', { referencedTable: 'daily_report_entries' }).maybeSingle()
+      .order('id', { referencedTable: 'daily_report_entries' }).retry(false).maybeSingle()
     if (previous.error) throw previous.error
     const { workforce, equipment } = splitEntries(previous.data?.daily_report_entries)
     return {
@@ -53,7 +56,7 @@ export async function readReport(orgId: string, projectId: string, date: string)
   const { workforce, equipment } = splitEntries(entries)
   if (report.status === 'draft') return { report, workforce, equipment, addenda: [] as Addendum[], suggestedFrom: null }
   const addenda = await supabase.from('daily_report_addenda').select('*').eq('organization_id', orgId)
-    .eq('project_id', projectId).eq('daily_report_id', report.id).order('created_at').order('id')
+    .eq('project_id', projectId).eq('daily_report_id', report.id).order('created_at').order('id').retry(false)
   if (addenda.error) throw addenda.error
   return { report, workforce, equipment, addenda: addenda.data, suggestedFrom: null }
 }

@@ -20,6 +20,9 @@ const num = (v: number | string | null) => (v === null ? null : Number(v))
 export async function listWbs(orgId: string, projectId: string): Promise<WbsRow[]> {
   const { data, error } = await supabase.from('wbs_nodes').select('*')
     .eq('organization_id', orgId).eq('project_id', projectId).order('position').order('created_at')
+    // Lida com o cache do aparelho como plano B: sem rede, falha na hora em vez das novas tentativas automáticas
+    // do postgrest-js em GET (ADR-0003, OFFLINE-02).
+    .retry(false)
   if (error) throw error
   return data
 }

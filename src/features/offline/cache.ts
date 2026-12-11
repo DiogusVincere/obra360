@@ -15,18 +15,66 @@ export function bumpCacheEpoch() { cacheEpoch++ }
 
 export type Cached<T> = { value: T; fromCache: boolean; savedAt: string | null }
 
+/**
+ * Tempo-limite de uma leitura quando HÁ cópia no aparelho: Wi-Fi sem internet ou rede que descarta pacotes deixam o
+ * fetch pendurado por dezenas de segundos, e o modo campo não espera. Sem cópia, a leitura segue esperando a rede
+ * (no 4G lento ela pode passar disso e ainda assim responder).
+ */
+export const CACHE_READ_TIMEOUT_MS = 2_500
+
+export type CachedReadOptions = {
+  /** Ignora o navigator.onLine (que às vezes erra: VPN, WebView) e tenta o servidor ("Tentar de novo"). */
+  force?: boolean
+  timeoutMs?: number
+}
+
+const offlineError = () => Object.assign(new Error('Sem conexão'), { status: 0 })
+
+async function readCopy<T>(userId: string, key: string, unpack: (v: unknown) => T): Promise<Cached<T> | null> {
+  const hit = await db.cache.get(`${userId}:${key}`)
+  if (!hit || Date.now() - Date.parse(hit.saved_at) > CACHE_TTL_MS) return null
+  return { value: unpack(hit.value), fromCache: true, savedAt: hit.saved_at }
+}
+
+/**
+ * Lê do servidor e guarda a cópia; sem rede (ou rede pendurada, com cópia), devolve a cópia do aparelho.
+ * Resposta do servidor que não é falha de rede (401/403, recusa) nunca cai na cópia, e a cópia daquela tela sai do
+ * aparelho: permissão revogada não continua valendo offline.
+ */
 export async function cachedRead<T>(key: string, userId: string | null, fetcher: () => Promise<T>,
-  pack: (v: T) => unknown = (v) => v, unpack: (v: unknown) => T = (v) => v as T): Promise<Cached<T>> {
+  pack: (v: T) => unknown = (v) => v, unpack: (v: unknown) => T = (v) => v as T,
+  { force = false, timeoutMs = CACHE_READ_TIMEOUT_MS }: CachedReadOptions = {}): Promise<Cached<T>> {
   const epoch = cacheEpoch
-  try {
-    const value = await fetcher()
+  const fallback = async (err: unknown) => {
+    if (!userId) throw err
+    if (classifyFailure(err) !== 'network') {
+      await db.cache.delete(`${userId}:${key}`).catch(() => undefined)
+      throw err
+    }
+    const copy = await readCopy(userId, key, unpack)
+    if (!copy) throw err
+    return copy
+  }
+  // Aparelho sabidamente sem rede: nem tenta (a 1ª ida falharia de qualquer jeito); vai direto para a cópia local.
+  if (!force && typeof navigator !== 'undefined' && navigator.onLine === false) return fallback(offlineError())
+
+  const live = fetcher().then(async (value) => {
     if (userId && epoch === cacheEpoch) await db.cache.put({ key: `${userId}:${key}`, user_id: userId, value: pack(value), saved_at: new Date().toISOString() })
-    return { value, fromCache: false, savedAt: null }
+    return { value, fromCache: false, savedAt: null } as Cached<T>
+  })
+  // A leitura pendurada pode terminar (ou falhar) depois que a tela já usou a cópia: não vira rejeição solta.
+  live.catch(() => undefined)
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const slow = new Promise<'lenta'>((resolve) => { timer = setTimeout(() => resolve('lenta'), timeoutMs) })
+  try {
+    const first = await Promise.race([live, slow])
+    if (first !== 'lenta') return first
+    const copy = userId ? await readCopy(userId, key, unpack) : null
+    return copy ?? await live
   } catch (err) {
-    if (!userId || classifyFailure(err) !== 'network') throw err
-    const hit = await db.cache.get(`${userId}:${key}`)
-    if (!hit || Date.now() - Date.parse(hit.saved_at) > CACHE_TTL_MS) throw err
-    return { value: unpack(hit.value), fromCache: true, savedAt: hit.saved_at }
+    return fallback(err)
+  } finally {
+    clearTimeout(timer)
   }
 }
 

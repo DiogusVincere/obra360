@@ -79,6 +79,9 @@ const notice = ref('')
 // Aviso de rascunho no aparelho: só vale enquanto o rascunho desta data ainda estiver na fila.
 const QUEUED_NOTICE = 'Rascunho salvo neste aparelho. A fila envia quando houver conexão.'
 const queuedNotice = ref(false)
+// Tela montada com a cópia do aparelho (sem rede): aviso com a data, como na EAP.
+const fromCache = ref(false)
+const cachedAt = ref<string | null>(null)
 const addendum = ref('')
 const addendumId = ref(uuidv7())
 const queuedHere = computed(() => pending.value.some((op) => matchesRdo(op, props.orgId, props.projectId, date.value)))
@@ -89,8 +92,8 @@ const writable = computed(() => !!project.value && !project.value.archived_at
 let loadRequest = 0
 
 function updateOnline() { online.value = navigator.onLine }
-function readOverNetwork<T>(read: () => Promise<T>) {
-  if (!navigator.onLine) throw Object.assign(new Error('Sem conexão'), { status: 0 })
+function readOverNetwork<T>(read: () => Promise<T>, force = false) {
+  if (!force && !navigator.onLine) throw Object.assign(new Error('Sem conexão'), { status: 0 })
   return read()
 }
 // Edições ainda fora da fila: se a aba for recarregada (troca de conta, sessão vencida), o navegador pergunta antes.
@@ -131,7 +134,8 @@ function resetAddendum() {
   addendumId.value = uuidv7()
 }
 
-async function load(requireFresh = false) {
+/** force: ignora o "sem rede" do navegador (que às vezes erra: VPN, WebView) e tenta o servidor ("Tentar de novo"). */
+async function load(requireFresh = false, force = false) {
   const request = ++loadRequest
   const { orgId, projectId } = props
   const selected = date.value
@@ -145,11 +149,12 @@ async function load(requireFresh = false) {
   try {
     const [workspace, day] = await Promise.all([
       cachedRead(`rdo:${orgId}:${projectId}`, userId, () => readOverNetwork(() =>
-        Promise.all([readProject(orgId, projectId), workspaceAccess(orgId), listReportDates(orgId, projectId)]))),
+        Promise.all([readProject(orgId, projectId), workspaceAccess(orgId), listReportDates(orgId, projectId)]), force),
+      undefined, undefined, { force }),
       cachedRead(`rdo:${orgId}:${projectId}:${selected}`, userId, () => readOverNetwork(() =>
-        readReport(orgId, projectId, selected))).catch((err: unknown) => {
+        readReport(orgId, projectId, selected), force), undefined, undefined, { force }).catch((err: unknown) => {
         if (requireFresh || classifyFailure(err) !== 'network') throw err
-        return { fromCache: true, value: { report: null, workforce: [], equipment: [], addenda: [], suggestedFrom: null } }
+        return { fromCache: true, savedAt: null, value: { report: null, workforce: [], equipment: [], addenda: [], suggestedFrom: null } }
       }),
     ])
     if (requireFresh && (workspace.fromCache || day.fromCache)) {
@@ -163,6 +168,8 @@ async function load(requireFresh = false) {
     ]) : []
     if (request !== loadRequest) return false
     project.value = projectRow
+    fromCache.value = workspace.fromCache || day.fromCache
+    cachedAt.value = fromCache.value ? (day.savedAt ?? workspace.savedAt) : null
     canManage.value = access.edit
     report.value = data.report
     reportDates.value = dates
@@ -378,6 +385,22 @@ watch([online, () => syncState.sentCount, failedHere], () => {
       role="alert"
     >
       {{ error }}
+    </p>
+    <p
+      v-if="fromCache && !error"
+      class="warning"
+      role="status"
+    >
+      Sem conexão. Mostrando o RDO salvo no aparelho{{ cachedAt ? ` em ${formatDateTime(cachedAt)}` : '' }}; pode estar
+      desatualizado. O que você registrar fica no aparelho e é enviado quando a internet voltar.
+      <button
+        type="button"
+        class="button-secondary"
+        :disabled="loading"
+        @click="load(false, true)"
+      >
+        Tentar de novo
+      </button>
     </p>
     <button
       v-if="error && !loading && (!project || refreshRequired)"

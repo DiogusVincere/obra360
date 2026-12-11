@@ -207,6 +207,20 @@ describe('cache de leitura', () => {
     const r = await cachedRead('k', 'u1', async () => { throw offline })
     expect(r).toMatchObject({ value: { v: 1 }, fromCache: true })
   })
+  it('aparelho sem rede (navigator.onLine falso) vai direto à cópia local, sem chamar o servidor', async () => {
+    await cachedRead('k', 'u1', async () => ({ v: 1 }))
+    const fetcher = vi.fn(async () => ({ v: 2 }))
+    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    try {
+      const r = await cachedRead('k', 'u1', fetcher)
+      expect(r).toMatchObject({ value: { v: 1 }, fromCache: true })
+      expect(fetcher).not.toHaveBeenCalled()
+      // Sem cópia local: o erro de rede chega à tela.
+      await expect(cachedRead('nada', 'u1', fetcher)).rejects.toMatchObject({ status: 0 })
+    } finally {
+      onLine.mockRestore()
+    }
+  })
   it('erro de regra não usa cache', async () => {
     await cachedRead('k', 'u1', async () => 1)
     await expect(cachedRead('k', 'u1', async () => { throw rejected })).rejects.toEqual(rejected)
@@ -214,6 +228,62 @@ describe('cache de leitura', () => {
   it('cache é por usuário', async () => {
     await cachedRead('k', 'u1', async () => 1)
     await expect(cachedRead('k', 'u2', async () => { throw offline })).rejects.toEqual(offline)
+  })
+  it('cada usuário vê só a própria cópia (u1 e u2 com a mesma tela)', async () => {
+    await cachedRead('rdo:org1:p1', 'u1', async () => 'de u1')
+    await cachedRead('rdo:org1:p1', 'u2', async () => 'de u2')
+    await expect(cachedRead('rdo:org1:p1', 'u1', async () => { throw offline })).resolves.toMatchObject({ value: 'de u1' })
+    await expect(cachedRead('rdo:org1:p1', 'u2', async () => { throw offline })).resolves.toMatchObject({ value: 'de u2' })
+    // A empresa faz parte da chave da tela: org2 não enxerga a cópia de org1.
+    await expect(cachedRead('rdo:org2:p1', 'u1', async () => { throw offline })).rejects.toEqual(offline)
+  })
+  it('sem usuário (sessão ausente) e sem rede: erro, nunca cópia', async () => {
+    await cachedRead('k', 'u1', async () => 1)
+    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    try {
+      await expect(cachedRead('k', null, async () => 2)).rejects.toMatchObject({ status: 0 })
+    } finally {
+      onLine.mockRestore()
+    }
+  })
+  it('"Tentar de novo" (force) vai ao servidor mesmo com navigator.onLine falso', async () => {
+    await cachedRead('k', 'u1', async () => 1)
+    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    try {
+      await expect(cachedRead('k', 'u1', async () => 2, undefined, undefined, { force: true }))
+        .resolves.toMatchObject({ value: 2, fromCache: false })
+    } finally {
+      onLine.mockRestore()
+    }
+  })
+  it('conexão pendurada com cópia: devolve a cópia no tempo-limite e a resposta tardia atualiza a cópia', async () => {
+    await cachedRead('k', 'u1', async () => 1)
+    let answer: (v: number) => void = () => undefined
+    const late = new Promise<number>((resolve) => { answer = resolve })
+    const r = await cachedRead('k', 'u1', () => late, undefined, undefined, { timeoutMs: 20 })
+    expect(r).toMatchObject({ value: 1, fromCache: true })
+    answer(3)
+    await vi.waitFor(async () => expect((await db.cache.get('u1:k'))?.value).toBe(3))
+  })
+  it('leitura lenta sem cópia: espera a rede (4G lento ainda responde)', async () => {
+    const slow = new Promise<number>((resolve) => setTimeout(() => resolve(7), 60))
+    await expect(cachedRead('novo', 'u1', () => slow, undefined, undefined, { timeoutMs: 10 }))
+      .resolves.toMatchObject({ value: 7, fromCache: false })
+  })
+  it('gateway de rede (portal cativo 511, 503) cai na cópia', async () => {
+    await cachedRead('k', 'u1', async () => 1)
+    for (const status of [511, 503]) {
+      await expect(cachedRead('k', 'u1', async () => { throw { status, message: 'Network Authentication Required' } }))
+        .resolves.toMatchObject({ value: 1, fromCache: true })
+    }
+  })
+  it('401/403 do servidor não caem na cópia e a apagam (permissão revogada não vale offline)', async () => {
+    for (const err of [{ status: 403, code: '42501', message: 'permission denied' }, { status: 401, message: 'JWT expired' }]) {
+      await cachedRead('k', 'u1', async () => 1)
+      await expect(cachedRead('k', 'u1', async () => { throw err })).rejects.toEqual(err)
+      expect(await db.cache.get('u1:k')).toBeUndefined()
+      await expect(cachedRead('k', 'u1', async () => { throw offline })).rejects.toEqual(offline)
+    }
   })
 })
 

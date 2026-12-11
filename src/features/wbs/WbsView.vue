@@ -92,7 +92,8 @@ const weightForm = ref({ value: '', reason: '' })
 const planForm = ref({ planned: '', reason: '' })
 const editForm = ref({ name: '', parentId: '' })
 
-async function load() {
+/** force: ignora o "sem rede" do navegador (que às vezes erra: VPN, WebView) e tenta o servidor ("Tentar de novo"). */
+async function load(force = false) {
   const request = ++loadRequest
   loading.value = true
   error.value = ''
@@ -106,9 +107,10 @@ async function load() {
     const userId = session.user?.id ?? null
     // PERF-04: a árvore é pedida junto com as permissões, não depois (uma volta de rede a menos no 4G da obra).
     // Sem permissão, a RLS devolve a árvore vazia e ela é descartada.
-    const tree = readTree()
+    const tree = readTree(force)
     tree.catch(() => undefined)
-    const cached = await cachedRead(`wbs-access:${props.orgId}:${props.projectId}`, userId, fetchAccess)
+    const cached = await cachedRead(`wbs-access:${props.orgId}:${props.projectId}`, userId, fetchAccess, undefined, undefined,
+      { force })
     if (request !== loadRequest) return
     const a = cached.value
     if (cached.fromCache) cachedAt.value = cached.savedAt
@@ -131,11 +133,12 @@ async function fetchAccess() {
   const userId = session.user?.id ?? null
   const [access, project, link] = await Promise.all([
     workspaceAccess(props.orgId),
+    // Sem nova tentativa automática: o cache do aparelho é o plano B (ADR-0003, OFFLINE-02).
     supabase.from('projects').select('name, status, archived_at').eq('organization_id', props.orgId)
-      .eq('id', props.projectId).maybeSingle(),
+      .eq('id', props.projectId).retry(false).maybeSingle(),
     userId ? supabase.from('project_members').select('can_update_services, can_publish')
       .eq('organization_id', props.orgId).eq('project_id', props.projectId).eq('profile_id', userId)
-      .is('archived_at', null).maybeSingle() : null,
+      .is('archived_at', null).retry(false).maybeSingle() : null,
   ])
   if (project.error) throw project.error
   const open = !!project.data && !project.data.archived_at && !['archived', 'cancelled'].includes(project.data.status)
@@ -147,14 +150,14 @@ async function fetchAccess() {
   }
   return { found: !!project.data, open, edit: access.edit, update, publish, name: project.data?.name ?? '' }
 }
-function readTree() {
+function readTree(force = false) {
   return cachedRead(`wbs-tree:${props.orgId}:${props.projectId}`, session.user?.id ?? null,
     () => Promise.all([listWbs(props.orgId, props.projectId), getProgress(props.orgId, props.projectId)]),
     ([list, live]) => ({ list, project: live.project, byNode: [...live.byNode] }),
     (v) => {
       const c = v as { list: WbsRow[]; project: LiveProgress['project']; byNode: [string, LiveProgress['project']][] }
       return [c.list, { project: c.project, byNode: new Map(c.byNode) }] as [WbsRow[], LiveProgress]
-    })
+    }, { force })
 }
 async function refresh(request = loadRequest, pending = readTree()) {
   const tree = await pending
@@ -436,7 +439,7 @@ async function addNode() {
 const formatNumber = (v: number | string | null) =>
   v === null ? '—' : new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 }).format(Number(v))
 
-watch([() => props.orgId, () => props.projectId], load, { immediate: true })
+watch([() => props.orgId, () => props.projectId], () => load(), { immediate: true })
 
 // Fila enviada ou rede de volta: a tela troca a cópia do aparelho pelo que o servidor gravou.
 // Os campos do formulário não são tocados (o usuário pode estar digitando).
@@ -507,6 +510,14 @@ onScopeDispose(() => {
       role="status"
     >
       Sem conexão. Mostrando a EAP salva no aparelho em {{ formatDateTime(cachedAt) }}; o progresso pode estar desatualizado.
+      <button
+        type="button"
+        class="button-secondary"
+        :disabled="loading"
+        @click="load(true)"
+      >
+        Tentar de novo
+      </button>
     </p>
     <p
       v-if="notice"

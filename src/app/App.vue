@@ -32,8 +32,8 @@ async function signOut() {
     // Sair não apaga a fila: os itens ficam no aparelho e são enviados no próximo login desta pessoa.
     if (count === null && !window.confirm('Não foi possível conferir se há itens ainda não enviados neste aparelho. '
       + 'Se houver, eles ficam guardados até você entrar de novo. Sair mesmo assim?')) return
-    if (count && !window.confirm(`Há ${count} ${count === 1 ? 'item' : 'itens'} ainda não `
-      + 'enviados. Eles ficam guardados neste aparelho até você entrar de novo. Sair mesmo assim?')) return
+    if (count && !window.confirm(`Há ${count} ${count === 1 ? 'item ainda não enviado. Ele fica guardado'
+      : 'itens ainda não enviados. Eles ficam guardados'} neste aparelho até você entrar de novo. Sair mesmo assim?`)) return
     await session.signOut()
     await router.replace('/entrar')
   } finally {
