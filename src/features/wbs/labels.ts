@@ -14,8 +14,22 @@ export const transitionLabel = (to: OpStatus) => opLabels[to]
 export const finishLabel = (requiresInspection: boolean | null) =>
   requiresInspection ? 'Concluir e enviar para inspeção' : 'Concluir'
 
-export const statusMessage = (to: OpStatus, requiresInspection: boolean | null) =>
-  to === 'finished' && requiresInspection ? 'Execução finalizada e enviada para inspeção.' : `Status: ${opLabels[to]}.`
+export type ServerService = { op_status: OpStatus | null; quality_status: string | null; requires_inspection: boolean | null }
+
+/**
+ * Mensagem de confirmação a partir do estado devolvido pelo servidor após o envio (a exigência de inspeção
+ * pode ter mudado entre a leitura da tela e o envio). Sem estado do servidor (fila offline), não afirma o destino.
+ */
+export function statusMessage(to: OpStatus, server: ServerService | null) {
+  if (to !== 'finished') return `Status: ${opLabels[to]}.`
+  if (!server) return 'Execução finalizada salva no aparelho. O estado final (inspeção) será confirmado ao sincronizar.'
+  if (server.op_status !== 'finished') return `Status: ${server.op_status ? opLabels[server.op_status] : opLabels[to]}.`
+  if (server.quality_status === 'awaiting_inspection') return 'Execução finalizada e enviada para inspeção.'
+  return server.requires_inspection ? 'Execução finalizada.' : 'Status: Concluído.'
+}
+
+/** Rótulo da operação na fila: quando o envio ainda está pendente, o destino (inspeção ou concluído) não é certo. */
+export const queueStatusLabel = (to: OpStatus) => (to === 'finished' ? 'Finalizar execução' : opLabels[to])
 
 /**
  * Rótulo do status operacional. "Concluído" é estado derivado (ADR-0002, modelo de domínio §3 item 4):

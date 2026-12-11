@@ -17,7 +17,7 @@ import ServicePhotos from '@/features/photos/ServicePhotos.vue'
 import type { CaptureStatus } from '@/features/photos/useCapture'
 import { formatProgress, validateProgressChange } from './progress'
 import { buildTree, flatten, inactiveChain, orderedSiblings, subtreeIds } from './tree'
-import { finishLabel, parseDecimal, serviceStatus, statusMessage, transitionLabel, validatedWithoutClientPhoto } from './labels'
+import { finishLabel, parseDecimal, queueStatusLabel, serviceStatus, statusMessage, validatedWithoutClientPhoto } from './labels'
 import { NOTICE_MS, weightSummary } from './rules'
 import {
   convertToGroup, createNode, duplicateSubtree, getProgress, listNodesWithClientPhoto, listSnapshots, listWbs, publishSnapshot,
@@ -184,7 +184,7 @@ async function runOnline(action: () => Promise<unknown>, done = '', fields: Part
   return run(action, done, fields)
 }
 // fields: campos que esta ação grava; depois do sucesso a recarga põe neles o valor do servidor.
-async function run(action: () => Promise<unknown>, done = '', fields: Partial<typeof synced> = {}) {
+async function run(action: () => Promise<unknown>, done: string | ((result: unknown) => string) = '', fields: Partial<typeof synced> = {}) {
   busy.value = true
   error.value = ''
   notice.value = ''
@@ -199,15 +199,15 @@ async function run(action: () => Promise<unknown>, done = '', fields: Partial<ty
   Object.assign(synced, fields)
   // A ação já foi gravada (no servidor ou no aparelho): falha ao recarregar não pode sugerir repetir a ação.
   const saved = result === ('queued' satisfies SubmitResult)
-    ? 'Salvo no aparelho. Será enviado quando a internet voltar (com o app aberto).' : done
+    ? 'Salvo no aparelho. Será enviado quando a internet voltar (com o app aberto).' : ''
   try {
     await refresh()
     // O servidor pode ter mudado o item (ex.: concluir leva a 100%): os campos voltam ao valor gravado.
     if (selected.value) syncValues(selected.value)
     // Só avisa depois de recarregar: quem digita após o aviso não tem o campo sobrescrito pelo valor antigo.
-    notice.value = saved
+    notice.value = saved || (typeof done === 'function' ? done(result) : done)
   } catch (err) {
-    error.value = `${saved} Não foi possível atualizar a tela: ${errorMessage(err)} Recarregue a página antes de repetir.`
+    error.value = `${saved || (typeof done === 'function' ? '' : done)} Não foi possível atualizar a tela: ${errorMessage(err)} Recarregue a página antes de repetir.`
     notice.value = ''
   } finally { busy.value = false }
   return true
@@ -343,9 +343,14 @@ async function applyStatus(t: Transition) {
   const payload: StatusPayload = { nodeId: n.id, to: t.to, reason: statusReason.value.trim() || null }
   const sent = () => submit({
     type: STATUS_OP, payload, org_id: props.orgId, project_id: props.projectId, target_id: n.id,
-    label: `Status: ${n.name} → ${transitionLabel(t.to)}`,
+    label: `Status: ${n.name} → ${queueStatusLabel(t.to)}`,
   })
-  if (await run(sent, statusMessage(t.to, n.requires_inspection))) {
+  const confirmation = (result: unknown) => {
+    // Estado já relido do servidor (run recarrega antes do aviso); fila offline não afirma o destino.
+    const fresh = nodes.value.find((x) => x.id === n.id)
+    return statusMessage(t.to, result === 'queued' || cachedAt.value || !fresh ? null : fresh)
+  }
+  if (await run(sent, confirmation)) {
     statusReason.value = ''
   }
 }

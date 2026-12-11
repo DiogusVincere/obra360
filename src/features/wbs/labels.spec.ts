@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { finishLabel, parseDecimal, serviceStatus, statusMessage, validatedWithoutClientPhoto } from './labels'
+import { finishLabel, parseDecimal, queueStatusLabel, serviceStatus, statusMessage, validatedWithoutClientPhoto } from './labels'
 
 describe('rótulo do status (concluído derivado, ADR-0002)', () => {
   it('finalizado sem inspeção exigida é Concluído', () => {
@@ -32,15 +32,33 @@ describe('número digitado em pt-BR', () => {
 })
 
 describe('enviar para inspeção ao concluir (US-27)', () => {
-  it('serviço que exige inspeção: o botão e a mensagem dizem que vai para inspeção', () => {
+  const server = (over: Partial<Parameters<typeof statusMessage>[1] & object> = {}) =>
+    ({ op_status: 'finished', quality_status: 'awaiting_inspection', requires_inspection: true, ...over }) as const
+  it('o botão avisa que o serviço vai para inspeção quando ela é exigida', () => {
     expect(finishLabel(true)).toBe('Concluir e enviar para inspeção')
-    expect(statusMessage('finished', true)).toBe('Execução finalizada e enviada para inspeção.')
-  })
-  it('serviço sem inspeção exigida: só concluir', () => {
     expect(finishLabel(false)).toBe('Concluir')
     expect(finishLabel(null)).toBe('Concluir')
-    expect(statusMessage('finished', false)).toBe('Status: Concluído.')
-    expect(statusMessage('suspended', true)).toBe('Status: Suspenso.')
+  })
+  it('a confirmação segue o estado devolvido pelo servidor', () => {
+    expect(statusMessage('finished', server())).toBe('Execução finalizada e enviada para inspeção.')
+    expect(statusMessage('finished', server({ requires_inspection: false, quality_status: 'not_applicable' }))).toBe('Status: Concluído.')
+  })
+  it('exigência mudou entre a leitura e o envio: vale o que o servidor devolveu', () => {
+    // Tela leu "sem inspeção", mas o servidor encaminhou o serviço.
+    expect(statusMessage('finished', server())).toBe('Execução finalizada e enviada para inspeção.')
+    // Tela leu "com inspeção", mas o servidor não encaminhou.
+    expect(statusMessage('finished', server({ requires_inspection: false, quality_status: 'not_applicable' }))).not.toMatch(/inspeção/)
+    // Exige inspeção, mas não está aguardando: não afirma o envio.
+    expect(statusMessage('finished', server({ quality_status: 'rejected' }))).toBe('Execução finalizada.')
+  })
+  it('offline: não afirma o destino e diz que será confirmado ao sincronizar', () => {
+    expect(statusMessage('finished', null)).toMatch(/confirmado ao sincronizar/)
+    expect(statusMessage('finished', null)).not.toMatch(/enviada para inspeção/)
+  })
+  it('outras transições e rótulo da fila', () => {
+    expect(statusMessage('suspended', null)).toBe('Status: Suspenso.')
+    expect(queueStatusLabel('finished')).toBe('Finalizar execução')
+    expect(queueStatusLabel('in_progress')).toBe('Em andamento')
   })
 })
 
