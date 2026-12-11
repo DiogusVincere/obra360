@@ -1271,7 +1271,7 @@ isOneToOne: false
 { Args: { "p_export": string,"p_lease": string,"p_message": string }; Returns: undefined
                            },
 "finalize_rdo_pdf":
-{ Args: { "p_actor": string,"p_export": string,"p_org": string,"p_project": string,"p_sha256": string,"p_size": number }; Returns: string
+{ Args: { "p_actor": string,"p_export": string,"p_lease": string,"p_org": string,"p_project": string,"p_sha256": string,"p_size": number }; Returns: string
                            },
 "finish_data_export":
 { Args: { "p_export": string,"p_lease": string }; Returns: string
