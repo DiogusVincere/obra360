@@ -24,21 +24,28 @@ async function unreachable(context: BrowserContext, path: string, cached: (page:
 }
 
 /** Aparelho sem rede (navigator.onLine falso): com o app já aberto, navega pela SPA para a tela e mede. */
+/** Navegação da própria SPA (como um link interno), pelo roteador do app, sem recarregar a página. */
+async function spaPush(page: Page, to: string) {
+  await page.evaluate((path) => {
+    const app = (document.querySelector('#app') as unknown as { __vue_app__: { config: { globalProperties: {
+      $router: { push(path: string): Promise<unknown> } } } } }).__vue_app__
+    return app.config.globalProperties.$router.push(path)
+  }, to)
+}
+
+/** Aparelho sem rede (navigator.onLine falso): com o app já aberto, navega pela SPA para a tela e mede. */
 async function offlineSpa(context: BrowserContext, from: string, path: string, cached: (page: Page) => Promise<void>) {
   const page = await context.newPage()
-  // Sem service worker, o código da tela só existe na aba que já a abriu com rede: visita o destino, volta e cai.
+  // Sem service worker, o código da tela só existe na página que já a abriu com rede: abre o destino, vai para a
+  // origem pela SPA (sem recarregar, o código continua na memória) e só então derruba a rede.
   await page.goto(path)
   await expect(page.getByRole('link', { name: 'Voltar à obra' })).toBeVisible()
-  await page.goto(from)
+  await spaPush(page, from)
+  await expect(page).toHaveURL(new RegExp(`${from}$`))
   await expect(page.getByRole('link', { name: 'Voltar à obra' })).toBeVisible()
   await context.setOffline(true)
   const start = Date.now()
-  // Navegação da própria SPA (como um link interno), pelo roteador do app.
-  await page.evaluate((to) => {
-    const app = (document.querySelector('#app') as unknown as { __vue_app__: { config: { globalProperties: {
-      $router: { push(path: string): Promise<unknown> } } } } }).__vue_app__
-    return app.config.globalProperties.$router.push(to)
-  }, path)
+  await spaPush(page, path)
   await cached(page)
   const elapsed = Date.now() - start
   await context.setOffline(false)
