@@ -2,6 +2,7 @@ import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import App from './app/App.vue'
 import { router } from './app/router'
+import { installLoadFailureHandlers } from './app/loadFailure'
 import { useSessionStore } from './features/auth/session'
 import { config } from './shared/config'
 import { clearAllCacheLazy, hasCachedDataLazy, pruneCacheLazy, runPendingCacheCleanup, startOfflineQueue, whenOfflineStarted } from './features/offline/lazy'
@@ -53,6 +54,11 @@ router.beforeResolve(async (to) => {
   await startOfflineQueue().catch(() => undefined)
 })
 app.use(router)
+// Chunk da rota que não baixa depois do mount: uma recarga automática por sessão e, se repetir, a tela de falha.
+installLoadFailureHandlers(router, () => {
+  app.unmount()
+  ;(window as unknown as { __obra360BootFailure?: (reason?: string) => void }).__obra360BootFailure?.('download')
+})
 // Montar só com a rota inicial resolvida: antes disso o App via a rota vazia (START_LOCATION) como "fora do portal"
 // e montava o indicador da fila, baixando o Dexie e criando o banco local também no portal. Enquanto isso, o
 // index.html mostra "Carregando…" (sem tela branca na rede fraca do campo).

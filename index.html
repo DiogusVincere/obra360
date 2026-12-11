@@ -9,10 +9,13 @@
     <link rel="preconnect" href="%VITE_SUPABASE_URL%" />
     <meta name="theme-color" content="#1b4332" />
     <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+    <!-- Primeiro no <head>, antes de qualquer módulo (o build põe o do app no <head>; defer segue a ordem do documento): mostra "Não foi possível abrir o app" se a abertura falhar (public/boot-guard.js). -->
+    <script src="/boot-guard.js" defer></script>
   </head>
   <body>
-    <!-- Até o app montar (rede fraca no campo): aviso em vez de tela branca. O Vue substitui este conteúdo. -->
-    <div id="app"><p role="status" class="carregando-app">Carregando…</p></div>
+    <!-- Mensagem estática (sem script nem style inline: a CSP proíbe): o Vue a substitui ao montar; fica visível só se o
+         guard e o bundle falharem juntos. -->
+    <div id="app"><p role="status" class="carregando-app">Carregando o app… Se esta mensagem não sumir em alguns segundos, confira a conexão e recarregue a página.</p></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

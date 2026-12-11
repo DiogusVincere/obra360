@@ -28,8 +28,8 @@ const viteEnv = { VITE_SUPABASE_URL: stack.API_URL ?? '', VITE_SUPABASE_ANON_KEY
 
 export default defineConfig({
   testDir: 'e2e',
-  // Lighthouse (PERF-01) e cabeçalhos (DEPLOY-01) rodam à parte, contra o build.
-  testIgnore: ['**/perf/**', '**/headers/**'],
+  // Lighthouse (PERF-01), cabeçalhos (DEPLOY-01) e o E2E do build (falha na abertura) rodam à parte, contra o build.
+  testIgnore: ['**/perf/**', '**/headers/**', '**/build/**'],
   fullyParallel: false,
   workers: 1,
   // Sem nova tentativa: o CI aquece as Edge Functions antes; teste instável deve falhar, não ser mascarado.

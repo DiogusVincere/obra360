@@ -102,6 +102,8 @@ jobs:
         run: npx playwright install-deps chromium
       - name: Testes E2E (Playwright)
         run: npx playwright test
+      - name: E2E no build de produção (falha na abertura, CSP estrita)
+        run: npx playwright test -c playwright.build.config.ts
       - name: Lighthouse do portal e do modo campo (build de produção; só reporta as notas)
         run: npx playwright test -c playwright.lighthouse.config.ts
       - name: Guardar relatórios do Lighthouse
