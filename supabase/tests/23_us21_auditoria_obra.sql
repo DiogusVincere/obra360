@@ -79,11 +79,11 @@ update public.projects
 set status = 'in_progress'
 where organization_id = tests.org('A') and id = tests.us21(1);
 
-insert into public.documents (id, organization_id, project_id, category, title)
-values (tests.us21(20), tests.org('A'), tests.us21(1), 'design', 'Planta baixa DEMONSTRATIVO');
-
--- Eventos em outra obra (A2) e outra empresa (B1).
+-- Eventos em outra obra (A2) e outra empresa (B1). Documentos só entram por função de servidor
+-- (authenticated não tem INSERT em documents), por isso são gravados fora da sessão.
 select tests.logout();
+insert into public.documents (id, organization_id, project_id, category, title, created_by)
+values (tests.us21(20), tests.org('A'), tests.us21(1), 'design', 'Planta baixa DEMONSTRATIVO', tests.uid('eng_a'));
 insert into public.documents (id, organization_id, project_id, category, title, created_by) values
   (tests.us21(21), tests.org('A'), tests.us21(2), 'design', 'Documento A2 DEMONSTRATIVO', tests.uid('admin_a')),
   (tests.us21(22), tests.org('B'), tests.us21(3), 'design', 'Documento B1 DEMONSTRATIVO', tests.uid('admin_b'));
