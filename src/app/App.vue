@@ -19,14 +19,24 @@ watch([() => session.user?.id, isPortal], async ([uid, portal]) => {
 
 // Indicador da fila só nas telas da equipe; o portal do cliente não baixa o Dexie (PERF-02a).
 const SyncIndicator = defineAsyncComponent(() => import('@/features/offline/SyncIndicator.vue'))
+const signingOut = ref(false)
 async function signOut() {
-  const uid = session.user?.id
-  const count = uid ? await pendingOpsCount(uid).catch(() => 0) : 0
-  // Sair não apaga a fila: os itens ficam no aparelho e são enviados no próximo login desta pessoa.
-  if (count && !window.confirm(`Há ${count} ${count === 1 ? 'item' : 'itens'} ainda não `
-    + 'enviados. Eles ficam guardados neste aparelho até você entrar de novo. Sair mesmo assim?')) return
-  await session.signOut()
-  await router.replace('/entrar')
+  if (signingOut.value) return
+  signingOut.value = true
+  try {
+    const uid = session.user?.id
+    // null = não deu para conferir (chunk da fila indisponível): pergunta do mesmo jeito, sem esconder o aviso.
+    const count = uid ? await pendingOpsCount(uid).catch(() => null) : 0
+    // Sair não apaga a fila: os itens ficam no aparelho e são enviados no próximo login desta pessoa.
+    if (count === null && !window.confirm('Não foi possível conferir se há itens ainda não enviados neste aparelho. '
+      + 'Se houver, eles ficam guardados até você entrar de novo. Sair mesmo assim?')) return
+    if (count && !window.confirm(`Há ${count} ${count === 1 ? 'item' : 'itens'} ainda não `
+      + 'enviados. Eles ficam guardados neste aparelho até você entrar de novo. Sair mesmo assim?')) return
+    await session.signOut()
+    await router.replace('/entrar')
+  } finally {
+    signingOut.value = false
+  }
 }
 </script>
 
@@ -56,6 +66,8 @@ async function signOut() {
       <button
         type="button"
         class="link"
+        :disabled="signingOut"
+        :aria-busy="signingOut"
         @click="signOut"
       >
         Sair
