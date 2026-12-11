@@ -64,5 +64,11 @@ test('Sair sem rede: o cache de leitura do usuário sai do aparelho', async ({ c
   await context.setOffline(true)
   page.on('dialog', (dialog) => void dialog.accept())
   await page.getByRole('button', { name: 'Sair' }).click()
-  await expect.poll(() => cacheCount(page)).toBe(0)
+  // Sem rede o Sair encerra a sessão neste aparelho e leva a /entrar. No servidor de desenvolvimento (sem service
+  // worker) essa navegação cai na página de erro do navegador, onde o IndexedDB é negado: confere depois, com rede.
+  await page.waitForURL((url) => !url.pathname.endsWith('/rdo'))
+  await context.setOffline(false)
+  await page.goto('/entrar')
+  expect(await cacheCount(page)).toBe(0)
+  expect(await page.evaluate(() => Object.keys(localStorage).some((k) => k.endsWith('-auth-token')))).toBe(false)
 })
