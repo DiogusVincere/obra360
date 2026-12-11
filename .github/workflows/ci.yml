@@ -1,121 +1,86 @@
-name: CI
+# EXPERIMENTO (não mesclar): bissecção do tempo até o botão "Foto" (5,62 s no #38 × 7,2 s no ensaio #31).
+# Cada job mescla um PR candidato sobre perf/modo-campo (#38, já com o waterfall) e mede só esse tempo.
+name: Bisseccao EAP
 
 on:
   pull_request:
-  push:
-    branches: [main]
 
 permissions:
   contents: read
 
-# Push novo no mesmo PR cancela a rodada anterior (economiza minutos do Actions).
 concurrency:
-  group: ci-${{ github.ref }}
+  group: bissec-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  frontend:
-    runs-on: ubuntu-latest
-    env:
-      VITE_SUPABASE_URL: http://127.0.0.1:54321
-      VITE_SUPABASE_ANON_KEY: ci-placeholder
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm run lint
-      - name: Build de produção (inclui o type-check do vue-tsc)
-        run: npm run build
-      - name: Orçamento de bundle do portal (limite = medido + 10%)
-        run: npm run bundle:check
-      - run: npm test
-
-  database:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - name: Subir Supabase local (aplica todas as migrações do zero)
-        run: npx supabase start
-      - name: Testes pgTAP (RLS, sentinela, imutabilidade)
-        run: npx supabase test db
-      - name: Tipos gerados estão em dia com o schema
-        run: |
-          npx supabase gen types typescript > /tmp/database.ts
-          diff -u src/shared/types/database.ts /tmp/database.ts
-
-  e2e:
+  medir:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - nome: base-38
+            refs: ''
+          - nome: mais-41-eap-ux
+            refs: fix/eap-campo-ux
+          - nome: mais-28-auditoria
+            refs: feat/us-21-auditoria-obra
+          - nome: mais-19-g02
+            refs: fix/g02-publicar-agora-servidor
+          - nome: mais-36-sessao
+            refs: fix/limpeza-cache-sessao-vencida
+          - nome: mais-44-offline
+            refs: fix/offline-sem-retry
+          - nome: mais-39-pwa
+            refs: feat/pwa-01
+          - nome: mais-40-42-43-26-30
+            refs: fix/ensaio-textos fix/fvs-nc-sincronia fix/membros-convites feat/us-27-enviar-inspecao test/alertas-art-alvara
+          - nome: ensaio-31
+            refs: integracao/ensaio-mvp
     env:
       E2E_PORT: 5183
+      PERF_ONLY_PHOTO: '1'
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Mesclar candidatos (${{ matrix.nome }})
+        run: |
+          git config user.name bissec && git config user.email bissec@invalid
+          for r in ${{ matrix.refs }}; do
+            git merge --no-edit -X theirs "origin/$r" || { git diff --name-only --diff-filter=U; exit 1; }
+          done
+          # O teste instrumentado (waterfall) vem sempre da base.
+          git checkout ${{ github.event.pull_request.head.sha }} -- e2e/perf/lighthouse-campo.spec.ts
+          git log --oneline -3
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Variáveis das Edge Functions (origem = servidor do Playwright)
+      - name: Variáveis das Edge Functions
         run: |
           cat > supabase/functions/.env <<ENV
           PROJECT_PDF_ALLOWED_ORIGIN=http://localhost:$E2E_PORT
           PROJECT_PHOTO_ALLOWED_ORIGIN=http://localhost:$E2E_PORT
           ENV
-      - name: Subir Supabase local com edge runtime
-        run: npx supabase start
-      - name: Aquecer Edge Functions (primeira chamada após subir é lenta)
-        run: |
-          for fn in project-photo project-pdf; do
-            for i in $(seq 1 30); do
-              code=$(curl -s -o /dev/null -w '%{http_code}' -X OPTIONS \
-                -H "Origin: http://localhost:$E2E_PORT" \
-                -H 'Access-Control-Request-Method: POST' \
-                "http://127.0.0.1:54321/functions/v1/$fn" || true)
-              echo "$fn tentativa $i: HTTP $code"
-              case "$code" in 2*) break ;; esac
-              sleep 2
-            done
-            case "$code" in 2*) ;; *) echo "::error::$fn não respondeu 2xx ao preflight (último HTTP $code)"; exit 1 ;; esac
-          done
+      - run: npx supabase start
       - name: Cache do Chromium do Playwright
         id: pw-cache
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-      - name: Instalar Chromium do Playwright
-        if: steps.pw-cache.outputs.cache-hit != 'true'
+      - if: steps.pw-cache.outputs.cache-hit != 'true'
         run: npx playwright install --with-deps chromium
-      - name: Dependências de sistema do Chromium
-        if: steps.pw-cache.outputs.cache-hit == 'true'
+      - if: steps.pw-cache.outputs.cache-hit == 'true'
         run: npx playwright install-deps chromium
-      - name: Testes E2E (Playwright)
-        run: npx playwright test
-      - name: Lighthouse do portal e do modo campo (build de produção; só reporta as notas)
-        run: npx playwright test -c playwright.lighthouse.config.ts
-      - name: Guardar relatórios do Lighthouse
-        if: always()
+      - name: Tempo até o botão Foto (${{ matrix.nome }})
+        run: npx playwright test -c playwright.lighthouse.config.ts e2e/perf/lighthouse-campo.spec.ts
+      - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: lighthouse
+          name: bissec-${{ matrix.nome }}
           path: lighthouse/
-          retention-days: 14
           if-no-files-found: ignore
-      - name: Guardar resultados dos E2E
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-test-results
-          path: test-results/
-          retention-days: 3
-      - name: Logs do edge runtime
-        if: failure()
-        run: docker logs $(docker ps -qf name=supabase_edge_runtime) 2>&1 | tail -200 || true
