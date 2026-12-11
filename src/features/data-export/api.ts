@@ -40,7 +40,7 @@ export async function requestExport(orgId: string): Promise<string> {
 
 const SIGNED_PREFIX = '/storage/v1/object/sign/org-exports/'
 
-/** Links assinados das partes (válidos até o fim do prazo de 24 h). Recusa caminho fora do bucket de exportação. */
+/** Links assinados das partes (cada link vale 10 min; os arquivos ficam 24 h). Recusa caminho fora do bucket de exportação. */
 export async function exportLinks(exportId: string): Promise<ExportLink[]> {
   const { links } = await invoke<{ links: { n: number; bytes: number; sha256: string; path: string }[] }>({
     action: 'links', exportId,

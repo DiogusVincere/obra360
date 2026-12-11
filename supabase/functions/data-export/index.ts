@@ -196,7 +196,8 @@ async function run(server: SupabaseClient, url: string, serviceKey: string, expo
       const built = n === 1
         ? await dataPart(server, exportId, lease, org, total)
         : await filesPart(server, exportId, lease, fileParts[n - 2]!, n)
-      const path = `${org}/${exportId}/parte-${String(n).padStart(2, '0')}.zip`
+      // A reserva entra no nome: invocação antiga (reserva vencida) nunca sobrescreve a parte de outra.
+      const path = `${org}/${exportId}/parte-${String(n).padStart(2, '0')}-${lease}.zip`
       const sha256 = await sha256Hex(built.zip)
       await rpc(server, 'renew_data_export', { p_export: exportId, p_lease: lease })
       const { error: uploadError } = await server.storage.from(BUCKET)
@@ -300,8 +301,11 @@ Deno.serve(async (request) => {
     if (row.status !== 'ready' || !(remaining > 0)) return fail('Exportação vencida ou ainda em preparo', 409)
     // Sem trilha gravada (quem gerou), não há link.
     const { error: trailError } = await server.rpc('record_data_export_links', { p_export: row.id, p_actor: user.id })
-    if (trailError) return fail('Exportação vencida ou indisponível', trailError.code === '42501' ? 403 : 502)
-    const partPath = new RegExp(`^${row.organization_id}/${row.id}/parte-[0-9]{2,}\\.zip$`)
+    if (trailError) {
+      if (trailError.code === 'P0429') return fail('Limite de gerações de link por hora atingido. Tente mais tarde.', 429)
+      return fail('Exportação vencida ou indisponível', trailError.code === '42501' ? 403 : 502)
+    }
+    const partPath = new RegExp(`^${row.organization_id}/${row.id}/parte-[0-9]{2,}-[0-9a-f-]{36}\\.zip$`)
     const links = []
     for (const part of (row.parts as Part[]).toSorted((a, b) => a.n - b.n)) {
       if (!partPath.test(part.path)) return fail('Exportação inválida', 409)
