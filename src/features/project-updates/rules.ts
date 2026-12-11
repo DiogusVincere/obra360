@@ -4,7 +4,7 @@ export type UpdateState = 'draft' | 'scheduled' | 'published' | 'archived'
 export type PublishMode = 'draft' | 'now' | 'schedule'
 
 export const stateLabels: Record<UpdateState, string> = {
-  draft: 'Rascunho', scheduled: 'Agendada', published: 'Publicada no portal', archived: 'Arquivada (fora do portal)',
+  draft: 'Rascunho', scheduled: 'Agendado', published: 'Publicado no portal', archived: 'Arquivado (fora do portal)',
 }
 
 export function updateState(row: UpdateRow, now: number = Date.now()): UpdateState {
@@ -26,10 +26,59 @@ const personalPatterns: [string, RegExp][] = [
   ['telefone', /(?:\+55\s?)?(?:\(\d{2}\)|\b\d{2})[\s-]?9?\d{4}[\s-]?\d{4}\b/],
 ]
 
-/** Tipos de dado pessoal que o texto parece conter (CPF, CNPJ, e-mail, telefone), na ordem acima. */
+/**
+ * Tipos de dado pessoal que o texto parece conter (CPF, CNPJ, e-mail, telefone), na ordem acima.
+ * O trecho já reconhecido como CNPJ/CPF sai da busca seguinte: 11 dígitos seguidos não contam também como telefone.
+ */
 export function personalDataKinds(...texts: string[]): string[] {
-  const text = texts.join('\n')
-  return personalPatterns.filter(([, pattern]) => pattern.test(text)).map(([kind]) => kind)
+  let text = texts.join('\n')
+  const kinds: string[] = []
+  for (const [kind, pattern] of personalPatterns) {
+    if (!pattern.test(text)) continue
+    kinds.push(kind)
+    if (kind === 'CNPJ' || kind === 'CPF') text = text.replace(new RegExp(pattern.source, 'g'), ' ')
+  }
+  return kinds
+}
+
+/** Lista em português: "CPF", "CPF e telefone", "CPF, telefone e e-mail". */
+export function joinList(items: string[]): string {
+  if (items.length < 2) return items.join('')
+  return `${items.slice(0, -1).join(', ')} e ${items[items.length - 1]}`
+}
+
+/** Tipos que o cliente pode ler como aceite, laudo ou comprovante técnico. */
+export const formalTypes: string[] = ['validation', 'delivery', 'report', 'document']
+export const legalDisclaimer = 'Aviso informativo; não substitui laudo, ART/RRT/TRT nem aceite formal.'
+
+/** Texto do botão de envio (e o de andamento) conforme a ação escolhida. */
+export const submitLabels: Record<PublishMode, { label: string; busy: string }> = {
+  draft: { label: 'Salvar rascunho', busy: 'Salvando…' },
+  now: { label: 'Publicar agora', busy: 'Publicando…' },
+  schedule: { label: 'Agendar publicação', busy: 'Agendando…' },
+}
+
+/** Prefixo da data na lista: data já passada é publicação; futura é agendamento. */
+export function datePrefix(publishedAtIso: string | null, now: number = Date.now()): string {
+  if (!publishedAtIso) return ''
+  return Date.parse(publishedAtIso) <= now ? 'Publicado em' : 'Agendado para'
+}
+
+/** Título curto para o nome acessível dos botões da lista. */
+export function shortTitle(title: string, max = 40): string {
+  return title.length > max ? `${title.slice(0, max - 1).trimEnd()}…` : title
+}
+
+export type FieldErrors = Partial<Record<'title' | 'body' | 'scheduledFor', string>>
+
+/** Erros por campo, na ordem da tela. Vazio = pode salvar. */
+export function validateUpdate(f: { title: string; body: string; mode: PublishMode; scheduledFor: string }, now: number = Date.now()): FieldErrors {
+  const errors: FieldErrors = {}
+  if (!f.title.trim()) errors.title = 'Informe o título do aviso.'
+  if (!f.body.trim()) errors.body = 'Escreva o texto do aviso ao cliente.'
+  const when = publishedAt(f.mode, f.scheduledFor, now)
+  if ('error' in when) errors.scheduledFor = when.error
+  return errors
 }
 
 /** ISO (UTC) → valor de <input type="datetime-local"> no horário do aparelho. */

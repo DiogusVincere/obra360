@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { canArchive, canEdit, personalDataKinds, publishedAt, scheduleBecameNow, toLocalInput, updateState } from './rules'
+import {
+  canArchive, canEdit, datePrefix, formalTypes, joinList, personalDataKinds, publishedAt, scheduleBecameNow, shortTitle,
+  stateLabels, toLocalInput, updateState, validateUpdate,
+} from './rules'
 
 const now = Date.parse('2026-12-10T12:00:00Z')
 
@@ -51,5 +54,30 @@ describe('linha do tempo do portal', () => {
     expect(scheduleBecameNow('2026-12-10T12:07:00.000Z', '2026-12-10T12:07:00+00:00')).toBe(false)
     expect(scheduleBecameNow('2026-12-10T12:07:00.000Z', '2026-12-10T12:03:12.5+00:00')).toBe(true)
     expect(scheduleBecameNow(null, '2026-12-10T12:03:12+00:00')).toBe(false)
+  })
+  it('rótulos de estado concordam com "aviso" (masculino)', () => {
+    expect(Object.values(stateLabels)).toEqual(['Rascunho', 'Agendado', 'Publicado no portal', 'Arquivado (fora do portal)'])
+  })
+  it('CPF sem pontuação não dispara telefone em duplicidade', () => {
+    expect(personalDataKinds('CPF 12345678901')).toEqual(['CPF'])
+    expect(personalDataKinds('CPF 12345678901, ligue (11) 98765-4321')).toEqual(['CPF', 'telefone'])
+    expect(personalDataKinds('CNPJ 12345678000190')).toEqual(['CNPJ'])
+  })
+  it('lista em português e prefixo de data', () => {
+    expect(joinList(['CPF'])).toBe('CPF')
+    expect(joinList(['CPF', 'telefone'])).toBe('CPF e telefone')
+    expect(joinList(['CPF', 'telefone', 'e-mail'])).toBe('CPF, telefone e e-mail')
+    expect(datePrefix('2026-12-11T00:00:00Z', now)).toBe('Agendado para')
+    expect(datePrefix('2026-12-10T11:00:00Z', now)).toBe('Publicado em')
+    expect(datePrefix(null, now)).toBe('')
+  })
+  it('ressalva cobre validação, entrega, relatório e documento', () => {
+    expect(formalTypes).toEqual(['validation', 'delivery', 'report', 'document'])
+  })
+  it('valida campos e trunca título do nome acessível', () => {
+    expect(Object.keys(validateUpdate({ title: ' ', body: '', mode: 'schedule', scheduledFor: '' }, now))).toEqual(['title', 'body', 'scheduledFor'])
+    expect(validateUpdate({ title: 'a', body: 'b', mode: 'now', scheduledFor: '' }, now)).toEqual({})
+    expect(shortTitle('x'.repeat(100)).length).toBe(40)
+    expect(shortTitle('curto')).toBe('curto')
   })
 })
