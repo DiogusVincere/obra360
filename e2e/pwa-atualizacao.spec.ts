@@ -49,8 +49,9 @@ test('A6: com 2 itens na fila pede confirmação; cancelar não muda, confirmar 
   await expect(page.getByTestId('sync-indicator')).toContainText('2 itens salvos no aparelho')
 
   // A nova versão é buscada com a rede do servidor local, não com a internet: libera só o /sw.js.
-  await context.setOffline(false)
+  // Bloqueia a API antes de voltar a rede: o evento online dispara o envio da fila na hora.
   await page.route(/127\.0\.0\.1:\d+\/(rest|auth)\//, (route) => route.abort('internetdisconnected'))
+  await context.setOffline(false)
   restore = publishNewServiceWorker()
   await checkForUpdate(page)
   const banner = page.getByRole('status').filter({ hasText: 'Nova versão disponível' })
