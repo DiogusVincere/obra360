@@ -6,7 +6,7 @@ export const stateLabels: Record<ExportState, string> = {
   queued: 'Na fila',
   running: 'Em preparo',
   ready: 'Pronta para baixar',
-  expired: 'Link vencido',
+  expired: 'Arquivo vencido (gere uma nova exportação)',
   failed: 'Falhou',
 }
 
@@ -20,4 +20,19 @@ export function exportState(row: { status: 'requested' | 'running' | 'ready' | '
 export function formatBytes(bytes: number): string {
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024)).toLocaleString('pt-BR')} KB`
   return `${(bytes / (1024 * 1024)).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} MB`
+}
+
+/** Validade de cada link assinado (igual à Edge Function: 120 s). */
+export const LINK_TTL_MS = 120_000
+
+export function formatClock(ms: number): string {
+  return new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+}
+
+/** Texto leigo e com próximo passo para o motivo gravado da falha: o texto técnico do servidor nunca vai cru à tela. */
+export function failureText(message: string | null): string {
+  if (message?.includes('interrompido')) {
+    return 'O preparo foi interrompido antes de terminar. Solicite uma nova exportação.'
+  }
+  return 'Não conseguimos preparar o arquivo. Solicite uma nova exportação em alguns minutos; se o problema continuar, fale com o suporte.'
 }
