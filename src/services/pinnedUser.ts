@@ -1,6 +1,8 @@
 // Envio da fila preso a um usuário (ADR-0003): enquanto uma operação de A está sendo enviada, nenhuma requisição do
 // cliente Supabase sai com o token de outra pessoa (nem com a chave anônima, se a sessão acabou). O dono é conferido antes, mas o token só é
 // resolvido na hora da requisição; sem esta trava, um login de B entre as duas etapas enviaria a operação de A com o JWT de B.
+import { writesBlocked } from '@/features/offline/readOnlyMode'
+
 let pinned: string | null = null
 
 export const SESSION_CHANGED = 'SessionChangedError'
@@ -43,6 +45,20 @@ export function jwtSub(token: string): string | null {
   }
 }
 
+/** `exp` e `iat` (em ms) do JWT, sem validar assinatura. Usados para não confiar só no `expires_at` guardado, que é editável. */
+export function jwtTimes(token: string): { expMs: number; iatMs: number | null } | null {
+  try {
+    const part = token.split('.')[1]
+    if (!part) return null
+    const b64 = part.replace(/-/g, '+').replace(/_/g, '/')
+    const claims = JSON.parse(atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4))) as { exp?: unknown; iat?: unknown }
+    if (typeof claims.exp !== 'number') return null
+    return { expMs: claims.exp * 1000, iatMs: typeof claims.iat === 'number' ? claims.iat * 1000 : null }
+  } catch {
+    return null
+  }
+}
+
 function bearer(input: RequestInfo | URL, init?: RequestInit): string | null {
   const headers = new Headers(init?.headers ?? (typeof Request !== 'undefined' && input instanceof Request ? input.headers : undefined))
   const value = headers.get('Authorization')
@@ -52,8 +68,19 @@ function bearer(input: RequestInfo | URL, init?: RequestInit): string | null {
 /** `fetch` do cliente Supabase: com envio em curso, aborta se o token não for do dono da operação. */
 export function guardedFetch(inner: typeof fetch = (...args) => fetch(...args)): typeof fetch {
   return (input, init) => {
+    // Modo só leitura (sem rede e login vencido): barreira central. Só GET/HEAD e a renovação do token saem; qualquer
+    // outra escrita falha como falta de rede (nada chega ao servidor, a tela trata como offline).
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    // Renovação do token: leva só o refresh token (o `Authorization` é a chave pública), não há dono a conferir.
+    const isTokenCall = /\/auth\/v1\/token(\?|$)/.test(url)
+    if (writesBlocked.value) {
+      const method = (init?.method ?? (typeof Request !== 'undefined' && input instanceof Request ? input.method : 'GET')).toUpperCase()
+      if (method !== 'GET' && method !== 'HEAD' && !isTokenCall) {
+        return Promise.reject(new TypeError('Failed to fetch'))
+      }
+    }
     const owner = pinned ?? expected
-    if (owner) {
+    if (owner && !isTokenCall) {
       const token = bearer(input, init)
       // Sem Authorization (ex.: renovação do token no endpoint de auth) não há identidade a conferir.
       if (token && jwtSub(token) !== owner) {

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 // "Foto do serviço X" em 3 toques (AGENTS.md §6): este botão → disparo da câmera → confirmar.
+import { READ_ONLY_REASON, readOnlyOffline } from '@/features/offline/readOnlyMode'
 import { ref } from 'vue'
 import { useCapture, type CaptureStatus } from './useCapture'
 
@@ -21,7 +22,8 @@ async function onFile(event: Event) {
   <button
     type="button"
     class="button-secondary photo-button"
-    :disabled="working"
+    :disabled="working || readOnlyOffline"
+    :title="readOnlyOffline ? READ_ONLY_REASON : undefined"
     :aria-label="`Tirar foto de ${nodeName}`"
     @click="input?.click()"
   >

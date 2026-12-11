@@ -6,6 +6,7 @@ type Listener = (event: string, session: Session | null) => void
 const h = vi.hoisted(() => ({ listener: null as null | ((e: string, s: unknown) => void), signOut: vi.fn(), path: '/org/1/obras/2/eap', goTo: vi.fn() }))
 
 vi.mock('@/services/supabase', () => ({
+  AUTH_STORAGE_KEY: 'sb-test-auth-token',
   supabase: { auth: {
     getSession: async () => ({ data: { session: { user: { id: 'a', email: 'a@x.com' } } } }),
     onAuthStateChange: (cb: Listener) => { h.listener = cb as never; return { data: { subscription: { unsubscribe: vi.fn() } } } },
@@ -13,7 +14,7 @@ vi.mock('@/services/supabase', () => ({
     signInWithOtp: vi.fn(),
   } },
 }))
-vi.mock('@/features/offline/cache', () => ({ clearUserCache: vi.fn(async () => undefined) }))
+vi.mock('@/features/offline/cache', () => ({ clearUserCache: vi.fn(async () => undefined), clearAllCache: vi.fn(async () => undefined), cacheOwners: vi.fn(async () => []) }))
 vi.mock('@/features/offline/sync', () => ({ freezeSubmissions: vi.fn() }))
 vi.mock('@/features/offline/cleanupBarrier', () => ({ cleanupBarrier: async () => undefined }))
 vi.mock('./navigation', () => ({ goTo: h.goTo, currentPath: () => h.path, onCallbackPage: () => h.path.startsWith('/auth/callback') }))
