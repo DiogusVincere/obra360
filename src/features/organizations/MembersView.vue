@@ -318,7 +318,7 @@ async function copyLink() {
             :id="`link-${i.id}`"
             :value="knownLinks[i.id]"
             readonly
-            :aria-label="`Link do convite de ${i.email}`"
+            :aria-label="`Endereço para copiar, convite de ${i.email}`"
             @focus="selectAll"
           >
           <button
