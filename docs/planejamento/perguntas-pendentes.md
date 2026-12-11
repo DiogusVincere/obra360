@@ -172,6 +172,18 @@ Ordem: o que trava merge de PR ou história do MVP primeiro; depois o que só fo
 - **Hoje o sistema faz:** (a) desde o #40. O retrato congelado faz a média ponderada de todos os serviços ativos, e o portal filtra depois os nós visíveis. Por isso o serviço não visível entra como 0%, enquanto "1 de 1 concluído" conta só os visíveis [FATO: achado I7 do ensaio #31].
 - **Trava:** nada; o aviso evita a leitura errada.
 
+### R29. Análise de causa da NC antes da correção
+- **Pergunta:** a análise de causa deve ser obrigatória antes de iniciar a correção, ou pode ser feita em paralelo ou depois? Registrar "análise não registrada" no histórico é aceitável?
+- Opções: (a) a correção pode começar e a análise fica pendente, sinalizada para o engenheiro; (b) só o engenheiro libera a correção de NC em "Aberta"; (c) isso só vale para gravidade alta ou crítica.
+- **Hoje o sistema faz:** desde o #42, "Iniciar correção" leva a NC de FVS de Aberta para Em análise e depois Em correção. O histórico registra "Análise não registrada: correção iniciada pelo serviço (etapa automática)" [FATO: #42, revisão de engenharia civil de 11/12/2026].
+- **Trava:** nada no piloto; muda quem pode iniciar a correção se (b) ou (c).
+
+### R30. Causa provável obrigatória
+- **Pergunta:** a causa provável da NC deve ser obrigatória para pedir reinspeção ou para resolver a NC?
+- Opções: (a) obrigatória ao pedir reinspeção; (b) obrigatória só para encerrar; (c) opcional, com aviso no relatório quando estiver vazia.
+- **Hoje o sistema faz:** exige só a ação corretiva ao pedir reinspeção; a causa provável é opcional [FATO: #42, revisão de engenharia civil de 11/12/2026].
+- **Trava:** nada no piloto.
+
 ---
 
 ## Advogado (LGPD e contratos)
