@@ -31,4 +31,9 @@ describe('linha do tempo do portal', () => {
     expect('error' in publishedAt('schedule', '2026-12-09T08:00', now)).toBe(true)
     expect(publishedAt('schedule', '2026-12-11T08:00:00Z', now)).toEqual({ value: '2026-12-11T08:00:00.000Z' })
   })
+  it('agendamento a menos de 6 min é recusado (o servidor publicaria na hora)', () => {
+    expect('error' in publishedAt('schedule', '2026-12-10T12:02:00Z', now)).toBe(true)
+    expect('error' in publishedAt('schedule', '2026-12-10T12:05:59Z', now)).toBe(true)
+    expect(publishedAt('schedule', '2026-12-10T12:06:00Z', now)).toEqual({ value: '2026-12-10T12:06:00.000Z' })
+  })
 })

@@ -30,11 +30,17 @@ export function toLocalInput(iso: string | null): string {
  * Data de publicação a gravar. `local` vem de <input type="datetime-local"> (horário do aparelho).
  * Devolve a mensagem de erro quando a data agendada não é futura.
  */
+export const MIN_SCHEDULE_AHEAD_MS = 6 * 60 * 1000
+
 export function publishedAt(mode: PublishMode, local: string, now: number = Date.now()): { value: string | null } | { error: string } {
   if (mode === 'draft') return { value: null }
   if (mode === 'now') return { value: new Date(now).toISOString() }
   const at = Date.parse(local)
   if (Number.isNaN(at)) return { error: 'Informe a data e a hora do agendamento.' }
-  if (at <= now) return { error: 'O agendamento precisa ser no futuro. Para publicar agora, escolha "Publicar agora".' }
+  // O servidor trata como "agora" qualquer horário a menos de 5 min (migração 20261216000100);
+  // exigir 6 min evita mostrar "agendado" e publicar na hora.
+  if (at < now + MIN_SCHEDULE_AHEAD_MS) {
+    return { error: 'Agende com pelo menos 6 minutos de antecedência. Para publicar já, escolha "Publicar agora".' }
+  }
   return { value: new Date(at).toISOString() }
 }
