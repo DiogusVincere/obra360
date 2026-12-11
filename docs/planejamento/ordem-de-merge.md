@@ -33,9 +33,12 @@ Ajustes que só existem no ensaio e precisam ir para os PRs reais:
   - cobre o #36 junto com o #44;
   - quem mergear o segundo dos dois precisa trazer esse teste;
   - o `put` do `cachedRead` do #44 tem que manter `epoch === cacheEpoch` (#36, f9d9710).
-- **`public/_redirects` com `/perfil`:** é uma rota nova da main que falta no #45. Atualizar o #45 com a main antes do merge.
-- **`db.ts`:** `OFFLINE_DB_NAME` aparece duplicada quando o #32 e o #39 se juntam. Quem chegar por último remove uma
-  das duas.
+- **`public/_redirects` com `/perfil`:** a rota `/perfil` vem do #43 (58448f4), não da main. O #45 já contém a main
+  atual. Como o #43 entra antes do #45, quem mergear o #45 recebe a main e acrescenta `/perfil` a `public/_redirects`
+  (o teste `spaRoutes.spec.ts` acusa a falta).
+- **`OFFLINE_DB_NAME`:** a fonte única é `src/features/offline/names.ts`, que vem pelo #36 (`rawDb.ts`) e pelo #32.
+  O #39 já usa o mesmo arquivo (904c7ba): `db.ts` importa de `./names` com o cabeçalho igual ao do #32. Nenhum PR
+  precisa remover nada. Se ainda houver conflito em `db.ts`, mantenha só `import { OFFLINE_DB_NAME } from './names'`.
 - O cast do pgTAP 25 já foi corrigido na origem (#27 919fd2a).
 
 ## 1. Pronto para mergear
@@ -57,7 +60,7 @@ Ajustes que só existem no ensaio e precisam ir para os PRs reais:
 | 13 | #36 Limpar o cache quando a sessão vence | 534cf35 | — | verde | — | Entrar **antes** do #32 e do #44. O ensaio usou 145eaf8; o head novo entra na próxima rodada. |
 | 14 | #43 Membros e convites | cf70675 | — | verde | itens 1 a 5 passaram (head anterior) | Regenerar os tipos. O ensaio usou ae9bfe5; o cf70675 entra na próxima rodada. |
 | 15 | #41 EAP no celular | 6291252 | — | verde | — | Rebase depois do #17 e do #28: os links "Avisos ao cliente" e "Histórico interno" vão para o bloco de atalhos. O `NOTICE_MS` saiu (avisos ficam até "Fechar aviso"). |
-| 16 | #45 Cabeçalhos de segurança e CSP (DEPLOY-01) | cfe1692 | — | verde | — | Receber a main (`/perfil` em `_redirects`). O teste de CSP ainda não rodou no ensaio, porque o A5 do #39 o bloqueou. |
+| 16 | #45 Cabeçalhos de segurança e CSP (DEPLOY-01) | cfe1692 | — | verde | — | Depois do #43, receber a main e acrescentar `/perfil` a `_redirects`. O teste de CSP ainda não rodou no ensaio, porque o A5 do #39 o bloqueou. |
 | 17 | #24 Roteiro, perguntas, ADR-0015, ADR-0016, cobertura e esta ordem | — | — | só docs | — | Nenhuma. Os ADRs 0015 e 0016 entram como **Propostos**. |
 | 18 | #37 Guia de uso do piloto | c4290d7 | — | verde | — | Conferir os textos dos botões depois dos merges acima. |
 
@@ -67,7 +70,7 @@ Ajustes que só existem no ensaio e precisam ir para os PRs reais:
 |---|---|---|---|---|---|
 | #40 Textos do ensaio (I7, I8, M6, M8) | 2c87122 | R28 (percentual do grupo no portal) | verde | I7, M6 e M8 passaram | Rebase depois do #41: `WbsView.vue` precisa manter a tag do I8 e o painel no item; `DailyReportView.vue` também. |
 | #42 I5: FVS, serviço e NC sincronizados | f301775 | R22 a R27, R29 e R30 (regras do RT) | verde | 7 itens passaram (40639a4) | Endurecimento feito pelo planejamento (guardas com NULL, `FOR UPDATE`, filtro de obra). O ensaio usou 23dc1d0; o f301775 entra na próxima rodada. Regenerar os tipos. |
-| #39 PWA-01: app instalável sem rede (rascunho) | 677951f | **Aceite do ADR-0016** | rodando (o ebe8bf3 falhou no A5) | relatório da C-01B pendente | A base já é `main`, com a main mesclada. Achados da revisão 7617693179 corrigidos: portal sem IndexedDB, denylist, preloadError antes do mount, TTL, confirmação no banner, duplo clique, idempotência. O registro adiado do SW (sessão de CI) quebrou o A5; a correção está com a sessão de CI. |
+| #39 PWA-01: app instalável sem rede (rascunho) | 677951f | **Aceite do ADR-0016** | rodando (o ebe8bf3 falhou no A5) | relatório da C-01B pendente | A base já é `main`, com a main mesclada. Nome do banco offline em `names.ts` (904c7ba). Achados da revisão 7617693179 corrigidos: portal sem IndexedDB, denylist, preloadError antes do mount, TTL, confirmação no banner, duplo clique, idempotência. O registro adiado do SW (sessão de CI) quebrou o A5; a correção está com a sessão de CI. |
 
 ## 3. Rascunho ou bloqueado
 
@@ -76,8 +79,39 @@ Ajustes que só existem no ensaio e precisam ir para os PRs reais:
 | #21 C-03: relatórios PDF, ciência e links | 8e40f9e | Espera o push do C-03; está empilhado sobre o #12. Perguntas A2 a A4. | Rebase sobre a main depois do #12. |
 | #18 A11Y-01 | 7b9667e | Rascunho, com a main já mesclada e CI verde. | Tirar do rascunho depois do #41. |
 | #23 RDO-UX-01 | 271ef9e | Rascunho, com a main já mesclada e CI verde. | Tirar do rascunho. |
-| #25 → #32 → #33 → #34 → #38 → #44 Desempenho e cópia sem rede | 14c2791 / c1b4a78 / 9fc8d45 / d7dc16a / cfc307f / ca9de5d | Pilha de rascunhos. O Lighthouse da 2ª rodada não rodou por causa do A5. | O #32 entra **depois** do #36. Ao juntar com o #36: `session.ts` usa `clearUserCacheLazy` e `whenOfflineStarted`, e `boot.ts` exporta `freezeSubmissions`. Trazer o teste combinado da época. Depois mergear a pilha em ordem. |
+| #25 → #32 → #33 → #34 → #38 → #44 Desempenho e cópia sem rede | 14c2791 / c1b4a78 / 9fc8d45 / d7dc16a / cfc307f / ca9de5d | Pilha de rascunhos. O Lighthouse da 2ª rodada não rodou por causa do A5. | O #32 entra **depois** do #36 (ver o passo a passo abaixo). Trazer o teste combinado da época. Depois mergear a pilha em ordem. |
 | #31 Ensaio de integração | b0f0511 | Nunca mergear. | Fechar quando a ordem acima terminar. |
+
+## Passo a passo: o #32 depois do #36 (head 534cf35)
+O #36 importa o Dexie de forma estática em `session.ts` e `main.ts`. O #32 tira o Dexie do carregamento inicial. Ao
+receber a main com o #36 no #32:
+1. **`src/features/auth/session.ts`:**
+   - trocar `import { clearUserCache } from '@/features/offline/cache'` por
+     `import { clearUserCacheLazy, whenOfflineStarted } from '@/features/offline/lazy'`;
+   - apagar `import { freezeSubmissions } from '@/features/offline/sync'`;
+   - em `handleIdentityChange`, usar `freeze: () => whenOfflineStarted((m) => m.freezeSubmissions())`. A fila só existe
+     se foi ligada na aba; o portal não baixa o Dexie;
+   - no `signOut`, usar `clearUserCacheLazy(user.value.id)`;
+   - manter o `cleanupBarrier`: ele não importa nada e pode ficar estático.
+2. **`src/features/offline/boot.ts`:**
+   `import { flush, freezeSubmissions, resetSyncState, setUserProvider, startSync } from './sync'` e
+   `export { flush, freezeSubmissions, resetSyncState }`.
+3. **`src/main.ts`:**
+   - o `watchSessionCache` do #36 recebe as versões sob demanda: `clearAll: clearAllCacheLazy`,
+     `prune: (uid) => pruneCacheLazy(uid)` e `hasData: hasCachedDataLazy`. O `hasCachedDataLazy` só abre o banco se
+     `offlineDbExists()` (de `rawDb.ts`, sem Dexie) confirmar que ele existe;
+   - não importar `./features/offline/sync` nem `./features/offline/cache` de forma estática;
+   - manter `setCleanupBarrier(() => sessionCache.settled())`;
+   - `sessionCache.ts`, `cleanupBarrier.ts` e `rawDb.ts` não importam Dexie e podem ficar estáticos.
+4. **Conferir:**
+   - `npx vite build`, e depois que o chunk de entrada não contém `dexie`
+     (`grep -l dexie dist/assets/index-*.js` não acha nada);
+   - Vitest de `src/features/auth` e `src/features/offline`;
+   - E2E de sessão vencida (#36) e do portal.
+
+O ensaio #31 já tem essa combinação, para comparar com `git diff origin/perf/dexie-sob-demanda origin/integracao/ensaio-mvp
+-- src/features/auth/session.ts src/features/offline/boot.ts src/main.ts`. A combinação lá foi feita com o #36 145eaf8;
+para o 534cf35, siga os passos acima.
 
 ## Próxima rodada do ensaio
 - Heads novos: #27 919fd2a, #36 534cf35, #42 f301775, #43 cf70675, #44 ca9de5d, #45 cfe1692 e #39 (head com o A5 corrigido).
