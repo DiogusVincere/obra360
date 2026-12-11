@@ -1,6 +1,6 @@
 # Ordem de merge dos PRs abertos
 
-> Estado em 11/12/2026 (2ª rodada do ensaio). Base: ensaio de integração #31 (HEAD `b0f0511`), CI de cada PR e
+> Estado em 11/12/2026 (3ª rodada do ensaio, verde). Base: ensaio de integração #31 (HEAD `a5b8ec5`), CI de cada PR e
 > comentários dos PRs. O #16 (E2E no CI) e o #20 já estão na main. **O #31 nunca é mergeado.**
 > Quem faz o merge é o usuário. Agentes só preparam e abrem PRs.
 
@@ -113,9 +113,23 @@ O ensaio #31 já tem essa combinação, para comparar com `git diff origin/perf/
 -- src/features/auth/session.ts src/features/offline/boot.ts src/main.ts`. A combinação lá foi feita com o #36 145eaf8;
 para o 534cf35, siga os passos acima.
 
-## Próxima rodada do ensaio
-- Heads novos: #27 919fd2a, #36 534cf35, #42 f301775, #43 cf70675, #44 ca9de5d, #45 cfe1692 e #39 (head com o A5 corrigido).
-- Depois, CI completo com Lighthouse e o teste de CSP.
+## 3ª rodada do ensaio (verde)
+- Run 48786248515, HEAD `a5b8ec5`: `database`, `frontend` (396 testes Vitest), `e2e` (52 E2E, Lighthouse e CSP
+  do #45) verdes.
+- Entraram nesta rodada:
+  - #27 919fd2a, #36 534cf35, #42 f301775, #43 3db8ca4;
+  - #44 ca9de5d, #45 cfe1692;
+  - #39 904c7ba, que inclui a correção do A5 (677951f).
+- Houve conflito só no #36 (`session.ts` e `main.ts`), resolvido conforme o passo a passo acima.
+- Ajuste de integração: o aviso "Carregando…" passou a usar uma classe em vez de `style` inline. A correção já está na
+  origem, no #32 d4159b0, com o CI verde.
+
+| Medida (build de produção, 4G lento + CPU 4x) | Mediana |
+|---|---|
+| Abrir a EAP até o botão "Foto" habilitado | 7,31 s (era 7,21 s antes do registro adiado do SW: sem ganho) |
+| Lighthouse do modo campo: lista de serviços / foto / RDO | 82 / 92 / 93 (acessibilidade 100) |
+| Lighthouse do portal: lista de obras | 90, LCP 2,92 s (acessibilidade 100) |
+| OFFLINE-02 (cópia do aparelho) | servidor inalcançável: EAP 30 ms, RDO 78 ms; sem rede: EAP 36 ms, RDO 31 ms |
 
 ## Decisões que o usuário precisa tomar
 - **ADR-0016 (PWA):** aceitar ou pedir mudanças. Isso libera o #39.
