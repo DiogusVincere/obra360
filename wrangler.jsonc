@@ -7,7 +7,9 @@
   "compatibility_date": "2026-12-01",
   "assets": {
     "directory": "./dist",
-    // Rota da SPA sem arquivo correspondente devolve index.html com 200 (dispensa _redirects).
-    "not_found_handling": "single-page-application"
+    // Sem o fallback "single-page-application": ele devolveria index.html com 200 para QUALQUER arquivo ausente,
+    // inclusive um chunk antigo em /assets/* (que ainda levaria o cache imutável de 1 ano). As rotas do app vão para
+    // o index.html por public/_redirects (reescrita 200); o resto, inclusive asset ausente, dá 404.
+    "not_found_handling": "none"
   }
 }

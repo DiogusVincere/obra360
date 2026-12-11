@@ -53,6 +53,16 @@ test('cabeçalhos de segurança e cache vêm do _headers gerado no build', async
   const asset = await page.evaluate(() => (document.querySelector('script[type=module]') as HTMLScriptElement).src)
   const res = await page.request.get(asset)
   expect(res.headers()['cache-control']).toBe('public, max-age=31536000, immutable')
+
+  // Rota do app aberta direto (link, F5): HTML com 200 pela reescrita do _redirects.
+  const deep = await page.request.get('/org/x/obras/y/eap')
+  expect(deep.status()).toBe(200)
+  expect(deep.headers()['content-type']).toContain('text/html')
+  // Chunk ausente (ex.: de um deploy anterior): 404, nunca o index.html com 200 e cache imutável.
+  const missing = await page.request.get('/assets/nao-existe-abc123.js')
+  expect(missing.status()).toBe(404)
+  expect(missing.headers()['content-type'] ?? '').not.toContain('text/html')
+  expect(missing.headers()['cache-control'] ?? '').not.toContain('immutable')
 })
 
 test('sem violação de CSP: login, EAP, foto do serviço, RDO e portal do cliente', async ({ browser, baseURL }) => {
@@ -66,6 +76,10 @@ test('sem violação de CSP: login, EAP, foto do serviço, RDO e portal do clien
   await login.goto('/entrar')
   await expect(login.getByRole('button', { name: /link|entrar/i }).first()).toBeVisible()
   expect(await violations(login), 'login').toEqual([])
+  // Retorno do link mágico: código inválido faz a troca no Supabase (connect-src) e mostra o erro, sem violação.
+  await login.goto('/auth/callback?code=codigo-invalido-DEMONSTRATIVO')
+  await expect(login.getByRole('alert')).toContainText('Link inválido ou expirado')
+  expect(await violations(login), 'retorno do link mágico').toEqual([])
   expect(anonConsole, 'login (console)').toEqual([])
   await anon.close()
 
@@ -78,8 +92,9 @@ test('sem violação de CSP: login, EAP, foto do serviço, RDO e portal do clien
   await page.getByRole('button', { name: 'Alvenaria DEMONSTRATIVO', exact: true }).click()
   await page.getByTestId(`foto-rapida-${s.nodeId}`).setInputFiles(await demoJpeg(page))
   await expect(page.getByText('Foto enviada.')).toBeVisible({ timeout: 30_000 })
-  await expect(page.getByRole('region', { name: 'Fotos do serviço' }).locator('img').first())
-    .toHaveJSProperty('complete', true, { timeout: 30_000 })
+  // Miniatura do Storage carregada de fato (naturalWidth > 0), não só "terminou" (complete também vale para erro).
+  await expect.poll(() => page.getByRole('region', { name: 'Fotos do serviço' }).locator('img').first()
+    .evaluate((img: HTMLImageElement) => (img.complete ? img.naturalWidth : 0)), { timeout: 30_000 }).toBeGreaterThan(0)
   expect(await violations(page), 'EAP e foto').toEqual([])
 
   await page.goto(`/org/${s.orgId}/obras/${s.projectId}/rdo`)

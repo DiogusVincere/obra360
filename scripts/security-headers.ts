@@ -6,14 +6,34 @@ import type { Plugin } from 'vite'
 
 const PLACEHOLDER = '{{SUPABASE_ORIGIN}}'
 
-/** Troca a origem do Supabase no modelo e valida o resultado. */
-export function renderHeaders(template: string, supabaseUrl: string | undefined): string {
-  let origin: string
+const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]']
+
+/**
+ * Origem do Supabase para a CSP: só http(s), sem curinga nem origem "null"; fora de máquina local, só https
+ * (deploy). Lança erro com mensagem clara, que interrompe o build.
+ */
+export function supabaseOrigin(supabaseUrl: string | undefined): string {
+  let url: URL
   try {
-    origin = new URL(supabaseUrl ?? '').origin
+    url = new URL(supabaseUrl ?? '')
   } catch {
     throw new Error(`_headers: VITE_SUPABASE_URL inválida ou ausente (${supabaseUrl || 'vazia'}).`)
   }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+    throw new Error(`_headers: VITE_SUPABASE_URL precisa ser http(s) (veio ${url.protocol}).`)
+  }
+  if (url.origin === 'null' || url.hostname.includes('*') || (supabaseUrl ?? '').includes('*')) {
+    throw new Error('_headers: VITE_SUPABASE_URL sem curinga e com origem válida.')
+  }
+  if (url.protocol === 'http:' && !LOCAL_HOSTS.includes(url.hostname)) {
+    throw new Error(`_headers: VITE_SUPABASE_URL precisa ser https fora da máquina local (${url.origin}).`)
+  }
+  return url.origin
+}
+
+/** Troca a origem do Supabase no modelo e valida o resultado. */
+export function renderHeaders(template: string, supabaseUrl: string | undefined): string {
+  const origin = supabaseOrigin(supabaseUrl)
   const out = template.split(PLACEHOLDER).join(origin)
   const lines = out.split(/\r?\n/)
   const rules = lines.filter((line) => line.startsWith('/')).length

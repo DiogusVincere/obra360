@@ -2,6 +2,9 @@
 # MODELO: {{SUPABASE_ORIGIN}} é trocado no build pela origem de VITE_SUPABASE_URL (plugin securityHeaders em
 # scripts/security-headers.ts). Nada de origem fixa aqui. Limites do Cloudflare: 100 regras, 2.000 caracteres/linha.
 # Regras que casam com o mesmo caminho se somam; "! Nome" desfaz um cabeçalho de uma regra anterior.
+# connect-src sem wss://: o app não usa Realtime do Supabase (nenhum .channel()). Se passar a usar, acrescentar
+# wss://<host do Supabase> (ws:// no local) aqui, com revisão.
+# img-src só com o Supabase: logotipo do portal precisa estar no Storage do projeto (safeLogoUrl, client-portal/theme.ts).
 
 /*
   Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' blob: data: {{SUPABASE_ORIGIN}}; font-src 'self'; connect-src 'self' {{SUPABASE_ORIGIN}}; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'

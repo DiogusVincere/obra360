@@ -1,6 +1,6 @@
-// DEPLOY-01: servidor estático só para o E2E de cabeçalhos. Serve dist/ aplicando dist/_headers do jeito do
-// Cloudflare (regras somadas na ordem, "*" como curinga, "! Nome" desfaz) e devolve index.html para rota da SPA
-// sem arquivo (not_found_handling = single-page-application). Uso: node scripts/serve-dist.mjs <porta>
+// DEPLOY-01: servidor estático só para o E2E de cabeçalhos. Serve dist/ como o Cloudflare com o wrangler.jsonc do
+// projeto: aplica dist/_headers (regras somadas na ordem, "*" como curinga, "! Nome" desfaz), reescreve as rotas de
+// dist/_redirects (200) e devolve 404 para o resto (not_found_handling = none). Uso: node scripts/serve-dist.mjs <porta>
 import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
@@ -45,17 +45,27 @@ function headersFor(pathname) {
   return out
 }
 
+// _redirects: "origem destino 200" (só reescrita; "/*" no fim casa o prefixo).
+const rewrites = fs.readFileSync(path.join(root, '_redirects'), 'utf8').split(/\r?\n/)
+  .map((l) => l.trim()).filter((l) => l && !l.startsWith('#')).map((l) => l.split(/\s+/))
+function rewrite(pathname) {
+  const hit = rewrites.find(([from]) => (from.endsWith('/*') ? pathname.startsWith(from.slice(0, -1)) : pathname === from))
+  return hit ? hit[1] : null
+}
+
 http.createServer((req, res) => {
   const pathname = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname)
-  let file = path.join(root, pathname)
-  let served = pathname
-  if (!file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory() || pathname === '/_headers') {
-    file = path.join(root, 'index.html')
-    served = '/index.html'
+  const target = rewrite(pathname) ?? pathname
+  let file = path.join(root, target === '/' ? 'index.html' : target)
+  const hidden = ['/_headers', '/_redirects'].includes(pathname)
+  if (hidden || !file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+    res.statusCode = 404
+    res.setHeader('content-type', 'text/plain; charset=utf-8')
+    res.end('Não encontrado')
+    return
   }
-  // Rota da SPA recebe os cabeçalhos do caminho pedido (como no Cloudflare), não os de /index.html.
-  const headers = headersFor(served === '/index.html' && pathname !== '/' ? pathname : served)
-  for (const [name, value] of headers) res.setHeader(name, value)
+  // Os cabeçalhos casam com o caminho pedido (como no Cloudflare).
+  for (const [name, value] of headersFor(pathname)) res.setHeader(name, value)
   res.setHeader('content-type', types[path.extname(file)] ?? 'application/octet-stream')
   fs.createReadStream(file).pipe(res)
-}).listen(port, () => console.log(`dist/ com _headers em http://localhost:${port}`))
+}).listen(port, () => console.log(`dist/ com _headers e _redirects em http://localhost:${port}`))
