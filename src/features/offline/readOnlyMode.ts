@@ -2,7 +2,7 @@
 // do último usuário em vez de mandar para /entrar. Nada é gravado, enviado nem apagado nesse modo; quem comanda a
 // saída é a volta da rede (ver `probeRecovery`). Telas consultam `readOnlyOffline`; o `cachedRead` não muda.
 import { computed, readonly, shallowRef } from 'vue'
-import { jwtSub } from '@/services/pinnedUser'
+import { jwtSub, jwtTimes } from '@/services/pinnedUser'
 
 export const READ_ONLY_BANNER = 'Sem conexão e com o login vencido. Você está vendo a cópia deste aparelho, só para leitura. '
   + 'Conecte-se e entre de novo para registrar.'
@@ -16,7 +16,7 @@ export const EXPIRY_MARGIN_MS = 90_000
 export const RECOVERY_RELOAD_WINDOW_MS = 2 * 60_000
 const RELOAD_KEY = 'obra360.readOnlyReload'
 
-export type FrozenIdentity = { uid: string; email: string | null; expiresAtMs: number }
+export type FrozenIdentity = { uid: string; email: string | null; expiresAtMs: number; iatMs: number | null }
 
 /** true se este é o primeiro recarregamento de recuperação da janela (e já o registra). */
 export function claimRecoveryReload(storage: Storage = sessionStorage, now = Date.now()): boolean {
@@ -25,7 +25,7 @@ export function claimRecoveryReload(storage: Storage = sessionStorage, now = Dat
     if (at && now - at < RECOVERY_RELOAD_WINDOW_MS) return false
     storage.setItem(RELOAD_KEY, String(now))
     return true
-  } catch { return false }
+  } catch { return true } // sem sessionStorage a recuperação conclui sem o marcador
 }
 /** Houve recarregamento de recuperação há pouco? Então a abertura espera o resultado real da renovação. */
 export function recentRecoveryReload(storage: Storage = sessionStorage, now = Date.now()): boolean {
@@ -44,12 +44,32 @@ export const readOnlyOffline = computed(() => frozen.value !== null)
 export function enterReadOnly(identity: FrozenIdentity) { frozen.value = identity }
 export function leaveReadOnly() { frozen.value = null }
 
+// Trava de gravação sem modo só leitura: a abertura começou sem confirmação do servidor e o JWT em mãos já venceu.
+// Só um refresh confirmado pelo servidor (token novo, ainda válido) a solta; editar `expires_at` não adianta.
+const locked = shallowRef(false)
+export const writesBlocked = computed(() => frozen.value !== null || locked.value)
+export function lockWrites() { locked.value = true }
+export function unlockWrites() { locked.value = false }
+/** O JWT ainda vale (com a margem do supabase-js)? Sem JWT legível, não vale. */
+export function tokenIsFresh(accessToken: string | undefined | null, now = Date.now()): boolean {
+  const t = accessToken ? jwtTimes(accessToken) : null
+  return !!t && t.expMs - now > EXPIRY_MARGIN_MS
+}
+/** Relógio do aparelho antes do `iat` do JWT (ou token incoerente): não dá para confiar nos prazos. */
+export function clockIncoherent(identity: { iatMs: number | null }, now = Date.now()): boolean {
+  return identity.iatMs !== null && now < identity.iatMs
+}
+/** A cópia passou do prazo de exposição ou o relógio ficou incoerente: não pode mais ser mostrada. */
+export function readOnlyExpired(identity: FrozenIdentity, now = Date.now()): boolean {
+  return now - identity.expiresAtMs > READ_ONLY_MAX_AGE_MS || clockIncoherent(identity, now)
+}
+
 export class ReadOnlyError extends Error {
   constructor() { super(READ_ONLY_REASON) }
 }
 /** Barreira da gravação: nenhuma gravação nova entra na fila (nem é enviada) enquanto o modo vale. */
 export function assertWritable() {
-  if (frozen.value) throw new ReadOnlyError()
+  if (writesBlocked.value) throw new ReadOnlyError()
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -67,7 +87,10 @@ export function readStoredIdentity(raw: string | null): FrozenIdentity | null {
     if (typeof saved?.access_token !== 'string' || typeof saved.refresh_token !== 'string' || !saved.refresh_token) return null
     if (typeof saved.expires_at !== 'number' || !Number.isFinite(saved.expires_at)) return null
     if (jwtSub(saved.access_token) !== user.id) return null
-    return { uid: user.id, email: typeof user.email === 'string' ? user.email : null, expiresAtMs: saved.expires_at * 1000 }
+    // O prazo vem do `exp` do próprio JWT; se o `expires_at` guardado divergir, a sessão foi mexida: recusa.
+    const times = jwtTimes(saved.access_token)
+    if (!times || Math.abs(times.expMs - saved.expires_at * 1000) > 5000) return null
+    return { uid: user.id, email: typeof user.email === 'string' ? user.email : null, expiresAtMs: times.expMs, iatMs: times.iatMs }
   } catch {
     return null
   }
@@ -93,7 +116,7 @@ export type StartupInput = {
 export async function resolveReadOnlyStartup(input: StartupInput): Promise<FrozenIdentity | null> {
   if (input.sessionUid || !input.stored || !input.networkDown) return null
   // Passou do prazo máximo depois do vencimento: a cópia não é mais mostrada.
-  if ((input.now ?? Date.now()) - input.stored.expiresAtMs > READ_ONLY_MAX_AGE_MS) return null
+  if (readOnlyExpired(input.stored, input.now ?? Date.now())) return null
   try {
     const owners = await input.cacheOwners()
     return owners.length > 0 && owners.every((o) => !!o && o === input.stored?.uid) ? input.stored : null

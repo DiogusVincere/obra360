@@ -3,7 +3,7 @@ import { readOnlyOffline } from '@/features/offline/readOnlyMode'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useSessionStore } from '@/features/auth/session'
-import { cachedRead } from '@/features/offline/cache'
+import { cachedRead, NoLocalCopyError } from '@/features/offline/cache'
 import { allPreferRefusal, classifyFailure } from '@/features/offline/errors'
 import { discard, syncState } from '@/features/offline/sync'
 import { useOutbox } from '@/features/offline/useOutbox'
@@ -181,7 +181,7 @@ async function load(requireFresh = false, force = false, keepEdits = false) {
       undefined, undefined, options),
       cachedRead(`rdo:${orgId}:${projectId}:${selected}`, userId, (s) => readOverNetwork(() =>
         readReport(orgId, projectId, selected, s), force), undefined, undefined, options).catch((err: unknown) => {
-        if (requireFresh || classifyFailure(err) !== 'network') throw err
+        if (requireFresh || err instanceof NoLocalCopyError || classifyFailure(err) !== 'network') throw err
         return { fromCache: true, savedAt: null, value: { report: null, workforce: [], equipment: [], addenda: [], suggestedFrom: null } }
       }),
     ])
@@ -513,6 +513,7 @@ watch([online, () => syncState.sentCount, failedHere], () => {
         <button
           class="button-secondary"
           :disabled="readOnlyOffline || busy"
+          :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
         >
           Abrir dia
         </button>
@@ -534,6 +535,7 @@ watch([online, () => syncState.sentCount, failedHere], () => {
             type="button"
             class="button-secondary"
             :disabled="readOnlyOffline || busy || item.report_date === date"
+            :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
             @click="chooseDay(item.report_date)"
           >
             Abrir
@@ -616,6 +618,7 @@ watch([online, () => syncState.sentCount, failedHere], () => {
           type="button"
           class="button-secondary"
           :disabled="readOnlyOffline || busy || loading"
+          :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
           @click="discardDraft"
         >
           Descartar dados locais
@@ -804,7 +807,10 @@ watch([online, () => syncState.sentCount, failedHere], () => {
           v-if="!closed && writable"
           class="actions"
         >
-          <button :disabled="readOnlyOffline || busy || loading || refreshRequired || !!failedHere">
+          <button
+            :disabled="readOnlyOffline || busy || loading || refreshRequired || !!failedHere"
+            :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
+          >
             Salvar rascunho
           </button>
           <button
@@ -812,6 +818,7 @@ watch([online, () => syncState.sentCount, failedHere], () => {
             type="button"
             class="button-secondary"
             :disabled="readOnlyOffline || busy || loading || refreshRequired || !online || dirty || queuedHere || !!failedHere"
+            :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
             @click="close"
           >
             Fechar RDO
@@ -855,10 +862,14 @@ watch([online, () => syncState.sentCount, failedHere], () => {
           <label>Texto do adendo <textarea
             v-model="addendum"
             :disabled="readOnlyOffline || busy || loading || refreshRequired"
+            :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
             maxlength="4000"
             required
           /></label>
-          <button :disabled="readOnlyOffline || busy || loading || refreshRequired || !online">
+          <button
+            :disabled="readOnlyOffline || busy || loading || refreshRequired || !online"
+            :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
+          >
             Registrar adendo
           </button>
         </form>

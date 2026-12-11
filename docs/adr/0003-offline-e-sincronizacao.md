@@ -89,7 +89,7 @@ Não mudam a decisão; registram um detalhe de leitura sem rede.
 - Nenhuma gravação nova entra na fila e nada é enviado ou apagado enquanto o modo vale (a fila pendente fica intacta).
   Decisão: **bloquear** gravações, em vez de enfileirá-las no uid congelado (mais simples e sem risco de uid errado).
   Botões de gravação (progresso, status, foto, RDO, FVS, NC) ficam desabilitados.
-- Rede de volta (evento `online`, volta ao primeiro plano ou sondagem a cada 30 s): renova a sessão. Mesmo usuário: sai do
+- Rede de volta (evento `online`, volta ao primeiro plano ou sondagem a cada 10 s): renova a sessão. Mesmo usuário: sai do
   modo, recarrega a tela e a fila volta a ser enviada. Token recusado ou revogado (com rede): `/entrar` limpo
   (`loginRedirect`, sem query nem token). Erros 401/403 com rede nunca caem na cópia. Portal do cliente fora do escopo.
 - Implementação: `src/features/offline/readOnlyMode.ts` (flag `readOnlyOffline`, decisão e recuperação), guard em
@@ -104,3 +104,9 @@ Não mudam a decisão; registram um detalhe de leitura sem rede.
   não haver laço com rede lenta ou relógio errado) ou na troca de identidade; até lá as gravações ficam bloqueadas.
   "Sair" em qualquer modo apaga sessão guardada e cópia e, em modo só leitura, recarrega em `/entrar`; sem rede o
   refresh token continua válido no servidor até expirar (a tela não avisa isso).
+- Sair em modo só leitura é imediato (sem esperar o supabase-js; revogação no servidor descartada); cachedRead no modo lê só a cópia ou lança NoLocalCopyError; Qualidade mostra aviso de sem cópia.
+- Segunda revisão de segurança (#52): o prazo de "vencido" vem do `exp` do próprio JWT; `expires_at` divergente do `exp`,
+  ou relógio antes do `iat`, recusa o modo. Abertura sem confirmação do servidor com JWT vencido trava as gravações
+  (`writesBlocked`) até chegar um token novo válido, também fora do modo. O prazo de 7 dias vale com a aba aberta (timer e
+  `visibilitychange`). "Sair" avisa as outras abas por `BroadcastChannel`. Com rede, o refresh lento é esperado (a cópia só
+  abre sem esperar se `navigator.onLine` for falso). "Tentar de novo" e "Descartar" ficam desabilitados e barrados.

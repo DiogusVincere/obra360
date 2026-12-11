@@ -1160,6 +1160,7 @@ onScopeDispose(() => {
         <button
           type="submit"
           :disabled="readOnlyOffline || busy || offline"
+          :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
           :title="offline ? NEEDS_NETWORK : undefined"
         >
           Incluir
@@ -1182,6 +1183,7 @@ onScopeDispose(() => {
             class="button-secondary"
             type="button"
             :disabled="readOnlyOffline || busy || offline"
+            :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
             :title="offline ? NEEDS_NETWORK : undefined"
             @click="runOnline(() => takeSnapshot(projectId), 'Fotografia registrada.')"
           >
@@ -1214,6 +1216,7 @@ onScopeDispose(() => {
                 class="button-secondary"
                 type="button"
                 :disabled="readOnlyOffline || busy || offline"
+                :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                 :title="offline ? NEEDS_NETWORK : undefined"
                 @click="runOnline(() => publishSnapshot(s.id), 'Fotografia publicada para o cliente.')"
               >
