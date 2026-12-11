@@ -1,0 +1,70 @@
+# ADR-0016 — PWA: manifest, service worker e atualização de versão
+
+**Status:** Proposto · **Data:** 10/12/2026
+
+## Contexto
+
+### O que já foi prometido [FATO]
+- Prompt mestre §2 (linha 121): aplicação "instalável como PWA, com operação offline no canteiro". §35.1: "PWA com Service Worker (ex.: Workbox)". §37: `app/` concentra o bootstrap e a PWA.
+- ADR-0003: o modo campo funciona sem sinal, com cache de leitura e fila (Dexie). `navigator.storage.persist()` é pedido "na instalação". Os gatilhos de envio são abrir ou retomar o app e o evento `online`, sem Background Sync.
+- ADR-0007, item 5: `public/_headers` com `no-cache, must-revalidate` para `/sw.js`, `/registerSW.js`, `/manifest.webmanifest` e `/index.html`, e `immutable` para `/assets/*`. O ADR já supõe um service worker gerado.
+- Riscos R11 e R12 (planejamento 01): PWA instalada reduz a perda da fila por limpeza do navegador. O iOS limita o service worker; a mitigação é sincronizar ao abrir.
+- Plano de testes 06, §4.1: "Offline: criar progresso, 20 fotos, rascunho de RDO e FVS → fechar aba → **reabrir** → fila intacta".
+
+### O que existe hoje (origin/main, 10/12/2026) [FATO]
+- Não há `vite-plugin-pwa`, Workbox, `sw.js`, `manifest.webmanifest`, ícones, `public/`, `_headers` nem `wrangler.jsonc`. O `vite.config.ts` tem só `vue()`.
+- `index.html` não tem `<link rel="manifest">`, `theme-color` nem `apple-touch-icon`. O app **não é instalável**: o navegador não oferece "Instalar" ou "Adicionar à tela inicial" como app.
+- **Abrir sem rede depois do primeiro acesso:** nada intercepta a navegação. O navegador tenta buscar `index.html` (que deve ir com `no-cache`, ADR-0007) e mostra a página de erro de rede, então o app não abre. A fila e o cache em IndexedDB continuam no aparelho, mas só ficam acessíveis quando houver sinal. Com a aba ainda aberta, o app segue funcionando offline, exceto ao carregar um chunk de rota que nunca foi baixado.
+- O E2E offline atual usa `context.setOffline(true)` com a página já carregada. Por isso não cobre "reabrir sem rede" (06 §4.1 está coberto só em parte).
+- Ligação com o #32 (Dexie sob demanda): sem precache, o `import()` dinâmico falha sem rede ou depois de um deploy que removeu o chunk antigo. Esse é o bloqueante da revisão do #32: a limpeza do cache no "Sair" falha em silêncio.
+
+### Restrições
+- O portal do cliente (`/portal/*`) roda na mesma SPA e na mesma origem que a equipe. O cliente não usa offline, e o portal não pode guardar dados no aparelho (só o código do app).
+- Respostas da API (Supabase, outro domínio) e URLs assinadas de storage nunca entram em cache do service worker. Os dados de leitura offline já têm dono: o Dexie (ADR-0003), com retenção e limpeza por usuário.
+- Desenvolvedor solo: a solução precisa de pouca manutenção e de testes automatizados no CI.
+
+## Decisão
+
+Adotar **`vite-plugin-pwa` em modo `generateSW`** (Workbox), com `registerType: 'prompt'`. **[RECOMENDAÇÃO]**
+
+1. **Precache do app shell.** Entram `index.html`, todos os JS e CSS de `dist/assets` (inclusive chunks de rota, Dexie e o portal), as fontes e os ícones. O manifesto de precache é gerado no build com hash de conteúdo. Tamanho máximo por arquivo: o padrão do Workbox, com teto revisto se algum chunk passar dele.
+2. **Navegação.** `navigateFallback: 'index.html'` para rotas da SPA, com `navigateFallbackDenylist` para `/auth/callback` (o callback precisa ir à rede). A consequência é que o app abre sem rede depois do primeiro acesso.
+3. **Sem `runtimeCaching`.** Nenhuma rota de outra origem é interceptada; o Supabase (REST, Auth, Storage e URLs assinadas) passa direto para a rede e para o cache HTTP normal do navegador. Teste de regressão: nenhuma chave do Cache Storage contém o domínio do Supabase nem `token=`.
+4. **Nova versão.** `registerType: 'prompt'`, sem `skipWaiting` automático. Ao detectar uma versão nova, o app mostra a faixa "Nova versão disponível — Atualizar". O botão:
+   - avisa e pede confirmação se houver itens não enviados. A fila não se perde, mas uma troca no meio de um envio é evitada;
+   - chama `updateSW(true)`, que faz `skipWaiting` e recarrega.
+   O próprio service worker novo, em `activate`, remove as caches antigas (`cleanupOutdatedCaches`). A checagem de versão roda ao abrir e ao voltar ao app (`visibilitychange`), no mesmo gatilho do ADR-0003.
+5. **Chunk velho.** Enquanto a pessoa não atualiza, o service worker antigo serve o `index.html` e os chunks antigos de forma consistente, porque estão todos no precache. Para o caso residual (aba aberta antes da instalação do service worker, ou navegador sem service worker), há um handler de `vite:preloadError` que recarrega a página uma vez, com uma marca em `sessionStorage` para evitar laço, e fluxos críticos que não dependem de chunk carregado na hora (correção do #32).
+6. **Portal do cliente.** O service worker vale para a origem toda e guarda só código. O portal não registra dados em Cache Storage nem em IndexedDB (já garantido pelo PERF-02a no #32). Esta decisão não muda isso, e o E2E do portal continua conferindo que não há banco `obra360-offline` e que o Cache Storage só tem o precache.
+7. **Manifest.**
+   - `name` e `short_name` vêm de `APP_NAME` em build, nunca de texto fixo;
+   - `display: standalone`, `start_url: '/'`, `scope: '/'`, `lang: 'pt-BR'`, `theme_color` e `background_color` do tema;
+   - ícones 192, 512 e 512 *maskable*, mais `apple-touch-icon`, todos provisórios e neutros até a marca (risco de marca, §3).
+8. **Persistência.** `navigator.storage.persist()` continua sendo pedido na abertura (ADR-0003). Com o app instalado, a chance de concessão aumenta [HIPÓTESE: varia por navegador].
+9. **Cabeçalhos.** Os do ADR-0007 já cobrem o caso: `sw.js`, `registerSW.js`, `manifest.webmanifest` e `index.html` com `no-cache`. Se a CSP do ADR-0007 for adotada, ela precisa de `worker-src 'self'` e `manifest-src 'self'`.
+
+## Alternativas
+
+| Opção | Prós | Contras |
+|---|---|---|
+| **vite-plugin-pwa `generateSW` (escolhida)** | Configuração declarativa; manifesto de precache, limpeza e `registerSW` prontos; versão 2.0.0 aceita Vite 8 [FATO: `npm view`, 10/12/2026, conferir na data]. | Menos controle fino; mais uma dependência de build. |
+| vite-plugin-pwa `injectManifest` | Service worker próprio em TS com o precache injetado; permite lógica extra (ex.: mensagem de pendências ao service worker). | Mais código e testes. Hoje não há lógica extra a pôr no service worker, porque a sincronização roda na página (sem Background Sync, R12). Migração simples se surgir a necessidade. |
+| Service worker manual, sem plugin | Zero dependência. | É preciso gerar a lista de precache com hash, versionar, limpar caches antigas e tratar a atualização à mão, com o maior risco de servir chunk velho ou `index.html` misturado. Inviável para dev solo. |
+| Continuar sem service worker | Nada a manter. | Viola o prompt mestre e o plano de testes 06 §4.1, porque o app não abre sem sinal. Deixa aberto o bloqueante do #32 e não é instalável, o que agrava R11. |
+| `registerType: 'autoUpdate'` | Atualiza sozinho. | Troca o código no meio do uso em campo (formulário aberto, envio em andamento) e aumenta o risco de chunk 404 na aba aberta. |
+
+## Consequências
+- (+) O app abre sem sinal depois do primeiro acesso e pode ser instalado na tela inicial; fecha 06 §4.1 de ponta a ponta.
+- (+) Chunks sob demanda (Dexie, rotas) ficam disponíveis offline, o que remove a causa raiz do bloqueante do #32 nos aparelhos com service worker ativo.
+- (+) A versão em uso fica previsível: muda só quando a pessoa toca "Atualizar".
+- (−) Uma correção urgente só chega quando a pessoa atualiza. Mitigação: a faixa é persistente e, se necessário no futuro, uma versão mínima pode ser checada contra o servidor. Fica fora do MVP.
+- (−) Depurar com service worker ativo exige cuidado (desativado em `vite dev`, ativo em `vite preview` e no E2E).
+- (−) iOS: o Safari pode descartar o service worker e o armazenamento de um site não instalado após dias sem uso [HIPÓTESE, conferir na data]. A orientação do piloto (guia #37) é instalar na tela inicial.
+
+## Custo
+Zero de infraestrutura. Implementação estimada em 1 a 2 dias, com E2E. Uma dependência de build a mais (`vite-plugin-pwa`).
+
+## Pendências
+- Ícones definitivos dependem da marca (`APP_NAME`).
+- Decidir se o "Atualizar" deve ser bloqueado, e não só avisado, quando houver envio em andamento (o brief PWA-01 propõe só avisar).
+- Ao adotar o `_headers` (implantação, ADR-0007), incluir `worker-src`/`manifest-src` na CSP.
