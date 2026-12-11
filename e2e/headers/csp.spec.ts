@@ -44,6 +44,7 @@ test('cabeçalhos de segurança e cache vêm do _headers gerado no build', async
   expect(h['content-security-policy']).toContain(`connect-src 'self' ${supabase}`)
   expect(h['content-security-policy']).toContain(`img-src 'self' blob: data: ${supabase}`)
   expect(h['content-security-policy']).toContain("frame-ancestors 'none'")
+  expect(h['content-security-policy']).not.toContain('unsafe-inline')
   expect(h['content-security-policy']).not.toContain('{{')
   expect(h['strict-transport-security']).toContain('max-age=31536000')
   expect(h['x-content-type-options']).toBe('nosniff')
@@ -65,7 +66,7 @@ test('cabeçalhos de segurança e cache vêm do _headers gerado no build', async
   expect(missing.headers()['cache-control'] ?? '').not.toContain('immutable')
 })
 
-test('sem violação de CSP: login, EAP, foto do serviço, RDO e portal do cliente', async ({ browser, baseURL }) => {
+test('sem violação de CSP (sem unsafe-inline): login, EAP, foto do serviço, RDO e todas as abas do portal', async ({ browser, baseURL }) => {
   const s = await fieldScenario()
   const client = await addUser(s, 'client')
 
@@ -116,6 +117,11 @@ test('sem violação de CSP: login, EAP, foto do serviço, RDO e portal do clien
   await expect(p.getByText(/DEMONSTRATIVO/).first()).toBeVisible()
   await p.goto(`/portal/obras/${s.projectId}`)
   await expect(p.getByRole('heading', { level: 1 })).toBeVisible()
+  // Demais abas do portal (sem 'unsafe-inline' na CSP, todo estilo precisa vir de classe ou do Vue via CSSOM).
+  for (const tab of ['etapas', 'fotos', 'atualizacoes', 'documentos']) {
+    await p.goto(`/portal/obras/${s.projectId}/${tab}`)
+    await expect(p.getByRole('heading', { level: 1 })).toBeVisible()
+  }
   expect(await violations(p), 'portal').toEqual([])
   expect(portalConsole, 'portal (console)').toEqual([])
   await portal.close()

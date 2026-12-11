@@ -87,16 +87,13 @@ onMounted(() => {
             <div class="portal-cover-box portal-skeleton" />
             <div class="portal-project-card__body">
               <div
-                class="portal-skeleton"
-                style="height: 20px; width: 45%"
+                class="portal-skeleton portal-skeleton--title"
               />
               <div
-                class="portal-skeleton"
-                style="height: 24px; width: 75%"
+                class="portal-skeleton portal-skeleton--name"
               />
               <div
-                class="portal-skeleton"
-                style="height: 12px; width: 100%"
+                class="portal-skeleton portal-skeleton--bar"
               />
             </div>
           </div>
