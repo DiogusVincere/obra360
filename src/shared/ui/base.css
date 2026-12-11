@@ -355,12 +355,5 @@ table.data .row-detail td { padding-top: 0; color: var(--texto-2); }
 .h-spaced { margin-top: 1.75rem; }
 @media (min-width: 64rem) { .stamp { grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); } }
 
-/* Aviso "Carregando…" do index.html até o app montar. Classe, não style="": a CSP do deploy não aceita estilo inline. */
-.carregando-app {
-  margin: 2rem 1rem;
-  font: 1rem system-ui, sans-serif;
-  color: #555;
-}
-
 /* Aviso de "Carregando…" do index.html até o app montar. Fica numa classe porque a CSP (DEPLOY-01) bloqueia style="". */
 .carregando-app { margin: 2rem 1rem; font: 1rem system-ui, sans-serif; color: #555; }
