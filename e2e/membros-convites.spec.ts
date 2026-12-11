@@ -31,7 +31,7 @@ async function generateInvite(page: Page, email: string, role: 'engineer' | 'col
   await form.getByRole('button', { name: 'Gerar link de convite' }).click()
 
   const link = form.getByRole('textbox', { name: 'Link do convite' })
-  const notice = form.getByRole('status').filter({ has: link })
+  const notice = form.getByRole('status').filter({ has: page.getByRole('textbox', { name: 'Link do convite' }) })
   await expect(link).toHaveValue(/^https?:\/\/[^/]+\/convite\/[^/]+$/)
   await expect(notice).toContainText(/vale 72 horas \(até \d{2}\/\d{2}\/\d{4},? \d{2}:\d{2}\)/)
   await expect(notice.getByRole('button', { name: 'Copiar link', exact: true })).toBeVisible()

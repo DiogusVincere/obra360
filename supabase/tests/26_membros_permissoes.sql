@@ -1,6 +1,6 @@
 -- Membros e convites: permissão "lança progresso" da obra, "pode validar" no convite e nome no aceite.
 begin;
-select no_plan();
+select plan(30);
 \ir _fixtures.inc
 
 create temp table docs as
@@ -37,6 +37,28 @@ select ok((select can_update_services from public.project_members where id = '26
   'Permissão ficou ligada');
 
 -- ---------------------------------------------------------------- convite com "pode validar"
+update public.organization_members set can_manage_users = true, can_validate = false
+where organization_id = tests.org('A') and profile_id = tests.uid('eng_a');
+select tests.login('eng_a');
+select throws_ok($$ select * from public.create_invitation(tests.org('A'), 'x@teste.local', 'engineer', 72, true) $$,
+  '42501', 'Você não pode conceder validação de serviços', 'Engenheiro sem permissão de validar não pode concedê-la');
+select tests.logout();
+update public.organization_members set can_validate = true
+where organization_id = tests.org('A') and profile_id = tests.uid('eng_a');
+select tests.login('eng_a');
+select lives_ok($$ select * from public.create_invitation(tests.org('A'), 'x@teste.local', 'engineer', 72, true) $$,
+  'Engenheiro com permissão de validar pode concedê-la');
+select tests.logout();
+
+update public.organizations set suspended_at = now() where id = tests.org('A');
+select tests.login('admin_a');
+select throws_ok($$ select * from public.create_invitation(tests.org('A'), 'x@teste.local', 'engineer') $$,
+  '42501', 'Sem permissão para convidar', 'Organização suspensa não cria convite');
+select tests.logout();
+update public.organizations set suspended_at = null where id = tests.org('A');
+
+update public.organization_members set can_validate = false
+where organization_id = tests.org('A') and profile_id = tests.uid('admin_a');
 select tests.login('admin_a');
 create temp table inv_eng as select * from public.create_invitation(tests.org('A'), 'outsider@teste.local', 'engineer', 72, true);
 select throws_ok($$ select * from public.create_invitation(tests.org('A'), 'x@teste.local', 'collaborator', 72, true) $$,
@@ -49,31 +71,63 @@ select tests.logout();
 select is((select i.can_validate from inv_y join public.invitations i on i.id = inv_y.invitation_id), false,
   'Sem o argumento, o convite não concede validar');
 select tests.login('admin_b');
+select throws_ok($$ select * from public.create_invitation(tests.org('A'), 'x@teste.local', 'engineer') $$,
+  '42501', 'Sem permissão para convidar', 'Administrador da organização B não convida na A');
 create temp table inv_org_b as select * from public.create_invitation(tests.org('B'), 'outsider@teste.local', 'engineer');
 select tests.logout();
 grant select on inv_eng, inv_org_b to authenticated;
 
 -- ---------------------------------------------------------------- nome completo no aceite
+select tests.login('col_a');
+select throws_ok($$ select public.accept_invitation((select token from inv_eng), (select tp from docs)) $$,
+  '42501', 'Este convite foi enviado para outro e-mail', 'Outro e-mail não aceita o convite');
+select tests.logout();
+
 select tests.login('outsider');
+select throws_ok($$ select public.accept_invitation('token-invalido', (select tp from docs)) $$,
+  '23514', 'Convite inválido, expirado ou já utilizado', 'Token inválido é rejeitado antes de validar o nome');
 select throws_ok($$ select public.accept_invitation((select token from inv_eng), (select tp from docs)) $$,
   '23514', 'Informe o nome completo (2 a 120 caracteres)', 'Perfil sem nome exige nome no aceite');
 select throws_ok($$ select public.accept_invitation((select token from inv_eng), (select tp from docs), 'A') $$,
   '23514', null, 'Nome com 1 caractere é recusado');
 select throws_ok($$ select public.accept_invitation((select token from inv_eng), (select tp from docs), '   ') $$,
   '23514', null, 'Nome em branco é recusado');
+select throws_ok($$ select public.accept_invitation((select token from inv_eng), (select tp from docs), U&'\0009\00A0') $$,
+  '23514', 'Informe o nome completo (2 a 120 caracteres)', 'Nome só com tabulação e NBSP é recusado');
 select throws_ok(format($$ select public.accept_invitation((select token from inv_eng), (select tp from docs), %L) $$, repeat('x', 121)),
   '23514', null, 'Nome com mais de 120 caracteres é recusado');
-select is(public.accept_invitation((select token from inv_eng), (select tp from docs), '  Maria Souza DEMONSTRATIVO  '), tests.org('A'),
+select is(public.accept_invitation((select token from inv_eng), (select tp from docs),
+  U&'\00A0\2003Ma\0001ria  \0009Souza\202FDEMONSTRATIVO\00A0'), tests.org('A'),
   'Convite aceito com nome');
 select is((select full_name from public.profiles where id = tests.uid('outsider')), 'Maria Souza DEMONSTRATIVO',
-  'Nome gravado sem espaços nas pontas');
+  'Nome gravado sem caracteres de controle, com espaços normalizados');
 select is((select can_validate from public.organization_members
   where organization_id = tests.org('A') and profile_id = tests.uid('outsider')), true, 'Engenheiro convidado entra com "pode validar"');
-select is(public.accept_invitation((select token from inv_org_b), (select tp from docs)), tests.org('B'),
-  'Perfil com nome aceita convite sem informar nome');
+select throws_ok($$ select public.accept_invitation((select token from inv_eng), (select tp from docs)) $$,
+  '23514', 'Convite inválido, expirado ou já utilizado', 'Token já utilizado não pode ser aceito novamente');
+select is(public.accept_invitation((select token from inv_org_b), (select tp from docs), 'A'), tests.org('B'),
+  'Perfil com nome aceita convite em outra empresa mesmo com nome fornecido inválido');
 select is((select full_name from public.profiles where id = tests.uid('outsider')), 'Maria Souza DEMONSTRATIVO',
-  'Aceite sem nome preserva o nome do perfil');
+  'Aceite em outra empresa preserva o nome do perfil');
 select tests.logout();
+
+update public.organization_members set status = 'suspended'
+where organization_id = tests.org('A') and profile_id = tests.uid('outsider');
+select tests.login('admin_a');
+create temp table inv_suspended as
+  select * from public.create_invitation(tests.org('A'), 'outsider@teste.local', 'engineer');
+select tests.logout();
+grant select on inv_suspended to authenticated;
+select tests.login('outsider');
+select throws_ok($$ select public.accept_invitation((select token from inv_suspended), (select tp from docs)) $$,
+  '42501', 'Seu acesso a esta organização está suspenso. Fale com o administrador.',
+  'Membro suspenso não aceita novo convite');
+select tests.logout();
+select is((select status::text from public.organization_members
+  where organization_id = tests.org('A') and profile_id = tests.uid('outsider')), 'suspended',
+  'Vínculo continua suspenso após a tentativa');
+select is((select i.used_at from inv_suspended join public.invitations i on i.id = inv_suspended.invitation_id),
+  null::timestamptz, 'Tentativa do membro suspenso não consome o convite');
 
 select * from finish();
 rollback;
