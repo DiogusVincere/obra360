@@ -39,7 +39,7 @@ async function withCache(action: (cache: typeof import('./cache')) => Promise<un
   try {
     await action(await import('./cache'))
   } catch (err) {
-    console.warn('Limpeza do cache pelo Dexie falhou; limpando pelo IndexedDB direto.', err)
+    console.warn('Limpeza do cache falhou no 1º plano; limpando pelo IndexedDB direto.', err)
     try {
       await clearCacheRaw(keepRaw)
     } catch (rawErr) {
