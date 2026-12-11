@@ -1,6 +1,6 @@
 -- US-22: equipamentos e anotações livres do RDO (compatibilidade, validações, hash, imutabilidade e isolamento).
 begin;
-select plan(74);
+select plan(90);
 \ir _fixtures.inc
 
 create function tests.eq_id(n int) returns uuid language sql immutable as $$
@@ -23,6 +23,9 @@ returns integer language sql as $$
     'sun', 'cloud', true, true, p_wf, false, null, null, p_op,
     p_eq, p_materials, p_visits, p_occurrences, p_pending, p_next);
 $$;
+create function tests.eq_raw(p_id int, p_quantity text) returns jsonb language sql immutable as $$
+  select jsonb_build_object('id', tests.eq_id(p_id), 'role_name', 'Linha DEMONSTRATIVA', 'own_or_third', 'own', 'quantity', p_quantity);
+$$;
 create function tests.eq_denied(p_actor text)
 returns setof text language plpgsql as $$
 begin
@@ -40,7 +43,7 @@ begin
     '42501', null, p_actor || ' não altera anotações diretamente');
 end;
 $$;
-grant execute on function tests.eq_id(int), tests.eq_wf(numeric), tests.eq_eq(numeric, int),
+grant execute on function tests.eq_raw(int, text), tests.eq_id(int), tests.eq_wf(numeric), tests.eq_eq(numeric, int),
   tests.eq_save(int, jsonb, jsonb, text, text, text, text, text, uuid), tests.eq_denied(text) to anon, authenticated;
 
 insert into public.projects (id, organization_id, code, name, type, contract_mode, created_by)
@@ -171,6 +174,14 @@ select throws_ok($$ insert into public.daily_report_entries (organization_id, pr
   '42501', null, 'Não se acrescenta equipamento ao RDO fechado');
 select throws_ok($$ update public.daily_reports set next_day_plan = 'Alterado DEMONSTRATIVO' where id = tests.eq_id(10) $$,
   '42501', null, 'Anotação de RDO fechado não muda');
+select throws_ok($$ update public.daily_reports set materials_note = 'Alterado DEMONSTRATIVO' where id = tests.eq_id(10) $$,
+  '42501', null, 'Anotação de materiais de RDO fechado não muda');
+select throws_ok($$ update public.daily_reports set visits_note = 'Alterado DEMONSTRATIVO' where id = tests.eq_id(10) $$,
+  '42501', null, 'Anotação de visitas de RDO fechado não muda');
+select throws_ok($$ update public.daily_reports set occurrences_note = 'Alterado DEMONSTRATIVO' where id = tests.eq_id(10) $$,
+  '42501', null, 'Anotação de ocorrências de RDO fechado não muda');
+select throws_ok($$ update public.daily_reports set pending_note = 'Alterado DEMONSTRATIVO' where id = tests.eq_id(10) $$,
+  '42501', null, 'Anotação de pendências de RDO fechado não muda');
 select tests.login('eng_a');
 select throws_ok($$ select tests.eq_save(6, tests.eq_wf(4), jsonb_build_array(tests.eq_eq(8)), 'Outro texto DEMONSTRATIVO') $$,
   '42501', null, 'RPC não altera equipamentos nem notas depois do fechamento');
@@ -186,6 +197,38 @@ select is((select count(*)::int from public.audit_logs where table_name = 'daily
   and (new_data ?| array['materials_note', 'visits_note', 'occurrences_note', 'pending_note', 'next_day_plan']
     or old_data ?| array['materials_note', 'visits_note', 'occurrences_note', 'pending_note', 'next_day_plan'])), 0,
   'Auditoria omite as anotações livres');
+
+-- Quantidades não finitas ou acima do teto.
+select throws_ok($$ insert into public.daily_report_entries (organization_id, project_id, daily_report_id, type, role_name, own_or_third, quantity, created_by)
+  values (tests.org('A'), tests.eq_id(3), tests.eq_id(12), 'equipment', 'NaN DEMONSTRATIVO', 'own', 'NaN', tests.uid('admin_a')) $$,
+  '23514', null, 'Inserção direta de quantidade NaN é recusada');
+select tests.login('eng_a');
+select throws_ok($$ select public.save_daily_report_draft(tests.org('A'), tests.eq_id(1), tests.eq_id(14), date '2026-11-01', 1,
+  p_workforce => jsonb_build_array(tests.eq_raw(30, 'NaN'))) $$, '23514', null, 'Efetivo com quantidade NaN é recusado');
+select throws_ok($$ select public.save_daily_report_draft(tests.org('A'), tests.eq_id(1), tests.eq_id(14), date '2026-11-01', 1,
+  p_workforce => jsonb_build_array(tests.eq_raw(30, 'Infinity'))) $$, '23514', null, 'Efetivo com quantidade Infinity é recusado');
+select throws_ok($$ select public.save_daily_report_draft(tests.org('A'), tests.eq_id(1), tests.eq_id(14), date '2026-11-01', 1,
+  p_workforce => jsonb_build_array(tests.eq_raw(30, '-Infinity'))) $$, '23514', null, 'Efetivo com quantidade -Infinity é recusado');
+select throws_ok($$ select public.save_daily_report_draft(tests.org('A'), tests.eq_id(1), tests.eq_id(14), date '2026-11-01', 1,
+  p_equipment => jsonb_build_array(tests.eq_raw(31, 'NaN'))) $$, '23514', null, 'Equipamento com quantidade NaN é recusado');
+select throws_ok($$ select public.save_daily_report_draft(tests.org('A'), tests.eq_id(1), tests.eq_id(14), date '2026-11-01', 1,
+  p_equipment => jsonb_build_array(tests.eq_raw(31, 'Infinity'))) $$, '23514', null, 'Equipamento com quantidade Infinity é recusado');
+select throws_ok($$ select public.save_daily_report_draft(tests.org('A'), tests.eq_id(1), tests.eq_id(14), date '2026-11-01', 1,
+  p_equipment => jsonb_build_array(tests.eq_raw(31, '100001'))) $$, '23514', null, 'Equipamento acima do teto de quantidade é recusado');
+select throws_ok($$ select public.save_daily_report_draft(tests.org('A'), tests.eq_id(1), tests.eq_id(14), date '2026-11-01', 1,
+  p_workforce => jsonb_build_array(tests.eq_raw(30, '100001'))) $$, '23514', null, 'Efetivo acima do teto de quantidade é recusado');
+-- Sem identidade (JWT sem sub) as funções recusam antes de qualquer leitura.
+select set_config('request.jwt.claims', '{"role":"authenticated"}', true);
+select throws_ok($$ select public.save_daily_report_draft(tests.org('A'), tests.eq_id(1), tests.eq_id(14), date '2026-11-01', 1) $$,
+  '42501', 'Sem permissão para gravar o RDO', 'Gravação sem auth.uid() é recusada');
+select throws_ok($$ select public.close_daily_report(tests.eq_id(10), 6) $$,
+  '42501', 'Sem permissão para gravar o RDO', 'Fechamento sem auth.uid() é recusado');
+select tests.logout();
+-- Portal: nenhuma função ou visão pública referencia o RDO (equipamentos e anotações internas não chegam ao cliente).
+select is((select count(*)::int from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'portal\_%'
+  and p.prosrc ~* 'daily_report'), 0, 'Funções do portal do cliente não leem o RDO');
+select is((select count(*)::int from pg_views v where v.schemaname = 'public' and v.definition ~* 'daily_report'), 0,
+  'Nenhuma visão pública expõe o RDO');
 
 -- Isolamento.
 select tests.login('admin_b');
