@@ -40,6 +40,16 @@ Ajustes que só existem no ensaio e precisam ir para os PRs reais:
   O #39 já usa o mesmo arquivo (904c7ba): `db.ts` importa de `./names` com o cabeçalho igual ao do #32. Nenhum PR
   precisa remover nada. Se ainda houver conflito em `db.ts`, mantenha só `import { OFFLINE_DB_NAME } from './names'`.
 - O cast do pgTAP 25 já foi corrigido na origem (#27 919fd2a).
+- **Guarda do tempo até o botão Foto (#38 39cb69c, propagada ao #44 em 8ec4988):** a partir do #38, o CI falha
+  em dois casos.
+  - A mediana do tempo até o botão "Foto" passa de 6,5 s. O teste `e2e/perf/lighthouse-campo.spec.ts` mede no 4G
+    lento com CPU 4x. Hoje dá 5,6 s no #38 e no ensaio, com a correção do #40 0b0c970 e o agrupamento de chunks do
+    #38 4c00c69. Antes, o ensaio dava 7,3 s.
+  - Os arquivos da 1ª leva passam de 13, ou os da leva da EAP passam de 16. Quem confere é o `npm run bundle:check`;
+    hoje são 11 e 14 no #38, e 11 e 15 no ensaio.
+  - Quem mergear o #38 com o #39 resolve o `vite.config.ts` mantendo o PWA e acrescentando o
+    `build.rolldownOptions.output.codeSplitting` do 4c00c69. O #40 precisa entrar com o 0b0c970: sem ele, a EAP
+    espera o lembrete de foto ao cliente, e o ensaio fica em ~6,5–6,75 s, perto do teto.
 
 ## Já na main
 #35, #15, #46 e #12 entraram em 11/12/2026, nesta ordem, com o OK do usuário. A main ficou em `11b1d3b`, com CI verde.
