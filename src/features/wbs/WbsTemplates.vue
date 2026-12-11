@@ -1,8 +1,7 @@
 <script setup lang="ts">
 // Modelos de EAP (US-09/11): aplicar um modelo à obra e salvar a EAP da obra como modelo da empresa.
-import { computed, onScopeDispose, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { errorMessage } from '@/shared/lib/errors'
-import { NOTICE_MS } from './rules'
 import { applyTemplate, archiveTemplate, listTemplates, saveAsTemplate, type TemplateRow, type WbsRow } from './api'
 
 // groups: só grupos ativos na cadeia; hasItems: há itens ativos para salvar; reload: recarrega a EAP na tela;
@@ -20,13 +19,7 @@ const error = ref('')
 const notice = ref('')
 const selected = computed(() => templates.value.find((t) => t.id === applyForm.value.templateId) ?? null)
 let loadRequest = 0
-// Aviso de sucesso some sozinho depois de alguns segundos (e ao próximo evento, pois act() o limpa).
-let noticeTimer: ReturnType<typeof setTimeout> | undefined
-watch(notice, (text) => {
-  clearTimeout(noticeTimer)
-  if (text) noticeTimer = setTimeout(() => { notice.value = '' }, NOTICE_MS)
-})
-onScopeDispose(() => clearTimeout(noticeTimer))
+// O aviso fica até a próxima ação ou até a pessoa fechar (WCAG 2.2.1: nada some sozinho).
 
 async function load() {
   const request = ++loadRequest
@@ -113,10 +106,17 @@ watch(() => props.groups, (groups) => {
     </p>
     <p
       v-if="notice"
-      class="success"
+      class="success notice-row"
       role="status"
     >
-      {{ notice }}
+      <span>{{ notice }}</span>
+      <button
+        type="button"
+        class="link"
+        @click="notice = ''"
+      >
+        Fechar aviso
+      </button>
     </p>
 
     <form @submit.prevent="apply">

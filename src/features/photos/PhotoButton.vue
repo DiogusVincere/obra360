@@ -20,37 +20,42 @@ async function onFile(event: Event) {
 </script>
 
 <template>
-  <label
-    v-if="canChooseVisibility"
-    class="check photo-visible"
-  >
-    <input
-      v-model="visible"
-      type="checkbox"
+  <span class="photo-group">
+    <label
+      v-if="canChooseVisibility"
+      class="check photo-visible"
     >
-    Visível ao cliente
-  </label>
-  <button
-    type="button"
-    class="button-secondary photo-button"
-    :disabled="working"
-    :aria-label="`Tirar foto de ${nodeName}`"
-    @click="input?.click()"
-  >
-    {{ working ? 'Salvando…' : 'Foto' }}
-  </button>
-  <input
-    ref="input"
-    type="file"
-    accept="image/jpeg,image/webp"
-    capture="environment"
-    hidden
-    :data-testid="`foto-rapida-${nodeId}`"
-    @change="onFile"
-  >
+      <input
+        v-model="visible"
+        type="checkbox"
+      >
+      Foto visível ao cliente
+      <span class="sr-only">: {{ nodeName }}</span>
+    </label>
+    <button
+      type="button"
+      class="button-secondary photo-button"
+      :disabled="working"
+      :aria-label="`Tirar foto de ${nodeName}`"
+      @click="input?.click()"
+    >
+      {{ working ? 'Salvando…' : 'Foto' }}
+    </button>
+    <input
+      ref="input"
+      type="file"
+      accept="image/jpeg,image/webp"
+      capture="environment"
+      hidden
+      :data-testid="`foto-rapida-${nodeId}`"
+      @change="onFile"
+    >
+  </span>
 </template>
 
 <style scoped>
-.photo-visible { margin: 0; font-size: 0.9375rem; }
+.photo-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.photo-visible { margin: 0; font-size: 0.9375rem; min-height: 2.75rem; display: inline-flex; align-items: center; gap: 0.375rem; }
+.photo-visible input { width: 1.25rem; height: 1.25rem; }
 .photo-button { min-height: 2.75rem; padding-inline: 0.875rem; }
 </style>

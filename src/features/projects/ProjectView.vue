@@ -218,19 +218,26 @@ async function save(archive?: boolean) {
           :to="`/org/${orgId}/obras/${project.id}/auditoria`"
         >Histórico interno</RouterLink>
       </div>
-      <dl
+      <section
         v-if="readOnly"
-        class="project-summary"
-        aria-label="Dados da obra"
+        aria-labelledby="dados-obra-titulo"
       >
-        <div
-          v-for="row in summary"
-          :key="row.label"
+        <h2
+          id="dados-obra-titulo"
+          class="sr-only"
         >
-          <dt>{{ row.label }}</dt>
-          <dd>{{ row.value }}</dd>
-        </div>
-      </dl>
+          Dados da obra
+        </h2>
+        <dl class="project-summary">
+          <div
+            v-for="row in summary"
+            :key="row.label"
+          >
+            <dt>{{ row.label }}</dt>
+            <dd>{{ row.value }}</dd>
+          </div>
+        </dl>
+      </section>
       <form
         v-else
         @submit.prevent="save()"
