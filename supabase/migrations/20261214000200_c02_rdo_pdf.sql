@@ -125,14 +125,11 @@ begin
   if export_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
     if exists (select 1 from app.daily_report_exports e where e.id = export_id::uuid
         and old.name = 'org/' || e.organization_id || '/project/' || e.project_id || '/rdo/' || e.id || '/display') then
-      -- Upload inválido para a finalização (tamanho fora de 5..15728640 ou tipo diferente de PDF) e ainda sem vínculo
-      -- pode ser removido pela função de servidor: sem isso, a fonte ficaria presa a um objeto que nunca finaliza.
-      -- Depois da finalização o objeto volta a ser imutável.
+      -- Sem vínculo (pdf_sha256 nulo) a função de servidor pode remover o objeto: o finalize recalcula o hash do que
+      -- estiver armazenado, e um upload truncado ou corrompido não pode prender a fonte para sempre. Depois da
+      -- finalização o objeto volta a ser imutável.
       if tg_op = 'DELETE' and current_setting('role', true) = 'service_role'
-        and exists (select 1 from app.daily_report_exports e where e.id = export_id::uuid and e.pdf_sha256 is null)
-        and not (case when old.metadata->>'size' ~ '^[0-9]{1,10}$'
-          then (old.metadata->>'size')::bigint between 5 and 15728640 and old.metadata->>'mimetype' = 'application/pdf'
-          else false end) then
+        and exists (select 1 from app.daily_report_exports e where e.id = export_id::uuid and e.pdf_sha256 is null) then
         return old;
       end if;
       raise exception 'PDF de RDO registrado é evidência: não pode ser apagado nem substituído' using errcode = '42501';

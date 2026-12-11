@@ -1,6 +1,6 @@
 -- C-02 · Isolamento, fonte congelada e armazenamento da exportação de RDO.
 begin;
-select plan(135);
+select plan(136);
 \ir _fixtures.inc
 
 create function tests.rdo_pdf_id(n integer) returns uuid language sql immutable as $$
@@ -319,15 +319,19 @@ select lives_ok($$ delete from storage.objects where bucket_id = 'org-files'
 reset role;
 select is((select count(*)::int from storage.objects where bucket_id = 'org-files'
   and name like '%/rdo/' || (select result->>'id' from rdo_pdf_samples where kind = 'nova') || '/display'), 0,
-  'Upload inválido removido libera a fonte para novo envio');
+  'Upload removido libera a fonte para novo envio');
 insert into storage.objects (bucket_id, name, metadata)
 select 'org-files', 'org/' || tests.org('A') || '/project/' || tests.rdo_pdf_id(1) || '/rdo/' || (result->>'id') || '/display',
   jsonb_build_object('size', 10, 'mimetype', 'application/pdf')
 from rdo_pdf_samples where kind = 'nova';
 set local role service_role;
-select throws_ok($$ delete from storage.objects where bucket_id = 'org-files'
+select lives_ok($$ delete from storage.objects where bucket_id = 'org-files'
   and name like '%/rdo/' || (select result->>'id' from rdo_pdf_samples where kind = 'nova') || '/display' $$,
-  '42501', null, 'Upload válido continua protegido mesmo para a função de servidor');
+  'Função de servidor remove também objeto válido ainda não finalizado');
+select throws_ok($$ delete from storage.objects where bucket_id = 'org-files'
+  and name like '%/rdo/' || (select result->>'id' from rdo_pdf_samples where kind = 'original') || '/display' $$,
+  '42501', 'PDF de RDO registrado é evidência: não pode ser apagado nem substituído',
+  'Objeto finalizado não é apagável nem pela função de servidor');
 reset role;
 
 -- Teto de adendos por período.

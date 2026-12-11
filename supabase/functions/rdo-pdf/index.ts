@@ -107,10 +107,10 @@ Deno.serve(async (request) => {
     }
     // Se outro pedido gravou primeiro, ou se a confirmação se perdeu, prevalecem os bytes já armazenados.
     const { data: file, error: downloadError } = await bucket.download(key)
-    if (downloadError || !file || file.size > MAX_PDF_BYTES) return release(fail('Não foi possível guardar o PDF. Tente novamente.', 502))
-    const bytes = new Uint8Array(await file.arrayBuffer())
+    if (downloadError || !file) return release(fail('Não foi possível guardar o PDF. Tente novamente.', 502))
+    const bytes = file.size > MAX_PDF_BYTES ? new Uint8Array(0) : new Uint8Array(await file.arrayBuffer())
     if (!isPdf(bytes)) {
-      // Objeto inválido e ainda sem vínculo: o banco só deixa remover quando o tamanho ou o tipo também são inválidos.
+      // Objeto inválido e ainda sem vínculo: remove para a próxima tentativa regenerar (o banco só permite antes da finalização).
       await bucket.remove([key]).then(() => undefined, () => undefined)
       return release(fail('O PDF armazenado está inválido', 502))
     }
