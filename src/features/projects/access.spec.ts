@@ -4,7 +4,7 @@ import { workspaceAccess } from './access'
 const { getSession, from, query } = vi.hoisted(() => ({
   getSession: vi.fn(),
   from: vi.fn(),
-  query: { select: vi.fn(), eq: vi.fn(), maybeSingle: vi.fn() },
+  query: { select: vi.fn(), eq: vi.fn(), retry: vi.fn(), maybeSingle: vi.fn() },
 }))
 vi.mock('@/services/supabase', () => ({ supabase: { auth: { getSession }, from } }))
 
@@ -15,6 +15,7 @@ describe('workspaceAccess', () => {
     from.mockReturnValue(query)
     query.select.mockReturnValue(query)
     query.eq.mockReturnValue(query)
+    query.retry.mockReturnValue(query)
   })
 
   it('encerra a consulta sem usuário autenticado', async () => {
@@ -29,6 +30,8 @@ describe('workspaceAccess', () => {
     expect(from).toHaveBeenCalledWith('organization_members')
     expect(query.select).toHaveBeenCalledWith(expect.stringContaining('organizations!inner'))
     expect(query.eq.mock.calls).toEqual([['organization_id', 'org-id'], ['profile_id', 'profile-id'], ['status', 'active']])
+    // Sem rede, falha na hora (sem as novas tentativas do supabase-js) para a tela cair na cópia do aparelho.
+    expect(query.retry).toHaveBeenCalledWith(false)
   })
 
   it.each([
