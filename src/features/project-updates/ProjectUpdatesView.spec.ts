@@ -64,11 +64,12 @@ beforeEach(() => {
 })
 afterEach(() => {
   view?.unmount()
+  document.body.innerHTML = ''
   vi.restoreAllMocks()
 })
 
 async function open(projectId = 'obra') {
-  view = mount(ProjectUpdatesView, { props: { orgId: 'org', projectId }, global: { stubs: { RouterLink: true } } })
+  view = mount(ProjectUpdatesView, { attachTo: document.body, props: { orgId: 'org', projectId }, global: { stubs: { RouterLink: true } } })
   await flushPromises()
   return view
 }
@@ -95,7 +96,7 @@ it('update sem linhas afetadas (RLS) mostra erro em vez de sucesso', async () =>
   await view.get('[aria-label="Editar aviso Rascunho DEMONSTRATIVO"]').trigger('click')
   await view.get('form').trigger('submit')
   await flushPromises()
-  expect(view.get('[role="alert"]').text()).toContain('Não foi possível gravar')
+  expect(view.get('[role="alert"]').text()).toContain('Não foi possível salvar')
   expect(view.find('.notice').exists()).toBe(false)
   const update = queries.find((q) => q.calls.some(([m]) => m === 'update'))!
   expect(has(update, 'eq', 'id', 'rascunho') && has(update, 'select', 'id, published_at')).toBe(true)
@@ -111,38 +112,113 @@ it('rascunho e agendado podem ser editados e arquivados; publicado só arquivado
   expect(view.find('[aria-label="Arquivar aviso Publicado DEMONSTRATIVO"]').exists()).toBe(true)
 })
 
-it('alerta dado pessoal e pede confirmação antes de publicar', async () => {
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
-  await open()
+const dialogText = () => document.body.querySelector('[role="alertdialog"]')?.textContent ?? ''
+const dialogButton = (label: string) => [...document.body.querySelectorAll('[role="alertdialog"] button')]
+  .find((b) => b.textContent?.trim() === label) as HTMLButtonElement
+async function fillPersonal() {
   await view.get('input[maxlength="240"]').setValue('Pagamento DEMONSTRATIVO')
   await view.get('textarea').setValue('Contato do fornecedor: (11) 98765-4321, CPF 123.456.789-00')
-  expect(view.text()).toContain('O texto parece conter CPF, telefone')
+}
+
+it('alerta dado pessoal e pede uma única confirmação antes de publicar', async () => {
+  await open()
+  await fillPersonal()
+  expect(view.get('[data-testid="alerta-lgpd"]').text()).toContain('Atenção: dado pessoal')
+  expect(view.get('[data-testid="alerta-lgpd"]').text()).toContain('CPF e telefone')
   await view.get('input[value="now"]').setValue(true)
   await view.get('form').trigger('submit')
   await flushPromises()
-  expect(confirm).toHaveBeenCalledTimes(1)
-  expect(confirm.mock.calls[0]![0]).toContain('CPF, telefone')
+  expect(document.body.querySelectorAll('[role="alertdialog"]').length).toBe(1)
+  expect(dialogText()).toContain('CPF e telefone')
+  expect(dialogText()).toContain('não poderá ser editado')
   expect(queries.some((q) => q.calls.some(([m]) => m === 'insert'))).toBe(false)
+  dialogButton('Voltar e revisar').click()
+  await flushPromises()
+  expect(document.body.querySelector('[role="alertdialog"]')).toBeNull()
+  expect(queries.some((q) => q.calls.some(([m]) => m === 'insert'))).toBe(false)
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  dialogButton('Publicar agora').click()
+  await flushPromises()
+  expect(queries.some((q) => q.calls.some(([m]) => m === 'insert'))).toBe(true)
 })
 
 it('rascunho com dado pessoal não pede confirmação', async () => {
-  const confirm = vi.spyOn(window, 'confirm')
   await open()
   await view.get('input[maxlength="240"]').setValue('Rascunho com contato DEMONSTRATIVO')
   await view.get('textarea').setValue('E-mail obra@demonstrativo.example')
   await view.get('form').trigger('submit')
   await flushPromises()
-  expect(confirm).not.toHaveBeenCalled()
+  expect(document.body.querySelector('[role="alertdialog"]')).toBeNull()
   expect(queries.some((q) => q.calls.some(([m]) => m === 'insert'))).toBe(true)
 })
 
-it('mostra a ressalva só nos tipos Etapa validada e Obra entregue', async () => {
+it('valida sem balão nativo: erro junto ao campo, aria-invalid, resumo e foco no primeiro inválido', async () => {
+  await open()
+  expect(view.get('form').attributes('novalidate')).toBeDefined()
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  const title = view.get('#aviso-titulo')
+  expect(title.attributes('aria-invalid')).toBe('true')
+  expect(title.attributes('aria-describedby')).toBe('erro-titulo')
+  expect(view.get('#erro-titulo').text()).toContain('título')
+  expect(view.get('#aviso-texto').attributes('aria-invalid')).toBe('true')
+  expect(view.get('[data-testid="resumo-erros"]').attributes('role')).toBe('alert')
+  expect(queries.some((q) => q.calls.some(([m]) => m === 'insert'))).toBe(false)
+})
+
+it('botão de envio muda conforme a ação', async () => {
+  await open()
+  const button = () => view.get('form button:not([type="button"])').text()
+  expect(button()).toBe('Salvar rascunho')
+  await view.get('input[value="now"]').setValue(true)
+  expect(button()).toBe('Publicar agora')
+  await view.get('input[value="schedule"]').setValue(true)
+  expect(button()).toBe('Agendar publicação')
+})
+
+it('arquivar com falha mantém o formulário em edição', async () => {
+  await open()
+  await view.get('[aria-label="Editar aviso Rascunho DEMONSTRATIVO"]').trigger('click')
+  await flushPromises()
+  expect(document.activeElement?.id).toBe('aviso-tipo')
+  saveResult = { data: [], error: null }
+  await view.get('[aria-label="Arquivar aviso Rascunho DEMONSTRATIVO"]').trigger('click')
+  await flushPromises()
+  dialogButton('Arquivar aviso').click()
+  await flushPromises()
+  expect(view.get('[role="alert"]').text()).toContain('Não foi possível salvar')
+  expect((view.get('input[maxlength="240"]').element as HTMLInputElement).value).toBe('Rascunho DEMONSTRATIVO')
+})
+
+it('arquivar com sucesso limpa a edição e leva o foco ao título da lista', async () => {
+  await open()
+  await view.get('[aria-label="Editar aviso Rascunho DEMONSTRATIVO"]').trigger('click')
+  await view.get('[aria-label="Arquivar aviso Rascunho DEMONSTRATIVO"]').trigger('click')
+  await flushPromises()
+  dialogButton('Arquivar aviso').click()
+  await flushPromises()
+  expect((view.get('input[maxlength="240"]').element as HTMLInputElement).value).toBe('')
+  expect(document.activeElement?.id).toBe('lista-avisos')
+})
+
+it('lista com h2, h3 por aviso e data com prefixo', async () => {
+  await open()
+  expect(view.get('h2#lista-avisos').text()).toBe('Avisos da obra')
+  expect(view.findAll('li h3').length).toBe(3)
+  expect(view.text()).toContain('Agendado para')
+  expect(view.text()).toContain('Publicado em')
+  expect(view.text()).toContain('Publicado no portal')
+})
+
+it('mostra a ressalva nos tipos formais e a anuncia em região de status', async () => {
   await open()
   const notice = 'Aviso informativo; não substitui laudo, ART/RRT/TRT nem aceite formal.'
   expect(view.text()).not.toContain(notice)
-  for (const type of ['validation', 'delivery']) {
+  for (const type of ['validation', 'delivery', 'report', 'document']) {
     await view.get('select').setValue(type)
-    expect(view.text()).toContain(notice)
+    expect(view.get('[data-testid="ressalva-legal"]').text()).toContain(`Atenção: ${notice}`)
+    expect(view.get('[data-testid="ressalva-legal"]').element.parentElement?.getAttribute('role')).toBe('status')
   }
   await view.get('select').setValue('issue')
   expect(view.text()).not.toContain(notice)

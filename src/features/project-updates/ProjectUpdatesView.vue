@@ -1,18 +1,22 @@
 <script setup lang="ts">
 // Linha do tempo do portal: a equipe (admin/engenheiro) escreve, agenda e publica avisos ao cliente.
 // Publicada não muda: arquive e publique uma correção (o banco garante, gatilho publication_guard).
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { supabase } from '@/services/supabase'
 import { errorMessage } from '@/shared/lib/errors'
 import { formatDateTime } from '@/shared/lib/format'
 import { uuidv7 } from '@/shared/lib/uuid'
 import type { Enums, Tables } from '@/shared/types/database'
+import ConfirmDialog from '@/shared/ui/ConfirmDialog.vue'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 import { workspaceAccess } from '@/features/projects/access'
 import { updateTypeDisplay } from '@/features/client-portal/labels'
 import { listServicePhotos } from '@/features/photos/api'
 import { buildTree, flatten } from '@/features/wbs/tree'
-import { canArchive, canEdit, personalDataKinds, publishedAt, scheduleBecameNow, stateLabels, toLocalInput, updateState, type PublishMode } from './rules'
+import {
+  canArchive, canEdit, datePrefix, formalTypes, joinList, legalDisclaimer, personalDataKinds, publishedAt, scheduleBecameNow,
+  shortTitle, stateLabels, submitLabels, toLocalInput, updateState, validateUpdate, type FieldErrors, type PublishMode,
+} from './rules'
 
 const props = defineProps<{ orgId: string; projectId: string }>()
 type Update = Tables<'project_updates'>
@@ -42,7 +46,36 @@ const hiddenService = computed(() => services.value.find((s) => s.id === form.va
 // Só alerta (o telefone pode ser o da obra); publicar ou agendar pede confirmação.
 const personalData = computed(() => personalDataKinds(form.value.title, form.value.body))
 // Tipos que o cliente pode ler como aceite ou laudo: a tela lembra a ressalva a quem escreve.
-const formalLooking = computed(() => form.value.type === 'validation' || form.value.type === 'delivery')
+const formalLooking = computed(() => formalTypes.includes(form.value.type))
+const fieldErrors = ref<FieldErrors>({})
+const errorList = computed(() => Object.values(fieldErrors.value))
+const listHeading = ref<HTMLElement | null>(null)
+const typeField = ref<HTMLElement | null>(null)
+const fieldRefs: Record<keyof FieldErrors, ReturnType<typeof ref<HTMLElement | null>>> = {
+  title: ref(null), body: ref(null), scheduledFor: ref(null),
+}
+// Confirmação única (substitui window.confirm): quem chama aguarda true/false.
+const dialog = ref<{ title: string; confirmLabel: string; cancelLabel: string; messages: string[] } | null>(null)
+let dialogResult: ((ok: boolean) => void) | null = null
+function ask(options: NonNullable<typeof dialog.value>): Promise<boolean> {
+  dialog.value = options
+  return new Promise((resolve) => { dialogResult = resolve })
+}
+function answer(ok: boolean) {
+  dialog.value = null
+  dialogResult?.(ok)
+  dialogResult = null
+}
+// Alvo de foco estável quando o botão focado some (arquivar, cancelar, salvar).
+async function focusList() {
+  await nextTick()
+  listHeading.value?.focus()
+}
+function resetForm() {
+  editingId.value = null
+  form.value = defaults()
+  fieldErrors.value = {}
+}
 
 async function loadRows(request = loadRequest) {
   const { data, error: e } = await supabase.from('project_updates').select('*')
@@ -71,8 +104,7 @@ watch([() => props.orgId, () => props.projectId], async () => {
   services.value = []
   withoutPhoto.value = new Set()
   notice.value = ''
-  editingId.value = null
-  form.value = defaults()
+  resetForm()
   error.value = ''
   loading.value = true
   try {
@@ -95,7 +127,7 @@ watch([() => props.orgId, () => props.projectId], async () => {
   finally { if (request === loadRequest) loading.value = false }
 }, { immediate: true })
 
-function startEdit(row: Update) {
+async function startEdit(row: Update) {
   editingId.value = row.id
   const state = updateState(row)
   form.value = { type: row.type, title: row.title, body: row.body, wbsNodeId: row.wbs_node_id ?? '',
@@ -103,9 +135,13 @@ function startEdit(row: Update) {
     scheduledFor: state === 'scheduled' ? toLocalInput(row.published_at) : '' }
   error.value = ''
   notice.value = ''
+  fieldErrors.value = {}
+  await nextTick()
+  typeField.value?.focus()
+  typeField.value?.scrollIntoView?.({ block: 'center' })
 }
 
-const notSaved = 'Não foi possível gravar: sem permissão ou a obra não aceita mais alterações. Recarregue a página.'
+const notSaved = 'Não foi possível salvar: sem permissão ou a obra não aceita mais alterações. Recarregue a página.'
 
 async function run(action: () => Promise<string | void>, done: string) {
   busy.value = true
@@ -124,13 +160,27 @@ async function run(action: () => Promise<string | void>, done: string) {
 
 async function save() {
   const f = form.value
-  if (!f.title.trim() || !f.body.trim()) { error.value = 'Preencha título e texto.'; return }
+  const errors = validateUpdate(f)
+  fieldErrors.value = errors
+  const first = (['title', 'body', 'scheduledFor'] as const).find((k) => errors[k])
+  if (first) {
+    error.value = ''
+    await nextTick()
+    fieldRefs[first].value?.focus()
+    return
+  }
+  const kinds = f.mode === 'draft' ? [] : personalDataKinds(f.title, f.body)
+  if (f.mode === 'now' || kinds.length) {
+    const messages: string[] = []
+    if (kinds.length) messages.push(`O aviso parece conter ${joinList(kinds)}. O cliente verá esse dado no portal. `
+      + 'Confirme que ele pode ser divulgado (por exemplo, o telefone da obra).')
+    if (f.mode === 'now') messages.push('O cliente verá este aviso no portal e ele não poderá ser editado, só arquivado.')
+    const ok = await ask({ title: f.mode === 'now' ? 'Publicar agora?' : 'Agendar publicação?',
+      confirmLabel: submitLabels[f.mode].label, cancelLabel: 'Voltar e revisar', messages })
+    if (!ok) return
+  }
   const when = publishedAt(f.mode, f.scheduledFor)
-  if ('error' in when) { error.value = when.error; return }
-  const kinds = personalDataKinds(f.title, f.body)
-  if (f.mode !== 'draft' && kinds.length && !window.confirm(`O aviso parece conter ${kinds.join(', ')}. `
-    + 'O cliente verá esse dado no portal. Confirme que ele pode ser divulgado (por exemplo, o telefone da obra).')) return
-  if (f.mode === 'now' && !window.confirm('Publicar agora? O cliente verá este aviso no portal e ele não poderá ser editado, só arquivado.')) return
+  if ('error' in when) return
   const fields = { type: f.type, title: f.title.trim(), body: f.body.trim(), wbs_node_id: f.wbsNodeId || null,
     published_at: when.value }
   const id = editingId.value
@@ -150,20 +200,24 @@ async function save() {
       return 'O relógio deste aparelho parece atrasado: o servidor publicou o aviso agora, no portal.'
     }
   }, done)
-  if (ok) { editingId.value = null; form.value = defaults() }
+  if (ok) { resetForm(); await focusList() }
 }
 
 async function archive(row: Update) {
   const published = updateState(row) === 'published'
-  if (!window.confirm(published ? 'Arquivar? O aviso sai do portal do cliente. Para corrigir, publique um novo aviso.'
-    : 'Arquivar? O aviso não será publicado.')) return
-  await run(async () => {
+  const confirmed = await ask({ title: 'Arquivar este aviso?', confirmLabel: 'Arquivar aviso', cancelLabel: 'Manter aviso',
+    messages: [published ? 'O aviso sai do portal do cliente. Para corrigir, publique um novo aviso.'
+      : 'O aviso não será publicado.'] })
+  if (!confirmed) return
+  const ok = await run(async () => {
     const { data, error: e } = await supabase.from('project_updates').update({ archived_at: new Date().toISOString() })
       .eq('id', row.id).eq('organization_id', props.orgId).eq('project_id', props.projectId).select('id')
     if (e) throw e
     if (!data?.length) throw new Error(notSaved)
   }, published ? 'Aviso arquivado. Ele não aparece mais no portal.' : 'Aviso arquivado. Ele não será publicado.')
-  if (editingId.value === row.id) { editingId.value = null; form.value = defaults() }
+  if (!ok) return
+  if (editingId.value === row.id) resetForm()
+  await focusList()
 }
 </script>
 
@@ -179,7 +233,7 @@ async function archive(row: Update) {
       title="Avisos ao cliente"
       :cells="project ? [{ label: 'Obra', value: project }] : []"
     />
-    <p>Os avisos publicados aparecem na linha do tempo do portal do cliente. Depois de publicados, não são editados: arquive e publique uma correção.</p>
+    <p>Os avisos publicados aparecem na linha do tempo do portal do cliente. Depois de publicados, não podem ser editados: arquive e publique uma correção.</p>
     <p
       v-if="error"
       class="error"
@@ -187,154 +241,258 @@ async function archive(row: Update) {
     >
       {{ error }}
     </p>
-    <p
-      v-if="notice"
-      class="notice"
+    <div
       role="status"
+      aria-live="polite"
     >
-      {{ notice }}
-    </p>
-    <p
-      v-if="loading"
-      role="status"
-    >
-      Carregando avisos…
-    </p>
-    <template v-else-if="project">
+      <p
+        v-if="notice"
+        class="notice"
+      >
+        {{ notice }}
+      </p>
+      <p v-if="loading">
+        Carregando avisos…
+      </p>
+    </div>
+    <template v-if="!loading && project">
       <form
         v-if="edit"
         aria-labelledby="aviso-form"
+        novalidate
         @submit.prevent="save"
       >
         <fieldset :disabled="busy">
           <legend id="aviso-form">
             {{ editingId ? 'Editar aviso' : 'Novo aviso' }}
           </legend>
-          <label>Tipo
-            <select v-model="form.type">
-              <option
-                v-for="t in types"
-                :key="t"
-                :value="t"
-              >{{ updateTypeDisplay(t).label }}</option>
-            </select>
-          </label>
-          <p
-            v-if="formalLooking"
-            class="hint"
+          <div
+            v-if="errorList.length"
+            class="error"
+            role="alert"
+            data-testid="resumo-erros"
           >
-            Aviso informativo; não substitui laudo, ART/RRT/TRT nem aceite formal.
-          </p>
+            <p>Corrija {{ errorList.length === 1 ? 'este campo' : 'estes campos' }} antes de continuar:</p>
+            <ul>
+              <li
+                v-for="msg in errorList"
+                :key="msg"
+              >
+                {{ msg }}
+              </li>
+            </ul>
+          </div>
+          <label for="aviso-tipo">Tipo</label>
+          <select
+            id="aviso-tipo"
+            ref="typeField"
+            v-model="form.type"
+          >
+            <option
+              v-for="t in types"
+              :key="t"
+              :value="t"
+            >
+              {{ updateTypeDisplay(t).label }}
+            </option>
+          </select>
+          <div
+            role="status"
+            aria-live="polite"
+          >
+            <p
+              v-if="formalLooking"
+              class="warning"
+              data-testid="ressalva-legal"
+            >
+              <strong>Atenção:</strong> {{ legalDisclaimer }}
+            </p>
+          </div>
           <p
             v-if="form.type === 'validation'"
             class="hint"
             data-testid="lembrete-fotografia"
           >
             Registrar e publicar a fotografia: antes de publicar este aviso, registre a fotografia de progresso na
-            <RouterLink :to="`/org/${orgId}/obras/${projectId}/eap`">EAP</RouterLink>, para o cliente ver o avanço
-            validado junto com o aviso.
+            <RouterLink
+              class="touch-link"
+              :to="`/org/${orgId}/obras/${projectId}/eap`"
+            >
+              EAP
+            </RouterLink>, para o cliente ver o avanço validado junto com o aviso.
           </p>
-          <label>Título <input
+          <label for="aviso-titulo">Título</label>
+          <input
+            id="aviso-titulo"
+            :ref="(el) => (fieldRefs.title.value = el as HTMLElement | null)"
             v-model="form.title"
             maxlength="240"
             required
-          ></label>
-          <label>Texto ao cliente <textarea
+            aria-required="true"
+            :aria-invalid="fieldErrors.title ? 'true' : undefined"
+            :aria-describedby="fieldErrors.title ? 'erro-titulo' : undefined"
+          >
+          <p
+            v-if="fieldErrors.title"
+            id="erro-titulo"
+            class="error"
+          >
+            {{ fieldErrors.title }}
+          </p>
+          <label for="aviso-texto">Texto ao cliente</label>
+          <textarea
+            id="aviso-texto"
+            :ref="(el) => (fieldRefs.body.value = el as HTMLElement | null)"
             v-model="form.body"
             rows="4"
             maxlength="8000"
-            aria-describedby="aviso-dica"
             required
-          /></label>
+            aria-required="true"
+            :aria-invalid="fieldErrors.body ? 'true' : undefined"
+            :aria-describedby="fieldErrors.body ? 'aviso-dica erro-texto' : 'aviso-dica'"
+          />
+          <p
+            v-if="fieldErrors.body"
+            id="erro-texto"
+            class="error"
+          >
+            {{ fieldErrors.body }}
+          </p>
           <p
             id="aviso-dica"
             class="hint"
           >
             Linguagem simples, sem prometer conformidade ou garantia. Não inclua dados pessoais (CPF, telefone, e-mail,
-            endereço, nomes de trabalhadores ou de terceiros). Se o perfil de quem escreve tiver nome, ele aparece no portal do cliente.
+            endereço, nomes de trabalhadores ou de terceiros). O nome de quem escreve, se estiver no perfil, aparece no portal do cliente.
           </p>
-          <p
-            v-if="personalData.length"
-            class="hint"
+          <div
             role="status"
+            aria-live="polite"
           >
-            O texto parece conter {{ personalData.join(', ') }}. Revise antes de publicar: o cliente verá esse dado.
-          </p>
-          <label>Serviço (opcional)
-            <select v-model="form.wbsNodeId">
-              <option value="">Nenhum</option>
-              <option
-                v-for="s in services"
-                :key="s.id"
-                :value="s.id"
-              >{{ s.visible_to_client ? s.name : `${s.name} (oculto do cliente)` }}</option>
-            </select>
-          </label>
-          <p
-            v-if="hiddenService"
-            class="hint"
+            <p
+              v-if="personalData.length"
+              class="warning"
+              data-testid="alerta-lgpd"
+            >
+              <strong>Atenção:</strong> dado pessoal. O texto parece conter {{ joinList(personalData) }}. Revise antes de publicar: o cliente verá esse dado.
+            </p>
+          </div>
+          <label for="aviso-servico">Serviço (opcional)</label>
+          <select
+            id="aviso-servico"
+            v-model="form.wbsNodeId"
+          >
+            <option value="">
+              Nenhum
+            </option>
+            <option
+              v-for="s in services"
+              :key="s.id"
+              :value="s.id"
+            >
+              {{ s.visible_to_client ? s.name : `${s.name} (oculto do cliente)` }}
+            </option>
+          </select>
+          <div
             role="status"
+            aria-live="polite"
           >
-            Este serviço está oculto do cliente: o aviso aparece no portal, mas sem o nome do serviço.
-          </p>
+            <p
+              v-if="hiddenService"
+              class="warning"
+              data-testid="alerta-servico-oculto"
+            >
+              <strong>Atenção:</strong> serviço oculto do cliente. O aviso aparece no portal, mas sem o nome do serviço.
+            </p>
+          </div>
           <fieldset>
             <legend>Quando publicar</legend>
-            <label><input
+            <label class="check radio"><input
               v-model="form.mode"
               type="radio"
               name="aviso-modo"
               value="draft"
             > Guardar como rascunho</label>
-            <label><input
+            <label class="check radio"><input
               v-model="form.mode"
               type="radio"
               name="aviso-modo"
               value="now"
             > Publicar agora</label>
-            <label><input
+            <label class="check radio"><input
               v-model="form.mode"
               type="radio"
               name="aviso-modo"
               value="schedule"
             > Agendar</label>
           </fieldset>
-          <label v-if="form.mode === 'schedule'">Publicar em <input
-            v-model="form.scheduledFor"
-            type="datetime-local"
-            required
-          ></label>
-          <button>Salvar aviso</button>
+          <template v-if="form.mode === 'schedule'">
+            <label for="aviso-data">Publicar em</label>
+            <input
+              id="aviso-data"
+              :ref="(el) => (fieldRefs.scheduledFor.value = el as HTMLElement | null)"
+              v-model="form.scheduledFor"
+              type="datetime-local"
+              required
+              aria-required="true"
+              :aria-invalid="fieldErrors.scheduledFor ? 'true' : undefined"
+              :aria-describedby="fieldErrors.scheduledFor ? 'aviso-data-dica erro-data' : 'aviso-data-dica'"
+            >
+            <p
+              id="aviso-data-dica"
+              class="hint"
+            >
+              Data e hora no horário do aparelho.
+            </p>
+            <p
+              v-if="fieldErrors.scheduledFor"
+              id="erro-data"
+              class="error"
+            >
+              {{ fieldErrors.scheduledFor }}
+            </p>
+          </template>
+          <button>{{ busy ? submitLabels[form.mode].busy : submitLabels[form.mode].label }}</button>
           <button
             v-if="editingId"
             type="button"
             class="button-secondary"
-            @click="editingId = null; form = defaults()"
+            @click="resetForm(); focusList()"
           >
             Cancelar edição
           </button>
         </fieldset>
       </form>
+      <h2
+        id="lista-avisos"
+        ref="listHeading"
+        tabindex="-1"
+      >
+        Avisos da obra
+      </h2>
       <p v-if="!rows.length">
         Nenhum aviso ainda.
       </p>
       <ul
         v-else
         class="list"
+        aria-labelledby="lista-avisos"
       >
         <li
           v-for="row in rows"
           :key="row.id"
         >
           <div class="row-main">
-            <strong>{{ row.title }}</strong>
+            <h3 class="row-title">
+              {{ row.title }}
+            </h3>
             <span class="row-meta">{{ updateTypeDisplay(row.type).label }}
               <template v-if="row.wbs_node_id"> · {{ serviceName.get(row.wbs_node_id) ?? 'serviço' }}</template>
-              <template v-if="row.published_at"> · {{ formatDateTime(row.published_at) }}</template>
+              <template v-if="row.published_at"> · {{ datePrefix(row.published_at) }} {{ formatDateTime(row.published_at) }}</template>
             </span>
             <span
               v-if="row.type === 'validation' && row.wbs_node_id && withoutPhoto.has(row.wbs_node_id) && !row.archived_at"
               class="hint"
-              role="status"
             >Este serviço ainda não tem foto publicada ao cliente.</span>
             <span class="update-body">{{ row.body }}</span>
           </div>
@@ -345,7 +503,7 @@ async function archive(row: Update) {
               type="button"
               class="button-secondary"
               :disabled="busy"
-              :aria-label="`Editar aviso ${row.title}`"
+              :aria-label="`Editar aviso ${shortTitle(row.title)}`"
               @click="startEdit(row)"
             >
               Editar
@@ -355,7 +513,7 @@ async function archive(row: Update) {
               type="button"
               class="button-secondary"
               :disabled="busy"
-              :aria-label="`Arquivar aviso ${row.title}`"
+              :aria-label="`Arquivar aviso ${shortTitle(row.title)}`"
               @click="archive(row)"
             >
               Arquivar
@@ -364,12 +522,32 @@ async function archive(row: Update) {
         </li>
       </ul>
     </template>
-    <p v-else-if="!error">
+    <p v-else-if="!loading && !error">
       Obra não encontrada.
     </p>
+    <ConfirmDialog
+      :open="!!dialog"
+      :title="dialog?.title ?? ''"
+      :confirm-label="dialog?.confirmLabel ?? ''"
+      :cancel-label="dialog?.cancelLabel ?? ''"
+      @confirm="answer(true)"
+      @cancel="answer(false)"
+    >
+      <p
+        v-for="m in dialog?.messages ?? []"
+        :key="m"
+      >
+        {{ m }}
+      </p>
+    </ConfirmDialog>
   </main>
 </template>
 
 <style scoped>
 .update-body { white-space: pre-line; }
+.row-title { margin: 0; font-size: 1rem; }
+.radio input[type="radio"] {
+  flex: none; width: 1.25rem; height: 1.25rem; min-height: 0; margin: 0 0.625rem 0 0; accent-color: var(--nanquim);
+}
+.touch-link { display: inline-flex; align-items: center; justify-content: center; min-width: 2.75rem; min-height: 2.75rem; }
 </style>

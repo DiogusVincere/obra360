@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+# Push novo no mesmo PR cancela a rodada anterior (economiza minutos do Actions).
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   frontend:
     runs-on: ubuntu-latest
@@ -22,7 +27,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run lint
-      - run: npm run typecheck
+      - name: Build de produção (inclui o type-check do vue-tsc)
+        run: npm run build
       - run: npm test
 
   database:
@@ -42,3 +48,62 @@ jobs:
         run: |
           npx supabase gen types typescript > /tmp/database.ts
           diff -u src/shared/types/database.ts /tmp/database.ts
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      E2E_PORT: 5183
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Variáveis das Edge Functions (origem = servidor do Playwright)
+        run: |
+          cat > supabase/functions/.env <<ENV
+          PROJECT_PDF_ALLOWED_ORIGIN=http://localhost:$E2E_PORT
+          PROJECT_PHOTO_ALLOWED_ORIGIN=http://localhost:$E2E_PORT
+          ENV
+      - name: Subir Supabase local com edge runtime
+        run: npx supabase start
+      - name: Aquecer Edge Functions (primeira chamada após subir é lenta)
+        run: |
+          for fn in project-photo project-pdf; do
+            for i in $(seq 1 30); do
+              code=$(curl -s -o /dev/null -w '%{http_code}' -X OPTIONS \
+                -H "Origin: http://localhost:$E2E_PORT" \
+                -H 'Access-Control-Request-Method: POST' \
+                "http://127.0.0.1:54321/functions/v1/$fn" || true)
+              echo "$fn tentativa $i: HTTP $code"
+              case "$code" in 2*) break ;; esac
+              sleep 2
+            done
+            case "$code" in 2*) ;; *) echo "::error::$fn não respondeu 2xx ao preflight (último HTTP $code)"; exit 1 ;; esac
+          done
+      - name: Cache do Chromium do Playwright
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - name: Instalar Chromium do Playwright
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+      - name: Dependências de sistema do Chromium
+        if: steps.pw-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
+      - name: Testes E2E (Playwright)
+        run: npx playwright test
+      - name: Guardar resultados dos E2E
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-test-results
+          path: test-results/
+          retention-days: 3
+      - name: Logs do edge runtime
+        if: failure()
+        run: docker logs $(docker ps -qf name=supabase_edge_runtime) 2>&1 | tail -200 || true
