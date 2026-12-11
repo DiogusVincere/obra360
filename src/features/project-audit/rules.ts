@@ -31,10 +31,10 @@ const IGNORED_META_KEYS = new Set([
 ])
 
 const ACTION_LABELS: Record<AuditActionKind, string> = {
-  insert: 'Inserir',
-  update: 'Alterar',
-  archive: 'Arquivar',
-  delete: 'Remover',
+  insert: 'Criado',
+  update: 'Alterado',
+  archive: 'Arquivado',
+  delete: 'Removido',
 }
 
 const ENTITY_LABELS: Record<string, string> = {

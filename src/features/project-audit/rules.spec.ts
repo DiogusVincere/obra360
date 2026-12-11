@@ -40,17 +40,17 @@ describe('rótulos de entidade (US-21)', () => {
 describe('classificação e rótulo de ação (US-21)', () => {
   it('distingue inserir, alterar, arquivar e remover', () => {
     expect(resolveAction(makeEvent({ action: 'INSERT' }))).toBe('insert')
-    expect(actionLabel('insert')).toBe('Inserir')
+    expect(actionLabel('insert')).toBe('Criado')
 
     expect(resolveAction(makeEvent({ action: 'UPDATE', old_values: { status: 'planning' }, new_values: { status: 'in_progress' } }))).toBe('update')
-    expect(actionLabel('update')).toBe('Alterar')
+    expect(actionLabel('update')).toBe('Alterado')
 
     expect(resolveAction(makeEvent({
       action: 'UPDATE',
       old_values: { archived_at: null },
       new_values: { archived_at: '2026-12-10T15:00:00Z' },
     }))).toBe('archive')
-    expect(actionLabel('archive')).toBe('Arquivar')
+    expect(actionLabel('archive')).toBe('Arquivado')
 
     expect(resolveAction(makeEvent({
       action: 'UPDATE',
@@ -59,7 +59,7 @@ describe('classificação e rótulo de ação (US-21)', () => {
     }))).toBe('archive')
 
     expect(resolveAction(makeEvent({ action: 'DELETE' }))).toBe('delete')
-    expect(actionLabel('delete')).toBe('Remover')
+    expect(actionLabel('delete')).toBe('Removido')
   })
 
   it('reativação (archived_at volta a null) é classificada como alterar', () => {

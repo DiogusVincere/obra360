@@ -7,8 +7,9 @@
 --   public.audit_logs usa `id bigint` (identity) e `at timestamptz` (não `uuid`/`created_at`).
 --   Por isso o cursor de paginação usa `(p_before timestamptz, p_before_id bigint)`; os dois vêm juntos.
 -- Limitação conhecida [FATO]: só entram eventos da própria obra e de tabelas cujo registro auditado
---   traz `project_id`. Filhas ligadas só por outro id (ex.: itens de RDO/FVS) ficam de fora até que a
---   auditoria grave `project_id` nelas. A tela avisa isso.
+--   traz `project_id`. Hoje fica de fora `inspection_answers` (só tem inspection_id). A tela avisa isso.
+-- Risco residual [HIPÓTESE]: `name`/`title` são texto curto digitado pelo usuário (ex.: título de aviso)
+--   e saem cortados em 160; podem conter nome de pessoa. Revisar com o advogado (ADR-0011).
 -- Registro movido entre obras aparece nas duas (casa `project_id` antigo ou novo).
 -- Índice criado sem `concurrently` (bloqueia escrita em audit_logs durante a criação); em banco grande,
 --   criar à mão com `concurrently` antes de aplicar.
@@ -170,7 +171,7 @@ begin
     a.action,
     case
       when a.actor_id is null then 'Sistema'
-      when m.profile_id is null then 'Equipe da plataforma'
+      when m.profile_id is null then 'Usuário externo ou removido'
       else coalesce(nullif(trim(pr.full_name), ''), 'Usuário da equipe')
     end as actor_name,
     case

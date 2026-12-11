@@ -1,6 +1,6 @@
 -- US-21 · Linha do tempo interna (auditoria) por obra: permissões, isolamento, saneamento e paginação por cursor.
 begin;
-select plan(26);
+select plan(27);
 \ir _fixtures.inc
 
 create function tests.us21(p_n int) returns uuid language sql immutable as $$
@@ -373,6 +373,13 @@ select ok(
   and not has_function_privilege('authenticated', 'app.audit_changed_fields(jsonb, jsonb)', 'execute')
   and not has_function_privilege('anon', 'app.audit_safe_data(jsonb)', 'execute'),
   'Helpers app.audit_* sem execute para anon e authenticated'
+);
+
+select is(
+  (select array_agg(k order by k) from jsonb_object_keys(app.audit_safe_data(jsonb_build_object(
+    'nota_livre', 'x', 'text', 'y', 'observacao', 'z', 'status', 'ok', 'unit', 'm2'))) k),
+  array['status', 'unit'],
+  'Só chaves da lista de permissão saem do saneamento'
 );
 
 select tests.login('admin_a');

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, shallowRef, watch } from 'vue'
+import { nextTick, ref, shallowRef, watch } from 'vue'
 import { supabase } from '@/services/supabase'
 import { workspaceAccess } from '@/features/projects/access'
 import { errorMessage } from '@/shared/lib/errors'
@@ -26,6 +26,7 @@ const hasMore = ref(false)
 const allowed = ref(false)
 const loading = ref(false)
 const loadingMore = ref(false)
+const listEl = ref<HTMLOListElement | null>(null)
 const error = ref('')
 
 let loadRequest = 0
@@ -97,8 +98,18 @@ async function loadMore() {
   try {
     const page = await fetchPage({ at: last.at, id: last.id })
     if (request !== loadRequest) return
+    const firstNew = events.value.length
     events.value = [...events.value, ...page.items]
     hasMore.value = page.more
+    await nextTick()
+    // Foco no primeiro item novo para não perder a posição quando o botão some.
+    const item = listEl.value?.children[firstNew] as HTMLElement | undefined
+    if (item) {
+      item.tabIndex = -1
+      item.focus()
+    } else {
+      listEl.value?.focus()
+    }
   } catch (err) {
     if (request === loadRequest) error.value = errorMessage(err)
   } finally {
@@ -125,7 +136,10 @@ watch([() => props.orgId, () => props.projectId], () => {
       :cells="allowed && !loading ? [{ label: 'Registros carregados', value: events.length }] : []"
     />
     <p class="hint">
-      Linha do tempo interna de auditoria desta obra (horário de Brasília). Visível somente para administradores e engenheiros. Mostra alterações da obra e dos registros ligados diretamente a ela; itens internos de RDO e FVS ainda não aparecem aqui.
+      Linha do tempo interna de auditoria desta obra (horário de Brasília). Visível somente para administradores e engenheiros.
+    </p>
+    <p class="hint">
+      As respostas dos itens de FVS ainda não aparecem aqui. Textos livres (observações, justificativas) nunca são exibidos.
     </p>
     <p
       v-if="error"
@@ -135,18 +149,20 @@ watch([() => props.orgId, () => props.projectId], () => {
       {{ error }}
     </p>
     <p
-      v-if="loading"
       class="loading"
       role="status"
+      aria-live="polite"
     >
-      Carregando histórico interno…
+      {{ loading ? 'Carregando histórico interno…' : loadingMore ? 'Carregando mais registros…' : '' }}
     </p>
-    <template v-else-if="allowed">
+    <template v-if="!loading && allowed">
       <p v-if="!events.length && !error">
         Nenhum registro de auditoria encontrado para esta obra.
       </p>
       <ol
         v-else-if="events.length"
+        ref="listEl"
+        tabindex="-1"
         class="list list-spaced"
         aria-label="Linha do tempo interna de auditoria da obra"
       >
@@ -182,11 +198,6 @@ watch([() => props.orgId, () => props.projectId], () => {
         >
           {{ loadingMore ? 'Carregando…' : 'Carregar mais' }}
         </button>
-        <span
-          v-if="loadingMore"
-          class="loading"
-          role="status"
-        >Carregando mais registros…</span>
       </div>
     </template>
   </main>
