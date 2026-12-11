@@ -170,6 +170,7 @@ describe('correções da revisão (portal, limpeza pendente, eventos de sessão)
     await lazy.runPendingCacheCleanup()
     open.mockRestore()
     expect(localStorage.getItem('obra360:limpeza-cache-pendente')).toBe('1')
+    expect(localStorage.getItem('obra360:cache-nao-confiavel')).toBe('1')
 
     const { cachedRead } = await import('./cache')
     const offline = () => Promise.reject(new TypeError('Failed to fetch'))
@@ -177,6 +178,16 @@ describe('correções da revisão (portal, limpeza pendente, eventos de sessão)
 
     await lazy.runPendingCacheCleanup()
     expect(localStorage.getItem('obra360:limpeza-cache-pendente')).toBeNull()
+    expect(localStorage.getItem('obra360:cache-nao-confiavel')).toBeNull()
+  })
+
+  it('limpeza só em andamento (marca pendente, sem falha) não tira a cópia do usuário atual', async () => {
+    const { db } = await import('./db')
+    await db.cache.put({ key: 'equipe:rdo', user_id: 'equipe', value: 'copia', saved_at })
+    localStorage.setItem('obra360:limpeza-cache-pendente', '1')
+    const { cachedRead } = await import('./cache')
+    const r = await cachedRead('rdo', 'equipe', () => Promise.reject(new TypeError('Failed to fetch')))
+    expect(r).toMatchObject({ value: 'copia', fromCache: true })
   })
 
   it('boot que falha não perde os eventos de sessão se o sync.ts foi carregado por outro caminho', async () => {

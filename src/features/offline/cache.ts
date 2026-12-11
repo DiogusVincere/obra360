@@ -4,7 +4,7 @@ import { classifyFailure } from './errors'
 
 /** Cache de leitura vale 30 dias; depois disso a tela pede conexão (minimização de dados no aparelho). */
 import { CACHE_TTL_MS } from './names'
-import { cacheCleanupPending } from './rawDb'
+import { cacheUntrusted } from './rawDb'
 
 export { CACHE_TTL_MS }
 
@@ -51,8 +51,9 @@ const latest = new Map<string, number>()
 const running = new Map<number, AbortController>()
 
 async function readCopy<T>(userId: string, key: string, unpack: (v: unknown) => T): Promise<Cached<T> | null> {
-  // Limpeza pendente (logout que não conseguiu apagar o cache): a cópia não é confiável até ser limpa.
-  if (cacheCleanupPending()) return null
+  // Limpeza que falhou (logout que não conseguiu apagar o cache): a cópia não é confiável até ser limpa. Limpeza só
+  // em andamento (login, logout) não conta: a cópia do usuário atual vale.
+  if (cacheUntrusted()) return null
   const hit = await db.cache.get(`${userId}:${key}`)
   if (!hit || Date.now() - Date.parse(hit.saved_at) > CACHE_TTL_MS) return null
   return { value: unpack(hit.value), fromCache: true, savedAt: hit.saved_at }
