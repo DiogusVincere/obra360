@@ -513,6 +513,20 @@ async function createNc() {
                   class="tag"
                 >FVS em preenchimento por outra pessoa</span>
                 <template v-else>
+                  <p
+                    v-if="!published.length"
+                    class="hint"
+                  >
+                    Nenhum modelo de FVS publicado.
+                    <template v-if="access.manager">
+                      Publique um modelo em
+                      <RouterLink :to="`/org/${orgId}/modelos-fvs`">Modelos de FVS</RouterLink>
+                      para iniciar a inspeção.
+                    </template>
+                    <template v-else>
+                      Peça a um administrador ou engenheiro para publicar um modelo em "Modelos de FVS".
+                    </template>
+                  </p>
                   <label>Modelo
                     <select v-model="chosenTemplate[s.id]">
                       <option value="">Selecione</option>
@@ -898,6 +912,7 @@ async function createNc() {
               <span
                 v-if="nc.description"
                 class="row-meta"
+                style="white-space: pre-line"
               >{{ nc.description }}</span>
               <span
                 v-if="nc.probable_cause"
