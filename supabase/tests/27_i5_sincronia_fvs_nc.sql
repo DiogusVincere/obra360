@@ -1,6 +1,6 @@
 -- I5 — Sincronia FVS ↔ serviço ↔ NC: pedir reinspeção move a NC de FVS em correção; aprovar a reinspeção a resolve.
 begin;
-select plan(83);
+select plan(97);
 \ir _fixtures.inc
 
 create function tests.i5_id(p_n int) returns uuid language sql immutable as $$
@@ -389,6 +389,80 @@ select lives_ok(format('select public.conclude_inspection(%L, %L)', current_sett
   'Com a ação corretiva preenchida, a aprovação passa');
 select is(tests.i5_st(current_setting('tests.i5_nc11')::uuid), 'resolved', 'NC é resolvida na aprovação');
 select tests.logout();
+
+-- ---------------------------------------------------------------- S11: rascunho de reinspeção anterior ao retrabalho não resolve a NC
+select tests.logout();
+insert into public.wbs_nodes (id, organization_id, project_id, kind, name, measurement_method, requires_inspection, created_by) values
+  (tests.i5_id(24), tests.org('A'), tests.i5_id(1), 'service', 'Servico I5-24 DEMONSTRATIVO', 'percent', true, tests.uid('admin_a')),
+  (tests.i5_id(25), tests.org('A'), tests.i5_id(1), 'service', 'Servico I5-25 DEMONSTRATIVO', 'percent', true, tests.uid('admin_a'));
+select set_config('tests.i5_nc12', tests.i5_reject(tests.i5_id(24), current_setting('tests.i5_tpl')::uuid)::text, true);
+select tests.i5_correct(current_setting('tests.i5_nc12')::uuid, tests.i5_id(24), 'Trecho refeito');
+select tests.login('col_a');
+select public.change_quality_status(tests.i5_id(24), 'awaiting_reinspection');
+select tests.logout();
+select set_config('tests.i5_insA', tests.i5_reinspect(tests.i5_id(24), current_setting('tests.i5_tpl')::uuid)::text, true);
+select tests.login('eng_a');
+select public.change_nonconformity_status(current_setting('tests.i5_nc12')::uuid, 'correcting', 'Ainda há retrabalho');
+select is((select status::text from public.inspections where id = current_setting('tests.i5_insA')::uuid), 'discarded',
+  'NC volta à correção: o rascunho de reinspeção anterior é descartado');
+select tests.logout();
+select set_config('tests.i5_insB', tests.i5_reinspect(tests.i5_id(24), current_setting('tests.i5_tpl')::uuid)::text, true);
+select tests.login('eng_a');
+select lives_ok(format('select public.change_nonconformity_status(%L, %L)', current_setting('tests.i5_nc12'), 'awaiting_reinspection'),
+  'NC pede reinspeção de novo');
+select is((select status::text from public.inspections where id = current_setting('tests.i5_insB')::uuid), 'discarded',
+  'Rascunho iniciado durante o retrabalho também é descartado ao pedir a reinspeção');
+select throws_ok(format('select public.conclude_inspection(%L, %L)', current_setting('tests.i5_insA'), 'approved'), '23514',
+  'FVS já concluída', 'Rascunho velho (antes da volta à correção) não aprova');
+select throws_ok(format('select public.conclude_inspection(%L, %L)', current_setting('tests.i5_insB'), 'approved'), '23514',
+  'FVS já concluída', 'Rascunho do retrabalho (antes do novo pedido) não aprova');
+select is(tests.i5_st(current_setting('tests.i5_nc12')::uuid), 'awaiting_reinspection', 'Aprovação recusada deixa a NC aguardando reinspeção');
+select tests.logout();
+select set_config('tests.i5_insC', tests.i5_reinspect(tests.i5_id(24), current_setting('tests.i5_tpl')::uuid)::text, true);
+select tests.login('eng_a');
+select lives_ok(format('select public.conclude_inspection(%L, %L)', current_setting('tests.i5_insC'), 'approved'),
+  'Nova tentativa, iniciada depois da última reinspeção pedida, aprova');
+select is(tests.i5_st(current_setting('tests.i5_nc12')::uuid), 'resolved', 'A nova tentativa resolve a NC');
+select tests.logout();
+
+-- ---------------------------------------------------------------- S12: resolução manual grava a reinspeção aprovada na trilha
+select set_config('tests.i5_nc13', tests.i5_reject(tests.i5_id(25), current_setting('tests.i5_tpl')::uuid)::text, true);
+select tests.i5_correct(current_setting('tests.i5_nc13')::uuid, tests.i5_id(25), 'Refeito');
+select set_config('request.jwt.claims', json_build_object('sub', tests.uid('admin_a'), 'role', 'authenticated')::text, true);
+update public.nonconformities set status = 'resolved' where id = current_setting('tests.i5_nc13')::uuid;
+select tests.login('col_a');
+select public.change_quality_status(tests.i5_id(25), 'awaiting_reinspection');
+select tests.logout();
+select set_config('tests.i5_insD', tests.i5_reinspect(tests.i5_id(25), current_setting('tests.i5_tpl')::uuid)::text, true);
+select tests.login('eng_a');
+select public.conclude_inspection(current_setting('tests.i5_insD')::uuid, 'approved');
+select tests.logout();
+-- Dado antigo: NC de FVS voltou a aguardar reinspeção depois da reinspeção aprovada.
+update public.nonconformities set status = 'awaiting_reinspection' where id = current_setting('tests.i5_nc13')::uuid;
+select tests.login('eng_a');
+select lives_ok(format('select public.change_nonconformity_status(%L, %L, %L)', current_setting('tests.i5_nc13'), 'resolved', 'Conferido em campo'),
+  'Gestor resolve a NC de FVS com a reinspeção aprovada');
+select is((select count(*)::int from public.status_history where entity = 'nonconformity'
+  and entity_id = current_setting('tests.i5_nc13')::uuid and to_value = 'resolved'
+  and reason like 'Conferido em campo%inspeção ' || current_setting('tests.i5_insD') || ')'), 1,
+  'Trilha da resolução manual traz o motivo e o id da reinspeção aprovada');
+select tests.logout();
+
+-- ---------------------------------------------------------------- S13: anon e PUBLIC não executam as RPCs
+select tests.login_anon();
+select throws_ok(format('select public.conclude_inspection(%L, %L)', current_setting('tests.i5_insC'), 'approved'), '42501', null,
+  'anon não executa conclude_inspection');
+select throws_ok(format('select public.change_quality_status(%L, %L)', tests.i5_id(12), 'awaiting_reinspection'), '42501', null,
+  'anon não executa change_quality_status');
+select tests.logout();
+select ok(not has_function_privilege('anon', 'public.conclude_inspection(uuid, public.inspection_status, text, public.nc_severity)'::regprocedure, 'EXECUTE')
+  and not has_function_privilege('anon', 'public.change_quality_status(uuid, public.service_quality_status, text)'::regprocedure, 'EXECUTE'),
+  'anon sem EXECUTE nas duas RPCs (catálogo)');
+select is((select count(*)::int from pg_proc p where p.oid in (
+    'public.conclude_inspection(uuid, public.inspection_status, text, public.nc_severity)'::regprocedure,
+    'public.change_quality_status(uuid, public.service_quality_status, text)'::regprocedure)
+  and (p.proacl is null or exists (select 1 from aclexplode(p.proacl) a where a.grantee = 0 and a.privilege_type = 'EXECUTE'))), 0,
+  'PUBLIC sem EXECUTE nas duas RPCs (catálogo)');
 
 select * from finish();
 rollback;
