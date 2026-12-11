@@ -54,6 +54,8 @@ jobs:
     timeout-minutes: 30
     env:
       E2E_PORT: 5183
+      # Origem da função de exportação; o E2E de CSP exige o download do ZIP quando ela está definida.
+      DATA_EXPORT_ALLOWED_ORIGIN: http://localhost:5183
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -66,7 +68,7 @@ jobs:
           cat > supabase/functions/.env <<ENV
           PROJECT_PDF_ALLOWED_ORIGIN=http://localhost:$E2E_PORT
           PROJECT_PHOTO_ALLOWED_ORIGIN=http://localhost:$E2E_PORT
-          DATA_EXPORT_ALLOWED_ORIGIN=http://localhost:$E2E_PORT
+          DATA_EXPORT_ALLOWED_ORIGIN=$DATA_EXPORT_ALLOWED_ORIGIN
           ENV
       - name: Subir Supabase local com edge runtime
         run: npx supabase start
