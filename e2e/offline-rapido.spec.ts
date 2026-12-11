@@ -30,9 +30,11 @@ async function offlineSpa(context: BrowserContext, from: string, path: string, c
   await expect(page.getByRole('link', { name: 'Voltar à obra' })).toBeVisible()
   await context.setOffline(true)
   const start = Date.now()
+  // Navegação da própria SPA (como um link interno), pelo roteador do app.
   await page.evaluate((to) => {
-    history.pushState({}, '', to)
-    window.dispatchEvent(new PopStateEvent('popstate'))
+    const app = (document.querySelector('#app') as unknown as { __vue_app__: { config: { globalProperties: {
+      $router: { push(path: string): Promise<unknown> } } } } }).__vue_app__
+    return app.config.globalProperties.$router.push(to)
   }, path)
   await cached(page)
   const elapsed = Date.now() - start
