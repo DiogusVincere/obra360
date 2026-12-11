@@ -190,6 +190,16 @@ describe('correções da revisão (portal, limpeza pendente, eventos de sessão)
     expect(r).toMatchObject({ value: 'copia', fromCache: true })
   })
 
+  it('ligar a fila durante a limpeza do login (marca pendente, sem falha) não apaga o cache', async () => {
+    const { db } = await import('./db')
+    await db.cache.put({ key: 'equipe:rdo', user_id: 'equipe', value: 'copia', saved_at })
+    localStorage.setItem('obra360:limpeza-cache-pendente', '1')
+    vi.doMock('./boot', () => ({ start: vi.fn() }))
+    const lazy = await import('./lazy')
+    await lazy.startOfflineQueue()
+    expect(await db.cache.count()).toBe(1)
+  })
+
   it('boot que falha não perde os eventos de sessão se o sync.ts foi carregado por outro caminho', async () => {
     vi.doMock('./boot', () => { throw new Error('chunk') })
     const lazy = await import('./lazy')
