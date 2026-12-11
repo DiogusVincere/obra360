@@ -127,7 +127,7 @@ Conferência dos tipos:
 | 7 | #19 G-02c: publicar agora e arquivar com a hora do servidor | fe1dd2a (já contém o #17) | #17 | verde | — | Depois do #17: trocar a base para `main` (`gh pr edit 19 --base main`). |
 | 8 | #22 C-04: exportação completa dos dados da empresa | c199c5c | — | verde | — | Entra depois do #19. Link de 120 s, limpeza só pela ação `cleanup` com agendador externo (roteiro, seção 4) e e-mails de convites mascarados. Ativa o `pg_cron` (por isso o #27 tem o cast). No conflito em `docs/planejamento/cobertura-backlog.md`, manter a versão do #24. |
 | 9 | #27 US-14: agendamento do snapshot semanal | 8b34409 (919fd2a + main 770a9bb) | — | verde | — | Precisa entrar com o head 919fd2a (cast `current_database()::text`). Sem ele, o pgTAP 25 quebra depois do #22. |
-| 10 | #26 US-27: concluir envia para inspeção | 6f7a1ee (f614f1f + main 770a9bb) | — | em revisão | — | Correções de UX em andamento (rótulo, confirmação, mensagens offline). Fora da fila até terminarem. |
+| 10 | #26 US-27: concluir envia para inspeção | f2efac1 | — | verde | — | Correções de UX aplicadas: rótulo "Finalizar execução e enviar para inspeção", confirmação e mensagens offline. Entra depois do #27 e do #30. |
 | 11 | #28 US-21: histórico interno de auditoria por obra | 46b7d1a | — | verde | — | Regenerar os tipos. |
 | 12 | #30 Testar os alertas de ART e alvará | d3ba823 (da9d7dd + main 770a9bb) | — | verde | — | nenhuma |
 | 13 | #36 Limpar o cache quando a sessão vence | 534cf35 | — | verde | — | Entrar **antes** do #32 e do #44. O ensaio usou 145eaf8; o head novo entra na próxima rodada. |
@@ -138,10 +138,14 @@ Conferência dos tipos:
 | 17 | #24 Roteiro, perguntas, ADR-0015, ADR-0016, cobertura e esta ordem | — | — | só docs | — | Nenhuma. Os ADRs 0015 e 0016 entram como **Propostos**. |
 | 18 | #37 Guia de uso do piloto | c4290d7 | — | verde | — | Conferir os textos dos botões depois dos merges acima. |
 
-Fila sugerida: #27 e #30, depois #17, #19 (base `main`) e #22.
+Fila sugerida: #27 e #30, depois #26, #17, #19 (base `main`) e #22.
 
-**Depois do #17 e do #39:** unificar os alertdialogs. O `ConfirmDialog.vue` do #17 e o alertdialog próprio do
-`UpdateBanner` do #39 fazem o mesmo papel. Melhoria de manutenção, sem bloquear nenhum dos dois.
+**Três diálogos de confirmação separados:**
+- o `src/shared/ui/ConfirmDialog.vue` do #17;
+- o alertdialog próprio do `UpdateBanner` do #39;
+- um diálogo inline no `WbsView` do #26.
+
+Depois que os três entrarem, unificar no `ConfirmDialog`. É melhoria de manutenção e não bloqueia nenhum merge.
 
 ## 2. Pronto, depende de decisão
 
