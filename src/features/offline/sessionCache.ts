@@ -28,6 +28,9 @@ export function watchSessionCache(auth: AuthLike, deps: Deps, hasStoredSession: 
   // Resultado da última limpeza (true = limpou). Só conta como feita se deu certo: falha volta a ser tentada.
   let lastClear: Promise<boolean> | null = null
   let clearFailed = false
+  // Prune que falhou (uid) e prunes em andamento.
+  let pruneFailedFor: string | null = null
+  const pruning = new Set<Promise<unknown>>()
   const clearAll = () => {
     // Sem await: o callback do supabase-js precisa ser síncrono. Corrida conhecida e aceita: SIGNED_OUT seguido de
     // novo login muito rápido (outra aba) pode apagar o cache recém-gravado do próximo usuário. Custa só uma nova
@@ -47,7 +50,14 @@ export function watchSessionCache(auth: AuthLike, deps: Deps, hasStoredSession: 
     const uid = session?.user.id ?? null
     // Limpeza que falhou antes é refeita no próximo evento sem usuário; com usuário, o prune do login remove o que sobrou.
     if (event === 'SIGNED_OUT' || (clearFailed && !uid)) clearAll()
-    if (uid && uid !== lastUserId) void deps.prune(uid).catch(() => undefined)
+    if (uid && (uid !== lastUserId || pruneFailedFor === uid)) {
+      const run = deps.prune(uid).then(() => { if (pruneFailedFor === uid) pruneFailedFor = null }, (error: unknown) => {
+        pruneFailedFor = uid
+        deps.onClearFailed?.(error)
+      })
+      pruning.add(run)
+      void run.finally(() => pruning.delete(run))
+    }
     lastUserId = uid
     if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') deps.onSignedIn?.()
   })
@@ -64,6 +74,8 @@ export function watchSessionCache(auth: AuthLike, deps: Deps, hasStoredSession: 
       clearAll()
       await lastClear
     },
+    /** Limpezas em andamento (para esperar antes de recarregar a aba). */
+    async settled() { await Promise.allSettled([lastClear, ...pruning]) },
     stop() { data.subscription.unsubscribe() },
   }
 }

@@ -320,18 +320,48 @@ describe('troca de usuário e retenção', () => {
       expect(await db.outbox.count()).toBe(0)
     })
 
-    it('o ciclo de envio roda dentro da trava entre abas (Web Locks)', async () => {
+    it('o ciclo de envio roda dentro da trava entre abas (Web Locks, ifAvailable)', async () => {
       const events: string[] = []
-      const request = vi.fn(async (_name: string, fn: () => Promise<unknown>) => { events.push('trava'); const r = await fn(); events.push('solta'); return r })
+      const request = vi.fn(async (_n: string, _o: unknown, fn: (l: unknown) => Promise<unknown>) => { events.push('trava'); const r = await fn({}); events.push('solta'); return r })
       Object.defineProperty(navigator, 'locks', { value: { request }, configurable: true })
       try {
         registerHandler('t', async () => { events.push('envia') })
         await submit(op('a'))
-        expect(request).toHaveBeenCalledWith(FLUSH_LOCK, expect.any(Function))
+        expect(request).toHaveBeenCalledWith(FLUSH_LOCK, { ifAvailable: true }, expect.any(Function))
         expect(events).toEqual(['trava', 'envia', 'solta'])
       } finally {
         Reflect.deleteProperty(navigator, 'locks')
       }
+    })
+
+    it('outra aba já está enviando: esta sai sem esperar, e confere de novo depois', async () => {
+      const timers = vi.spyOn(globalThis, 'setTimeout')
+      const request = vi.fn(async (_n: string, _o: unknown, fn: (l: unknown) => Promise<unknown>) => fn(null))
+      Object.defineProperty(navigator, 'locks', { value: { request }, configurable: true })
+      try {
+        const handler = vi.fn(async () => undefined)
+        registerHandler('t', handler)
+        await enqueue(op('a'), 'u1')
+        await flush({ force: true })
+        expect(handler).not.toHaveBeenCalled()
+        expect(timers.mock.calls.some(([, ms]) => ms === 3000)).toBe(true)
+        Reflect.deleteProperty(navigator, 'locks')
+        await flush({ force: true })
+        expect(handler).toHaveBeenCalledOnce()
+      } finally {
+        timers.mockRestore()
+        Reflect.deleteProperty(navigator, 'locks')
+      }
+    })
+
+    it('handler que retorna sem lançar depois de a sessão mudar não tira a operação da fila', async () => {
+      registerHandler('t', async () => { user = 'u2' })
+      await enqueue(op('a'), 'u1', Date.now(), photo)
+      await flush({ force: true })
+      const [saved] = await db.outbox.toArray()
+      expect(saved).toMatchObject({ user_id: 'u1', status: 'pending' })
+      expect(await db.files.get(saved!.op_id)).toBeTruthy()
+      expect(syncState.sentCount).toBe(0)
     })
 
     it('identidade da aba mudou: nada novo entra na fila até recarregar', async () => {

@@ -14,28 +14,51 @@ export type IdentityDeps = {
   freeze: () => void
   /** Apaga o destino pós-login guardado (pode conter token de convite da conta anterior). */
   clearNext: () => void
+  /** Lê e apaga o destino pós-login guardado (usado quando a conta nova acaba de entrar pelo link de acesso). */
+  consumeNext?: () => string
+  /** Termina a limpeza do aparelho em andamento (cache de leitura) antes de recarregar. */
+  settle?: () => Promise<unknown>
   /** Troca a página inteira, descartando a memória da aba. */
   go: (url: string) => void
   /** Caminho atual da aba (sem origem). */
   path: () => string
 }
 
+/** Teto de espera pela limpeza do IndexedDB antes de recarregar. */
+export const SETTLE_TIMEOUT_MS = 1500
+
 const isPath = (path: string, prefix: string) => path === prefix || path.startsWith(`${prefix}/`) || path.startsWith(`${prefix}?`)
 
+/** Só o caminho, sem query nem fragmento; rotas de convite (token no caminho) não viram destino. */
+export function safeResumePath(path: string): string | null {
+  const pure = path.split(/[?#]/)[0] ?? '/'
+  return !pure || pure === '/' || isPath(pure, '/convite') || isPath(pure, '/auth') ? null : pure
+}
+
 /**
- * Devolve a URL para onde a aba foi mandada (null se nada mudou).
- * "lost": /entrar, com o caminho atual em `next` (exceto saída pedida pelo usuário ou tela pública).
- * "switched": início da conta nova (ou recarrega o retorno do link de acesso, que consome o destino da conta nova).
+ * Devolve a URL para onde a aba foi mandada (null se nada mudou). Espera a limpeza do cache (com teto) antes de recarregar.
+ * "lost": /entrar, com só o caminho atual em `next` (sem query, sem convite; nada se foi "Sair" ou tela pública).
+ * "switched": início; no retorno do link de acesso vai direto ao destino da conta nova (o `code` PKCE já foi consumido).
  */
-export function handleIdentityChange(change: IdentityChange, deps: IdentityDeps, options: { intentional?: boolean } = {}): string | null {
+export async function handleIdentityChange(change: IdentityChange, deps: IdentityDeps, options: { intentional?: boolean } = {}): Promise<string | null> {
   if (change === 'none') return null
   deps.freeze()
-  deps.clearNext()
   const path = deps.path()
+  const onCallback = isPath(path, '/auth/callback')
   let url: string
-  if (change === 'switched') url = isPath(path, '/auth/callback') ? path : '/'
-  else if (options.intentional || isPath(path, '/entrar') || isPath(path, '/auth/callback')) url = '/entrar'
-  else url = `/entrar?next=${encodeURIComponent(path)}`
+  if (change === 'switched' && onCallback) {
+    url = deps.consumeNext?.() ?? '/'
+  } else {
+    deps.clearNext()
+    if (change === 'switched') url = '/'
+    else {
+      const resume = options.intentional || isPath(path, '/entrar') ? null : safeResumePath(path)
+      url = resume ? `/entrar?next=${encodeURIComponent(resume)}` : '/entrar'
+    }
+  }
+  if (deps.settle) {
+    await Promise.race([deps.settle().catch(() => undefined), new Promise((r) => setTimeout(r, SETTLE_TIMEOUT_MS))])
+  }
   deps.go(url)
   return url
 }

@@ -11,6 +11,7 @@ import { registerRdoHandlers } from './features/daily-reports/offline'
 import { registerPhotoHandlers } from './features/photos/offline'
 import { AUTH_STORAGE_KEY, supabase } from './services/supabase'
 import { watchSessionCache } from './features/offline/sessionCache'
+import { setCleanupBarrier } from './features/offline/cleanupBarrier'
 import { offlineDbExists } from './features/offline/rawDb'
 import './shared/ui/base.css'
 
@@ -31,8 +32,11 @@ const sessionCache = watchSessionCache(supabase.auth, {
   // Só abre o banco se ele já existir neste aparelho, e só limpa se houver leitura guardada.
   hasData: async () => (await offlineDbExists()) && hasCachedData(),
   onSignedOut: resetSyncState,
-  onSignedIn: () => void flush({ force: true }),
+  // Fora do callback do supabase-js (que roda sob o lock de auth): flush lê a sessão e esperaria por esse mesmo lock.
+  onSignedIn: () => { setTimeout(() => void flush({ force: true }), 0) },
+  onClearFailed: (error) => console.warn('Limpeza do cache local falhou; será refeita.', error),
 }, () => !!localStorage.getItem(AUTH_STORAGE_KEY))
+setCleanupBarrier(() => sessionCache.settled())
 import.meta.hot?.dispose(() => sessionCache.stop())
 
 const app = createApp(App)

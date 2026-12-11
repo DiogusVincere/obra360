@@ -13,6 +13,8 @@ describe('jwtSub', () => {
     expect(jwtSub(jwt('u1'))).toBe('u1')
     expect(jwtSub(jwt())).toBeNull()
     expect(jwtSub('x')).toBeNull()
+    // base64url sem padding (tamanho não múltiplo de 4)
+    expect(jwtSub(`h.${btoa(JSON.stringify({ sub: 'u-12' })).replace(/=+$/, '')}.s`)).toBe('u-12')
     expect(jwtSub('a.%%%.c')).toBeNull()
   })
 })
