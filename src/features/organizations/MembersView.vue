@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import {
   createInvitation, getOrganization, listInvitations, listMembers, myPermissions, revokeInvitation, setCanValidate,
   validationWarning, type MemberRole, type MyPermissions,
@@ -23,6 +23,15 @@ const lastExpiry = ref('')
 const knownLinks = ref<Record<string, string>>({})
 const copiedId = ref('')
 const error = ref('')
+const inviting = ref(false)
+const copyMessage = ref('')
+const errorEl = ref<HTMLElement | null>(null)
+const linkInput = ref<HTMLInputElement | null>(null)
+async function fail(message: string) {
+  error.value = message
+  await nextTick()
+  errorEl.value?.focus()
+}
 const session = useSessionStore()
 const me = ref<MyPermissions | null>(null)
 // Só controla a interface; quem decide é o banco (RLS + guard_member_change).
@@ -37,7 +46,9 @@ async function load() {
 onMounted(() => load().catch((e) => (error.value = errorMessage(e))))
 
 async function invite() {
+  if (inviting.value) return
   error.value = ''
+  inviting.value = true
   try {
     const inv = await createInvitation(props.orgId, email.value, role.value, canOfferValidate(role.value) && inviteCanValidate.value)
     lastLink.value = inv.link
@@ -46,7 +57,9 @@ async function invite() {
     email.value = ''
     await load()
   } catch (e) {
-    error.value = errorMessage(e)
+    await fail(errorMessage(e))
+  } finally {
+    inviting.value = false
   }
 }
 
@@ -74,13 +87,20 @@ function inviteStatus(i: (typeof invitations.value)[number]): string {
   return inviteExpiryLabel(i, new Date(), formatDateTime)
 }
 
+const COPY_OK = 'Link copiado. Ele dá acesso: envie só à pessoa convidada.'
+const COPY_FAIL = 'Não foi possível copiar. Selecione o link e copie manualmente.'
+
 async function copyKnown(id: string) {
+  const input = document.getElementById(`link-${id}`) as HTMLInputElement | null
   try {
     await navigator.clipboard.writeText(knownLinks.value[id] ?? '')
     copiedId.value = id
+    copyMessage.value = COPY_OK
     setTimeout(() => (copiedId.value = ''), 2500)
   } catch {
     copiedId.value = ''
+    copyMessage.value = COPY_FAIL
+    input?.select()
   }
 }
 
@@ -102,9 +122,12 @@ async function copyLink() {
   try {
     await navigator.clipboard.writeText(lastLink.value)
     copied.value = true
+    copyMessage.value = COPY_OK
     setTimeout(() => (copied.value = false), 2500)
   } catch {
     copied.value = false
+    copyMessage.value = COPY_FAIL
+    linkInput.value?.select()
   }
 }
 </script>
@@ -127,11 +150,15 @@ async function copyLink() {
       :cells="stampCells"
     />
     <p
-      v-if="error"
+      ref="errorEl"
       role="alert"
       class="error"
+      tabindex="-1"
     >
       {{ error }}
+    </p>
+    <p role="status">
+      {{ copyMessage }}
     </p>
 
     <section aria-labelledby="h-membros">
@@ -235,30 +262,39 @@ async function copyLink() {
           >
           Pode validar serviços
         </label>
-        <button type="submit">
-          Gerar link de convite
+        <button
+          type="submit"
+          :disabled="inviting"
+          :aria-busy="inviting"
+        >
+          {{ inviting ? 'Gerando…' : 'Gerar link de convite' }}
         </button>
       </form>
       <div
-        v-if="lastLink"
-        class="notice"
+        class="notice-region"
         role="status"
       >
-        <p><strong>Link criado.</strong> Ele aparece só agora, vale 72 horas (até {{ lastExpiry }}) e funciona uma única vez. Envie por WhatsApp ou e-mail.</p>
-        <div class="copy-field">
-          <input
-            :value="lastLink"
-            readonly
-            aria-label="Link do convite"
-            @focus="selectAll"
-          >
-          <button
-            type="button"
-            class="button-secondary"
-            @click="copyLink"
-          >
-            {{ copied ? 'Copiado' : 'Copiar link' }}
-          </button>
+        <div
+          v-if="lastLink"
+          class="notice"
+        >
+          <p><strong>Link criado.</strong> Ele aparece só agora, vale 72 horas (até {{ lastExpiry }}) e funciona uma única vez. Envie por WhatsApp ou e-mail.</p>
+          <div class="copy-field">
+            <input
+              ref="linkInput"
+              :value="lastLink"
+              readonly
+              aria-label="Link do convite"
+              @focus="selectAll"
+            >
+            <button
+              type="button"
+              class="button-secondary"
+              @click="copyLink"
+            >
+              {{ copied ? 'Copiado' : 'Copiar link' }}
+            </button>
+          </div>
         </div>
       </div>
 
@@ -277,10 +313,19 @@ async function copyLink() {
             <strong>{{ i.email }}</strong>
             <span class="row-meta">{{ ROLE_LABELS[i.role] }}. {{ inviteStatus(i) }}</span>
           </div>
+          <input
+            v-if="knownLinks[i.id] && !i.used_at && !i.revoked_at"
+            :id="`link-${i.id}`"
+            :value="knownLinks[i.id]"
+            readonly
+            :aria-label="`Endereço para copiar, convite de ${i.email}`"
+            @focus="selectAll"
+          >
           <button
             v-if="knownLinks[i.id] && !i.used_at && !i.revoked_at"
             type="button"
             class="button-secondary"
+            :aria-label="`Copiar link de ${i.email}`"
             @click="copyKnown(i.id)"
           >
             {{ copiedId === i.id ? 'Copiado' : 'Copiar link' }}

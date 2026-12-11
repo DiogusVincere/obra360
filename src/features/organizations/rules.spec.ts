@@ -14,6 +14,23 @@ describe('validateFullName', () => {
   })
 })
 
+describe('validateFullName: letras e normalização', () => {
+  it('recusa nomes sem 2 letras', () => {
+    for (const n of ['--', '12', 'A1', '\n\t', '1 2 3']) expect(validateFullName(n).ok).toBe(false)
+  })
+  it('normaliza espaços e controles como o banco', () => {
+    expect(validateFullName('  Ana \n\t  Lima\u0007 ')).toEqual({ ok: true, value: 'Ana Lima' })
+    expect(validateFullName('Zoé Ünal')).toEqual({ ok: true, value: 'Zoé Ünal' })
+  })
+})
+
+describe('número do conselho', () => {
+  it('exige ao menos um dígito', () => {
+    expect(validateProfile({ fullName: 'Ana Lima', council: 'CREA', number: 'ABC', uf: 'SP' }).ok).toBe(false)
+    expect(validateProfile({ fullName: 'Ana Lima', council: 'CREA', number: 'SP-123', uf: 'SP' }).ok).toBe(true)
+  })
+})
+
 describe('"pode validar" no convite', () => {
   it('só oferece para engenheiro e administrador, marcado por padrão no engenheiro', () => {
     expect(canOfferValidate('engineer')).toBe(true)

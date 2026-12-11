@@ -3,11 +3,21 @@
 export const FULL_NAME_MIN = 2
 export const FULL_NAME_MAX = 120
 
-/** Nome completo: sem espaços nas pontas, de 2 a 120 caracteres. Devolve o nome limpo ou a mensagem de erro. */
+const WHITESPACE = /[\s\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]/g
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\u0000-\u001F\u007F-\u009F]/g
+
+/** Mesma normalização do banco: espaços viram um espaço, controles saem, espaços repetidos colapsam, pontas aparadas. */
+export function normalizeFullName(raw: string): string {
+  return raw.replace(WHITESPACE, ' ').replace(CONTROL, '').replace(/ +/g, ' ').trim()
+}
+
+/** Nome completo: normalizado, de 2 a 120 caracteres e com pelo menos 2 letras. Devolve o nome limpo ou a mensagem de erro. */
 export function validateFullName(raw: string): { ok: true; value: string } | { ok: false; message: string } {
-  const value = raw.trim()
+  const value = normalizeFullName(raw)
   if (value.length < FULL_NAME_MIN) return { ok: false, message: 'Informe o nome completo (mínimo de 2 caracteres).' }
   if (value.length > FULL_NAME_MAX) return { ok: false, message: 'O nome pode ter no máximo 120 caracteres.' }
+  if ((value.match(/\p{L}/gu) ?? []).length < 2) return { ok: false, message: 'O nome precisa ter pelo menos 2 letras.' }
   return { ok: true, value }
 }
 
@@ -42,6 +52,7 @@ export function validateProfile(input: ProfileInput):
   if (filled === 0) return { ok: true, value: { full_name: name.value, professional_council: null, council_number: null, council_uf: null } }
   if (!COUNCILS.includes(input.council as Council)) return { ok: false, message: 'Conselho inválido.' }
   if (!(UFS as readonly string[]).includes(input.uf)) return { ok: false, message: 'UF inválida.' }
+  if (!/\d/.test(number)) return { ok: false, message: 'O número do registro deve ter pelo menos um dígito.' }
   if (number.length > 30) return { ok: false, message: 'O número do registro é longo demais.' }
   return { ok: true, value: { full_name: name.value, professional_council: input.council as Council, council_number: number, council_uf: input.uf } }
 }

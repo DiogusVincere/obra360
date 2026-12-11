@@ -135,6 +135,7 @@ watch([() => props.orgId, () => props.projectId, () => props.canEdit], load, { i
             type="checkbox"
             :checked="link.can_update_services"
             :disabled="busy"
+            :aria-label="`Pode lançar progresso e fotos: ${members.find((member) => member.id === link.profile_id)?.name ?? 'Colaborador'}`"
             @change="toggleProgress(link.id, $event)"
           >
           Pode lançar progresso e fotos

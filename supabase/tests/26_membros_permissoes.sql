@@ -1,6 +1,6 @@
 -- Membros e convites: permissão "lança progresso" da obra, "pode validar" no convite e nome no aceite.
 begin;
-select plan(30);
+select plan(32);
 \ir _fixtures.inc
 
 create temp table docs as
@@ -94,6 +94,10 @@ select throws_ok($$ select public.accept_invitation((select token from inv_eng),
   '23514', null, 'Nome em branco é recusado');
 select throws_ok($$ select public.accept_invitation((select token from inv_eng), (select tp from docs), U&'\0009\00A0') $$,
   '23514', 'Informe o nome completo (2 a 120 caracteres)', 'Nome só com tabulação e NBSP é recusado');
+select throws_ok($$ select public.accept_invitation((select token from inv_eng), (select tp from docs), '--') $$,
+  '23514', 'Informe o nome completo (2 a 120 caracteres)', 'Nome sem letras é recusado no servidor');
+select throws_ok($$ select public.accept_invitation((select token from inv_eng), (select tp from docs), '12 34') $$,
+  '23514', 'Informe o nome completo (2 a 120 caracteres)', 'Nome só com números é recusado no servidor');
 select throws_ok(format($$ select public.accept_invitation((select token from inv_eng), (select tp from docs), %L) $$, repeat('x', 121)),
   '23514', null, 'Nome com mais de 120 caracteres é recusado');
 select is(public.accept_invitation((select token from inv_eng), (select tp from docs),

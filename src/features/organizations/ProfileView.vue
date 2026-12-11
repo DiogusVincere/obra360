@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { nextTick, onMounted, ref } from 'vue'
 import { getMyProfile, updateMyProfile } from './api'
 import { COUNCILS, UFS, validateProfile } from './rules'
 import { useSessionStore } from '@/features/auth/session'
@@ -14,6 +14,14 @@ const uf = ref('')
 const error = ref('')
 const saved = ref(false)
 const loading = ref(true)
+const saving = ref(false)
+const errorEl = ref<HTMLElement | null>(null)
+
+async function fail(message: string) {
+  error.value = message
+  await nextTick()
+  errorEl.value?.focus()
+}
 
 onMounted(async () => {
   try {
@@ -31,21 +39,28 @@ onMounted(async () => {
 })
 
 async function save() {
+  if (saving.value) return
   error.value = ''
   saved.value = false
   const uid = session.user?.id
-  if (!uid) return
-  const result = validateProfile({ fullName: fullName.value, council: council.value, number: number.value, uf: uf.value })
-  if (!result.ok) {
-    error.value = result.message
+  if (!uid) {
+    await fail('Sua sessão terminou. Entre de novo.')
     return
   }
+  const result = validateProfile({ fullName: fullName.value, council: council.value, number: number.value, uf: uf.value })
+  if (!result.ok) {
+    await fail(result.message)
+    return
+  }
+  saving.value = true
   try {
     await updateMyProfile(uid, result.value)
     fullName.value = result.value.full_name
     saved.value = true
   } catch (e) {
-    error.value = errorMessage(e)
+    await fail(errorMessage(e))
+  } finally {
+    saving.value = false
   }
 }
 </script>
@@ -125,20 +140,24 @@ async function save() {
           {{ state }}
         </option>
       </select>
-      <button type="submit">
-        Salvar perfil
+      <button
+        type="submit"
+        :disabled="saving"
+        :aria-busy="saving"
+      >
+        {{ saving ? 'Salvando…' : 'Salvar perfil' }}
       </button>
     </form>
-    <p
-      v-if="saved"
-      role="status"
-    >
-      Perfil salvo.
+    <p role="status">
+      <template v-if="saved">
+        Perfil salvo.
+      </template>
     </p>
     <p
-      v-if="error"
+      ref="errorEl"
       role="alert"
       class="error"
+      tabindex="-1"
     >
       {{ error }}
     </p>

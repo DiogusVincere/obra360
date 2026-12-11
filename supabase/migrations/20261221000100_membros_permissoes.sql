@@ -141,7 +141,10 @@ begin
     v_name := regexp_replace(p_full_name, v_whitespace, ' ', 'g');
     v_name := regexp_replace(v_name, v_control, '', 'g');
     v_name := btrim(regexp_replace(v_name, ' +', ' ', 'g'));
-    if v_name is null or char_length(v_name) not between 2 and 120 then
+    -- Igual à tela (organizations/rules.ts): 2 a 120 caracteres e pelo menos 2 letras.
+    -- Letra = caractere com maiúscula e minúscula distintas (cobre acentos do português).
+    if v_name is null or char_length(v_name) not between 2 and 120
+      or (select count(*) from regexp_split_to_table(v_name, '') as ch where lower(ch) <> upper(ch)) < 2 then
       raise exception 'Informe o nome completo (2 a 120 caracteres)' using errcode = 'check_violation';
     end if;
   end if;
