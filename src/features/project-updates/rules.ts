@@ -58,3 +58,9 @@ export function publishedAt(mode: PublishMode, local: string, now: number = Date
   }
   return { value: new Date(at).toISOString() }
 }
+
+/** O servidor trocou o horário agendado pelo dele (agendamento caiu na janela de 5 min). */
+export function scheduleBecameNow(requested: string | null, saved: string | null): boolean {
+  if (!requested || !saved) return false
+  return Math.abs(Date.parse(saved) - Date.parse(requested)) > 1000
+}
