@@ -113,6 +113,23 @@ Ordem: o que trava merge de PR ou história do MVP primeiro; depois o que só fo
 - **Hoje o sistema faz:** (a) em todas; campos opcionais; textos revisados pela revisão de engenharia (commit 02c20c2).
 - **Trava:** nada no #29; ajustes depois.
 
+### R19. Publicação ao cliente sem conferência do RT
+- **Pergunta:** admin ou engenheiro sem "Pode validar serviços" pode publicar ao cliente (avisos, progresso, relatório) sem conferência do RT?
+- Opções: (a) pode, a conferência é regra do processo da empresa; (b) exigir aprovação de quem pode validar antes de publicar.
+- **Hoje o sistema faz:** (a); o guia do piloto trata a conferência pelo RT como regra do piloto, não como garantia do sistema [FATO: guia #37].
+- **Trava:** nada no MVP; muda o fluxo de publicação se (b).
+
+### R20. Colaborador sem celular compatível
+- **Pergunta:** no piloto, quem não consegue instalar ou usar o app registra em papel e o RDO é lançado no escritório?
+- Opções: (a) sim, papel e lançamento no escritório; (b) aparelho da empresa por equipe; (c) outra.
+- **Hoje o sistema faz:** nada específico; o roteiro do piloto sugere (a) e pede registro no feedback [FATO: guia #37].
+- **Trava:** roteiro do piloto.
+
+### R21. Medição e FVM fora do piloto
+- **Pergunta:** confirma que boletim de medição e FVM (verificação de materiais) ficam fora do piloto?
+- **Hoje o sistema faz:** não tem esses recursos; o guia diz que ficam fora do piloto [FATO: guia #37].
+- **Trava:** nada, só formaliza a expectativa do cliente piloto.
+
 ---
 
 ## Advogado (LGPD e contratos)
@@ -131,6 +148,8 @@ Ordem: o que trava merge de PR ou história do MVP primeiro; depois o que só fo
 - **Pergunta:** 5 anos após a entrega da obra serve para ciência e RDO (art. 618 do Código Civil, prescrição)? Deve ser maior? Qual prazo para `terms_acceptances` depois de encerrar a conta?
 - **Hoje o sistema faz:** guarda indefinidamente; só `report_link_failures` apaga em 1 hora [FATO: ADR-0014, perguntas 3 e 4].
 - **Trava:** PR #21 (ADR-0014).
+
+- **Também:** revisão LGPD do guia do piloto (#37) pede informar esse prazo ao cliente na ciência.
 
 ### A4. Anonimizar em registro imutável; truncar o IP
 - **Pergunta:** trocar IP e user-agent por nulo num registro imutável, mantendo hash e trilha, atende à eliminação do art. 16? O titular pode pedir eliminação antes do prazo? Truncar o IP (/24 e /48) é preferível, mesmo perdendo valor de prova?
@@ -151,6 +170,8 @@ Ordem: o que trava merge de PR ou história do MVP primeiro; depois o que só fo
 - **Pergunta:** o pedido de acesso pode ser atendido pela exportação do admin da construtora, ou o Obra360 precisa de canal próprio?
 - **Hoje o sistema faz:** não há canal; a extração de IP e user-agent só por pedido formal, manual, com `service_role` [FATO: ADR-0014 pergunta 10 e seção 5].
 - **Trava:** US-33 (canal LGPD e política).
+
+- **Também:** revisão LGPD do guia do piloto (#37): o administrador é quem recebe pedidos de titulares no piloto.
 
 ### A8. Exportação sem `phone`, `ip` e `user_agent`
 - **Pergunta:** a exportação completa pode omitir telefone do perfil, IP e user-agent do aceite de termos? Os e-mails antigos em `audit_logs` podem sair? Fotos originais com EXIF/GPS saem para o admin?
@@ -197,6 +218,21 @@ Ordem: o que trava merge de PR ou história do MVP primeiro; depois o que só fo
 - Opções: (a) manter como está, com o aviso no "Sair"; (b) oferecer "descartar pendências e sair"; (c) cifrar a fila por usuário; (d) bloquear outro login enquanto houver pendências de outro usuário.
 - **Hoje o sistema faz:** (a). "Sair" não apaga a fila offline (ADR-0003): o rascunho do RDO do engenheiro fica em claro no IndexedDB do aparelho, e um cliente que entre depois no mesmo aparelho o teria no armazenamento local [FATO: achado da C-01B].
 - **Trava:** uso em aparelho compartilhado (Renan decide o produto; o advogado, se (a) é aceitável sob a LGPD).
+
+### A17. Guarda do arquivo exportado (C-04)
+- **Pergunta:** quem baixa a exportação (admin) responde pela guarda do arquivo? Que prazo e orientação dar (local restrito, sem WhatsApp, apagar a cópia)?
+- **Hoje o sistema faz:** links de 10 min, ZIP removido em 24 h; a tela e o guia orientam guarda restrita e apagar a cópia [FATO: #22 e guia #37].
+- **Trava:** texto definitivo do aviso da exportação.
+
+### A18. Base legal da foto original com localização (serviço oculto)
+- **Pergunta:** qual a base legal e a finalidade para guardar o original com GPS como prova técnica, e o cliente deve ser informado?
+- **Hoje o sistema faz:** guarda o original só em serviço oculto, acesso restrito a admin e engenheiro; o guia do cliente avisa que o original pode existir [FATO: ADR-0004, guia #37].
+- **Trava:** texto ao cliente e política de privacidade.
+
+### A19. Aceite definitivo e previsão de entrega no portal
+- **Pergunta:** os textos "o aceite definitivo da obra é um ato contratual entre as partes e não é feito por este portal" e "previsão de entrega informada pela empresa; pode mudar" bastam?
+- **Hoje o sistema faz:** usa esses textos no guia do cliente; a ciência é assinatura eletrônica simples [FATO: guia #37].
+- **Trava:** texto do portal e do guia do cliente.
 
 ---
 
