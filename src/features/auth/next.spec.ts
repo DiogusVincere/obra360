@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { consumeNext, safeNext, saveNext } from './next'
+import { clearNext, consumeNext, NEXT_TTL_MS, safeNext, saveNext } from './next'
 
 describe('safeNext', () => {
   it('aceita caminho interno', () => expect(safeNext('/convite/abc')).toBe('/convite/abc'))
@@ -12,18 +12,30 @@ describe('safeNext', () => {
 })
 
 describe('saveNext / consumeNext', () => {
-  beforeEach(() => localStorage.clear())
+  beforeEach(() => { localStorage.clear(); sessionStorage.clear() })
   it('devolve o destino uma única vez', () => {
     saveNext('/convite/abc')
     expect(consumeNext()).toBe('/convite/abc')
     expect(consumeNext()).toBe('/')
   })
-  it('expira após 1 hora', () => {
-    saveNext('/convite/abc', localStorage, 0)
-    expect(consumeNext(localStorage, 60 * 60 * 1000 + 1)).toBe('/')
+  it('expira após 15 minutos', () => {
+    saveNext('/convite/abc', sessionStorage, 0)
+    expect(consumeNext(sessionStorage, NEXT_TTL_MS + 1)).toBe('/')
+    saveNext('/convite/abc', sessionStorage, 0)
+    expect(consumeNext(sessionStorage, NEXT_TTL_MS - 1)).toBe('/convite/abc')
+  })
+  it('fica só na aba (sessionStorage): não vai para o localStorage compartilhado com outras contas', () => {
+    saveNext('/convite/segredo')
+    expect(localStorage.length).toBe(0)
+    expect(sessionStorage.getItem('obra360.postLoginNext')).toContain('/convite/segredo')
+  })
+  it('clearNext apaga o destino da conta anterior', () => {
+    saveNext('/convite/abc')
+    clearNext()
+    expect(consumeNext()).toBe('/')
   })
   it('ignora conteúdo corrompido', () => {
-    localStorage.setItem('obra360.postLoginNext', '{x')
+    sessionStorage.setItem('obra360.postLoginNext', '{x')
     expect(consumeNext()).toBe('/')
   })
 })

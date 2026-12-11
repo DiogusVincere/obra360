@@ -3,18 +3,27 @@ import { ref, watch } from 'vue'
 import { isActive, listAnnouncements, type Announcement } from '@/features/platform/api'
 import { useSessionStore } from '@/features/auth/session'
 
-// Avisos da plataforma no topo do app. Dispensar vale só para esta aba.
+// Avisos da plataforma no topo do app. Dispensar vale só para esta aba e para o usuário que dispensou.
 const session = useSessionStore()
 const items = ref<Announcement[]>([])
-const dismissed = ref<string[]>(JSON.parse(sessionStorage.getItem('obra360.avisosDispensados') ?? '[]') as string[])
+const dismissed = ref<string[]>([])
+const storageKey = (uid: string) => `obra360.avisosDispensados:${uid}`
+function readDismissed(uid: string): string[] {
+  try {
+    const list = JSON.parse(sessionStorage.getItem(storageKey(uid)) ?? '[]') as unknown
+    return Array.isArray(list) ? list.filter((v): v is string => typeof v === 'string') : []
+  } catch { return [] }
+}
 
 watch(() => session.user?.id, async (uid) => {
+  dismissed.value = uid ? readDismissed(uid) : []
   items.value = uid ? (await listAnnouncements().catch(() => [])).filter((a) => isActive(a)) : []
 }, { immediate: true })
 
 function dismiss(id: string) {
+  const uid = session.user?.id
   dismissed.value = [...dismissed.value, id]
-  sessionStorage.setItem('obra360.avisosDispensados', JSON.stringify(dismissed.value))
+  if (uid) sessionStorage.setItem(storageKey(uid), JSON.stringify(dismissed.value))
 }
 </script>
 
