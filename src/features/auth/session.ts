@@ -11,8 +11,6 @@ import { classifyIdentityChange, handleIdentityChange } from './identity'
 import { setExpectedUser } from '@/services/pinnedUser'
 import { runTransitionHooks, switching } from './transition'
 import { cleanupBarrier } from '@/features/offline/cleanupBarrier'
-import { setExpectedUser } from '@/services/pinnedUser'
-import { runTransitionHooks, switching } from './transition'
 
 const RECOVERY_POLL_MS = 30_000
 const SLOW_REFRESH_MS = 3000
