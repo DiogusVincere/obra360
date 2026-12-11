@@ -175,3 +175,31 @@ test('Template v2: período sem RDO fechado mostra mensagem', async () => {
   const { html } = await htmlV2({ version: 1, project_name: 'Obra', project_code: 'OB-7', from: '2026-12-01', to: '2026-12-10', reports: [] })
   assert(html.includes('Nenhum Relatório Diário de Obra fechado no período de 01/12/2026 a 10/12/2026'), 'Mensagem de período vazio')
 })
+
+// O index.ts (Deno.serve) não pode ser importado no Vitest. Esta checagem estática pega o erro de boot
+// "module does not provide an export named ..." em qualquer import local do index.ts.
+test('index.ts só importa nomes que o módulo local realmente exporta', async () => {
+  const { readFileSync } = await import('node:fs')
+  const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8')
+  const index = read('./index.ts')
+  const imports = [...index.matchAll(/import\s*\{([^}]+)\}\s*from\s*'(\.{1,2}\/[^']+\.ts)'/g)]
+  assert(imports.length >= 2, 'Esperava imports locais no index.ts')
+  for (const [, names, path] of imports) {
+    const exported = new Set<string>()
+    const seen = new Set<string>()
+    const collect = (file: string) => {
+      if (seen.has(file)) return
+      seen.add(file)
+      const source = read(file)
+      for (const m of source.matchAll(/export\s+(?:async\s+)?(?:const|let|function|class|type|interface)\s+(\w+)/g)) exported.add(m[1]!)
+      for (const m of source.matchAll(/export\s*\{([^}]+)\}(?:\s*from\s*'([^']+)')?/g)) {
+        for (const name of m[1]!.split(',')) exported.add(name.trim().split(/\s+as\s+/).pop()!.replace(/^type\s+/, ''))
+      }
+    }
+    collect(path!)
+    for (const raw of names!.split(',')) {
+      const name = raw.trim().replace(/^type\s+/, '').split(/\s+as\s+/)[0]!
+      if (name) assert(exported.has(name), `${path} não exporta ${name}`)
+    }
+  }
+})
