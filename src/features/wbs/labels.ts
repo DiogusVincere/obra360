@@ -81,7 +81,7 @@ export function parseDecimal(raw: string): number | null {
 }
 
 /**
- * Lembrete da equipe: serviço com inspeção aprovada que ainda não tem foto publicada ao cliente.
+ * Lembrete da equipe: serviço com inspeção aprovada que ainda não tem foto visível ao cliente.
  * `clientPhotoNodes` null = não foi possível consultar (sem rede): não avisa.
  */
 export function validatedWithoutClientPhoto(

@@ -591,15 +591,16 @@ onScopeDispose(() => {
       aria-live="polite"
     >
       <template v-if="clientPhotoNodes && validatedWithoutPhotoCount">
-        {{ validatedWithoutPhotoCount === 1 ? '1 serviço validado está sem foto publicada ao cliente.'
-          : `${validatedWithoutPhotoCount} serviços validados estão sem foto publicada ao cliente.` }}
+        {{ validatedWithoutPhotoCount === 1 ? '1 serviço validado está sem foto visível ao cliente.'
+          : `${validatedWithoutPhotoCount} serviços validados estão sem foto visível ao cliente.` }}
       </template>
     </p>
     <p
       v-if="clientPhotoFailed && !cachedAt"
       class="warning"
+      role="alert"
     >
-      Não foi possível conferir quais serviços validados têm foto publicada ao cliente.
+      Não foi possível conferir quais serviços validados têm foto visível ao cliente.
       <button
         type="button"
         @click="checkClientPhotos()"
@@ -688,7 +689,7 @@ onScopeDispose(() => {
               v-if="validatedWithoutClientPhoto(item.node, clientPhotoNodes)"
               class="tag tag-alerta"
               title="Este serviço foi validado, mas nenhuma foto dele está marcada como visível ao cliente."
-            >Validado sem foto publicada ao cliente</span>
+            >Validado sem foto visível ao cliente</span>
             <span
               v-if="byTarget.get(item.node.id)"
               class="tag tag-alerta"
