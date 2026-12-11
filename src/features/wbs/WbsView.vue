@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onScopeDispose, ref, watch } from 'vue'
+import { computed, nextTick, onScopeDispose, ref, watch } from 'vue'
 import { supabase } from '@/services/supabase'
 import { errorMessage } from '@/shared/lib/errors'
 import { formatDate, formatDateTime } from '@/shared/lib/format'
@@ -17,7 +17,7 @@ import type { CaptureStatus } from '@/features/photos/useCapture'
 import { formatProgress, validateProgressChange } from './progress'
 import { buildTree, flatten, inactiveChain, orderedSiblings, subtreeIds } from './tree'
 import { parseDecimal, serviceStatus, transitionLabel } from './labels'
-import { NOTICE_MS, weightSummary } from './rules'
+import { weightSummary } from './rules'
 import {
   convertToGroup, createNode, duplicateSubtree, getProgress, listSnapshots, listWbs, publishSnapshot,
   setPlannedQuantity, setRequiresInspection, setWeight, takeSnapshot, updateNode,
@@ -60,13 +60,8 @@ const busy = ref(false)
 const error = ref('')
 const notice = ref('')
 const selectedId = ref<string | null>(null)
-// Aviso de sucesso some sozinho depois de alguns segundos (e ao próximo evento, pois run() o limpa).
-let noticeTimer: ReturnType<typeof setTimeout> | undefined
-watch(notice, (text) => {
-  clearTimeout(noticeTimer)
-  if (text) noticeTimer = setTimeout(() => { notice.value = '' }, NOTICE_MS)
-})
-onScopeDispose(() => clearTimeout(noticeTimer))
+const panelTitle = ref<HTMLHeadingElement | null>(null)
+// O aviso fica até a próxima ação ou até a pessoa fechar (WCAG 2.2.1: nada some sozinho).
 
 // Participação "% do nível" só entre itens que entram no cálculo do banco (grupo sem filho contado fica de fora).
 const rows = computed(() => flatten(buildTree(nodes.value, (n) => progress.value.byNode.get(n.id)?.physical !== null)))
@@ -233,6 +228,8 @@ function select(node: WbsRow) {
   weightForm.value.reason = ''
   planForm.value.reason = ''
   syncValues(node, true)
+  // Leva o foco ao título do painel que acabou de abrir (WCAG 2.4.3).
+  if (selectedId.value) void nextTick(() => panelTitle.value?.focus())
 }
 
 async function savePlan() {
@@ -489,10 +486,17 @@ onScopeDispose(() => {
     </p>
     <p
       v-if="notice"
-      class="success"
+      class="success notice-row"
       role="status"
     >
-      {{ notice }}
+      <span>{{ notice }}</span>
+      <button
+        type="button"
+        class="link"
+        @click="notice = ''"
+      >
+        Fechar aviso
+      </button>
     </p>
     <p
       v-if="loading"
@@ -585,7 +589,12 @@ onScopeDispose(() => {
             class="card-narrow"
             aria-label="Item selecionado"
           >
-            <h2>{{ selected.name }}</h2>
+            <h2
+              ref="panelTitle"
+              tabindex="-1"
+            >
+              {{ selected.name }}
+            </h2>
             <p
               v-if="selectedInactive"
               class="hint"
