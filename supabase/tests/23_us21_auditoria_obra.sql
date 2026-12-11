@@ -1,6 +1,6 @@
 -- US-21 · Linha do tempo interna (auditoria) por obra: permissões, isolamento, saneamento e paginação por cursor.
 begin;
-select plan(27);
+select plan(30);
 \ir _fixtures.inc
 
 create function tests.us21(p_n int) returns uuid language sql immutable as $$
@@ -410,6 +410,52 @@ select throws_ok(
   '42501',
   null,
   'Admin da Org B informando a própria empresa com obra da Org A recebe erro de permissão'
+);
+
+-- ---------------------------------------------------------------- Respostas de FVS (só têm inspection_id)
+select tests.login('eng_a');
+select set_config('tests.us21_tpl',
+  public.create_inspection_template(tests.org('A'), 'Alvenaria DEMONSTRATIVO', 'Vedação')::text, true);
+select public.save_inspection_template_draft(current_setting('tests.us21_tpl')::uuid, '[{"text":"Prumo conferido"}]');
+select public.publish_inspection_template(current_setting('tests.us21_tpl')::uuid);
+select tests.logout();
+insert into public.wbs_nodes (id, organization_id, project_id, kind, name, measurement_method, requires_inspection, created_by)
+values (tests.us21(50), tests.org('A'), tests.us21(1), 'service', 'Alvenaria A1 DEMONSTRATIVO', 'percent', true, tests.uid('admin_a')),
+  (tests.us21(51), tests.org('A'), tests.us21(2), 'service', 'Alvenaria A2 DEMONSTRATIVO', 'percent', true, tests.uid('admin_a'));
+insert into public.inspections (id, organization_id, project_id, wbs_node_id, template_version_id, attempt, created_by)
+select x.id, tests.org('A'), x.project, x.node, v.id, 1, tests.uid('eng_a')
+from public.inspection_template_versions v,
+  (values (tests.us21(52), tests.us21(1), tests.us21(50)), (tests.us21(53), tests.us21(2), tests.us21(51))) x(id, project, node)
+where v.template_id = current_setting('tests.us21_tpl')::uuid and v.version = 1;
+-- Resposta da A1 (com observação livre no registro), resposta da A2 e registro forjado da Org B apontando a FVS da A1.
+insert into public.audit_logs (organization_id, table_name, row_id, action, old_data, new_data, actor_id, at) values
+  (tests.org('A'), 'inspection_answers', tests.us21(54)::text, 'INSERT', null,
+   jsonb_build_object('id', tests.us21(54), 'inspection_id', tests.us21(52), 'answer', 'non_conforming',
+     'justification', 'Observação livre DEMONSTRATIVA'), tests.uid('eng_a'), '2026-12-09T12:00:00Z'::timestamptz),
+  (tests.org('A'), 'inspection_answers', tests.us21(55)::text, 'INSERT', null,
+   jsonb_build_object('id', tests.us21(55), 'inspection_id', tests.us21(53), 'answer', 'conforming'),
+   tests.uid('eng_a'), '2026-12-09T12:01:00Z'::timestamptz),
+  (tests.org('B'), 'inspection_answers', tests.us21(56)::text, 'INSERT', null,
+   jsonb_build_object('id', tests.us21(56), 'inspection_id', tests.us21(52), 'answer', 'conforming'),
+   tests.uid('admin_b'), '2026-12-09T12:02:00Z'::timestamptz);
+
+select tests.login('admin_a');
+select is(
+  (select new_values ->> 'answer' from public.list_project_audit(tests.org('A'), tests.us21(1), null, null, 100)
+   where table_name = 'inspection_answers' and row_id = tests.us21(54)::text),
+  'non_conforming',
+  'Resposta de FVS da Obra A1 aparece no histórico da A1'
+);
+select is(
+  (select count(*)::int from public.list_project_audit(tests.org('A'), tests.us21(1), null, null, 100)
+   where row_id in (tests.us21(55)::text, tests.us21(56)::text)),
+  0,
+  'Resposta de FVS de outra obra ou de outra empresa não aparece'
+);
+select ok(
+  not exists (select 1 from public.list_project_audit(tests.org('A'), tests.us21(1), null, null, 100)
+    where row_id = tests.us21(54)::text and (new_values ? 'justification' or new_values::text like '%Observação livre%')),
+  'Observação livre da resposta de FVS não sai'
 );
 
 select tests.logout();
