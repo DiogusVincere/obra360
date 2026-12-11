@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { errorMessage } from '@/shared/lib/errors'
-import { openRdoPdfLink, RDO_PDF_LINK_TTL_MS, rdoPdfStorage } from './pdf'
+import { RDO_PDF_LINK_TTL_MS, rdoPdfStorage } from './pdf'
 
 const props = defineProps<{ orgId: string; projectId: string; date: string; online: boolean }>()
 const from = ref(props.date)
@@ -10,11 +10,13 @@ const busy = ref(false)
 const error = ref('')
 type Exported = Awaited<ReturnType<typeof rdoPdfStorage.exportPeriod>> & { expiresAt: number }
 const result = ref<Exported | null>(null)
+const renewed = ref(false)
+const downloadLink = ref<HTMLAnchorElement | null>(null)
 // Margem para o clique não chegar ao Storage com o link já vencido.
 const LINK_MARGIN_MS = 15_000
 const ttlMinutes = Math.round(RDO_PDF_LINK_TTL_MS / 60_000)
 const status = computed(() => result.value
-  ? `PDF pronto. O link de download vale ${ttlMinutes} minutos; depois disso, um novo link é gerado ao clicar.`
+  ? renewed.value ? 'Link renovado. Toque em Baixar PDF de novo.' : `PDF pronto. O link de download vale ${ttlMinutes} minutos; depois disso, um novo link é gerado ao clicar.`
   : busy.value ? 'Preparando PDF…' : '')
 const MAX_DAYS = 30
 // Mensagem do período escolhido, mostrada antes do clique e reaproveitada na geração.
@@ -28,12 +30,13 @@ const periodError = computed(() => {
 })
 
 watch(() => props.date, (date) => { from.value = date; to.value = date })
-watch([from, to], () => { result.value = null; error.value = '' })
+watch([from, to], () => { result.value = null; renewed.value = false; error.value = '' })
 
 async function generate() {
   if (busy.value || !props.online) return
   busy.value = true
   error.value = ''
+  renewed.value = false
   result.value = null
   const input = { orgId: props.orgId, projectId: props.projectId, from: from.value, to: to.value }
   try {
@@ -49,7 +52,8 @@ async function generate() {
   }
 }
 
-// Link vencido abriria o JSON de erro do Storage: pede um novo link para o mesmo período e segue para ele.
+// Link vencido abriria o JSON de erro do Storage: pede um novo link para o mesmo período, troca o href e avisa.
+// Não navega a aba atual (o usuário perderia a tela do RDO e o código de verificação).
 async function download(event: MouseEvent) {
   if (!result.value || Date.now() < result.value.expiresAt) return
   event.preventDefault()
@@ -59,7 +63,10 @@ async function download(event: MouseEvent) {
     return
   }
   await generate()
-  if (result.value) openRdoPdfLink(result.value.url)
+  if (!result.value) return
+  renewed.value = true
+  await nextTick()
+  downloadLink.value?.focus()
 }
 </script>
 
@@ -110,6 +117,7 @@ async function download(event: MouseEvent) {
     <template v-if="result">
       <p>
         <a
+          ref="downloadLink"
           :href="result.url"
           target="_blank"
           rel="noopener noreferrer"

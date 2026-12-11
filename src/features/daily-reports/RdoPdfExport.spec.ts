@@ -1,11 +1,10 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { openRdoPdfLink, rdoPdfStorage } from './pdf'
+import { rdoPdfStorage } from './pdf'
 import RdoPdfExport from './RdoPdfExport.vue'
 
 vi.mock('./pdf', () => ({
   RDO_PDF_LINK_TTL_MS: 5 * 60_000,
-  openRdoPdfLink: vi.fn(),
   rdoPdfStorage: { exportPeriod: vi.fn() },
 }))
 
@@ -18,11 +17,10 @@ beforeEach(() => vi.mocked(rdoPdfStorage.exportPeriod).mockReset())
 afterEach(() => {
   view?.unmount()
   vi.useRealTimers()
-  vi.mocked(openRdoPdfLink).mockReset()
 })
 
 function open(online = true) {
-  view = mount(RdoPdfExport, { props: { orgId: 'org', projectId: 'obra', date: '2026-11-02', online } })
+  view = mount(RdoPdfExport, { attachTo: document.body, props: { orgId: 'org', projectId: 'obra', date: '2026-11-02', online } })
   return view
 }
 
@@ -108,10 +106,9 @@ it('link válido abre direto, sem gerar de novo', async () => {
   await flushPromises()
   expect(intercepted).toBe(false)
   expect(rdoPdfStorage.exportPeriod).toHaveBeenCalledTimes(1)
-  expect(openRdoPdfLink).not.toHaveBeenCalled()
 })
 
-it('link vencido gera um novo link do mesmo período e segue para ele', async () => {
+it('link vencido renova o link sem navegar e avisa em role="status"', async () => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.mocked(rdoPdfStorage.exportPeriod).mockResolvedValueOnce(pdf(1)).mockResolvedValueOnce(pdf(2))
   open()
@@ -121,8 +118,9 @@ it('link vencido gera um novo link do mesmo período e segue para ele', async ()
   await view.get('a').trigger('click')
   await flushPromises()
   expect(rdoPdfStorage.exportPeriod).toHaveBeenCalledTimes(2)
-  expect(openRdoPdfLink).toHaveBeenCalledWith(pdf(2).url)
+  expect(view.get('[role="status"]').text()).toBe('Link renovado. Toque em Baixar PDF de novo.')
   expect(view.get('a').attributes('href')).toBe(pdf(2).url)
+  expect(document.activeElement).toBe(view.get('a').element)
 })
 
 it('link vencido sem internet não abre o link velho e pede para gerar de novo', async () => {
@@ -136,7 +134,6 @@ it('link vencido sem internet não abre o link velho e pede para gerar de novo',
   await view.get('a').trigger('click')
   await flushPromises()
   expect(rdoPdfStorage.exportPeriod).toHaveBeenCalledTimes(1)
-  expect(openRdoPdfLink).not.toHaveBeenCalled()
   expect(view.find('a').exists()).toBe(false)
   expect(view.get('[role="alert"]').text()).toContain('sem internet')
 })
