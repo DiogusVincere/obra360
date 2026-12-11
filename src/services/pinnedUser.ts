@@ -63,15 +63,17 @@ export function guardedFetch(inner: typeof fetch = (...args) => fetch(...args)):
   return (input, init) => {
     // Modo só leitura (sem rede e login vencido): barreira central. Só GET/HEAD e a renovação do token saem; qualquer
     // outra escrita falha como falta de rede (nada chega ao servidor, a tela trata como offline).
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    // Renovação do token: leva só o refresh token (o `Authorization` é a chave pública), não há dono a conferir.
+    const isTokenCall = /\/auth\/v1\/token(\?|$)/.test(url)
     if (writesBlocked.value) {
       const method = (init?.method ?? (typeof Request !== 'undefined' && input instanceof Request ? input.method : 'GET')).toUpperCase()
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
-      if (method !== 'GET' && method !== 'HEAD' && !/\/auth\/v1\/token(\?|$)/.test(url)) {
+      if (method !== 'GET' && method !== 'HEAD' && !isTokenCall) {
         return Promise.reject(new TypeError('Failed to fetch'))
       }
     }
     const owner = pinned ?? expected
-    if (owner) {
+    if (owner && !isTokenCall) {
       const token = bearer(input, init)
       // Sem Authorization (ex.: renovação do token no endpoint de auth) não há identidade a conferir.
       if (token && jwtSub(token) !== owner) {

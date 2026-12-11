@@ -4,7 +4,7 @@ import { mount } from '@vue/test-utils'
 import { db } from './db'
 import { cachedRead, cacheOwners, NoLocalCopyError } from './cache'
 import { classifyFailure } from './errors'
-import { guardedFetch } from '@/services/pinnedUser'
+import { guardedFetch, setExpectedUser } from '@/services/pinnedUser'
 import { assertWritable, enterReadOnly, leaveReadOnly, probeRecovery, ReadOnlyError, readOnlyOffline, readStoredIdentity,
   resolveReadOnlyStartup, READ_ONLY_BANNER, READ_ONLY_MAX_AGE_MS, claimRecoveryReload, recentRecoveryReload, clockIncoherent, lockWrites, unlockWrites, tokenIsFresh, writesBlocked, readOnlyExpired, type FrozenIdentity } from './readOnlyMode'
 import { registerHandler, resetSyncForTests, setUserProvider, submit, flush, enqueue, retry, discard } from './sync'
@@ -205,6 +205,14 @@ describe('barreiras de gravação em modo só leitura', () => {
     leaveReadOnly()
     await f('http://x/rest/v1/t', { method: 'POST' })
     expect(calls).toHaveLength(4)
+  })
+  it('a renovação do token passa pelo guard mesmo com dono esperado (o Authorization é a chave pública)', async () => {
+    const f = guardedFetch((async () => new Response('{}')) as typeof fetch)
+    setExpectedUser(A)
+    const anon = `h.${btoa(JSON.stringify({ role: 'anon' }))}.s`
+    await f('http://x/auth/v1/token?grant_type=refresh_token', { method: 'POST', headers: { Authorization: `Bearer ${anon}` } })
+    await expect(f('http://x/rest/v1/t', { headers: { Authorization: `Bearer ${anon}` } })).rejects.toThrow()
+    setExpectedUser(null)
   })
   it('cachedRead em modo só leitura lê a cópia sem chamar a rede e diz quando não há cópia', async () => {
     await db.cache.clear()
