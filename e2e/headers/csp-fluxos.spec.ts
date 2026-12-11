@@ -88,7 +88,8 @@ test('exportação completa: admin solicita, gera os links assinados e baixa o Z
   await page.goto(`/org/${boss.orgId}/exportar-dados`)
   await page.getByRole('button', { name: 'Solicitar exportação' }).click()
 
-  const ready = page.getByText('Pronta para baixar')
+  // exact: a região sr-live também anuncia "Exportação de …: Pronta para baixar".
+  const ready = page.getByText('Pronta para baixar', { exact: true })
   const alert = page.getByRole('alert').filter({ hasText: NOT_CONFIGURED })
   await expect(ready.or(alert)).toBeVisible({ timeout: 120_000 })
 
