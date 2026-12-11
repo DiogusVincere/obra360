@@ -139,7 +139,7 @@ watch([() => props.orgId, () => props.projectId], () => {
       Linha do tempo interna de auditoria desta obra (horário de Brasília). Visível somente para administradores e engenheiros.
     </p>
     <p class="hint">
-      As respostas dos itens de FVS ainda não aparecem aqui. Textos livres (observações, justificativas) nunca são exibidos.
+      Inclui as respostas dos itens de FVS (conforme, não conforme, não se aplica). Textos livres, como observações e justificativas, nunca são exibidos.
     </p>
     <p
       v-if="error"

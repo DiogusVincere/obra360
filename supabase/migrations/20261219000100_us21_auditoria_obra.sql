@@ -6,8 +6,10 @@
 -- Schema real [FATO] (20261201000200_m01_identidade.sql):
 --   public.audit_logs usa `id bigint` (identity) e `at timestamptz` (não `uuid`/`created_at`).
 --   Por isso o cursor de paginação usa `(p_before timestamptz, p_before_id bigint)`; os dois vêm juntos.
--- Limitação conhecida [FATO]: só entram eventos da própria obra e de tabelas cujo registro auditado
---   traz `project_id`. Hoje fica de fora `inspection_answers` (só tem inspection_id). A tela avisa isso.
+-- Escopo [FATO]: entram os eventos da própria obra de tabelas cujo registro auditado traz `project_id` e as
+--   respostas de FVS (`inspection_answers`, que só têm `inspection_id`), ligadas à obra pela inspeção da mesma
+--   empresa. Todas as demais tabelas filhas auditadas por obra têm `project_id`. Modelos de FVS e de EAP são da
+--   empresa e ficam fora. A justificativa da resposta já é removida na auditoria e não está na lista de permissão.
 -- Risco residual [HIPÓTESE]: `name`/`title` são texto curto digitado pelo usuário (ex.: título de aviso)
 --   e saem cortados em 160; podem conter nome de pessoa. Revisar com o advogado (ADR-0011).
 -- Registro movido entre obras aparece nas duas (casa `project_id` antigo ou novo).
@@ -24,7 +26,7 @@
 -- Índice para paginar a auditoria da empresa por (at, id); o filtro por obra roda sobre ele.
 create index if not exists audit_logs_org_project_at_id_idx
   on public.audit_logs (organization_id, at desc, id desc)
-  where table_name = 'projects' or new_data ? 'project_id' or old_data ? 'project_id';
+  where table_name in ('projects', 'inspection_answers') or new_data ? 'project_id' or old_data ? 'project_id';
 
 -- Extrai apenas campos escalares não sensíveis (lista de permissão estrita).
 -- Nunca expõe ip, user_agent, token_hash, e-mail, telefone, cpf, cnpj, coordenadas GPS, chaves de storage ou blobs JSON.
@@ -66,7 +68,7 @@ as $$
           'upload_status', 'target_type',
           'weather_morning', 'weather_afternoon', 'workable_morning', 'workable_afternoon',
           'no_activity', 'closed_at', 'revision',
-          'own_or_third', 'quantity', 'source', 'result_at'
+          'own_or_third', 'quantity', 'source', 'result_at', 'answer'
         ]::text[])
           and jsonb_typeof(e.value) in ('string', 'number', 'boolean', 'null')
       ),
@@ -197,7 +199,7 @@ begin
   where a.organization_id = p_org
     and a.organization_id is not null
     and (
-      a.table_name = 'projects'
+      a.table_name in ('projects', 'inspection_answers')
       or a.new_data ? 'project_id'
       or a.old_data ? 'project_id'
     )
@@ -205,6 +207,11 @@ begin
       (a.table_name = 'projects' and a.row_id = p_project::text)
       or a.new_data ->> 'project_id' = p_project::text
       or a.old_data ->> 'project_id' = p_project::text
+      -- Resposta de FVS: a inspeção (da mesma empresa) é desta obra.
+      or (a.table_name = 'inspection_answers' and exists (
+        select 1 from public.inspections i
+        where i.organization_id = p_org and i.project_id = p_project
+          and i.id::text in (a.new_data ->> 'inspection_id', a.old_data ->> 'inspection_id')))
     )
     and (p_before is null or (a.at, a.id) < (p_before, p_before_id))
   order by a.at desc, a.id desc

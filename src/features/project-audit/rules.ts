@@ -57,6 +57,7 @@ const ENTITY_LABELS: Record<string, string> = {
   daily_report_addenda: 'Adendo do RDO',
   inspections: 'FVS',
   inspection_photos: 'Foto de FVS',
+  inspection_answers: 'Resposta de item da FVS',
   nonconformities: 'Não conformidade',
   nonconformity_photos: 'Foto de NC',
   project_updates: 'Atualização da obra',
@@ -72,6 +73,7 @@ const FIELD_LABELS: Record<string, string> = {
   status: 'Situação',
   op_status: 'Situação operacional',
   quality_status: 'Qualidade',
+  answer: 'Resposta',
   percent: 'Percentual',
   executed_qty: 'Quantidade executada',
   planned_qty: 'Quantidade planejada',
@@ -165,6 +167,11 @@ const VALUE_LABELS: Record<string, Record<string, string>> = {
     rejected: 'Reprovado na FVS',
     in_correction: 'Em correção',
     awaiting_reinspection: 'Aguardando reinspeção',
+  },
+  answer: {
+    conforming: 'Conforme',
+    non_conforming: 'Não conforme',
+    not_applicable: 'Não se aplica',
   },
   severity: {
     low: 'Baixa',
