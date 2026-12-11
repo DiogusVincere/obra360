@@ -85,8 +85,8 @@ O Actions voltou com o repositório público. O ensaio passou em `0ab3f5e` (run 
 | #32 | 644f753 (lighthouse 12.8.2 fixo em devDependency, `npx --no-install`) |
 | #33 | 4f0b0af |
 | #34 | 9746086 |
-| #38 | 048bc86 (CI 48849504472 verde; Foto 5,20 s) |
-| #44 | 668165e (CI 48849512008 verde; Foto 5,20 s) |
+| #38 | 4bcbe26 (CI 48851381502 verde; Foto 5,06 s) |
+| #44 | 0d2eb76 (CI 48851389571 verde; Foto 5,08 s) |
 | #39 | 56e78f5 (atualização sem recarregar com edição aberta, convite fora do fallback, deploy real no E2E, foto assinada fora do cache) |
 
 **#22:** PASS completo do C-01B em c6af9af.
@@ -110,8 +110,15 @@ O Actions voltou com o repositório público. O ensaio passou em `0ab3f5e` (run 
 | Portal lista | 11 + 10 | 127,5 KB |
 | Portal resumo | 11 + 14 | 134,1 KB |
 
-Ainda pendente: há uma importação circular entre o `nucleo` e o `pinnedUser`, que importa o `readOnlyMode` do #52. O
-build passa assim mesmo.
+O ciclo entre os chunks `nucleo` e `pinnedUser` foi resolvido no #38 4bcbe26 e no #44 0d2eb76: `services/pinnedUser.ts`
+passou para o grupo `nucleo`. No ensaio 078666d não sobra nenhum ciclo.
+
+| Página | Entrada + rota | gzip |
+|---|---|---|
+| EAP | 10 + 12 | 172,7 KB |
+| RDO | 10 + 8 | 164,1 KB |
+
+A sugestão B do #52 (`jwt.ts`) continua opcional.
 
 **Junção no ensaio com o #32 644f753:**
 - `lighthouse-portal.spec.ts` fica com o helper `lighthouseTable` (`e2e/perf/lighthouse.ts`).
