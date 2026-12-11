@@ -83,8 +83,11 @@ declare
   v_docs uuid[];
   v_name text := nullif(btrim(p_full_name), '');
 begin
-  -- Nome opcional na API (compatibilidade); a interface o exige. Quando enviado, tem de ter 2 a 120 caracteres.
-  if p_full_name is not null and (v_name is null or char_length(v_name) not between 2 and 120) then
+  -- O nome pode ser omitido quando o perfil de quem aceita já tem nome.
+  if (p_full_name is null and not exists (
+    select 1 from public.profiles p
+    where p.id = v_uid and nullif(btrim(p.full_name), '') is not null
+  )) or (p_full_name is not null and (v_name is null or char_length(v_name) not between 2 and 120)) then
     raise exception 'Informe o nome completo (2 a 120 caracteres)' using errcode = 'check_violation';
   end if;
   select * into v_inv from public.invitations i where i.token_hash = app.token_hash(p_token) for update;

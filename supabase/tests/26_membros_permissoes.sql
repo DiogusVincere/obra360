@@ -48,21 +48,31 @@ select tests.logout();
 -- authenticated não lê invitations; a conferência roda fora da sessão.
 select is((select i.can_validate from inv_y join public.invitations i on i.id = inv_y.invitation_id), false,
   'Sem o argumento, o convite não concede validar');
-grant select on inv_eng to authenticated;
+select tests.login('admin_b');
+create temp table inv_org_b as select * from public.create_invitation(tests.org('B'), 'outsider@teste.local', 'engineer');
+select tests.logout();
+grant select on inv_eng, inv_org_b to authenticated;
 
 -- ---------------------------------------------------------------- nome completo no aceite
 select tests.login('outsider');
+select throws_ok($$ select public.accept_invitation((select token from inv_eng), (select tp from docs)) $$,
+  '23514', 'Informe o nome completo (2 a 120 caracteres)', 'Perfil sem nome exige nome no aceite');
 select throws_ok($$ select public.accept_invitation((select token from inv_eng), (select tp from docs), 'A') $$,
   '23514', null, 'Nome com 1 caractere é recusado');
 select throws_ok($$ select public.accept_invitation((select token from inv_eng), (select tp from docs), '   ') $$,
   '23514', null, 'Nome em branco é recusado');
 select throws_ok(format($$ select public.accept_invitation((select token from inv_eng), (select tp from docs), %L) $$, repeat('x', 121)),
   '23514', null, 'Nome com mais de 120 caracteres é recusado');
-select is(public.accept_invitation((select token from inv_eng), (select tp from docs), '  Maria Souza  '), tests.org('A'),
+select is(public.accept_invitation((select token from inv_eng), (select tp from docs), '  Maria Souza DEMONSTRATIVO  '), tests.org('A'),
   'Convite aceito com nome');
-select is((select full_name from public.profiles where id = tests.uid('outsider')), 'Maria Souza', 'Nome gravado sem espaços nas pontas');
+select is((select full_name from public.profiles where id = tests.uid('outsider')), 'Maria Souza DEMONSTRATIVO',
+  'Nome gravado sem espaços nas pontas');
 select is((select can_validate from public.organization_members
   where organization_id = tests.org('A') and profile_id = tests.uid('outsider')), true, 'Engenheiro convidado entra com "pode validar"');
+select is(public.accept_invitation((select token from inv_org_b), (select tp from docs)), tests.org('B'),
+  'Perfil com nome aceita convite sem informar nome');
+select is((select full_name from public.profiles where id = tests.uid('outsider')), 'Maria Souza DEMONSTRATIVO',
+  'Aceite sem nome preserva o nome do perfil');
 select tests.logout();
 
 select * from finish();
