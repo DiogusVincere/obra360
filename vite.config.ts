@@ -16,12 +16,15 @@ export default defineConfig({
           // arrastava Vue e Supabase e ia parar na entrada, com o Dexie no portal).
           includeDependenciesRecursively: false,
           groups: [
-            // Núcleo de boot (já vai no index): o que main.ts importa da fila offline sem o Dexie, e os helpers.
+            // Núcleo de boot (já vai no index): o que main.ts importa da fila offline sem o Dexie, e os helpers. abort.ts é o
+            // sinal NO_ABORT do #44, minúsculo e usado por várias APIs (sozinho, virava um arquivo a mais).
             { name: 'nucleo', priority: 2,
-              test: /src[\\/]features[\\/]offline[\\/](names|rawDb|lazy|cleanupBarrier|sessionCache)\.ts|vite\/preload-helper|plugin-vue:export-helper/ },
+              test: /src[\\/]features[\\/]offline[\\/](names|rawDb|lazy|cleanupBarrier|sessionCache)\.ts|src[\\/]shared[\\/]lib[\\/]abort\.ts|vite\/preload-helper|plugin-vue:export-helper/ },
             // Fila offline + Dexie: só as telas da equipe baixam (o portal não importa nada daqui; o bundle-budget confere).
+            // Inclui as APIs das telas de campo: os handlers da fila (features/*/offline.ts) já as importam, então vêm junto
+            // com este chunk em toda tela da equipe. Separadas, eram arquivos a mais na 2ª leva (ensaio #31: 17 > 16).
             { name: 'offline', priority: 1,
-              test: /src[\\/]features[\\/]offline[\\/][^\\/]+\.ts|src[\\/]features[\\/][^\\/]+[\\/]offline\.ts|src[\\/]shared[\\/]lib[\\/]uuid\.ts|node_modules[\\/](dexie|uuid)[\\/]/ },
+              test: /src[\\/]features[\\/]offline[\\/][^\\/]+\.ts|src[\\/]features[\\/][^\\/]+[\\/]offline\.ts|src[\\/]shared[\\/]lib[\\/]uuid\.ts|src[\\/]features[\\/](wbs|photos|daily-reports)[\\/](api|pending)\.ts|node_modules[\\/](dexie|uuid)[\\/]/ },
           ],
         },
       },
