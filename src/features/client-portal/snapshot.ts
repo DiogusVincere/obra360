@@ -205,3 +205,16 @@ export function topLevelGroups(nodes: PublishedNode[]): Array<{ id: string; name
     .sort((a, b) => a.position - b.position)
     .map((n) => ({ id: n.id, name: n.name, physical: n.physical }))
 }
+
+/** Mapa id do grupo -> percentual inclui serviços ainda não publicados (para o resumo do portal). */
+export function unpublishedByGroup(tree: PortalWbsTreeItem[]): Map<string, boolean> {
+  const map = new Map<string, boolean>()
+  const walk = (items: PortalWbsTreeItem[]) => {
+    for (const item of items) {
+      if (item.children.length) map.set(item.node.id, item.includesUnpublished)
+      walk(item.children)
+    }
+  }
+  walk(tree)
+  return map
+}

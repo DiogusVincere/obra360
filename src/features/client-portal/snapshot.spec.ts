@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  unpublishedByGroup,
   buildPortalWbsTree,
   filterPortalWbsTree,
   groupIncludesUnpublished,
@@ -144,5 +145,11 @@ describe('snapshot publicado do portal do cliente', () => {
       { id: 'g-1', name: 'Infraestrutura (DEMONSTRATIVO)', physical: 100 },
       { id: 'g-2', name: 'Alvenaria (DEMONSTRATIVO)', physical: 60 },
     ])
+  })
+  it('resumo usa a mesma marca de não publicados da aba Etapas', () => {
+    const snap = parsePublishedSnapshot(DEMO_SNAPSHOT_JSON)!
+    const tree = buildPortalWbsTree(snap.nodes)
+    const flags = unpublishedByGroup(tree)
+    for (const item of tree) expect(flags.get(item.node.id)).toBe(item.includesUnpublished)
   })
 })
