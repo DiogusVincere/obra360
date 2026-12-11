@@ -33,7 +33,7 @@
 
   var pending = null
 
-  function render(reason) {
+  function render(reason, force) {
     var root = document.getElementById('app')
     if (!root) {
       // #app ainda não existe (erro muito cedo): mostra quando o documento terminar de carregar.
@@ -44,7 +44,7 @@
       return
     }
     // O Vue marca o contêiner com data-v-app ao montar: depois disso, erro não é mais de abertura.
-    if (root.hasAttribute('data-v-app') || root.querySelector('.boot-failure')) return
+    if ((!force && root.hasAttribute('data-v-app')) || root.querySelector('.boot-failure')) return
     if (!document.querySelector('link[data-boot-failure]')) {
       var css = el('link')
       css.rel = 'stylesheet'
@@ -73,6 +73,10 @@
     root.replaceChildren(box)
     title.focus()
   }
+
+  // O app (src/app/loadFailure.ts) chama isto quando o código de uma rota não baixa depois de o Vue montar, já com o
+  // Vue desmontado. Só troca a tela: a fila offline e os dados locais não são tocados.
+  window.__obra360BootFailure = function (reason) { render(reason || 'download', true) }
 
   var sameOrigin = function (url) { return typeof url === 'string' && url.indexOf(location.origin + '/') === 0 }
 

@@ -2,6 +2,7 @@ import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import App from './app/App.vue'
 import { router } from './app/router'
+import { installLoadFailureHandlers } from './app/loadFailure'
 import { useSessionStore } from './features/auth/session'
 import { config } from './shared/config'
 import { resetSyncState, setUserProvider, startSync, flush } from './features/offline/sync'
@@ -18,6 +19,11 @@ const app = createApp(App)
 app.use(createPinia())
 await useSessionStore().init()
 app.use(router)
+// Chunk da rota que não baixa depois do mount: uma recarga automática por sessão e, se repetir, a tela de falha.
+installLoadFailureHandlers(router, () => {
+  app.unmount()
+  ;(window as unknown as { __obra360BootFailure?: (reason?: string) => void }).__obra360BootFailure?.('download')
+})
 app.mount('#app')
 
 // Fila offline (ADR-0003): a sessão local basta para saber de quem são as pendências, mesmo sem rede.

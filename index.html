@@ -8,7 +8,9 @@
     <script src="/boot-guard.js" defer></script>
   </head>
   <body>
-    <div id="app"></div>
+    <!-- Mensagem estática (sem script nem style inline: a CSP proíbe): o Vue a substitui ao montar; fica visível só se o
+         guard e o bundle falharem juntos. -->
+    <div id="app"><p role="status" class="carregando-app">Carregando o app… Se esta mensagem não sumir em alguns segundos, confira a conexão e recarregue a página.</p></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

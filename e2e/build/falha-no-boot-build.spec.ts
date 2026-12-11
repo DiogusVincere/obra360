@@ -50,3 +50,11 @@ test('build: boot lento (entrada atrasada 4 s) não mostra falha', async ({ page
   await expect(page.getByRole('alert')).toHaveCount(0)
   expect(violations).toEqual([])
 })
+
+test('build: o chunk da rota inicial não baixa depois do mount → falha, sem violação de CSP', async ({ page }) => {
+  const violations = await withCsp(page)
+  await page.route(/\/assets\/LoginView-[^/]+\.js$/, (route) => route.abort('internetdisconnected'))
+  await page.goto('/entrar')
+  await expect(page.getByRole('alert')).toContainText('Código: BOOT-DOWNLOAD')
+  expect(violations).toEqual([])
+})
