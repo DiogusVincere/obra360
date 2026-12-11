@@ -2,7 +2,7 @@
 -- A migração m03 agenda com pg_cron quando a extensão existe; sem ela, o agendamento vira pendência de implantação
 -- (docs/implantacao/roteiro.md). A rotina em si é coberta pelo pgTAP 09.
 begin;
-select plan(4);
+select plan(7);
 
 create function pg_temp.cron_job(p_field text) returns text language plpgsql as $$
 declare
@@ -26,6 +26,21 @@ select case when exists (select 1 from pg_extension where extname = 'pg_cron')
 
 select case when exists (select 1 from pg_extension where extname = 'pg_cron')
   then is(pg_temp.cron_job('command'), 'select app.take_weekly_progress_snapshots()', 'O job chama a rotina semanal')
+  else skip('pg_cron indisponível neste ambiente', 1) end;
+
+-- O pg_cron interpreta a expressão no fuso de cron.timezone (padrão GMT). Se alguém mudar para
+-- America/Sao_Paulo, '0 2 * * 1' passaria a rodar segunda 02h locais e o teste acima não perceberia.
+select case when exists (select 1 from pg_extension where extname = 'pg_cron')
+  then ok(coalesce(current_setting('cron.timezone', true), 'GMT') in ('GMT', 'UTC', 'Etc/UTC', 'Etc/GMT'),
+          'pg_cron interpreta o agendamento em UTC')
+  else skip('pg_cron indisponível neste ambiente', 1) end;
+
+select case when exists (select 1 from pg_extension where extname = 'pg_cron')
+  then is(pg_temp.cron_job('active'), 'true', 'O job está ativo')
+  else skip('pg_cron indisponível neste ambiente', 1) end;
+
+select case when exists (select 1 from pg_extension where extname = 'pg_cron')
+  then is(pg_temp.cron_job('database'), current_database(), 'O job roda neste banco')
   else skip('pg_cron indisponível neste ambiente', 1) end;
 
 -- O horário UTC do job corresponde a domingo 23h em São Paulo (sem horário de verão desde 2019).
