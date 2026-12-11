@@ -163,7 +163,7 @@ passa pelas funções (service role), depois da checagem de permissão no banco,
 | Bucket | Origem | Tipos | Tamanho máx. | Observações |
 |---|---|---|---|---|
 | `org-files` | main | `application/pdf`, `image/jpeg`, `image/webp` | 15 MB | Documentos, fotos (display, miniatura, original) e PDFs de RDO/relatório **[PR #12/#21]**. Trigger `protect_photo_objects` impede apagar ou trocar objeto de foto registrada (evidência, ADR-0004). |
-| `org-exports` | **[PR #22]** | `application/zip` | 100 MB | Partes do ZIP da exportação; links de 120 s (head c199c5c); arquivos removidos depois de 24 h pela limpeza agendada (seção 4). |
+| `org-exports` | **[PR #22]** | `application/zip` | 100 MB | Partes do ZIP da exportação; links de 120 s (head c6af9af); arquivos removidos depois de 24 h pela limpeza agendada (seção 4). |
 
 Conferir depois das migrações: `select id, public, file_size_limit, allowed_mime_types from storage.buckets;` (todos
 com `public = false`). O limite global de upload do projeto precisa ser de pelo menos 100 MB para o `org-exports`
@@ -240,7 +240,7 @@ preciso. Se o gateway recusar com a chave nova, acrescentar
 ```
 
 **[PR #22] Limpeza dos ZIPs vencidos (obrigatória, agendador externo):**
-- **Por que não `pg_cron`:** desde o head c199c5c a limpeza só acontece pela ação `cleanup`. Apagar objetos exige a API
+- **Por que não `pg_cron`:** desde o head c199c5c (mantido no c6af9af) a limpeza só acontece pela ação `cleanup`. Apagar objetos exige a API
   do Storage, e a resposta precisa de retentativa (C-04-execucao.md).
 - **Quando:** uma vez por dia, por exemplo às 03:00 UTC, com o agendador fora do banco (por exemplo, um GitHub Actions
   agendado).
@@ -423,6 +423,7 @@ Antes de qualquer comando abaixo, conferir o projeto ligado (seção 0).
   - tempo e memória das Edge Functions (ZIP de até 100 MB, PDFs);
   - egress e armazenamento;
   - limite de e-mails da autenticação.
+- **[PR #22]** Agendar a rotina externa `cleanup` da exportação (seção 4), obrigatória.
 - Criar o `supabase/config.toml` com o `verify_jwt` de cada função, depois de decidir (seção 1).
 - Provedor de e-mail (avisos ao cliente e exportação pronta) ainda não existe: fora deste roteiro.
 
