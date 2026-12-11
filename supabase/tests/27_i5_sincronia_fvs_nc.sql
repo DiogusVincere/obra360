@@ -95,7 +95,7 @@ select set_config('tests.i5_cli', public.create_nonconformity(tests.i5_id(1), te
   null, 'medium', 'client')::text, true);
 select tests.i5_correct(current_setting('tests.i5_nc1')::uuid, tests.i5_id(11), null);
 select is(tests.i5_st(current_setting('tests.i5_nc1')::uuid), 'correcting', 'Iniciar correção leva a NC de FVS aberta para em correção');
-select is(tests.i5_hist(current_setting('tests.i5_nc1')::uuid, 'analysis', 'Correção iniciada pelo serviço'), 1,
+select is(tests.i5_hist(current_setting('tests.i5_nc1')::uuid, 'analysis', 'Análise não registrada: correção iniciada pelo serviço (etapa automática)'), 1,
   'Histórico: aberta passa por análise');
 select is(tests.i5_hist(current_setting('tests.i5_nc1')::uuid, 'correcting', 'Correção iniciada pelo serviço'), 1,
   'Histórico: análise para em correção');
@@ -151,7 +151,7 @@ select tests.login('eng_a');
 select public.change_nonconformity_status(current_setting('tests.i5_nc2')::uuid, 'analysis');
 select tests.i5_correct(current_setting('tests.i5_nc2')::uuid, tests.i5_id(12), null);
 select is(tests.i5_st(current_setting('tests.i5_nc2')::uuid), 'correcting', 'Iniciar correção leva a NC em análise para em correção');
-select is(tests.i5_hist(current_setting('tests.i5_nc2')::uuid, 'analysis', 'Correção iniciada pelo serviço'), 0,
+select is(tests.i5_hist(current_setting('tests.i5_nc2')::uuid, 'analysis', 'Análise não registrada: correção iniciada pelo serviço (etapa automática)'), 0,
   'NC que já estava em análise não ganha passo extra');
 select is(tests.i5_hist(current_setting('tests.i5_nc2')::uuid, 'correcting', 'Correção iniciada pelo serviço'), 1,
   'Histórico da NC em análise registra a correção iniciada');

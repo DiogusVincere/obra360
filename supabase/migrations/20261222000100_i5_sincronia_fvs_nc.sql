@@ -171,7 +171,8 @@ begin
         update public.nonconformities set status = 'analysis' where id = fnc.id and organization_id = fnc.organization_id;
         insert into public.status_history (organization_id, project_id, entity, entity_id, field, from_value, to_value, reason, created_by)
         values (fnc.organization_id, fnc.project_id, 'nonconformity', fnc.id, 'nc_status', 'open', 'analysis',
-          'Correção iniciada pelo serviço', auth.uid());
+          -- A etapa de análise é pulada: o histórico diz isso, sem fingir que houve análise de causa.
+          'Análise não registrada: correção iniciada pelo serviço (etapa automática)', auth.uid());
       end if;
       update public.nonconformities set status = 'correcting' where id = fnc.id and organization_id = fnc.organization_id;
       insert into public.status_history (organization_id, project_id, entity, entity_id, field, from_value, to_value, reason, created_by)
