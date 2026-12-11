@@ -1,25 +1,9 @@
 // DEPLOY-01 (ADR-0007): o build de produção servido com dist/_headers (como no Cloudflare) funciona sem nenhuma
 // violação de CSP em login, EAP, foto do serviço, RDO e portal do cliente.
-import { expect, test, type BrowserContext, type Page } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import { addUser, admin, fieldScenario, signIn } from '../support'
-
-type Violation = { directive: string; blocked: string; source: string }
-
-/** Registra violações de CSP (evento do navegador e aviso no console) desde o carregamento da página. */
-async function watchCsp(context: BrowserContext) {
-  await context.addInitScript(() => {
-    const list: Violation[] = []
-    ;(window as unknown as { __csp: Violation[] }).__csp = list
-    document.addEventListener('securitypolicyviolation', (e) => {
-      list.push({ directive: e.violatedDirective, blocked: e.blockedURI, source: `${e.sourceFile}:${e.lineNumber}` })
-    })
-  })
-  const consoleViolations: string[] = []
-  context.on('console', (msg) => { if (/Content Security Policy/i.test(msg.text())) consoleViolations.push(msg.text()) })
-  return consoleViolations
-}
-const violations = (page: Page) => page.evaluate(() => (window as unknown as { __csp: Violation[] }).__csp)
+import { violations, watchCsp } from './csp-support'
 
 /** JPEG DEMONSTRATIVO gerado no navegador. */
 async function demoJpeg(page: Page) {
