@@ -9,13 +9,16 @@ export const useSessionStore = defineStore('session', () => {
   const session = ref<Session | null>(null)
   const ready = ref(false)
   const user = computed(() => session.value?.user ?? null)
+  let subscription: { unsubscribe(): void } | null = null
 
   async function init() {
     const { data } = await supabase.auth.getSession()
     session.value = data.session
-    supabase.auth.onAuthStateChange((_event, s) => {
+    // Uma inscrição só, mesmo com init repetido (HMR, testes).
+    subscription?.unsubscribe()
+    subscription = supabase.auth.onAuthStateChange((_event, s) => {
       session.value = s
-    })
+    }).data.subscription
     ready.value = true
   }
 
