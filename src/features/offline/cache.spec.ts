@@ -62,3 +62,28 @@ describe('época do cache de leitura', () => {
     })
   })
 })
+
+describe('poda do login (pruneCache) com leituras em curso', () => {
+  it('a leitura do usuário atual segue e grava; a de outra pessoa para e não grava', async () => {
+    const { pruneCache } = await import('./cache')
+    const fetchA = slow<string>()
+    const fetchB = slow<string>()
+    const readingA = cachedRead('k', 'a', (signal) => new Promise<string>((resolve, reject) => {
+      if (signal.aborted) reject(new DOMException('abortada', 'AbortError'))
+      signal.addEventListener('abort', () => reject(new DOMException('abortada', 'AbortError')))
+      void fetchA.promise.then(resolve)
+    }))
+    const readingB = cachedRead('k', 'b', (signal) => new Promise<string>((resolve, reject) => {
+      if (signal.aborted) reject(new DOMException('abortada', 'AbortError'))
+      signal.addEventListener('abort', () => reject(new DOMException('abortada', 'AbortError')))
+      void fetchB.promise.then(resolve)
+    }))
+    await pruneCache('a')
+    fetchA.done('dados de A')
+    fetchB.done('dados de B')
+    await expect(readingA).resolves.toMatchObject({ value: 'dados de A', fromCache: false })
+    await expect(readingB).rejects.toThrow()
+    expect(await db.cache.get('a:k')).toMatchObject({ value: 'dados de A' })
+    expect(await db.cache.get('b:k')).toBeUndefined()
+  })
+})

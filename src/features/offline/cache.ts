@@ -15,8 +15,21 @@ export const currentCacheEpoch = () => cacheEpoch
 export function bumpCacheEpoch() {
   cacheEpoch++
   // Leituras em curso da época que acabou: cancela (não gravam nada e não ficam penduradas).
-  for (const c of running.values()) c.abort()
+  for (const r of running.values()) r.controller.abort()
   running.clear()
+}
+
+/**
+ * Login (pruneCache): só as leituras de OUTRA pessoa param e não gravam. As do usuário atual seguem: cancelá-las
+ * deixava a primeira tela com "AbortError" quando a poda do login corria junto com a leitura (integração #36 + #44).
+ */
+function dropOtherUsersReads(currentUserId: string) {
+  for (const [id, r] of running) {
+    if (r.userId === currentUserId) continue
+    stale.add(id)
+    r.controller.abort()
+    running.delete(id)
+  }
 }
 
 /**
@@ -46,7 +59,8 @@ const offlineError = () => Object.assign(new Error('Sem conexão'), { status: 0 
 // Última leitura de cada cópia (latest-wins): resposta de uma leitura mais antiga não sobrescreve a de uma mais nova.
 let sequence = 0
 const latest = new Map<string, number>()
-const running = new Map<number, AbortController>()
+const running = new Map<number, { controller: AbortController; userId: string | null }>()
+const stale = new Set<number>()
 
 async function readCopy<T>(userId: string, key: string, unpack: (v: unknown) => T): Promise<Cached<T> | null> {
   const hit = await db.cache.get(`${userId}:${key}`)
@@ -82,12 +96,12 @@ export async function cachedRead<T>(key: string, userId: string | null, fetcher:
   const id = ++sequence
   if (userId) latest.set(fullKey, id)
   const controller = new AbortController()
-  running.set(id, controller)
+  running.set(id, { controller, userId })
   const abort = () => controller.abort()
   signal?.addEventListener('abort', abort, { once: true })
   if (signal?.aborted) abort()
   const limit = setTimeout(abort, BACKGROUND_READ_LIMIT_MS)
-  const current = () => epoch === cacheEpoch && (!userId || latest.get(fullKey) === id)
+  const current = () => epoch === cacheEpoch && !stale.has(id) && (!userId || latest.get(fullKey) === id)
   // Pela fila de microtarefas: um erro síncrono do fetcher vira rejeição e passa pela mesma regra (rede x recusa).
   const live = Promise.resolve().then(() => fetcher(controller.signal)).then(async (value) => {
     if (userId && current() && !readOnlyOffline.value) await db.cache.put({ key: fullKey, user_id: userId, value: pack(value), saved_at: new Date().toISOString() })
@@ -97,6 +111,7 @@ export async function cachedRead<T>(key: string, userId: string | null, fetcher:
   live.catch(() => undefined).finally(() => {
     clearTimeout(limit)
     running.delete(id)
+    stale.delete(id)
     signal?.removeEventListener('abort', abort)
   })
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -141,7 +156,7 @@ export async function hasCachedData() {
 
 /** No login: cache de outra pessoa e cache vencido saem do aparelho. */
 export async function pruneCache(currentUserId: string, now = Date.now()) {
-  bumpCacheEpoch()
+  dropOtherUsersReads(currentUserId)
   await db.cache.filter((c) => c.user_id !== currentUserId || now - Date.parse(c.saved_at) > CACHE_TTL_MS).delete()
 }
 

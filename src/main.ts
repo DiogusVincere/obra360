@@ -59,12 +59,19 @@ router.beforeResolve(async (to) => {
 })
 app.use(router)
 // Chunk da rota que não baixa depois do mount: uma recarga automática por sessão e, se repetir, a tela de falha.
+// Com o #32 o app só monta depois da rota inicial: a falha pode vir antes do mount, e aí o mount não pode cobrir a tela.
+let mounted = false
+let failed = false
 installLoadFailureHandlers(router, () => {
-  app.unmount()
+  failed = true
+  if (mounted) app.unmount()
   ;(window as unknown as { __obra360BootFailure?: (reason?: string) => void }).__obra360BootFailure?.('download')
 })
 // Montar só com a rota inicial resolvida: antes disso o App via a rota vazia (START_LOCATION) como "fora do portal"
 // e montava o indicador da fila, baixando o Dexie e criando o banco local também no portal. Enquanto isso, o
 // index.html mostra "Carregando…" (sem tela branca na rede fraca do campo).
 await router.isReady().catch(() => undefined)
-app.mount('#app')
+if (!failed) {
+  app.mount('#app')
+  mounted = true
+}
