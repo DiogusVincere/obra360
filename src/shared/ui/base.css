@@ -354,3 +354,10 @@ table.data .row-detail td { padding-top: 0; color: var(--texto-2); }
 .announce-warning { background: var(--aviso-fundo); border-bottom-color: #b7791f; color: var(--aviso); }
 .h-spaced { margin-top: 1.75rem; }
 @media (min-width: 64rem) { .stamp { grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); } }
+
+/* Aviso "Carregando…" do index.html até o app montar. Classe, não style="": a CSP do deploy não aceita estilo inline. */
+.carregando-app {
+  margin: 2rem 1rem;
+  font: 1rem system-ui, sans-serif;
+  color: #555;
+}
