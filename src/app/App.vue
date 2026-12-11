@@ -63,7 +63,8 @@ async function signOut() {
     </div>
   </header>
   <UpdateBanner v-if="needRefresh" />
-  <SyncIndicator v-if="!isPortal" />
+  <!-- Só depois de a rota resolver: antes dela, a rota inicial "/" faria o portal abrir o banco offline. -->
+  <SyncIndicator v-if="route.matched.length && !isPortal" />
   <AnnouncementsBar v-if="!isPortal" />
   <RouterView />
 </template>

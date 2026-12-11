@@ -53,7 +53,7 @@ test('A4: nenhuma API, storage ou URL assinada entra no Cache Storage', async ({
 test('A9: /auth/callback fica fora do navigateFallback e vai à rede', async ({ context, page }) => {
   // O service worker gerado declara a exclusão.
   const swText = await (await page.request.get('/sw.js')).text()
-  expect(swText).toContain('denylist:[/^\\/auth\\/callback/]')
+  expect(swText).toMatch(/denylist:\[[^\]]*\/\^\\\/auth\\\/callback\//)
 
   await page.goto('/')
   await waitForControlled(page)
