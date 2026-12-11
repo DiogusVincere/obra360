@@ -13,7 +13,7 @@
 -- (a aprovação segue bloqueada pela regra existente). Todas as leituras e escritas de NC, FVS e serviço filtram
 -- organization_id e project_id do serviço; guardas são fail-closed (NULL nunca libera). Assinaturas, security definer,
 -- search_path e grants preservados.
--- Reversão: recriar as duas funções com o corpo de 20261211000100_m07a_fvs_nc.sql (create or replace). NCs já movidas
+-- Reversão: recriar as três funções (incl. change_nonconformity_status) com o corpo de 20261211000100_m07a_fvs_nc.sql (create or replace). NCs já movidas
 -- permanecem no novo status (o histórico registra a origem da mudança).
 
 create or replace function public.conclude_inspection(p_inspection uuid, p_result public.inspection_status, p_reason text default null,
@@ -270,6 +270,95 @@ begin
   update public.wbs_nodes set quality_status = p_to
   where id = n.id and organization_id = n.organization_id and project_id = n.project_id;
   perform set_config('app.status_reason', '', true);
+end;
+$$;
+
+-- Resolução manual de NC de FVS (legada ou não): mesma ordem de travas; descarta rascunho velho de reinspeção na volta
+-- à correção/novo pedido; grava o id da reinspeção aprovada na trilha.
+create or replace function public.change_nonconformity_status(p_nc uuid, p_to public.nc_status, p_reason text default null)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  nc public.nonconformities;
+  field_step boolean;
+  why text := nullif(trim(coalesce(p_reason, '')), '');
+  d public.inspections;
+  appr uuid;
+  trail text;
+begin
+  select * into nc from public.nonconformities where id = p_nc;
+  if not found or not (app.can_manage_projects(nc.organization_id)
+      or app.can_update_project_services(nc.organization_id, nc.project_id)) then
+    raise exception 'Sem permissão para alterar esta NC' using errcode = 'insufficient_privilege';
+  end if;
+  -- Mesma ordem de travas da conclusão da FVS (serviço, depois NC): aprovação e volta à correção não se cruzam.
+  if nc.wbs_node_id is not null then
+    perform 1 from public.wbs_nodes w where w.id = nc.wbs_node_id for update;
+  end if;
+  -- Ordem de travas: serviço, FVS, NC. NC de FVS que volta à correção ou entra de novo em reinspeção invalida o
+  -- rascunho de reinspeção: respostas registradas antes do retrabalho não podem resolvê-la. O rascunho é descartado
+  -- (a transação inteira desfaz se a mudança for recusada) e a reinspeção exige nova tentativa.
+  if nc.origin = 'fvs' and nc.wbs_node_id is not null
+     and (nc.status, p_to) in (('awaiting_reinspection', 'correcting'), ('correcting', 'awaiting_reinspection')) then
+    for d in select i.* from public.inspections i
+      where i.organization_id = nc.organization_id and i.project_id = nc.project_id and i.wbs_node_id = nc.wbs_node_id
+        and i.status = 'draft' order by i.id for update loop
+      perform app.close_inspection(d.id, 'discarded',
+        'Descartada: a NC voltou à correção ou pediu nova reinspeção depois do início desta FVS');
+    end loop;
+  end if;
+  select * into nc from public.nonconformities where id = p_nc for update;
+  -- Equipe de campo com permissão de atualizar serviços leva a NC à correção e pede a reinspeção; o resto é do gestor.
+  field_step := found and (nc.status, p_to) in (('analysis', 'correcting'), ('correcting', 'awaiting_reinspection'));
+  if not found or not (app.can_manage_projects(nc.organization_id)
+      or (field_step and app.can_update_project_services(nc.organization_id, nc.project_id))) then
+    raise exception 'Sem permissão para alterar esta NC' using errcode = 'insufficient_privilege';
+  end if;
+  if not app.project_open_for_wbs(nc.organization_id, nc.project_id) then
+    raise exception 'Obra arquivada ou cancelada não recebe alteração' using errcode = 'check_violation';
+  end if;
+  if not ((nc.status, p_to) in (('open', 'analysis'), ('analysis', 'correcting'), ('correcting', 'awaiting_reinspection'),
+      ('awaiting_reinspection', 'resolved'), ('awaiting_reinspection', 'correcting'), ('resolved', 'closed'))
+      or (p_to = 'cancelled' and nc.status not in ('closed', 'cancelled'))) then
+    raise exception 'Mudança de status da NC inválida para a etapa atual' using errcode = 'check_violation';
+  end if;
+  if nc.origin = 'fvs' and (nc.status, p_to) = ('awaiting_reinspection', 'correcting') and exists (
+      select 1 from public.inspections i join public.inspections r on r.id = nc.inspection_id
+      where i.organization_id = nc.organization_id and i.wbs_node_id = nc.wbs_node_id
+        and i.status = 'approved' and i.attempt > r.attempt) then
+    raise exception 'O serviço já foi aprovado na reinspeção. Registre uma nova NC se houver outro problema.'
+      using errcode = 'check_violation';
+  end if;
+  if p_to = 'resolved' and nc.corrective_action is null then
+    raise exception 'Registre a ação corretiva antes de resolver' using errcode = 'check_violation';
+  end if;
+  -- NC de FVS só se resolve com reinspeção aprovada do serviço depois dela.
+  if p_to = 'resolved' and nc.origin = 'fvs' and not exists (
+      select 1 from public.inspections i join public.inspections r on r.id = nc.inspection_id
+      where i.organization_id = nc.organization_id and i.wbs_node_id = nc.wbs_node_id
+        and i.status = 'approved' and i.attempt > r.attempt) then
+    raise exception 'NC de FVS só é resolvida depois da reinspeção aprovada' using errcode = 'check_violation';
+  end if;
+  trail := why;
+  if p_to = 'resolved' and nc.origin = 'fvs' then
+    select i.id into appr from public.inspections i join public.inspections r on r.id = nc.inspection_id
+    where i.organization_id = nc.organization_id and i.wbs_node_id = nc.wbs_node_id
+      and i.status = 'approved' and i.attempt > r.attempt order by i.attempt desc limit 1;
+    trail := coalesce(why || E'\n', '') || 'Resolução manual autorizada pela reinspeção aprovada (inspeção ' || appr || ')';
+  end if;
+  if why is null and ((nc.status, p_to) = ('awaiting_reinspection', 'correcting') or p_to in ('closed', 'cancelled')) then
+    raise exception 'Escreva o motivo desta mudança' using errcode = 'check_violation';
+  end if;
+  if not (app.can_manage_projects(nc.organization_id)
+      or (field_step and app.can_update_project_services(nc.organization_id, nc.project_id))) then
+    raise exception 'Sem permissão para alterar esta NC' using errcode = 'insufficient_privilege';
+  end if;
+  update public.nonconformities
+  set status = p_to,
+      closed_at = case when p_to in ('closed', 'cancelled') then now() end,
+      closed_by = case when p_to in ('closed', 'cancelled') then auth.uid() end
+  where id = nc.id;
+  insert into public.status_history (organization_id, project_id, entity, entity_id, field, from_value, to_value, reason, created_by)
+  values (nc.organization_id, nc.project_id, 'nonconformity', nc.id, 'nc_status', nc.status::text, p_to::text, trail, auth.uid());
 end;
 $$;
 
