@@ -23,9 +23,15 @@ jobs:
           - nome: ensaio-31
             refs: integracao/ensaio-mvp
             pick: ''
+            patch: ''
           - nome: ensaio-31-com-fix-40
             refs: integracao/ensaio-mvp
             pick: d1d7b4b 0b0c970
+            patch: ''
+          - nome: ensaio-31-fix-40-e-chunks
+            refs: integracao/ensaio-mvp
+            pick: d1d7b4b 0b0c970
+            patch: .github/patches/chunks.diff
     env:
       E2E_PORT: 5183
       PERF_ONLY_PHOTO: '1'
@@ -40,6 +46,7 @@ jobs:
             git merge --no-edit -X theirs "origin/$r" || { git diff --name-only --diff-filter=U; exit 1; }
           done
           for c in ${{ matrix.pick }}; do git cherry-pick "$c"; done
+          if [ -n "${{ matrix.patch }}" ]; then git show ${{ github.event.pull_request.head.sha }}:${{ matrix.patch }} | git apply; git diff --stat; fi
           # O teste instrumentado (waterfall) vem sempre da base.
           git checkout ${{ github.event.pull_request.head.sha }} -- e2e/perf/lighthouse-campo.spec.ts
           git log --oneline -3
