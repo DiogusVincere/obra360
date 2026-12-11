@@ -228,9 +228,36 @@ it('aviso Etapa validada lembra de registrar e publicar a fotografia, sem bloque
   await open()
   expect(view.find('[data-testid="lembrete-fotografia"]').exists()).toBe(false)
   await view.get('select').setValue('validation')
-  expect(view.get('[data-testid="lembrete-fotografia"]').text()).toContain('Registrar e publicar a fotografia')
+  expect(view.get('[data-testid="lembrete-fotografia"]').text()).toContain('Atenção: O percentual mostrado ao cliente só muda depois que você registrar e publicar a fotografia de progresso.')
+  expect(view.get('[data-testid="lembrete-fotografia"]').classes()).toContain('warning')
   await view.get('select').setValue('progress')
   expect(view.find('[data-testid="lembrete-fotografia"]').exists()).toBe(false)
+})
+
+it('Etapa validada: o diálogo repete o lembrete da fotografia e a publicação segue sem bloqueio', async () => {
+  await open()
+  await view.get('select').setValue('validation')
+  await view.get('input[maxlength="240"]').setValue('Etapa validada DEMONSTRATIVA')
+  await view.get('textarea').setValue('Etapa conferida pela equipe. Texto DEMONSTRATIVO.')
+  await view.get('input[value="now"]').setValue(true)
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(dialogText()).toContain('O percentual mostrado ao cliente só muda depois que você registrar e publicar a fotografia de progresso.')
+  expect(queries.some((q) => q.calls.some(([m]) => m === 'insert'))).toBe(false)
+  dialogButton('Publicar agora').click()
+  await flushPromises()
+  expect(queries.some((q) => q.calls.some(([m]) => m === 'insert'))).toBe(true)
+})
+
+it('Etapa validada salva como rascunho sem diálogo', async () => {
+  await open()
+  await view.get('select').setValue('validation')
+  await view.get('input[maxlength="240"]').setValue('Etapa validada DEMONSTRATIVA')
+  await view.get('textarea').setValue('Texto DEMONSTRATIVO.')
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(document.body.querySelector('[role="alertdialog"]')).toBeNull()
+  expect(queries.some((q) => q.calls.some(([m]) => m === 'insert'))).toBe(true)
 })
 
 it('trocar de obra descarta a resposta antiga', async () => {

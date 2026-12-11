@@ -49,6 +49,8 @@ export function joinList(items: string[]): string {
 
 /** Tipos que o cliente pode ler como aceite, laudo ou comprovante técnico. */
 export const formalTypes: string[] = ['validation', 'delivery', 'report', 'document']
+/** Aviso "Etapa validada" não bloqueia a publicação, mas o percentual do portal depende da fotografia. */
+export const photoReminder = 'O percentual mostrado ao cliente só muda depois que você registrar e publicar a fotografia de progresso.'
 export const legalDisclaimer = 'Aviso informativo; não substitui laudo, ART/RRT/TRT nem aceite formal.'
 
 /** Texto do botão de envio (e o de andamento) conforme a ação escolhida. */
