@@ -63,7 +63,7 @@ const online = ref(navigator.onLine)
 const error = ref('')
 const notice = ref('')
 // Aviso de rascunho no aparelho: só vale enquanto o rascunho desta data ainda estiver na fila.
-const QUEUED_NOTICE = 'Rascunho salvo neste aparelho. A fila envia quando houver conexão.'
+const QUEUED_NOTICE = 'Rascunho salvo neste aparelho. Ele será enviado automaticamente quando houver conexão; você pode continuar trabalhando.'
 const queuedNotice = ref(false)
 const addendum = ref('')
 const addendumId = ref(uuidv7())
@@ -337,10 +337,12 @@ watch([online, () => syncState.sentCount, failedHere], () => {
       {{ notice }}
     </p>
     <p
-      v-if="queuedNotice && queuedHere"
       role="status"
+      aria-live="polite"
     >
-      {{ QUEUED_NOTICE }}
+      <template v-if="queuedNotice && queuedHere">
+        {{ QUEUED_NOTICE }}
+      </template>
     </p>
     <p
       v-if="loading"

@@ -438,13 +438,16 @@ async function createNc() {
     <p
       v-if="access.field && !access.manager && !access.canValidate"
       class="hint"
+      role="note"
     >
-      A FVS é preenchida pelo engenheiro ou RT. Quando terminar um serviço que exige inspeção,
-      use "Concluir e enviar para inspeção" na EAP: ele aparece aqui como "Aguardando inspeção".
+      A ficha de verificação do serviço (FVS) é preenchida pelo profissional habilitado, como o engenheiro ou o responsável técnico.
+      Ao terminar a execução de um serviço que exige inspeção, use "Concluir" na EAP: ele fica como "Execução finalizada"
+      e aparece aqui como "Aguardando inspeção" até a inspeção ser aprovada.
     </p>
     <p>
-      O sistema registra a ficha de verificação, o resultado, quem concluiu e quando, com hash de integridade.
-      A aprovação técnica do serviço continua com o profissional habilitado.
+      O sistema registra a ficha de verificação, o resultado, quem fez a inspeção e quando, com um código de integridade (hash).
+      A aprovação registrada aqui é uma assinatura eletrônica simples (Lei 14.063/2020): não é assinatura qualificada
+      e não substitui ART, RRT, TRT nem laudo. A decisão técnica continua com o profissional habilitado.
     </p>
     <p
       v-if="error"
@@ -531,7 +534,7 @@ async function createNc() {
                       para iniciar a inspeção.
                     </template>
                     <template v-else>
-                      Peça a um administrador ou engenheiro para publicar um modelo em "Modelos de FVS".
+                      Peça a quem administra a empresa ou a um profissional com permissão para publicar modelos de FVS que publique um modelo em "Modelos de FVS".
                     </template>
                   </p>
                   <label>Modelo

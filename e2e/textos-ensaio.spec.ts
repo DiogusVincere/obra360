@@ -27,23 +27,22 @@ test('portal explica o percentual com serviços internos no resumo e em Etapas',
   check(await publisher.rpc('publish_progress_snapshot', { p_snapshot: snapshot.data }))
 
   const width = 375
-  const noteText = 'Inclui serviços ainda não publicados'
+  const summaryNote = 'O percentual considera também serviços que ainda não aparecem aqui.'
+  const stageNote = 'O percentual desta etapa considera também serviços que ainda não aparecem aqui.'
   await page.setViewportSize({ width, height: 812 })
   await signIn(context, client)
   await page.goto(`/portal/obras/${scenario.projectId}`)
 
   const summary = page.getByRole('region', { name: 'Resumo das etapas' })
   await expect(summary.getByText(groupName, { exact: true })).toBeVisible()
-  const note = summary.getByText(noteText, { exact: true })
+  const note = summary.getByText(summaryNote, { exact: true })
   await expect(note).toBeVisible()
-  await expect(note).toHaveAttribute('id', /\S+/)
-  await expect(summary.getByText('50%', { exact: true })).toHaveAttribute('aria-describedby', await note.getAttribute('id') ?? '')
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
 
   await page.getByRole('link', { name: 'Etapas', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Etapas da obra' })).toBeVisible()
   await expect(page.getByRole('button', { name: new RegExp(groupName) })
-    .getByText(noteText, { exact: true })).toBeVisible()
+    .getByText(stageNote, { exact: true })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
 })
 
@@ -55,7 +54,7 @@ test('Qualidade orienta o colaborador de campo sobre o envio para inspeção', a
   if (error) throw error
 
   const path = `/org/${field.orgId}/obras/${field.projectId}/qualidade`
-  const guidance = /Concluir e enviar para inspeção/
+  const guidance = /use "Concluir" na EAP/
   await signIn(context, field)
   await page.goto(path)
   await expect(page.getByRole('heading', { name: 'Serviços com inspeção' })).toBeVisible()

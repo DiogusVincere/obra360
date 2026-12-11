@@ -285,17 +285,15 @@ function openPhoto(index: number) {
             <strong>{{ group.name }}</strong>
             <span
               style="font-weight: 700; color: var(--brand-ink)"
-              :aria-describedby="unpublished.get(group.id) ? `portal-summary-note-${group.id}` : undefined"
             >
               {{ formatPercent(group.physical) }}
             </span>
           </div>
           <span
             v-if="unpublished.get(group.id)"
-            :id="`portal-summary-note-${group.id}`"
             class="portal-meta"
           >
-            Inclui serviços ainda não publicados
+            O percentual considera também serviços que ainda não aparecem aqui.
           </span>
           <div
             class="portal-progress-track"
