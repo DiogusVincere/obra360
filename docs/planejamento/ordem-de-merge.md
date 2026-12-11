@@ -78,7 +78,26 @@ O Actions voltou com o repositório público. O ensaio passou em `0ab3f5e` (run 
   E2E grava o token de novo a cada carregamento. O teste passou a conferir o cache depois, com rede. **O #52 precisa
   levar esse ajuste ao `e2e/sessao-vencida.spec.ts` quando receber o #32.**
 
+## Pilha de desempenho: heads novos (CI verde)
+
+| PR | Head |
+|---|---|
+| #32 | abff643 |
+| #33 | c609df9 |
+| #34 | 5cc935c |
+| #38 | 9e7435c |
+| #44 | d256a4b |
+
+- O #38 deixa o botão Foto em 5,61 s.
+- O #32 separa a limpeza em andamento da limpeza que falhou (`cacheUntrusted`): só a falha tira a cópia de uso.
+  `clearCacheOnSignOut` evita repetir a limpeza no SIGNED_OUT.
+- O #44 já traz o ajuste do ensaio: o `pruneCache` do login só invalida leituras de outra pessoa.
+- O #32 conflita com o #52 e o #36 em `session.ts`, `cache.ts`, `sync.ts`, `main.ts` e `daily-reports/offline.ts`
+  (integração em curso no ensaio).
+
 ## #52 (modo só leitura sem rede com login vencido): integração no ensaio
+
+**Fora da fila por enquanto:** o coordenador encontrou uma regressão com login real, ainda em correção.
 
 **Head 547db10 (sobre o #36 b18199b, CI verde).** Onde diverge do ensaio, vale a versão do #52:
 - `signOut` em modo só leitura mantém o `wasReadOnly`: só limpeza local, sem chamar o supabase-js. O `scope:'local'`
