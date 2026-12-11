@@ -78,11 +78,13 @@ describe('poda do login (pruneCache) com leituras em curso', () => {
       signal.addEventListener('abort', () => reject(new DOMException('abortada', 'AbortError')))
       void fetchB.promise.then(resolve)
     }))
+    // A recusa de B chega já na poda: a expectativa fica presa antes de qualquer await (sem rejeição solta).
+    const bRefused = expect(readingB).rejects.toThrow()
     await pruneCache('a')
     fetchA.done('dados de A')
     fetchB.done('dados de B')
     await expect(readingA).resolves.toMatchObject({ value: 'dados de A', fromCache: false })
-    await expect(readingB).rejects.toThrow()
+    await bRefused
     expect(await db.cache.get('a:k')).toMatchObject({ value: 'dados de A' })
     expect(await db.cache.get('b:k')).toBeUndefined()
   })
