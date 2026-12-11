@@ -58,6 +58,16 @@ Depois deles:
 - o #17 também recebeu a main (c50aa9e);
 - o ensaio recebeu a main.
 
+## Heads que precisam de CI quando o GitHub Actions voltar
+O Actions está parado para todo o repositório desde cerca de 13:57 UTC de 11/12/2026, por falha de pagamento ou por
+limite de gastos da conta. A regularização cabe ao usuário. Até lá, todo CI falha em 2 s sem rodar: esses vermelhos não
+indicam falha de código.
+
+| PR | Head | O que o CI precisa confirmar |
+|---|---|---|
+| #22 | db710ee | Main aplicada, com o conflito de `database.ts` resolvido. Confirmar o job `database` (diff de tipos). Comando: `gh run rerun 48798743219`. |
+| #31 (ensaio) | 011fbc4 | Rodada com #40 0b0c970, #38 4c00c69, #44 8ffc7fd, #45 aa699e8 e #36 9c69f97. Lint, tipos, build e 406 testes Vitest passaram localmente; o chunk do Dexie fica fora da entrada. Medir o tempo até o botão "Foto" (meta: no máximo 6 s); E2E (incluindo `destino-pos-login-outra-pessoa`, que usa o Mailpit), Lighthouse e CSP. |
+
 ## Simulação da fila seguinte (11/12/2026, sobre a main 11b1d3b)
 Simulação feita numa branch local descartável, sem push, mesclando cada head em ordem. O que cada PR precisa logo
 antes do merge:
