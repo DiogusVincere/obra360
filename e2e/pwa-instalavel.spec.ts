@@ -64,3 +64,12 @@ test('A9: /auth/callback fica fora do navigateFallback e vai à rede', async ({ 
   await page.goto('/auth/callback')
   await expect(page.locator('#rede')).toHaveText('veio da rede')
 })
+
+test('A10: o service worker não devolve index.html para auth/callback, storage, functions, rest e auth/v1', async ({ page }) => {
+  const res = await page.request.get('/sw.js')
+  expect(res.ok()).toBe(true)
+  const sw = await res.text()
+  for (const path of ['auth\\/callback', 'storage\\/', 'functions\\/', 'rest\\/', 'auth\\/v1\\/']) {
+    expect(sw, path).toContain(`^\\/${path}`)
+  }
+})
