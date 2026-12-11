@@ -1,9 +1,73 @@
 # Roteiro de implantação (Supabase + frontend)
 
-Data: 10/12/2026 · Base: `origin/main` em `5339279`, mais os PRs abertos #12 (RDO em PDF), #21 (relatórios, ciência e
-links) e #22 (exportação dos dados). Itens marcados **[PR #N]** só valem depois do merge desse PR.
+Data: 11/12/2026 · Base: `origin/main` em `770a9bb`.
+- O #12 (RDO em PDF) já está na main: os itens **[PR #12]** valem.
+- Ainda abertos: #21 (relatórios, ciência e links), #22 (exportação dos dados), #34 (PERF-03, capas do portal), #39
+  (PWA) e #45 (DEPLOY-01, cabeçalhos e CSP).
+- Itens marcados **[PR #N]** só valem depois do merge desse PR.
+
 Preços, limites e planos de fornecedor (Supabase, Cloudflare): **conferir na data**. Este roteiro lista só nomes de
 variáveis e segredos, nunca valores; os valores ficam no cofre do ambiente.
+
+## 0. Antes de começar
+
+### Ordem de execução
+As seções abaixo são referência por assunto. Para implantar, siga esta ordem, porque buckets, tabelas, funções de
+banco e agendamentos dependem das migrações:
+1. Pré-requisitos e LGPD (esta seção).
+2. Extensões do banco (seção 4, primeiro passo).
+3. Migrações (seção 5).
+4. Conferência dos buckets (seção 3).
+5. Autenticação (esta seção).
+6. Segredos (seção 2).
+7. Edge Functions (seção 1).
+8. Agendamentos (seção 4).
+9. Frontend (seção 5b).
+10. Checklist (seção 6).
+
+### Pré-requisitos
+- Supabase CLI e Node instalados; conta na Supabase e na Cloudflare.
+- `supabase login` e `supabase link --project-ref <id do projeto>`.
+- `npx wrangler login`, ou o token de deploy da seção 5b.
+- **Antes de todo comando que altera o ambiente** (`supabase db push`, `supabase functions deploy`, `supabase
+  functions delete`, `supabase secrets set` e `supabase secrets unset`):
+  - conferir o projeto ligado com `supabase projects list`; o ligado aparece marcado;
+  - confirmar se é homologação ou produção.
+
+### LGPD (validar com o advogado)
+- **Região do projeto Supabase:** preferir São Paulo (`sa-east-1`), para manter os dados no Brasil. A região é escolhida
+  na criação do projeto; mudar depois exige migrar o projeto. Regiões disponíveis e preço: conferir na data.
+- **Contratos com suboperadores:**
+  - aceitar ou assinar o DPA (acordo de tratamento de dados) da Supabase e o da Cloudflare;
+  - guardar uma cópia datada de cada um;
+  - como cada fornecedor formaliza o DPA: conferir na data.
+- **Transferência internacional:** a Cloudflare (hospedagem do frontend e Browser Rendering, que recebe o conteúdo do
+  RDO e do relatório para gerar o PDF) pode processar dados fora do Brasil. A base legal da transferência (LGPD, art. 33)
+  é tema para o advogado.
+- **Dumps e backups locais têm dado pessoal:**
+  - guardar só em disco criptografado, fora do repositório e de pastas sincronizadas sem controle de acesso;
+  - apagar quando não forem mais necessários;
+  - nunca anexar a issue, PR ou conversa.
+
+### Autenticação (painel da Supabase, Authentication)
+- **URL Configuration:**
+  - `Site URL` = origem do frontend (ex.: `https://app.exemplo.com.br`);
+  - em `Redirect URLs`, incluir `https://<domínio>/auth/callback`;
+  - sem isso, os links de login e de convite apontam para `localhost`.
+- **SMTP próprio:** configurar em Authentication > Emails. O envio padrão da Supabase tem limite baixo e não serve para
+  produção (limite: conferir na data).
+- Usando primeiro a origem temporária (`*.workers.dev`), cadastrar a origem temporária e trocá-la quando o domínio
+  próprio entrar.
+
+### Termos usados
+- **JWT:** token assinado que identifica a sessão.
+- **Gateway:** a porta de entrada das Edge Functions.
+- **CSP:** lista de origens que o navegador aceita carregar.
+- **HSTS:** obriga o navegador a usar HTTPS no domínio.
+- **PITR:** restauração do banco num instante escolhido.
+- **pgTAP:** testes do banco.
+- **LCP:** tempo até o maior elemento da tela aparecer.
+- **EXIF:** metadados da foto, inclusive a localização.
 
 ## 1. Edge Functions
 
@@ -23,6 +87,14 @@ validam o token e a origem por conta própria.
 `verify_jwt = true` recusa as chamadas feitas só com a chave: a continuação do `data-export`, os crons de limpeza e o
 link compartilhado do `report-pdf`. Nesse caso, publicar essas funções com `--no-verify-jwt` (elas já validam token e
 origem) e conferir na data o comportamento do gateway.
+
+Cuidados com `--no-verify-jwt`:
+- **Toda nova publicação da função precisa repetir a flag.** Uma publicação sem ela volta silenciosamente para
+  `verify_jwt = true`, e os crons e o link compartilhado deixam de funcionar.
+- Fixar a escolha num `supabase/config.toml` versionado (`[functions.<nome>] verify_jwt = false`) evita esse erro e fica
+  registrado em revisão.
+- Desligar a checagem do gateway não abre a função: cada uma continua validando token, papel e origem no próprio código.
+  Só desligar nas funções que precisam e registrar quais.
 
 Publicação (uma por função):
 
@@ -51,13 +123,37 @@ e cada miniatura cai no pedido normal. Mas aí o ganho de LCP some. Publicar a f
 | `report-pdf` **[PR #21]** | `PROJECT_PDF_ALLOWED_ORIGIN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` |
 | `data-export` **[PR #22]** | `DATA_EXPORT_ALLOWED_ORIGIN` |
 
-- `*_ALLOWED_ORIGIN`: origem exata do frontend (por exemplo `https://app.exemplo.com.br`, sem barra no fim). Sem ela,
-  a função responde 503 ao navegador.
-- `CLOUDFLARE_API_TOKEN`: token com permissão só de Browser Rendering na conta (ADR-0006). Plano, cota e preço do
-  Browser Rendering: conferir na data.
+Exemplo (valores fictícios; cada comando grava no projeto ligado):
 
-Frontend (build): `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (chave pública) e `VITE_APP_NAME` (nome do produto é
-configuração, risco de marca).
+```bash
+supabase secrets set PROJECT_PDF_ALLOWED_ORIGIN=https://app.exemplo.com.br
+supabase secrets set PROJECT_PHOTO_ALLOWED_ORIGIN=https://app.exemplo.com.br
+supabase secrets list   # mostra só os nomes
+```
+
+O token não deve ir na linha de comando, porque fica no histórico do terminal. Usar
+`supabase secrets set --env-file <arquivo>`, com um arquivo fora do repositório, e apagar o arquivo em seguida.
+
+- `*_ALLOWED_ORIGIN`:
+  - É a origem exata do frontend, por exemplo `https://app.exemplo.com.br`, sem barra no fim. Sem ela, a função
+    responde 503 ao navegador.
+  - Testando antes do domínio próprio, usar a origem temporária (`https://<nome>.<conta>.workers.dev`). Ao virar o DNS,
+    trocar **todas** as origens para o domínio próprio, senão todas as funções respondem 503.
+- `rdo-pdf` e `report-pdf` usam `PROJECT_PDF_ALLOWED_ORIGIN` de propósito: as duas geram PDF para a mesma origem do
+  frontend.
+- `CLOUDFLARE_API_TOKEN` (segredo das funções):
+  - token com permissão **só de Browser Rendering** na conta (ADR-0006);
+  - **não é o token de deploy da seção 5b**: são dois tokens diferentes, com o mesmo nome em lugares diferentes;
+  - nunca criar um token único com as duas permissões;
+  - plano, cota e preço do Browser Rendering: conferir na data.
+
+Frontend (build):
+- `VITE_SUPABASE_URL`;
+- `VITE_SUPABASE_ANON_KEY` (chave pública);
+- `VITE_APP_NAME` (o nome do produto é configuração, por risco de marca).
+
+**Toda variável `VITE_*` é pública:** vai em texto aberto no JavaScript que o navegador baixa. Nunca pôr segredo nelas,
+nem a service key, nem token da Cloudflare.
 
 ## 3. Buckets
 
@@ -79,15 +175,47 @@ A migração `m03_eap_progresso` tenta criar o snapshot semanal com `pg_cron` e 
 existir. **Conferir na data se o plano do projeto tem `pg_cron` e `pg_net`.** Sem eles, usar um agendador externo
 (por exemplo GitHub Actions agendado) com as mesmas chamadas HTTP.
 
+**Primeiro passo, antes das migrações:** em Database > Extensions, habilitar `pg_cron`, `pg_net` e `supabase_vault`
+(Vault). Sem elas, as migrações seguem com aviso e os comandos abaixo falham.
+
 Conferir o que já existe: `select jobname, schedule, command from cron.job;`
+
+**A service key no Vault:**
+- **De onde tirar:** painel do projeto, Project Settings > API Keys. É a chave `service_role` (legada) ou uma secret key
+  (`sb_secret_*`).
+- **Como guardar:** pela tela do Vault (Integrations > Vault, ou Database > Vault; conferir na data), criando o segredo
+  `obra360_service_key`. Assim a chave não passa pelo SQL Editor nem fica no histórico de queries.
+  - Se for preciso usar o SQL Editor, rodar `select vault.create_secret('<service key>', 'obra360_service_key');`
+    numa aba nova, **sem salvar a query**, e fechar a aba em seguida.
+  - Nunca colar a chave em arquivo do repositório, issue ou conversa.
+- **Rotação** (chave exposta ou troca periódica):
+  1. Gerar a chave nova no painel.
+  2. Atualizar o Vault pela tela, ou com
+     `select vault.update_secret((select id from vault.secrets where name = 'obra360_service_key'), '<chave nova>');`
+     com o mesmo cuidado de não salvar a query.
+  3. Revogar a antiga.
+  4. Conferir em `net._http_response` que as limpezas seguintes respondem 200.
+  - Com a chave legada, a troca passa pelo segredo JWT do projeto, que também troca a chave anon. Nesse caso é
+    preciso refazer o build do frontend (seção 5b). Conferir na data.
+- **Chave nova e gateway:** a secret key (`sb_secret_*`) não é JWT. Com ela, as funções chamadas pelo cron precisam de
+  `--no-verify-jwt` (seção 1).
+
+**Como usar os blocos abaixo:**
+- os comandos estão comentados com `--`;
+- tirar o `--` só das linhas do job que vai ser criado e rodar no SQL Editor;
+- trocar `<projeto>` pelo id do projeto;
+- o snapshot semanal só precisa ser criado se `cron.job` ainda não tiver `obra360-weekly-progress-snapshots`, porque a
+  migração `m03_eap_progresso` já o cria quando o `pg_cron` existe.
+
+A chamada de `data-export` manda também o cabeçalho `apikey`. As de `project-pdf` e `project-photo` não precisam dele
+com a chave legada. Se o gateway recusar com a chave nova, acrescentar o mesmo `'apikey', …` nas três chamadas.
 
 ```sql
 -- Snapshot semanal de progresso (main): domingo 23h em America/Sao_Paulo = segunda 02h UTC.
 -- select cron.schedule('obra360-weekly-progress-snapshots', '0 2 * * 1',
 --   'select app.take_weekly_progress_snapshots()');
 
--- As limpezas chamam as funções com a service key. Guardar a chave no Vault, nunca no texto do job:
--- select vault.create_secret('<service key>', 'obra360_service_key');   -- executar à mão, fora do repositório
+-- As limpezas chamam as funções com a service key, lida do Vault (segredo obra360_service_key), nunca do texto do job.
 
 -- Limpeza de PDFs com envio não concluído (main), diária às 03h UTC.
 -- select cron.schedule('obra360-cleanup-project-pdf', '0 3 * * *', $$
@@ -145,8 +273,29 @@ de delegação do módulo.
 A migração do PDF de RDO (PR #12) ficava entre migrações já na main (`20261213000200`); resolvido com a renomeação
 para `20261214000200`, depois da última da main. Não é preciso `--include-all`.
 
-Antes de aplicar em produção: `supabase db push --dry-run`, backup (ou PITR, conforme o plano: conferir na data) e
-rodar o pgTAP (`supabase test db`) num ambiente de homologação com as mesmas migrações.
+Antes de aplicar em produção:
+1. **Homologação primeiro:**
+   - aplicar as mesmas migrações num projeto de homologação;
+   - rodar o pgTAP (`supabase test db`), os testes do banco.
+2. **Conferir o projeto ligado** (seção 0) e rodar `supabase db push --dry-run`. Ele lista as migrações que vão entrar.
+3. **Backup:**
+   - Com PITR ou backups diários do plano: anotar o horário antes do push (plano e retenção: conferir na data).
+   - Sem eles: `supabase db dump -f <arquivo>.sql` (estrutura) e `supabase db dump --data-only -f <arquivo>-dados.sql`
+     (dados).
+   - O dump tem dado pessoal: tratar como descrito na seção 0.
+4. **Aplicar:** `supabase db push`.
+
+Se o `db push` falhar no meio:
+- cada migração roda na própria transação, então as que já entraram ficam e a que falhou não fica;
+- ler o erro, corrigir com uma migração nova (nunca editar uma já aplicada) e rodar de novo;
+- conferir o histórico com `supabase migration list`.
+
+Restauração:
+- Pelo painel (Database > Backups ou PITR), se o plano tiver.
+- Sem o painel: com `psql` e o arquivo do dump, num banco limpo. Conferir antes em homologação.
+
+Depois de reverter uma migração à mão (seção 7), alinhar o histórico com
+`supabase migration repair --status reverted <versão>`.
 
 ## 5b. Frontend estático e cabeçalhos de segurança **[DEPLOY-01]**
 
@@ -158,16 +307,22 @@ próprio, e `not_found_handling = "none"`.
   falha se uma rota do router ficar sem linha ali.
 - Endereço fora das rotas do app dá 404.
 
-1. Build com as variáveis **do ambiente de destino**:
-   `VITE_SUPABASE_URL=https://<projeto>.supabase.co VITE_SUPABASE_ANON_KEY=<chave pública> npm run build`.
+1. Build com as variáveis **do ambiente de destino** (todas públicas; ver seção 2):
+   - Linux, macOS ou Git Bash:
+     `VITE_SUPABASE_URL=https://<projeto>.supabase.co VITE_SUPABASE_ANON_KEY=<chave pública> VITE_APP_NAME=<nome> npm run build`.
+   - Windows PowerShell:
+     `$env:VITE_SUPABASE_URL='https://<projeto>.supabase.co'; $env:VITE_SUPABASE_ANON_KEY='<chave pública>'; $env:VITE_APP_NAME='<nome>'; npm run build`.
    - O build gera `dist/_headers` a partir do modelo `public/_headers`, com a origem de `VITE_SUPABASE_URL` na CSP
      (`connect-src` e `img-src`).
    - **Sem a variável, o build falha.** Nada de origem fixa no código.
    - Build feito para um projeto e publicado em outro quebra a API e as fotos por CSP. Refazer o build por ambiente.
 2. Conferir `dist/_headers` antes de publicar: nenhum `{{SUPABASE_ORIGIN}}` sobrando, e a origem é a do projeto certo.
-3. Publicar: `npx wrangler deploy`, ou a action no CI quando existir. Precisa de `CLOUDFLARE_API_TOKEN` e
-   `CLOUDFLARE_ACCOUNT_ID` como segredos do GitHub, nunca no repositório.
-4. Conferir na URL publicada:
+3. Publicar: `npx wrangler deploy`, ou a action no CI quando existir.
+   - A publicação usa `CLOUDFLARE_API_TOKEN` e `CLOUDFLARE_ACCOUNT_ID` como segredos do GitHub, nunca no repositório.
+   - Esse é o **token de deploy**, só com permissão de editar Workers. Não é o token de Browser Rendering da seção 2.
+   - A hospedagem é **Workers Static Assets**, não Cloudflare Pages. Não criar um projeto Pages no painel: o
+     `wrangler deploy` cria e atualiza o Worker sozinho.
+4. Conferir na URL publicada (no Windows PowerShell, usar `curl.exe`, porque `curl` é outro comando ali):
    - `curl -sI https://<domínio>/` traz `content-security-policy`, `strict-transport-security`,
      `x-content-type-options: nosniff`, `referrer-policy` e `permissions-policy`, e `cache-control: no-cache`;
    - `curl -sI https://<domínio>/assets/<arquivo>.js` traz `cache-control: public, max-age=31536000, immutable`;
@@ -182,7 +337,14 @@ próprio, e `not_found_handling = "none"`.
 6. CSP sem `wss://`: o app não usa Realtime. Logotipo do portal só do Storage do projeto: URL de outro domínio cai
    no monograma, e a CSP não é afrouxada para ele.
 7. Domínio e serviço extra:
-   - Domínio próprio: o DNS precisa estar na Cloudflare (ADR-0007).
+   - Domínio próprio: o DNS precisa estar na Cloudflare (ADR-0007). Passos (nomes do painel: conferir na data):
+     - associar o domínio ao Worker em Workers > (o Worker) > Settings > Domains & Routes > Custom Domain;
+     - em SSL/TLS, modo **Full (strict)** e **Always Use HTTPS** ligado;
+     - decidir entre `www` e o domínio raiz e redirecionar o outro.
+   - HSTS: depois que o navegador recebe o cabeçalho, só aceita HTTPS no domínio pelo tempo do `max-age`. Antes de
+     incluir subdomínios na regra, confirmar que todos têm HTTPS.
+   - Ao trocar a origem temporária pelo domínio próprio, atualizar também `*_ALLOWED_ORIGIN` (seção 2) e as URLs da
+     autenticação (seção 0).
    - Se entrar um serviço externo (ex.: monitoramento de erros), a origem dele precisa ser acrescentada à CSP no
      modelo `public/_headers`. Sem isso, o navegador bloqueia.
 
@@ -190,10 +352,19 @@ próprio, e `not_found_handling = "none"`.
 
 Usar uma empresa e uma obra **DEMONSTRATIVO**, nunca dados de cliente real.
 
-- [ ] **Login**: entrar com e-mail; aceite de termos grava versão; criar empresa; convidar engenheiro e cliente.
+- [ ] **Login**:
+  - entrar com e-mail; o link chega e volta ao domínio certo, não a `localhost`;
+  - o aceite de termos grava a versão;
+  - criar empresa;
+  - convidar engenheiro e cliente; os dois aceitam o convite pelo e-mail.
+- [ ] **Qualidade**: preencher uma FVS com item reprovado; a NC abre vinculada; aprovar depois da correção.
+- [ ] **Storage fechado**: abrir direto
+  `https://<projeto>.supabase.co/storage/v1/object/public/org-files/<qualquer caminho>`; a resposta é erro, não arquivo.
+- [ ] **HTTPS**: `http://<domínio>/` redireciona para `https://`.
 - [ ] **Obra e EAP**: criar obra, aplicar modelo de EAP, lançar progresso; o percentual da obra muda.
 - [ ] **Foto**: no celular (modo campo), foto do serviço em até 3 toques; aparece na obra; a variante do cliente não
-      tem EXIF (baixar e conferir).
+      tem EXIF. Para conferir, baixar a foto pelo portal e abrir as propriedades do arquivo (Windows: Propriedades >
+      Detalhes). Não pode haver GPS nem modelo do aparelho.
 - [ ] **Offline**: modo avião, registrar progresso e foto, voltar a conexão; o indicador de pendentes zera.
 - [ ] **RDO**: abrir, preencher, fechar; o fechado não aceita edição, só adendo.
 - [ ] **PDF de documento**: enviar PDF, abrir pela tela (link curto).
@@ -204,11 +375,17 @@ Usar uma empresa e uma obra **DEMONSTRATIVO**, nunca dados de cliente real.
 - [ ] **Portal**: entrar como cliente; vê só a própria obra, avisos publicados e fotos marcadas como visíveis.
 - [ ] **Exportação** **[PR #22]**: como admin, solicitar; acompanhar até "Pronta"; gerar links; baixar as partes; o
       `manifest.json` confere (contagens e SHA-256); engenheiro não vê a tela.
-- [ ] **Agendamentos**: `select * from cron.job_run_details order by start_time desc limit 10;` sem erro depois da
-      primeira execução.
+- [ ] **Agendamentos**:
+  - `select * from cron.job_run_details order by start_time desc limit 10;` sem erro depois da primeira execução. Essa
+    consulta só mostra se o SQL do job rodou.
+  - A resposta HTTP das limpezas fica em
+    `select id, status_code, content from net._http_response order by created desc limit 10;`, que deve vir com 200.
+  - Os logs de cada função ficam no painel, em Edge Functions > (a função) > Logs.
 - [ ] **Isolamento**: com um usuário da empresa B, nenhuma obra, foto ou exportação da empresa A aparece.
 
 ## 7. Reversão
+
+Antes de qualquer comando abaixo, conferir o projeto ligado (seção 0).
 
 - **Frontend**: publicar de novo o build anterior (o app não guarda estado no servidor do frontend). No Workers:
   `npx wrangler rollback`, ou `wrangler deploy` a partir do commit anterior. Se uma CSP nova bloquear algo, reverter
@@ -228,8 +405,16 @@ Usar uma empresa e uma obra **DEMONSTRATIVO**, nunca dados de cliente real.
 
 - Decidir `verify_jwt` por função se o projeto usar as chaves novas (seção 1).
 - Confirmar no PR #21 se há limpeza agendada de relatórios.
-- Conferir na data: `pg_cron`/`pg_net` no plano, limite global de upload, PITR, plano e cota do Cloudflare Browser
-  Rendering.
+- Conferir na data:
+  - `pg_cron` e `pg_net` no plano;
+  - limite global de upload (o `org-exports` precisa de 100 MB e o plano gratuito pode ter menos);
+  - PITR e backups;
+  - plano e cota do Cloudflare Browser Rendering;
+  - pausa automática do projeto gratuito da Supabase por inatividade;
+  - tempo e memória das Edge Functions (ZIP de até 100 MB, PDFs);
+  - egress e armazenamento;
+  - limite de e-mails da autenticação.
+- Criar o `supabase/config.toml` com o `verify_jwt` de cada função, depois de decidir (seção 1).
 - Provedor de e-mail (avisos ao cliente e exportação pronta) ainda não existe: fora deste roteiro.
 
 ## Próximo passo
