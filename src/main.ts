@@ -34,11 +34,12 @@ void sessionCache.afterInit(session.session)
 // Fila offline (ADR-0003) só para a equipe: ligada antes de abrir a primeira rota fora do portal, para os handlers
 // estarem registrados quando a tela montar (PERF-02a: o portal do cliente não baixa o Dexie).
 // Também as fontes Barlow: o portal fica com a fonte do sistema e não baixa webfont (PERF-02b).
-router.beforeResolve(async (to) => {
+const stopGuard = router.beforeResolve(async (to) => {
   if (to.meta.portal === true) return
   void import('./shared/ui/fonts.css')
   await startOfflineQueue().catch(() => undefined)
 })
+import.meta.hot?.dispose(() => stopGuard())
 app.use(router)
 // Montar só com a rota inicial resolvida: antes disso o App via a rota vazia (START_LOCATION) como "fora do portal"
 // e montava o indicador da fila, baixando o Dexie e criando o banco local também no portal. Enquanto isso, o
