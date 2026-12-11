@@ -102,9 +102,12 @@ export function blockingFvsNcs<T extends FvsNcLike>(ncs: readonly T[], nodeId: s
  */
 export function blockingNcMessage(nc: { title: string; status: string }): string {
   if (nc.status === 'correcting') {
-    return `A NC "${nc.title}" está em correção. Registre a ação corretiva e peça a reinspeção do serviço: a NC passa a Aguardando reinspeção e, aprovada a FVS, é resolvida.`
+    return `A NC "${nc.title}" está em correção. Registre a ação corretiva e use "Pedir reinspeção" no serviço: a NC passa a Aguardando reinspeção e, aprovada a FVS, é resolvida.`
   }
-  return `A NC "${nc.title}" ainda está ${nc.status === 'open' ? 'Aberta' : 'Em análise'}. Use "Iniciar correção" no serviço (a NC passa a Em correção), registre a ação corretiva e peça a reinspeção antes de aprovar.`
+  if (nc.status === 'open' || nc.status === 'analysis') {
+    return `A NC "${nc.title}" ainda está ${nc.status === 'open' ? 'Aberta' : 'Em análise'}. Use "Iniciar correção" no serviço (a NC passa a Em correção), registre a ação corretiva e use "Pedir reinspeção" antes de aprovar.`
+  }
+  return `A NC "${nc.title}" ainda impede aprovar a FVS. Confira o status dela em Não conformidades.`
 }
 
 /** Mensagem de confirmação antes de selar uma FVS imutável (aprovar, reprovar ou descartar). */

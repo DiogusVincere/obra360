@@ -221,12 +221,15 @@ describe('aviso de NC que bloqueia a aprovação', () => {
   it('NC em correção manda registrar a ação e pedir a reinspeção do serviço', () => {
     const msg = blockingNcMessage({ title: 'Juntas', status: 'correcting' })
     expect(msg).toContain('"Juntas"')
-    expect(msg).toContain('peça a reinspeção do serviço')
+    expect(msg).toContain('use "Pedir reinspeção" no serviço')
     expect(msg).toContain('resolvida')
   })
   it('NC aberta ou em análise manda iniciar a correção do serviço', () => {
     expect(blockingNcMessage({ title: 'X', status: 'open' })).toContain('Aberta')
     expect(blockingNcMessage({ title: 'X', status: 'analysis' })).toContain('Em análise')
     expect(blockingNcMessage({ title: 'X', status: 'open' })).toContain('Iniciar correção')
+  })
+  it('NC bloqueante em status inesperado recebe mensagem genérica', () => {
+    expect(blockingNcMessage({ title: 'X', status: 'awaiting_reinspection' })).toContain('ainda impede aprovar')
   })
 })
