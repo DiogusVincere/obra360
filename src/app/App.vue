@@ -4,6 +4,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { isPlatformAdmin } from '@/features/platform/api'
 import AnnouncementsBar from '@/shared/ui/AnnouncementsBar.vue'
 import SyncIndicator from '@/features/offline/SyncIndicator.vue'
+import UpdateBanner from './UpdateBanner.vue'
+import { needRefresh } from './pwa'
 import { useSessionStore } from '@/features/auth/session'
 import { config } from '@/shared/config'
 import { useOutbox } from '@/features/offline/useOutbox'
@@ -59,6 +61,7 @@ async function signOut() {
       </button>
     </div>
   </header>
+  <UpdateBanner v-if="needRefresh" />
   <SyncIndicator v-if="!isPortal" />
   <AnnouncementsBar v-if="!isPortal" />
   <RouterView />

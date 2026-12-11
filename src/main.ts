@@ -10,6 +10,7 @@ import { registerWbsHandlers } from './features/wbs/offline'
 import { registerRdoHandlers } from './features/daily-reports/offline'
 import { registerPhotoHandlers } from './features/photos/offline'
 import { supabase } from './services/supabase'
+import { initPwa } from './app/pwa'
 import './shared/ui/base.css'
 
 document.title = config.appName
@@ -19,6 +20,7 @@ app.use(createPinia())
 await useSessionStore().init()
 app.use(router)
 app.mount('#app')
+initPwa()
 
 // Fila offline (ADR-0003): a sessão local basta para saber de quem são as pendências, mesmo sem rede.
 setUserProvider(async () => (await supabase.auth.getSession()).data.session?.user.id ?? null)

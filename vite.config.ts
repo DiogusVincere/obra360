@@ -1,10 +1,48 @@
 import { fileURLToPath, URL } from 'node:url'
+import { loadEnv } from 'vite'
 import { defineConfig } from 'vitest/config'
 import vue from '@vitejs/plugin-vue'
+import { VitePWA } from 'vite-plugin-pwa'
 
-export default defineConfig({
-  plugins: [vue()],
-  resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
-  server: { port: 5173, strictPort: true },
-  test: { environment: 'jsdom', include: ['src/**/*.spec.ts'] },
+const THEME = '#1b4332'
+
+export default defineConfig(({ mode }) => {
+  // Mesmo fallback de src/shared/config: o nome do produto nunca é fixo no manifest.
+  const appName = loadEnv(mode, process.cwd(), 'VITE_').VITE_APP_NAME || process.env.VITE_APP_NAME || 'Obra360'
+  return {
+    plugins: [
+      vue(),
+      // ADR-0016: só precache do código; sem runtimeCaching (API e URLs assinadas nunca entram no cache).
+      VitePWA({
+        strategies: 'generateSW',
+        registerType: 'prompt',
+        injectRegister: false,
+        devOptions: { enabled: false },
+        manifest: {
+          name: appName,
+          short_name: appName,
+          lang: 'pt-BR',
+          display: 'standalone',
+          start_url: '/',
+          scope: '/',
+          theme_color: THEME,
+          background_color: THEME,
+          icons: [
+            { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
+            { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' },
+            { src: '/icons/icon-512-maskable.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          ],
+        },
+        workbox: {
+          globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+          navigateFallback: 'index.html',
+          navigateFallbackDenylist: [/^\/auth\/callback/],
+          cleanupOutdatedCaches: true,
+        },
+      }),
+    ],
+    resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
+    server: { port: 5173, strictPort: true },
+    test: { environment: 'jsdom', include: ['src/**/*.spec.ts'] },
+  }
 })
