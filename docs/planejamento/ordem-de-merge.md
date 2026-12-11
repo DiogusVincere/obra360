@@ -58,6 +58,8 @@ Depois deles:
 - o #17 também recebeu a main (c50aa9e);
 - o ensaio recebeu a main.
 
+O #29 entrou em 11/12/2026, com o OK do usuário. A main ficou em `770a9bb`, com CI verde.
+
 ## Heads que precisam de CI quando o GitHub Actions voltar
 O Actions está parado para todo o repositório desde cerca de 13:57 UTC de 11/12/2026, por falha de pagamento ou por
 limite de gastos da conta. A regularização cabe ao usuário. Até lá, todo CI falha em 2 s sem rodar: esses vermelhos não
@@ -65,7 +67,6 @@ indicam falha de código.
 
 | PR | Head | O que o CI precisa confirmar |
 |---|---|---|
-| #22 | db710ee | Main aplicada, com o conflito de `database.ts` resolvido. Confirmar o job `database` (diff de tipos). Comando: `gh run rerun 48798743219`. |
 | #31 (ensaio) | 3e89100 | Rodada com o #52 a7bed2b e com #40 0b0c970, #38 4c00c69, #44 8ffc7fd, #45 aa699e8 e #36 9c69f97. Lint, tipos, build e 406 testes Vitest passaram localmente; o chunk do Dexie fica fora da entrada. Medir o tempo até o botão "Foto" (meta: no máximo 6 s); E2E (incluindo `destino-pos-login-outra-pessoa`, que usa o Mailpit), Lighthouse e CSP. |
 
 ## #52 (modo só leitura sem rede com login vencido): integração no ensaio
@@ -122,14 +123,13 @@ Conferência dos tipos:
 
 | # | PR | Head | Depende de | CI | Navegador (C-01B) | Pendências antes do merge |
 |---|---|---|---|---|---|---|
-| 5 | #29 US-22: equipamentos e anotações no RDO | e819319 | #12 | verde | — | Base `main` e main recebida (84ae26d). Regenerar os tipos se o job `database` acusar. Decisões em R18. |
 | 6 | #17 G-02: tela de avisos ao cliente | 9171a86 | — | verde | — | Receber a main e regenerar os tipos. |
 | 7 | #19 G-02c: publicar agora e arquivar com a hora do servidor | 99a90be | #17 | verde | — | Trocar a base para `main`. |
-| 8 | #22 C-04: exportação completa dos dados da empresa | ccfc7cf | — | verde | — | Regenerar os tipos. Ativa o `pg_cron` (por isso o #27 precisava do cast). No conflito em `docs/planejamento/cobertura-backlog.md`, manter a versão do #24. |
-| 9 | #27 US-14: agendamento do snapshot semanal | 919fd2a | — | verde | — | Precisa entrar com o head 919fd2a (cast `current_database()::text`). Sem ele, o pgTAP 25 quebra depois do #22. |
-| 10 | #26 US-27: concluir envia para inspeção | f614f1f | — | verde | — | nenhuma |
+| 8 | #22 C-04: exportação completa dos dados da empresa | db710ee | — | verde (com a main de 11b1d3b, inclusive o job `database`) | — | Regenerar os tipos. Ativa o `pg_cron` (por isso o #27 precisava do cast). No conflito em `docs/planejamento/cobertura-backlog.md`, manter a versão do #24. |
+| 9 | #27 US-14: agendamento do snapshot semanal | 8b34409 (919fd2a + main 770a9bb) | — | verde | — | Precisa entrar com o head 919fd2a (cast `current_database()::text`). Sem ele, o pgTAP 25 quebra depois do #22. |
+| 10 | #26 US-27: concluir envia para inspeção | 6f7a1ee (f614f1f + main 770a9bb) | — | em revisão | — | Correções de UX em andamento (rótulo, confirmação, mensagens offline). Fora da fila até terminarem. |
 | 11 | #28 US-21: histórico interno de auditoria por obra | 46b7d1a | — | verde | — | Regenerar os tipos. |
-| 12 | #30 Testar os alertas de ART e alvará | da9d7dd | — | verde | — | nenhuma |
+| 12 | #30 Testar os alertas de ART e alvará | d3ba823 (da9d7dd + main 770a9bb) | — | verde | — | nenhuma |
 | 13 | #36 Limpar o cache quando a sessão vence | 534cf35 | — | verde | — | Entrar **antes** do #32 e do #44. O ensaio usou 145eaf8; o head novo entra na próxima rodada. |
 | 14 | #43 Membros e convites | cf70675 | — | verde | itens 1 a 5 passaram (head anterior) | Regenerar os tipos. O ensaio usou ae9bfe5; o cf70675 entra na próxima rodada. |
 | 15 | #41 EAP no celular | 6291252 | — | verde | — | Rebase depois do #17 e do #28: os links "Avisos ao cliente" e "Histórico interno" vão para o bloco de atalhos. O `NOTICE_MS` saiu (avisos ficam até "Fechar aviso"). |
