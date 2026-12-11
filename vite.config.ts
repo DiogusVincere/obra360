@@ -36,6 +36,8 @@ export default defineConfig(({ mode }) => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+          // O portal do cliente não funciona offline (ADR-0016): os chunks dele ficam fora do precache, que fica menor.
+          globIgnores: ['**/assets/Portal*'],
           navigateFallback: 'index.html',
           navigateFallbackDenylist: [/^\/auth\/callback/, /^\/storage\//, /^\/functions\//, /^\/rest\//, /^\/auth\/v1\//],
           cleanupOutdatedCaches: true,

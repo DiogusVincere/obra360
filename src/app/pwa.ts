@@ -95,15 +95,34 @@ export function initPwa() {
   initialized = true
   window.addEventListener('vite:preloadError', (e) => handlePreloadError(e))
   if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return
-  void import('virtual:pwa-register').then(({ registerSW }) => {
+  // O registro espera a 1ª tela: o precache (~1 MB) disputava o 4G lento com os dados e os chunks da EAP e atrasava
+  // o botão de foto (7,21 s contra 5,62 s sem o SW, ensaio #31). O listener acima continua ligado desde já.
+  afterFirstScreen(() => void import('virtual:pwa-register').then(({ registerSW }) => {
     let registration: ServiceWorkerRegistration | undefined
     const check = () => { void registration?.update().catch(() => undefined) }
     applyUpdate = registerSW({
       onNeedRefresh() { needRefresh.value = true },
       onRegisteredSW(_url, r) { registration = r; check() },
+      // A espera pelo "load" já aconteceu em afterFirstScreen.
+      immediate: true,
     })
+    // Antes do registro terminar, registration fica indefinido e a checagem não faz nada.
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check() })
-  })
+  }))
+}
+
+/** Folga depois do "load" para a 1ª tela buscar dados e chunks antes do precache começar. */
+export const REGISTER_DELAY_MS = 5_000
+
+/** Roda depois do "load", da folga e de um momento ocioso (no máximo 5 s a mais). */
+export function afterFirstScreen(run: () => void, win: Window = window) {
+  const idle = () => {
+    if ('requestIdleCallback' in win) win.requestIdleCallback(() => run(), { timeout: 5_000 })
+    else run()
+  }
+  const wait = () => { win.setTimeout(idle, REGISTER_DELAY_MS) }
+  if (win.document.readyState === 'complete') wait()
+  else win.addEventListener('load', wait, { once: true })
 }
 
 /** Somente para testes. */

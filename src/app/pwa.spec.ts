@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  countPendingOps, handlePreloadError, initPwa, pendingPrompt, resetPwaForTests, RELOAD_TTL_MS,
+  afterFirstScreen, countPendingOps, handlePreloadError, initPwa, REGISTER_DELAY_MS, pendingPrompt, resetPwaForTests, RELOAD_TTL_MS,
   UNKNOWN_PENDING_MESSAGE, type CountDeps,
 } from './pwa'
 import { isPortalPath } from '@/features/offline/db'
@@ -112,5 +112,44 @@ describe('isPortalPath', () => {
     expect(isPortalPath('/portal/obras/1')).toBe(true)
     expect(isPortalPath('/portalx')).toBe(false)
     expect(isPortalPath('/org/1/portal')).toBe(false)
+  })
+})
+
+describe('afterFirstScreen (registro do SW depois da 1ª tela)', () => {
+  afterEach(() => vi.useRealTimers())
+
+  it('espera o load e a folga antes de rodar', () => {
+    vi.useFakeTimers()
+    const run = vi.fn()
+    const listeners: Record<string, () => void> = {}
+    const win = {
+      document: { readyState: 'loading' },
+      addEventListener: (name: string, fn: () => void) => { listeners[name] = fn },
+      setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms),
+    } as unknown as Window
+    afterFirstScreen(run, win)
+    vi.advanceTimersByTime(REGISTER_DELAY_MS * 2)
+    expect(run).not.toHaveBeenCalled()
+    listeners.load?.()
+    vi.advanceTimersByTime(REGISTER_DELAY_MS - 1)
+    expect(run).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(run).toHaveBeenCalledOnce()
+  })
+
+  it('página já carregada: só a folga, e usa o momento ocioso quando existe', () => {
+    vi.useFakeTimers()
+    const run = vi.fn()
+    const idle = vi.fn((fn: () => void) => fn())
+    const win = {
+      document: { readyState: 'complete' },
+      addEventListener: vi.fn(),
+      setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms),
+      requestIdleCallback: idle,
+    } as unknown as Window
+    afterFirstScreen(run, win)
+    vi.advanceTimersByTime(REGISTER_DELAY_MS)
+    expect(idle).toHaveBeenCalledOnce()
+    expect(run).toHaveBeenCalledOnce()
   })
 })
