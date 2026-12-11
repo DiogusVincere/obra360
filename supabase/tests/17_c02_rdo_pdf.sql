@@ -1,6 +1,6 @@
 -- C-02 · Isolamento, fonte congelada e armazenamento da exportação de RDO.
 begin;
-select plan(129);
+select plan(135);
 \ir _fixtures.inc
 
 create function tests.rdo_pdf_id(n integer) returns uuid language sql immutable as $$
@@ -58,7 +58,7 @@ select ok(has_function_privilege('service_role', signature, 'EXECUTE')
   and not has_function_privilege('authenticated', signature, 'EXECUTE'), signature || ' só tem grant de serviço')
 from (values
   ('public.prepare_rdo_pdf(uuid,uuid,uuid,date,date)'),
-  ('public.finalize_rdo_pdf(uuid,uuid,uuid,uuid,bigint,text)'),
+  ('public.finalize_rdo_pdf(uuid,uuid,uuid,uuid,bigint,text,uuid)'),
   ('public.release_rdo_pdf(uuid,uuid,uuid,uuid,uuid)')
 ) as rpc(signature);
 select ok(c.relrowsecurity and c.relforcerowsecurity, c.relname || ' exige FORCE RLS')
@@ -154,7 +154,7 @@ select is((select row(result->'source'->>'project_name', result->'source'->>'pro
 
 set local role service_role;
 select throws_ok($$ select public.finalize_rdo_pdf(tests.uid('eng_a'), tests.org('A'), tests.rdo_pdf_id(1),
-  (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'original'), 10, repeat('a', 64)) $$,
+  (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'original'), 10, repeat('a', 64), (select (result->>'leaseToken')::uuid from rdo_pdf_samples where kind = 'original')) $$,
   '23514', 'PDF indisponível no armazenamento', 'Finalização exige que o arquivo exista');
 reset role;
 insert into storage.objects (bucket_id, name, metadata)
@@ -174,28 +174,28 @@ select throws_ok($$ delete from storage.objects where bucket_id = 'org-files'
 
 set local role service_role;
 select throws_ok($$ select public.finalize_rdo_pdf(tests.uid('eng_a'), tests.org('A'), tests.rdo_pdf_id(2),
-  (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'original'), 10, repeat('a', 64)) $$,
+  (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'original'), 10, repeat('a', 64), (select (result->>'leaseToken')::uuid from rdo_pdf_samples where kind = 'original')) $$,
   '42501', null, 'Mesmo engenheiro não finaliza o id em outra obra');
 select throws_ok($$ select public.finalize_rdo_pdf(tests.uid('admin_b'), tests.org('B'), tests.rdo_pdf_id(3),
-  (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'original'), 10, repeat('a', 64)) $$,
+  (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'original'), 10, repeat('a', 64), (select (result->>'leaseToken')::uuid from rdo_pdf_samples where kind = 'original')) $$,
   '42501', null, 'Admin não finaliza o id de outra empresa');
 select throws_ok($$ select public.finalize_rdo_pdf(tests.uid('cli_a'), tests.org('A'), tests.rdo_pdf_id(1),
-  (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'original'), 10, repeat('a', 64)) $$,
+  (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'original'), 10, repeat('a', 64), (select (result->>'leaseToken')::uuid from rdo_pdf_samples where kind = 'original')) $$,
   '42501', null, 'Cliente vinculado não finaliza');
 select throws_ok($$ select public.finalize_rdo_pdf(tests.uid('col_a'), tests.org('A'), tests.rdo_pdf_id(1),
-  (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'original'), 10, repeat('a', 64)) $$,
+  (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'original'), 10, repeat('a', 64), (select (result->>'leaseToken')::uuid from rdo_pdf_samples where kind = 'original')) $$,
   '42501', null, 'Colaborador atribuído não finaliza');
 select throws_ok($$ select public.finalize_rdo_pdf(tests.uid('eng_a'), tests.org('A'), tests.rdo_pdf_id(1),
-  (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'original'), 11, repeat('a', 64)) $$,
+  (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'original'), 11, repeat('a', 64), (select (result->>'leaseToken')::uuid from rdo_pdf_samples where kind = 'original')) $$,
   '23514', null, 'Finalização recusa o tamanho divergente');
 select is(public.finalize_rdo_pdf(tests.uid('eng_a'), tests.org('A'), tests.rdo_pdf_id(1),
-  (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'original'), 10, repeat('a', 64)),
+  (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'original'), 10, repeat('a', 64), (select (result->>'leaseToken')::uuid from rdo_pdf_samples where kind = 'original')),
   repeat('a', 64), 'Finaliza com o hash registrado');
 select is(public.finalize_rdo_pdf(tests.uid('eng_a'), tests.org('A'), tests.rdo_pdf_id(1),
-  (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'original'), 10, repeat('a', 64)),
+  (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'original'), 10, repeat('a', 64), (select (result->>'leaseToken')::uuid from rdo_pdf_samples where kind = 'original')),
   repeat('a', 64), 'Repetição idêntica confirma sem duplicar');
 select throws_ok($$ select public.finalize_rdo_pdf(tests.uid('eng_a'), tests.org('A'), tests.rdo_pdf_id(1),
-  (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'original'), 10, repeat('b', 64)) $$,
+  (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'original'), 10, repeat('b', 64), (select (result->>'leaseToken')::uuid from rdo_pdf_samples where kind = 'original')) $$,
   '23514', null, 'Retentativa com outro hash não altera o PDF');
 reset role;
 select set_config('request.jwt.claim.sub', '', true);
@@ -234,7 +234,7 @@ set local role service_role;
 select throws_ok($$ select public.prepare_rdo_pdf(tests.uid('cli_a'), tests.org('A'), tests.rdo_pdf_id(2),
   tests.rdo_pdf_day(3), tests.rdo_pdf_day(3)) $$, '42501', null, 'Cliente sem vínculo não prepara PDF');
 select throws_ok($$ select public.finalize_rdo_pdf(tests.uid('cli_a'), tests.org('A'), tests.rdo_pdf_id(2),
-  (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'original'), 10, repeat('a', 64)) $$,
+  (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'original'), 10, repeat('a', 64), (select (result->>'leaseToken')::uuid from rdo_pdf_samples where kind = 'original')) $$,
   '42501', null, 'Cliente sem vínculo não finaliza PDF');
 
 -- Liberação da reserva quando a geração falha: só o pedido dono do token apaga a própria reserva.
@@ -284,6 +284,13 @@ select ok((select (r.result->>'canRender')::boolean and r.result->>'leaseToken' 
 select is(public.release_rdo_pdf(tests.uid('eng_a'), tests.org('A'), tests.rdo_pdf_id(1),
   (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'liberada'), (select (result->>'leaseToken')::uuid from rdo_pdf_samples where kind = 'liberada')), false,
   'Pedido atrasado não apaga a reserva retomada por outro');
+select throws_ok($$ select public.finalize_rdo_pdf(tests.uid('eng_a'), tests.org('A'), tests.rdo_pdf_id(1),
+  (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'liberada'), 10, repeat('c', 64),
+  (select (result->>'leaseToken')::uuid from rdo_pdf_samples where kind = 'liberada')) $$,
+  '23514', 'Reserva de geração do PDF vencida ou de outro pedido', 'Finalização com a reserva de outro pedido é recusada');
+select throws_ok($$ select public.finalize_rdo_pdf(tests.uid('eng_a'), tests.org('A'), tests.rdo_pdf_id(1),
+  (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'liberada'), 10, repeat('c', 64), null) $$,
+  '23514', 'Reserva de geração do PDF vencida ou de outro pedido', 'Finalização sem reserva é recusada');
 reset role;
 select set_config('request.jwt.claim.sub', '', true);
 select tests.logout();
@@ -296,6 +303,32 @@ select is(public.release_rdo_pdf(tests.uid('eng_a'), tests.org('A'), tests.rdo_p
 reset role;
 select set_config('request.jwt.claim.sub', '', true);
 select tests.logout();
+
+-- Upload inválido ainda sem vínculo: só a função de servidor remove, e só se for inválido para a finalização.
+insert into storage.objects (bucket_id, name, metadata)
+select 'org-files', 'org/' || tests.org('A') || '/project/' || tests.rdo_pdf_id(1) || '/rdo/' || (result->>'id') || '/display',
+  jsonb_build_object('size', 3, 'mimetype', 'application/pdf')
+from rdo_pdf_samples where kind = 'nova';
+select throws_ok($$ delete from storage.objects where bucket_id = 'org-files'
+  and name like '%/rdo/' || (select result->>'id' from rdo_pdf_samples where kind = 'nova') || '/display' $$,
+  '42501', null, 'Fora da função de servidor o upload inválido continua protegido');
+set local role service_role;
+select lives_ok($$ delete from storage.objects where bucket_id = 'org-files'
+  and name like '%/rdo/' || (select result->>'id' from rdo_pdf_samples where kind = 'nova') || '/display' $$,
+  'Função de servidor remove upload inválido sem vínculo');
+reset role;
+select is((select count(*)::int from storage.objects where bucket_id = 'org-files'
+  and name like '%/rdo/' || (select result->>'id' from rdo_pdf_samples where kind = 'nova') || '/display'), 0,
+  'Upload inválido removido libera a fonte para novo envio');
+insert into storage.objects (bucket_id, name, metadata)
+select 'org-files', 'org/' || tests.org('A') || '/project/' || tests.rdo_pdf_id(1) || '/rdo/' || (result->>'id') || '/display',
+  jsonb_build_object('size', 10, 'mimetype', 'application/pdf')
+from rdo_pdf_samples where kind = 'nova';
+set local role service_role;
+select throws_ok($$ delete from storage.objects where bucket_id = 'org-files'
+  and name like '%/rdo/' || (select result->>'id' from rdo_pdf_samples where kind = 'nova') || '/display' $$,
+  '42501', null, 'Upload válido continua protegido mesmo para a função de servidor');
+reset role;
 
 -- Teto de adendos por período.
 select tests.login('eng_a');
@@ -408,7 +441,7 @@ set local role service_role;
 select throws_ok($$ select public.prepare_rdo_pdf(tests.uid('outsider'), tests.org('A'), tests.rdo_pdf_id(1),
   tests.rdo_pdf_day(3), tests.rdo_pdf_day(2)) $$, '42501', 'Sem permissão para gravar o RDO', 'Usuário sem empresa não prepara PDF');
 select throws_ok($$ select public.finalize_rdo_pdf(tests.uid('outsider'), tests.org('A'), tests.rdo_pdf_id(1),
-  (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'nova'), 10, repeat('a', 64)) $$, '42501', 'Sem permissão para gravar o RDO',
+  (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'nova'), 10, repeat('a', 64), (select (result->>'leaseToken')::uuid from rdo_pdf_samples where kind = 'original')) $$, '42501', 'Sem permissão para gravar o RDO',
   'Usuário sem empresa não finaliza PDF');
 select throws_ok($$ select public.release_rdo_pdf(tests.uid('outsider'), tests.org('A'), tests.rdo_pdf_id(1),
   (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'retomada'), (select (result->>'leaseToken')::uuid from rdo_pdf_samples where kind = 'retomada')) $$, '42501', 'Sem permissão para gravar o RDO',
@@ -524,7 +557,7 @@ select throws_ok($$ select public.prepare_rdo_pdf(tests.uid('eng_a'), tests.org(
   tests.rdo_pdf_day(3), tests.rdo_pdf_day(2)) $$, '42501', 'Obra indisponível para gravar o RDO',
   'Obra cancelada não prepara PDF');
 select throws_ok($$ select public.finalize_rdo_pdf(tests.uid('eng_a'), tests.org('A'), tests.rdo_pdf_id(1),
-  (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'nova'), 10, repeat('a', 64)) $$, '42501', 'Obra indisponível para gravar o RDO',
+  (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'nova'), 10, repeat('a', 64), (select (result->>'leaseToken')::uuid from rdo_pdf_samples where kind = 'original')) $$, '42501', 'Obra indisponível para gravar o RDO',
   'Obra cancelada não finaliza PDF');
 select throws_ok($$ select public.release_rdo_pdf(tests.uid('eng_a'), tests.org('A'), tests.rdo_pdf_id(1),
   (select (result->>'id')::uuid from rdo_pdf_samples where kind = 'retomada'), (select (result->>'leaseToken')::uuid from rdo_pdf_samples where kind = 'retomada')) $$, '42501', 'Obra indisponível para gravar o RDO',
