@@ -605,6 +605,7 @@ onScopeDispose(() => {
           </div>
           <section
             v-if="selected"
+            :id="`wbs-painel-${selected.id}`"
             class="card-narrow"
             aria-label="Item selecionado"
           >
