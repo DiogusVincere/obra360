@@ -125,10 +125,10 @@ async function showLinks(row: DataExport) {
           Fotos e documentos vêm em partes de até 40 MB.
         </p>
         <p class="hint">
-          A exportação fica disponível por 24 horas; cada link de download vale 10 minutos e pode ser gerado de novo. Não enviamos e-mail: baixe por esta tela. Até 3 exportações a cada 24 horas, uma por vez.
-          O arquivo traz as fotos originais (com EXIF e localização GPS) e a localização das fotos: material de uso
-          interno e de prova, que não deve ser repassado a clientes.
-          O arquivo contém dados pessoais de clientes e da equipe e não é criptografado: guarde em local seguro, não
+          O arquivo de exportação fica disponível por 24 horas. Cada link de download vale 10 minutos; se vencer, gere um novo link nesta tela. Não enviamos e-mail: baixe por esta tela. Até 3 exportações a cada 24 horas, uma por vez.
+          O arquivo inclui as fotos originais de serviço oculto, que podem conter a localização de onde foram tiradas, e a
+          localização registrada das fotos: material de uso interno e de prova, que não deve ser repassado a clientes.
+          O arquivo contém dados pessoais de clientes e da equipe e não é criptografado: guarde em local restrito, não
           repasse por e-mail ou aplicativo de mensagem e apague as cópias que não forem mais necessárias. Quem baixa
           responde pela guarda do arquivo.
         </p>

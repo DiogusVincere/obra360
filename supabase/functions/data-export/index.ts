@@ -41,7 +41,7 @@ const LINK_TTL_S = 600
 type Part = { n: number; path: string; bytes: number; sha256: string; files: number }
 
 function browserOriginFailure(request: Request) {
-  if (!allowedOrigin) return fail('Origem do serviço de exportação não configurada', 503)
+  if (!allowedOrigin) return fail('A exportação ainda não foi configurada neste ambiente. Avise o administrador da conta ou o suporte.', 503)
   const origin = request.headers.get('Origin')
   if (origin && origin !== allowedOrigin) return fail('Origem não autorizada', 403)
   return null
