@@ -1243,6 +1243,11 @@ isOneToOne: false
               "email": string,"id": string,"name": string,"phone": string
             }[]
                            },
+"list_project_acknowledgments":
+{ Args: { "p_limit"?: number,"p_offset"?: number,"p_org": string,"p_project": string }; Returns: {
+              "acknowledged_at": string,"acknowledgment_id": string,"content_hash": string,"published_at": string,"record_hash": string,"signer_id": string,"signer_name": string,"target_id": string,"target_type": string,"title": string
+            }[]
+                           },
 "list_published_project_documents":
 { Args: { "p_org": string,"p_project": string }; Returns: {
               "attachment_id": string,"category": Database["public"]['Enums']["document_category"],"document_id": string,"published_at": string,"title": string,"version": number,"version_id": string
