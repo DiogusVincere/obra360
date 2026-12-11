@@ -22,6 +22,8 @@ export async function offlineDbExists(): Promise<boolean> {
 
 export type RawCacheEntry = { user_id?: string; saved_at?: string }
 const PENDING_KEY = 'obra360:limpeza-cache-pendente'
+/** Limpeza que FALHOU (não só em andamento): a cópia do aparelho fica sem uso até uma limpeza dar certo. */
+const UNTRUSTED_KEY = 'obra360:cache-nao-confiavel'
 /** Tempo máximo do plano B: outra aba trocando a versão do banco (onblocked) não pode prender o boot ou o logout. */
 export const RAW_CLEAR_TIMEOUT_MS = 10_000
 
@@ -94,5 +96,18 @@ export function cacheCleanupPending() {
   try { return localStorage.getItem(PENDING_KEY) === '1' } catch { return false }
 }
 export function unmarkCacheCleanupPending() {
-  try { localStorage.removeItem(PENDING_KEY) } catch { /* idem */ }
+  try {
+    localStorage.removeItem(PENDING_KEY)
+    localStorage.removeItem(UNTRUSTED_KEY)
+  } catch { /* idem */ }
+}
+export function markCacheUntrusted() {
+  try { localStorage.setItem(UNTRUSTED_KEY, '1') } catch { /* sem localStorage: nada a marcar */ }
+}
+/**
+ * A cópia do aparelho não é confiável (uma limpeza obrigatória falhou)? A marca de "pendente" sozinha não basta: ela
+ * também existe enquanto uma limpeza está em andamento (login, logout), e aí a cópia do usuário atual vale.
+ */
+export function cacheUntrusted() {
+  try { return localStorage.getItem(UNTRUSTED_KEY) === '1' } catch { return false }
 }
