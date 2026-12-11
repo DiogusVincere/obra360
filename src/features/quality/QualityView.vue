@@ -435,6 +435,13 @@ async function createNc() {
       title="Qualidade: FVS e não conformidades"
       :cells="project ? [{ label: 'Obra', value: project }] : []"
     />
+    <p
+      v-if="access.field && !access.manager && !access.canValidate"
+      class="hint"
+    >
+      A FVS é preenchida pelo engenheiro ou RT. Quando terminar um serviço que exige inspeção,
+      use "Concluir e enviar para inspeção" na EAP: ele aparece aqui como "Aguardando inspeção".
+    </p>
     <p>
       O sistema registra a ficha de verificação, o resultado, quem concluiu e quando, com hash de integridade.
       A aprovação técnica do serviço continua com o profissional habilitado.
