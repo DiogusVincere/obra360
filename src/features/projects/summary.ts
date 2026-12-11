@@ -6,10 +6,10 @@ export type SummaryRow = { label: string; value: string }
 /** "2026-12-31" → "31/12/2026" sem passar por fuso (a data da obra é um dia do calendário, não um instante). */
 export function isoDateToBr(iso: string | null | undefined): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso ?? '')
-  return m ? `${m[3]}/${m[2]}/${m[1]}` : '—'
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : 'Não informado'
 }
 
-const text = (v: string | null | undefined) => (v && v.trim() ? v.trim() : '—')
+const text = (v: string | null | undefined) => (v && v.trim() ? v.trim() : 'Não informado')
 
 /** Dados da obra em modo leitura (colaborador: sem formulário editável). Só campos com valor, exceto os essenciais. */
 export function projectSummary(p: Tables<'projects'>): SummaryRow[] {

@@ -5,7 +5,7 @@ import { isoDateToBr, projectSummary } from './summary'
 describe('isoDateToBr', () => {
   it('converte sem mudar o dia por fuso', () => {
     expect(isoDateToBr('2026-12-01')).toBe('01/12/2026')
-    expect(isoDateToBr(null)).toBe('—')
+    expect(isoDateToBr(null)).toBe('Não informado')
   })
 })
 
@@ -22,7 +22,7 @@ describe('projectSummary', () => {
     expect(rows).toContainEqual({ label: 'Tipo', value: 'Reforma' })
     expect(rows).toContainEqual({ label: 'Endereço', value: 'Rua 1' })
     expect(rows).toContainEqual({ label: 'Início previsto', value: '05/01/2026' })
-    expect(rows).toContainEqual({ label: 'Fim previsto', value: '—' })
+    expect(rows).toContainEqual({ label: 'Fim previsto', value: 'Não informado' })
   })
   it('inclui campos opcionais só quando existem', () => {
     const labels = projectSummary({ ...base, financed: true, cno: '123' }).map((r) => r.label)
