@@ -6,6 +6,8 @@ import { bindNextEmail, clearNext, consumeNext, saveNext } from './next'
 import { clearUserCache } from '@/features/offline/cache'
 import { freezeSubmissions } from '@/features/offline/sync'
 import { classifyIdentityChange, handleIdentityChange } from './identity'
+import { setExpectedUser } from '@/services/pinnedUser'
+import { runTransitionHooks, switching } from './transition'
 import { cleanupBarrier } from '@/features/offline/cleanupBarrier'
 
 export const useSessionStore = defineStore('session', () => {
@@ -18,18 +20,24 @@ export const useSessionStore = defineStore('session', () => {
   async function init() {
     const { data } = await supabase.auth.getSession()
     session.value = data.session
+    setExpectedUser(data.session?.user.id ?? null)
     // Uma inscrição só, mesmo com init repetido (HMR, testes).
     subscription?.unsubscribe()
     subscription = supabase.auth.onAuthStateChange((_event, s) => {
       const previous = session.value?.user.id ?? null
+      const previousEmail = session.value?.user.email
       session.value = s
+      // Login nesta aba (não havia ninguém): a aba passa a pertencer a quem entrou.
+      if (!previous && s) setExpectedUser(s.user.id)
       // Sessão perdida de vez ou outra pessoa assumiu (outra aba): recarrega a aba, sem deixar tela nem store de quem saiu.
       void handleIdentityChange(classifyIdentityChange(previous, s?.user.id ?? null), {
         freeze: freezeSubmissions,
         clearNext,
         consumeNext: () => consumeNext(s?.user.email),
-        saveResume: (path) => saveNext(path),
-        settle: () => cleanupBarrier(),
+        // A rota de quem perdeu a sessão só vale para o e-mail dele.
+        saveResume: (path) => saveNext(path, undefined, undefined, previousEmail),
+        begin: () => { switching.value = true },
+        settle: async () => { await runTransitionHooks(); await cleanupBarrier() },
         go: (url) => window.location.replace(url),
         path: () => window.location.pathname + window.location.search,
       }, { intentional: signingOut })

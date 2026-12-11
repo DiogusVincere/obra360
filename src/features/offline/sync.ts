@@ -6,7 +6,7 @@ import { uuidv7 } from '@/shared/lib/uuid'
 import { db, type OutboxFiles, type OutboxOp } from './db'
 import { errorMessage } from '@/shared/lib/errors'
 import { backoffMs, classifyFailure } from './errors'
-import { pinUser } from '@/services/pinnedUser'
+import { expectedUser, pinUser, setExpectedUser } from '@/services/pinnedUser'
 
 export type Handler = (payload: unknown, op: OutboxOp, isCurrent: () => Promise<boolean>) => Promise<void>
 export type SubmitResult = 'sent' | 'queued'
@@ -48,7 +48,22 @@ export function setUserProvider(provider: () => Promise<string | null>) {
 
 export type FilesInput = OutboxFiles['files']
 
+/** Recusa gravar em nome de quem não é o dono da aba (a tela de A não grava item de B, mesmo antes do evento de troca). */
+function assertTabOwner(userId: string) {
+  const owner = expectedUser()
+  if (frozen || (owner && owner !== userId)) throw new Error('Sua sessão mudou. Entre novamente para salvar.')
+}
+
 export async function enqueue(input: NewOp, userId: string, now = Date.now(), files?: FilesInput): Promise<OutboxOp> {
+  assertTabOwner(userId)
+  return enqueueAs(input, userId, now, files)
+}
+
+/**
+ * Grava em nome de `userId` sem conferir a aba: só para guardar, sob o dono original, o que a tela dele ainda tinha
+ * fora da fila quando a aba perdeu a identidade (nunca em nome de quem acabou de entrar).
+ */
+export async function enqueueAs(input: NewOp, userId: string, now = Date.now(), files?: FilesInput): Promise<OutboxOp> {
   const op: OutboxOp = {
     op_id: input.op_id ?? uuidv7(now),
     type: input.type,
@@ -118,7 +133,8 @@ export async function submit(input: NewOp, files?: FilesInput, options: {
 } = {}): Promise<SubmitResult> {
   if (frozen) throw new Error('Sua sessão mudou. Entre novamente para salvar.')
   const userId = await currentUser()
-  if (!userId || frozen) throw new Error(frozen ? 'Sua sessão mudou. Entre novamente para salvar.' : 'Entre novamente para salvar.')
+  if (!userId) throw new Error('Entre novamente para salvar.')
+  assertTabOwner(userId)
   const op = await (options.save ?? enqueue)(input, userId, Date.now(), files)
   await flush({ force: true })
   const after = await db.outbox.get(op.op_id)
@@ -226,15 +242,26 @@ function messageOf(err: unknown): string {
 
 /** "Tentar de novo" de um envio com erro: volta para a fila na mesma posição (mesmo op_id). */
 export async function retry(opId: string) {
-  await db.outbox.update(opId, { status: 'pending', next_attempt_at: 0 })
-  await flush({ force: true })
+  if (frozen) return
+  // Dono e status conferidos na mesma transação: uma ação da tela antiga não mexe em item de outra pessoa.
+  const owner = expectedUser()
+  const changed = await db.transaction('rw', db.outbox, async () => {
+    const op = await db.outbox.get(opId)
+    if (!op || op.status !== 'error' || (owner && op.user_id !== owner)) return false
+    await db.outbox.update(opId, { status: 'pending', next_attempt_at: 0 })
+    return true
+  })
+  if (changed) await flush({ force: true })
 }
 
 /** Descartar um envio recusado pelo servidor (decisão do usuário; nada foi gravado no servidor). */
 export async function discard(opId: string) {
-  rejections.delete(opId)
+  if (frozen) return
+  const owner = expectedUser()
   await db.transaction('rw', db.outbox, db.files, async () => {
-    if ((await db.outbox.get(opId))?.status === 'error') {
+    const op = await db.outbox.get(opId)
+    if (op?.status === 'error' && (!owner || op.user_id === owner)) {
+      rejections.delete(opId)
       await db.outbox.delete(opId)
       await db.files.delete(opId)
     }
@@ -291,5 +318,6 @@ export function resetSyncForTests() {
   started = false
   frozen = false
   pinUser(null)
+  setExpectedUser(null)
   Object.assign(syncState, { sending: false, sessionExpired: false, lastSentAt: 0, sentCount: 0, lastSent: null, persistDenied: false })
 }

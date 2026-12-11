@@ -2,8 +2,8 @@ import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db, OfflineDb } from './db'
 import { cachedRead } from './cache'
-import { pinnedUser } from '@/services/pinnedUser'
-import { discard, enqueue, FLUSH_LOCK, flush, freezeSubmissions, registerHandler, resetSyncForTests, resetSyncState, retry, setUserProvider, submit, syncState } from './sync'
+import { pinnedUser, setExpectedUser } from '@/services/pinnedUser'
+import { discard, enqueue, FLUSH_LOCK, flush, enqueueAs, freezeSubmissions, registerHandler, resetSyncForTests, resetSyncState, retry, setUserProvider, submit, syncState } from './sync'
 
 const offline = { code: '', message: 'TypeError: Failed to fetch' }
 const rejected = { code: '23514', message: 'Transição de status inválida' }
@@ -362,6 +362,53 @@ describe('troca de usuário e retenção', () => {
       expect(saved).toMatchObject({ user_id: 'u1', status: 'pending' })
       expect(await db.files.get(saved!.op_id)).toBeTruthy()
       expect(syncState.sentCount).toBe(0)
+    })
+
+    it('tela de A (dono da aba) não grava item de B, mesmo antes do evento de troca', async () => {
+      setExpectedUser('u1')
+      user = 'u2' // outra aba já trocou a sessão guardada
+      const handler = vi.fn(async () => undefined)
+      registerHandler('t', handler)
+      await expect(submit(op('a'))).rejects.toThrow(/sessão mudou/i)
+      await expect(enqueue(op('a'), 'u2')).rejects.toThrow(/sessão mudou/i)
+      expect(await db.outbox.count()).toBe(0)
+      expect(handler).not.toHaveBeenCalled()
+    })
+
+    it('enqueueAs guarda sob o dono original mesmo congelado (rascunho da troca obrigatória)', async () => {
+      setExpectedUser('u1')
+      freezeSubmissions()
+      const saved = await enqueueAs(op('rascunho'), 'u1')
+      expect(saved.user_id).toBe('u1')
+    })
+
+    it('retry e discard conferem dono e status: item de outra pessoa não é alterado', async () => {
+      const mine = await enqueue(op('a'), 'u1')
+      const theirs = await enqueueAs(op('b'), 'u2')
+      await db.outbox.bulkUpdate([{ key: mine.op_id, changes: { status: 'error' } }, { key: theirs.op_id, changes: { status: 'error' } }])
+      registerHandler('t', async () => undefined)
+      setExpectedUser('u1')
+      await retry(theirs.op_id)
+      await discard(theirs.op_id)
+      expect((await db.outbox.get(theirs.op_id))?.status).toBe('error')
+      await discard(mine.op_id)
+      expect(await db.outbox.get(mine.op_id)).toBeUndefined()
+    })
+
+    it('retry de item pendente (não erro) não faz nada', async () => {
+      const pending = await enqueue(op('a'), 'u1')
+      await db.outbox.update(pending.op_id, { attempts: 3 })
+      await retry(pending.op_id)
+      expect((await db.outbox.get(pending.op_id))?.attempts).toBe(3)
+    })
+
+    it('durante a troca de identidade retry e discard ficam bloqueados', async () => {
+      const failed = await enqueue(op('a'), 'u1')
+      await db.outbox.update(failed.op_id, { status: 'error' })
+      freezeSubmissions()
+      await retry(failed.op_id)
+      await discard(failed.op_id)
+      expect((await db.outbox.get(failed.op_id))?.status).toBe('error')
     })
 
     it('identidade da aba mudou: nada novo entra na fila até recarregar', async () => {

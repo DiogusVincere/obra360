@@ -80,7 +80,8 @@ async function accept() {
       <template v-if="!session.user">
         <p>Para aceitar, entre com o e-mail que recebeu o convite.</p>
         <RouterLink
-          to="/entrar"
+          :to="{ path: '/entrar' }"
+          replace
           class="button"
           @click="saveNext(`/convite/${token}`)"
         >
