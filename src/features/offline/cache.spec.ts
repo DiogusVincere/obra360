@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from './db'
-import { cachedRead, clearAllCache, clearUserCache } from './cache'
+import { CACHE_READ_TIMEOUT_MS, cachedRead, clearAllCache, clearUserCache } from './cache'
 
 beforeEach(async () => { await db.cache.clear() })
 
@@ -35,5 +35,28 @@ describe('época do cache de leitura', () => {
     await clearAllCache()
     await cachedRead('k', 'b', async () => 'dados de B')
     expect((await db.cache.toArray()).map((c) => c.key)).toEqual(['b:k'])
+  })
+
+  describe('época + tempo-limite da leitura (#36 com #44)', () => {
+    afterEach(() => { vi.useRealTimers() })
+
+    it('resposta tardia, depois de o tempo-limite entregar a cópia e a época avançar, não grava no cache', async () => {
+      await db.cache.put({ key: 'a:k', user_id: 'a', value: 'cópia antiga', saved_at: new Date().toISOString() })
+      // Só o setTimeout é falso: o fake-indexeddb usa os outros temporizadores.
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      const fetchA = slow<string>()
+      const reading = cachedRead('k', 'a', () => fetchA.promise)
+      await vi.advanceTimersByTimeAsync(CACHE_READ_TIMEOUT_MS)
+      const result = await reading
+      expect(result.fromCache).toBe(true)
+      expect(result.value).toBe('cópia antiga')
+      // Sessão vencida / limpeza: a época avança e o cache sai do aparelho.
+      await clearAllCache()
+      expect(await db.cache.count()).toBe(0)
+      // A resposta pendurada chega só agora: a gravação é descartada.
+      fetchA.done('dados novos de A')
+      for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r))
+      expect(await db.cache.count()).toBe(0)
+    })
   })
 })
