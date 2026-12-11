@@ -2,9 +2,10 @@ import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { db } from './db'
-import { cacheOwners } from './cache'
+import { cachedRead, cacheOwners } from './cache'
+import { guardedFetch } from '@/services/pinnedUser'
 import { assertWritable, enterReadOnly, leaveReadOnly, probeRecovery, ReadOnlyError, readOnlyOffline, readStoredIdentity,
-  resolveReadOnlyStartup, READ_ONLY_BANNER, type FrozenIdentity } from './readOnlyMode'
+  resolveReadOnlyStartup, READ_ONLY_BANNER, READ_ONLY_MAX_AGE_MS, claimRecoveryReload, recentRecoveryReload, type FrozenIdentity } from './readOnlyMode'
 import { registerHandler, resetSyncForTests, setUserProvider, submit, flush, enqueue } from './sync'
 import ReadOnlyBanner from './ReadOnlyBanner.vue'
 import PhotoButton from '@/features/photos/PhotoButton.vue'
@@ -18,15 +19,24 @@ vi.mock('@/features/photos/useCapture', async () => {
 
 const A = '11111111-1111-4111-8111-111111111111'
 const B = '22222222-2222-4222-8222-222222222222'
-const stored = (uid = A): FrozenIdentity => ({ uid, email: 'a@x.com' })
-const base = { sessionUid: null, stored: stored(), networkDown: true, cacheOwners: async () => [A] }
+const jwt = (uid: string) => `h.${btoa(JSON.stringify({ sub: uid }))}.s`
+const EXP = 1_000_000
+const raw = (uid = A, extra: Record<string, unknown> = {}) => JSON.stringify({ user: { id: uid, email: 'a@x.com' }, access_token: jwt(uid), refresh_token: 'r', expires_at: EXP, ...extra })
+const stored = (uid = A): FrozenIdentity => ({ uid, email: 'a@x.com', expiresAtMs: EXP * 1000 })
+const base = { sessionUid: null, stored: stored(), networkDown: true, cacheOwners: async () => [A], now: EXP * 1000 + 60_000 }
 
 beforeEach(() => { leaveReadOnly(); sessionStorage.clear() })
 afterEach(() => leaveReadOnly())
 
 describe('readStoredIdentity', () => {
   it('lê o dono da sessão guardada', () => {
-    expect(readStoredIdentity(JSON.stringify({ user: { id: A, email: 'a@x.com' }, expires_at: 1 }))).toEqual(stored())
+    expect(readStoredIdentity(raw())).toEqual(stored())
+  })
+  it('recusa sessão adulterada ou incompleta (sem tokens, sub diferente, sem expires_at)', () => {
+    expect(readStoredIdentity(JSON.stringify({ user: { id: A } }))).toBeNull()
+    expect(readStoredIdentity(raw(A, { access_token: jwt(B) }))).toBeNull()
+    expect(readStoredIdentity(raw(A, { refresh_token: '' }))).toBeNull()
+    expect(readStoredIdentity(raw(A, { expires_at: 'x' }))).toBeNull()
   })
   it.each([null, '', 'nao-json', '{}', JSON.stringify({ user: { id: 'x' } }), JSON.stringify({ user: { id: 7 } })])(
     'recusa %s', (raw) => expect(readStoredIdentity(raw)).toBeNull())
@@ -44,6 +54,13 @@ describe('resolveReadOnlyStartup (segurança do aparelho compartilhado)', () => 
   })
   it('cache misto (dele e de outra conta): recusa', async () => {
     expect(await resolveReadOnlyStartup({ ...base, cacheOwners: async () => [A, B] })).toBeNull()
+  })
+  it('passou de 7 dias do vencimento: não abre mais', async () => {
+    expect(await resolveReadOnlyStartup({ ...base, now: EXP * 1000 + READ_ONLY_MAX_AGE_MS - 1 })).toEqual(stored())
+    expect(await resolveReadOnlyStartup({ ...base, now: EXP * 1000 + READ_ONLY_MAX_AGE_MS + 1 })).toBeNull()
+  })
+  it('registro sem dono no cache: recusa', async () => {
+    expect(await resolveReadOnlyStartup({ ...base, cacheOwners: async () => [A, ''] })).toBeNull()
   })
   it('cache vazio ou ilegível: recusa', async () => {
     expect(await resolveReadOnlyStartup({ ...base, cacheOwners: async () => [] })).toBeNull()
@@ -64,6 +81,10 @@ describe('resolveReadOnlyStartup (segurança do aparelho compartilhado)', () => 
     expect((await cacheOwners()).sort()).toEqual([A, B])
     expect(await resolveReadOnlyStartup({ ...base, cacheOwners })).toBeNull()
     await db.cache.where('user_id').equals(B).delete()
+    await db.cache.add({ key: 'orfao', value: 1, saved_at: new Date().toISOString() } as never)
+    expect(await cacheOwners()).toContain('')
+    expect(await resolveReadOnlyStartup({ ...base, cacheOwners })).toBeNull()
+    await db.cache.delete('orfao')
     expect(await resolveReadOnlyStartup({ ...base, cacheOwners })).toEqual(stored())
     await db.cache.clear()
   })
@@ -150,7 +171,7 @@ describe('interface em modo só leitura', () => {
     enterReadOnly(stored())
     return w.vm.$nextTick().then(() => {
       const bar = w.find('[role="status"]')
-      expect(bar.text()).toBe(READ_ONLY_BANNER)
+      expect(bar.text()).toContain(READ_ONLY_BANNER)
       expect(bar.text()).toContain('Sem conexão e com o login vencido. Você está vendo a cópia deste aparelho, só para leitura.')
     })
   })
@@ -161,5 +182,45 @@ describe('interface em modo só leitura', () => {
     await w.vm.$nextTick()
     expect(w.get('button').attributes('disabled')).toBeDefined()
     expect(w.get('button').attributes('title')).toContain('Somente leitura')
+  })
+})
+
+describe('barreiras de gravação em modo só leitura', () => {
+  it('guardedFetch só deixa passar GET/HEAD e a renovação do token', async () => {
+    const calls: string[] = []
+    const f = guardedFetch((async (input: RequestInfo | URL, init?: RequestInit) => { calls.push(`${init?.method ?? 'GET'} ${String(input)}`); return new Response('{}') }) as typeof fetch)
+    enterReadOnly(stored())
+    await expect(f('http://x/rest/v1/t', { method: 'POST' })).rejects.toThrow('Failed to fetch')
+    await expect(f('http://x/rest/v1/t', { method: 'PATCH' })).rejects.toThrow()
+    await f('http://x/rest/v1/t'); await f('http://x/rest/v1/t', { method: 'HEAD' })
+    await f('http://x/auth/v1/token?grant_type=refresh_token', { method: 'POST' })
+    expect(calls).toHaveLength(3)
+    leaveReadOnly()
+    await f('http://x/rest/v1/t', { method: 'POST' })
+    expect(calls).toHaveLength(4)
+  })
+  it('cachedRead em modo só leitura não grava no cache', async () => {
+    await db.cache.clear()
+    enterReadOnly(stored())
+    await cachedRead('k', A, async () => 1)
+    expect(await db.cache.count()).toBe(0)
+    leaveReadOnly()
+    await cachedRead('k', A, async () => 1)
+    expect(await db.cache.count()).toBe(1)
+    await db.cache.clear()
+  })
+  it('recarregamento de recuperação: no máximo um por janela', () => {
+    const st = window.sessionStorage
+    st.clear()
+    expect(recentRecoveryReload(st, 1000)).toBe(false)
+    expect(claimRecoveryReload(st, 1000)).toBe(true)
+    expect(claimRecoveryReload(st, 2000)).toBe(false)
+    expect(recentRecoveryReload(st, 2000)).toBe(true)
+    expect(claimRecoveryReload(st, 1000 + 3 * 60_000)).toBe(true)
+  })
+  it('faixa mostra de quem é a cópia', async () => {
+    enterReadOnly(stored())
+    const w = mount(ReadOnlyBanner)
+    expect(w.text()).toContain('Cópia de a@x.com')
   })
 })

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { READ_ONLY_BANNER, readOnlyOffline } from './readOnlyMode'
+import { READ_ONLY_BANNER, readOnlyIdentity, readOnlyOffline } from './readOnlyMode'
 </script>
 
 <template>
@@ -10,6 +10,7 @@ import { READ_ONLY_BANNER, readOnlyOffline } from './readOnlyMode'
     data-testid="faixa-somente-leitura"
   >
     {{ READ_ONLY_BANNER }}
+    <span v-if="readOnlyIdentity?.email"> Cópia de {{ readOnlyIdentity.email }}.</span>
   </div>
 </template>
 

@@ -72,3 +72,11 @@ Não mudam a decisão; registram escolhas de detalhe.
   `src/features/auth/guard.ts`, faixa `ReadOnlyBanner.vue`. O `cachedRead` não muda.
 - Custo/limite: o supabase-js guarda a falha do refresh por 60 s; a saída do modo pode levar até esse tempo. Token vencido
   sem rede não trava a abertura: após 3 s o app segue como "sem rede" (o supabase-js tentaria ~25 s).
+- Endurecimento (revisão do #52): a cópia só abre até 7 dias depois do `expires_at` (`READ_ONLY_MAX_AGE_MS`); a sessão
+  guardada precisa ter tokens, `expires_at` e `sub` do JWT igual ao `user.id`; registro de cache sem dono recusa o modo;
+  resposta definitiva de autenticação (401/403, token recusado) vence sempre, mesmo com `navigator.onLine` falso.
+  Barreira central de gravação: `guardedFetch` recusa tudo que não seja GET/HEAD (exceto `/auth/v1/token`) com erro de
+  rede; `cachedRead` não grava no cache. O modo só termina no recarregamento (no máximo um por aba a cada 2 min, para
+  não haver laço com rede lenta ou relógio errado) ou na troca de identidade; até lá as gravações ficam bloqueadas.
+  "Sair" em qualquer modo apaga sessão guardada e cópia e, em modo só leitura, recarrega em `/entrar`; sem rede o
+  refresh token continua válido no servidor até expirar (a tela não avisa isso).

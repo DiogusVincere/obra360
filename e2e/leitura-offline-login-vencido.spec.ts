@@ -24,7 +24,7 @@ const restoreNetwork = async (page: Page) => { for (const g of API) await page.u
 const expireStoredSession = (page: Page) => page.evaluate(() => {
   const key = Object.keys(localStorage).find((k) => k.endsWith('-auth-token')) as string
   const saved = JSON.parse(localStorage.getItem(key) as string)
-  localStorage.setItem(key, JSON.stringify({ ...saved, expires_at: 1 }))
+  localStorage.setItem(key, JSON.stringify({ ...saved, expires_at: Math.floor(Date.now() / 1000) - 60 }))
 })
 
 test('sem rede e login vencido: EAP só leitura, faixa e Foto desabilitado', async ({ context, page }) => {

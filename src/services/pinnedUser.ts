@@ -1,6 +1,8 @@
 // Envio da fila preso a um usuário (ADR-0003): enquanto uma operação de A está sendo enviada, nenhuma requisição do
 // cliente Supabase sai com o token de outra pessoa (nem com a chave anônima, se a sessão acabou). O dono é conferido antes, mas o token só é
 // resolvido na hora da requisição; sem esta trava, um login de B entre as duas etapas enviaria a operação de A com o JWT de B.
+import { readOnlyOffline } from '@/features/offline/readOnlyMode'
+
 let pinned: string | null = null
 
 export const SESSION_CHANGED = 'SessionChangedError'
@@ -37,6 +39,15 @@ function bearer(input: RequestInfo | URL, init?: RequestInit): string | null {
 /** `fetch` do cliente Supabase: com envio em curso, aborta se o token não for do dono da operação. */
 export function guardedFetch(inner: typeof fetch = (...args) => fetch(...args)): typeof fetch {
   return (input, init) => {
+    // Modo só leitura (sem rede e login vencido): barreira central. Só GET/HEAD e a renovação do token saem; qualquer
+    // outra escrita falha como falta de rede (nada chega ao servidor, a tela trata como offline).
+    if (readOnlyOffline.value) {
+      const method = (init?.method ?? (typeof Request !== 'undefined' && input instanceof Request ? input.method : 'GET')).toUpperCase()
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+      if (method !== 'GET' && method !== 'HEAD' && !/\/auth\/v1\/token(\?|$)/.test(url)) {
+        return Promise.reject(new TypeError('Failed to fetch'))
+      }
+    }
     if (pinned) {
       const token = bearer(input, init)
       // Sem Authorization (ex.: renovação do token no endpoint de auth) não há identidade a conferir.

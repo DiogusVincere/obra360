@@ -1,6 +1,7 @@
 // Cache de leitura (ADR-0003): última versão vista de cada tela de campo, por usuário, para abrir sem rede.
 import { db } from './db'
 import { classifyFailure } from './errors'
+import { readOnlyOffline } from './readOnlyMode'
 
 /** Cache de leitura vale 30 dias; depois disso a tela pede conexão (minimização de dados no aparelho). */
 export const CACHE_TTL_MS = 30 * 24 * 60 * 60_000
@@ -20,7 +21,7 @@ export async function cachedRead<T>(key: string, userId: string | null, fetcher:
   const epoch = cacheEpoch
   try {
     const value = await fetcher()
-    if (userId && epoch === cacheEpoch) await db.cache.put({ key: `${userId}:${key}`, user_id: userId, value: pack(value), saved_at: new Date().toISOString() })
+    if (userId && epoch === cacheEpoch && !readOnlyOffline.value) await db.cache.put({ key: `${userId}:${key}`, user_id: userId, value: pack(value), saved_at: new Date().toISOString() })
     return { value, fromCache: false, savedAt: null }
   } catch (err) {
     if (!userId || classifyFailure(err) !== 'network') throw err
@@ -60,5 +61,8 @@ export async function foreignPendingCount(currentUserId: string): Promise<number
 
 /** Donos (uid) das leituras guardadas no aparelho; o modo só leitura só vale se for um único dono, o da sessão vencida. */
 export async function cacheOwners(): Promise<string[]> {
-  return (await db.cache.orderBy('user_id').uniqueKeys()).map(String)
+  const owners = (await db.cache.orderBy('user_id').uniqueKeys()).map(String)
+  // Registro sem user_id não aparece no índice: conta como dono desconhecido (recusa o modo só leitura).
+  if (await db.cache.filter((c) => typeof c.user_id !== 'string' || !c.user_id).count() > 0) owners.push('')
+  return owners
 }
