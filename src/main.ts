@@ -36,14 +36,15 @@ void sessionCache.afterInit(session.session)
 // Também as fontes Barlow: o portal fica com a fonte do sistema e não baixa webfont (PERF-02b).
 // PERF-04: o download da fila começa já no início da navegação, junto com o chunk da tela (antes era uma 3ª onda
 // de JavaScript, só depois de a tela carregar). O beforeResolve abaixo continua esperando por ela.
-router.beforeEach((to) => {
+const stopEarly = router.beforeEach((to) => {
   if (to.meta.portal !== true) void startOfflineQueue().catch(() => undefined)
 })
-router.beforeResolve(async (to) => {
+const stopGuard = router.beforeResolve(async (to) => {
   if (to.meta.portal === true) return
   void import('./shared/ui/fonts.css')
   await startOfflineQueue().catch(() => undefined)
 })
+import.meta.hot?.dispose(() => { stopEarly(); stopGuard() })
 app.use(router)
 // Montar só com a rota inicial resolvida: antes disso o App via a rota vazia (START_LOCATION) como "fora do portal"
 // e montava o indicador da fila, baixando o Dexie e criando o banco local também no portal. Enquanto isso, o
