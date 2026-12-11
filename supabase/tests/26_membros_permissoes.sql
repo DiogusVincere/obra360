@@ -43,9 +43,11 @@ select throws_ok($$ select * from public.create_invitation(tests.org('A'), 'x@te
   '23514', null, 'Colaborador não recebe "pode validar" no convite');
 select throws_ok($$ select * from public.create_invitation(tests.org('A'), 'x@teste.local', 'client', 72, true) $$,
   '23514', null, 'Cliente não recebe "pode validar" no convite');
-select is((select can_validate from public.create_invitation(tests.org('A'), 'y@teste.local', 'engineer')
-  join public.invitations i on i.id = invitation_id), false, 'Sem o argumento, o convite não concede validar');
+create temp table inv_y as select * from public.create_invitation(tests.org('A'), 'y@teste.local', 'engineer');
 select tests.logout();
+-- authenticated não lê invitations; a conferência roda fora da sessão.
+select is((select i.can_validate from inv_y join public.invitations i on i.id = inv_y.invitation_id), false,
+  'Sem o argumento, o convite não concede validar');
 grant select on inv_eng to authenticated;
 
 -- ---------------------------------------------------------------- nome completo no aceite
