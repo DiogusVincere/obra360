@@ -1,7 +1,7 @@
 // US-22: equipamentos e anotações livres do RDO (offline, pré-preenchimento da véspera e RDO fechado). Dados DEMONSTRATIVOS.
 import { randomUUID } from 'node:crypto'
 import { expect, test, type Page } from '@playwright/test'
-import { addUser, admin, fieldScenario, signIn, userClient, type FieldScenario } from './support'
+import { addUser, fieldScenario, signIn, userClient, type FieldScenario } from './support'
 
 const rdoPath = (s: FieldScenario) => `/org/${s.orgId}/obras/${s.projectId}/rdo`
 
@@ -100,7 +100,9 @@ test('RDO fechado mostra equipamentos e anotações', async ({ context, page }) 
   if (readError) throw readError
   const { error: closeError } = await engineer.rpc('close_daily_report', { p_report: rdo.id, p_revision: rdo.revision })
   if (closeError) throw closeError
-  expect((await admin().from('daily_reports').select('status').eq('id', rdo.id).single()).data?.status).toBe('closed')
+  const { data: closed, error: statusError } = await engineer.from('daily_reports').select('status').eq('id', rdo.id).single()
+  expect(statusError).toBeNull()
+  expect(closed?.status).toBe('closed')
 
   await signIn(context, scenario)
   await page.goto(rdoPath(scenario))
