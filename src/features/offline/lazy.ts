@@ -1,8 +1,8 @@
 // Fila offline e cache de leitura (Dexie, ADR-0003) carregados sob demanda (PERF-02a): o Portal do Cliente não
 // baixa o Dexie. Este módulo não importa o Dexie; só o puxa quando a equipe entra numa rota interna ou quando há
 // dados locais a limpar. A limpeza por usuário continua obrigatória (logout, troca de usuário, sessão encerrada).
-import { cacheCleanupPending, clearCacheRaw, freshEntry, markCacheCleanupPending, offlineDbExists, offlineDbState,
-  unmarkCacheCleanupPending } from './rawDb'
+import { cacheCleanupPending, clearCacheRaw, freshEntry, markCacheCleanupPending, markCacheUntrusted, offlineDbExists,
+  offlineDbState, unmarkCacheCleanupPending } from './rawDb'
 
 type Boot = typeof import('./boot')
 /** O que os eventos de sessão usam da fila (sync.ts). */
@@ -56,7 +56,12 @@ async function withCache(action: (cache: typeof import('./cache')) => Promise<un
   // Sem saber se há banco (navegador sem indexedDB.databases()) e sem a fila ligada (portal do cliente): só o plano
   // B, que não baixa o Dexie e não cria o banco.
   if (state === 'incerto') {
-    await clearCacheRaw(keepRaw)
+    try {
+      await clearCacheRaw(keepRaw)
+    } catch (err) {
+      markCacheUntrusted()
+      throw err
+    }
     unmarkCacheCleanupPending()
     return
   }
@@ -68,6 +73,7 @@ async function withCache(action: (cache: typeof import('./cache')) => Promise<un
       await clearCacheRaw(keepRaw)
     } catch (rawErr) {
       markCacheCleanupPending()
+      markCacheUntrusted()
       throw rawErr
     }
   }
@@ -109,6 +115,7 @@ export async function runPendingCacheCleanup() {
     await clearCacheRaw()
     unmarkCacheCleanupPending()
   } catch (err) {
+    markCacheUntrusted()
     console.warn('Limpeza pendente do cache ainda não foi possível; a cópia do aparelho fica sem uso até limpar.', err)
   }
 }
