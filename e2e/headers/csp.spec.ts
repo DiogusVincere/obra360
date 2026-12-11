@@ -1,7 +1,8 @@
 // DEPLOY-01 (ADR-0007): o build de produção servido com dist/_headers (como no Cloudflare) funciona sem nenhuma
 // violação de CSP em login, EAP, foto do serviço, RDO e portal do cliente.
 import { expect, test, type Page } from '@playwright/test'
-import { addUser, fieldScenario, signIn } from '../support'
+import { randomUUID } from 'node:crypto'
+import { addUser, admin, fieldScenario, signIn } from '../support'
 import { violations, watchCsp } from './csp-support'
 
 /** JPEG DEMONSTRATIVO gerado no navegador. */
@@ -109,4 +110,47 @@ test('sem violação de CSP (sem unsafe-inline): login, EAP, foto do serviço, R
   expect(await violations(p), 'portal').toEqual([])
   expect(portalConsole, 'portal (console)').toEqual([])
   await portal.close()
+})
+
+test('sem violação de CSP em todas as rotas da equipe (admin), inclusive as que chegam por outros PRs', async ({ browser, baseURL }) => {
+  test.setTimeout(180_000)
+  const s = await fieldScenario()
+  // Admin da empresa: vê também exportação, membros, auditoria e modelos.
+  const db = admin()
+  const email = `admin-${randomUUID().slice(0, 8)}@teste.local`
+  const password = `Teste-${randomUUID()}`
+  const { data, error } = await db.auth.admin.createUser({ email, password, email_confirm: true })
+  if (error) throw error
+  const member = await db.from('organization_members').insert({ organization_id: s.orgId, profile_id: data.user.id,
+    role: 'admin', created_by: s.userId })
+  if (member.error) throw member.error
+  const adminUser = { ...s, userId: data.user.id, email, password }
+
+  const context = await browser.newContext({ baseURL })
+  const consoleViolations = await watchCsp(context)
+  await signIn(context, adminUser)
+  const page = await context.newPage()
+  await page.goto(`/org/${s.orgId}`)
+  // Rotas do próprio router do build: o teste acompanha as telas novas de cada PR sem precisar ser editado.
+  const paths = await page.evaluate(() => {
+    const app = (document.querySelector('#app') as unknown as { __vue_app__: { config: { globalProperties: {
+      $router: { getRoutes(): { path: string; redirect?: unknown }[] } } } } }).__vue_app__
+    return app.config.globalProperties.$router.getRoutes().filter((r) => !r.redirect).map((r) => r.path)
+  })
+  const visit = paths
+    .filter((p) => !/^\/(portal|entrar|auth|convite)/.test(p) && !p.includes('pathMatch'))
+    .filter((p) => (p.match(/:[A-Za-z]+/g) ?? []).every((param) => [':orgId', ':projectId'].includes(param)))
+    .map((p) => p.replace(':orgId', s.orgId).replace(':projectId', s.projectId))
+  expect(visit.length).toBeGreaterThan(8)
+  const failures: string[] = []
+  for (const path of [...new Set(visit)]) {
+    await page.goto(path)
+    await page.waitForLoadState('networkidle')
+    const found = await violations(page)
+    if (found.length) failures.push(`${path}: ${JSON.stringify(found)}`)
+  }
+  console.log(`CSP: ${visit.length} rotas visitadas como admin`)
+  expect(failures).toEqual([])
+  expect(consoleViolations).toEqual([])
+  await context.close()
 })

@@ -5,6 +5,8 @@ import path from 'node:path'
 import type { Plugin } from 'vite'
 
 const PLACEHOLDER = '{{SUPABASE_ORIGIN}}'
+/** Atributo style="" em HTML (estático do Vue no JS, ou páginas .html): sem 'unsafe-inline', a CSP bloqueia. */
+const INLINE_STYLE = /<[a-z][^<>]*\sstyle=["'\\]/i
 
 const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]']
 
@@ -59,12 +61,18 @@ export function securityHeaders(): Plugin {
     // bastante vira HTML pronto (innerHTML) no build e aí o navegador bloqueia o estilo: o build falha antes.
     generateBundle(_options, bundle) {
       const offenders = Object.values(bundle)
-        .filter((c) => c.type === 'chunk' && /<[a-z][^<>]*\sstyle=["'\\]/i.test(c.code)).map((c) => c.fileName)
+        .filter((c) => c.type === 'chunk' && INLINE_STYLE.test(c.code)).map((c) => c.fileName)
       if (offenders.length) {
         this.error(`HTML estático com style="" (a CSP bloqueia): ${offenders.join(', ')}. Use uma classe no CSS.`)
       }
     },
     writeBundle() {
+      // index.html só fica pronto depois do generateBundle: confere o arquivo gravado.
+      const html = fs.readdirSync(outDir).filter((f) => f.endsWith('.html'))
+        .filter((f) => INLINE_STYLE.test(fs.readFileSync(path.join(outDir, f), 'utf8')))
+      if (html.length) {
+        throw new Error(`HTML com style="" (a CSP bloqueia): ${html.join(', ')}. Use uma classe no CSS.`)
+      }
       const file = path.join(outDir, '_headers')
       fs.writeFileSync(file, renderHeaders(fs.readFileSync(file, 'utf8'), supabaseUrl))
     },
