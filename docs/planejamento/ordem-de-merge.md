@@ -178,6 +178,25 @@ melhoria de manutenção e não bloqueia nenhum merge.
   `load(false, true, true)`).
 - `ci.yml`: o passo do build do #48 fica antes do Lighthouse.
 
+**#36 5a2c67c (rodada 4) sobre o #32, o #44 e o #52 (resolução no ensaio, 20ff495). O que os PRs reais precisam:**
+1. `main.ts` (#36): sem imports estáticos de `sync`, `cache` e `registerXHandlers`, sem
+   `setUserProvider`/`startSync`/`register*Handlers` no topo. Tudo pelo `features/offline/lazy` (`startOfflineQueue`,
+   `whenOfflineStarted`). Só `clearLegacyNext()`, de `auth/next`, fica estático, logo depois de
+   `runPendingCacheCleanup`.
+2. `session.ts` (#36): `whenOfflineStarted` e `clearUserCacheLazy` no lugar de `freezeSubmissions`/`clearUserCache`
+   estáticos.
+   - Incorporar o `identityDeps(email, previousEmail)` do #52, com `begin` (`switching`) e `settle` (`runTransitionHooks`
+     e depois `cleanupBarrier`).
+   - `setExpectedUser` no `init` e no evento de login.
+3. `App.vue` (#36): o wrapper de `switching` (com `inert` e o overlay "Trocando de conta…") envolve o conteúdo atual:
+   "Meu perfil", `signingOut`, `UpdateBanner`, `ReadOnlyBanner` e os `v-if` com `route.matched.length && !isPortal`.
+4. `pinnedUser.ts` (#36): manter a barreira `readOnlyOffline` do #52 no `guardedFetch`. A checagem de token usa
+   `owner = pinned ?? expected`.
+5. `sync.ts` (#36): `assertWritable()` em `enqueue` e `enqueueAs`, e `readOnlyOffline.value` em `retry`.
+6. `DailyReportView.vue` (#36): manter `loadRequest++` e `reads.abort()` do #44 no `onUnmounted`.
+7. **A decidir:** em modo só leitura, o hook de transição não consegue guardar o rascunho sob o dono original, porque
+   `enqueueAs` recusa. É coerente com a tela só leitura, mas precisa de decisão registrada.
+
 **Texto entre o #40 e o #26:** o #40 orienta no `QualityView` a usar "Concluir" na EAP, e o E2E
 `e2e/textos-ensaio.spec.ts` espera `/use "Concluir" na EAP/`. O #26 renomeia o botão para "Finalizar execução e enviar
 para inspeção" quando a inspeção é exigida. Quem mergear o segundo dos dois ajusta a orientação e o E2E para o rótulo do
