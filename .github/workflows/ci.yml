@@ -20,24 +20,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - nome: base-38
-            refs: ''
-          - nome: mais-41-eap-ux
-            refs: fix/eap-campo-ux
-          - nome: mais-28-auditoria
-            refs: feat/us-21-auditoria-obra
-          - nome: mais-19-g02
-            refs: fix/g02-publicar-agora-servidor
-          - nome: mais-36-sessao
-            refs: fix/limpeza-cache-sessao-vencida
-          - nome: mais-44-offline
-            refs: fix/offline-sem-retry
-          - nome: mais-39-pwa
-            refs: feat/pwa-01
-          - nome: mais-40-42-43-26-30
-            refs: fix/ensaio-textos fix/fvs-nc-sincronia fix/membros-convites feat/us-27-enviar-inspecao test/alertas-art-alvara
           - nome: ensaio-31
             refs: integracao/ensaio-mvp
+            pick: ''
+          - nome: ensaio-31-com-fix-40
+            refs: integracao/ensaio-mvp
+            pick: d1d7b4b
     env:
       E2E_PORT: 5183
       PERF_ONLY_PHOTO: '1'
@@ -51,6 +39,7 @@ jobs:
           for r in ${{ matrix.refs }}; do
             git merge --no-edit -X theirs "origin/$r" || { git diff --name-only --diff-filter=U; exit 1; }
           done
+          for c in ${{ matrix.pick }}; do git cherry-pick "$c"; done
           # O teste instrumentado (waterfall) vem sempre da base.
           git checkout ${{ github.event.pull_request.head.sha }} -- e2e/perf/lighthouse-campo.spec.ts
           git log --oneline -3
