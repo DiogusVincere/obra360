@@ -138,6 +138,12 @@ describe('store de sessão: sem rede e login vencido', () => {
   })
 })
 
+async function started() {
+  const store = useSessionStore()
+  await store.init()
+  return store
+}
+
 describe('transição de identidade no store de sessão', () => {
   it('A -> sem sessão -> B durante a espera: o dono da aba nunca é re-fixado e só há um reload', async () => {
     const store = await started()
