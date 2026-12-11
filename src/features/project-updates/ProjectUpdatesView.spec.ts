@@ -98,7 +98,7 @@ it('update sem linhas afetadas (RLS) mostra erro em vez de sucesso', async () =>
   expect(view.get('[role="alert"]').text()).toContain('Não foi possível gravar')
   expect(view.find('.notice').exists()).toBe(false)
   const update = queries.find((q) => q.calls.some(([m]) => m === 'update'))!
-  expect(has(update, 'eq', 'id', 'rascunho') && has(update, 'select', 'id')).toBe(true)
+  expect(has(update, 'eq', 'id', 'rascunho') && has(update, 'select', 'id, published_at')).toBe(true)
 })
 
 it('rascunho e agendado podem ser editados e arquivados; publicado só arquivado', async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canArchive, canEdit, personalDataKinds, publishedAt, toLocalInput, updateState } from './rules'
+import { canArchive, canEdit, personalDataKinds, publishedAt, scheduleBecameNow, toLocalInput, updateState } from './rules'
 
 const now = Date.parse('2026-12-10T12:00:00Z')
 
@@ -46,5 +46,10 @@ describe('linha do tempo do portal', () => {
     expect('error' in publishedAt('schedule', '2026-12-10T12:02:00Z', now)).toBe(true)
     expect('error' in publishedAt('schedule', '2026-12-10T12:05:59Z', now)).toBe(true)
     expect(publishedAt('schedule', '2026-12-10T12:06:00Z', now)).toEqual({ value: '2026-12-10T12:06:00.000Z' })
+  })
+  it('detecta agendamento que o servidor publicou na hora', () => {
+    expect(scheduleBecameNow('2026-12-10T12:07:00.000Z', '2026-12-10T12:07:00+00:00')).toBe(false)
+    expect(scheduleBecameNow('2026-12-10T12:07:00.000Z', '2026-12-10T12:03:12.5+00:00')).toBe(true)
+    expect(scheduleBecameNow(null, '2026-12-10T12:03:12+00:00')).toBe(false)
   })
 })
