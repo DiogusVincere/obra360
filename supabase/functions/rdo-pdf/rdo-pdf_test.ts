@@ -96,3 +96,29 @@ test('PdfRenderer chama /pdf com HTML e rodapé e rejeita resposta que não é P
     globalThis.fetch = originalFetch
   }
 })
+
+test('Equipamentos e anotações (US-22) aparecem só quando preenchidos', async () => {
+  const base = {
+    report_date: '2026-11-01', closed_at: '2026-11-02T02:00:00Z', closed_by_name: 'Responsável DEMONSTRATIVO',
+    content_hash: 'a'.repeat(64), closed_by: 'autor-demonstrativo', weather_morning: 'sun', weather_afternoon: 'sun',
+    workable_morning: true, workable_afternoon: true, morning_note: null, afternoon_note: null, no_activity: false,
+    workforce: [{ role_name: 'Pedreiro DEMONSTRATIVO', own_or_third: 'own', quantity: 2 }], addenda: [],
+  } as const
+  const source: RdoPdfSource = {
+    version: 1, project_name: 'Obra DEMONSTRATIVA', project_code: 'RDO-TESTE', from: '2026-11-01', to: '2026-11-02',
+    reports: [
+      { ...base, equipment: [{ role_name: 'Betoneira <400 L>', own_or_third: 'third', quantity: 1 }],
+        occurrences_note: 'Falta de <energia> DEMONSTRATIVA', next_day_plan: 'Concretar laje DEMONSTRATIVA' },
+      { ...base, report_date: '2026-11-02' },
+    ],
+  }
+  let html = ''
+  await renderRdoPdf({ async render(value) { html = value; return new Uint8Array() } }, source, 'rdo-demonstrativo',
+    '2026-11-02T02:30:00Z')
+  assert(html.includes('<h3>Equipamentos</h3>') && html.includes('Betoneira &lt;400 L&gt;') && html.includes('Terceiro ou locado'),
+    'Equipamentos devem vir em tabela, escapados')
+  assert(html.includes('<h3>Ocorrências</h3>') && html.includes('Falta de &lt;energia&gt; DEMONSTRATIVA')
+    && html.includes('<h3>Plano do dia seguinte</h3>'), 'Anotações preenchidas devem vir rotuladas')
+  assert(html.split('<h3>Equipamentos</h3>').length === 2 && !html.includes('<h3>Visitas</h3>'),
+    'RDO sem equipamentos ou anotação não imprime seção vazia')
+})
