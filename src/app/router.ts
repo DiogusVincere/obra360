@@ -19,6 +19,7 @@ export const router = createRouter({
     { path: '/org/:orgId/obras/:projectId/rdo', component: () => import('@/features/daily-reports/DailyReportView.vue'), props: true },
     { path: '/org/:orgId/obras/:projectId/qualidade', component: () => import('@/features/quality/QualityView.vue'), props: true },
     { path: '/org/:orgId/modelos-fvs', component: () => import('@/features/quality/InspectionTemplatesView.vue'), props: true },
+    { path: '/org/:orgId/obras/:projectId/avisos', component: () => import('@/features/project-updates/ProjectUpdatesView.vue'), props: true },
     { path: '/org/:orgId/obras/:projectId/responsabilidade-tecnica', component: () => import('@/features/technical-responsibility/TechnicalResponsibilitiesView.vue'), props: true },
     // Portal do cliente (Brief G-02): rotas lazy, somente leitura e isoladas do painel da equipe.
     { path: '/portal', redirect: '/portal/obras', meta: { portal: true } },
