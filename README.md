@@ -20,9 +20,13 @@ E-mails locais (link mágico): abra o Inbucket/Mailpit indicado por `npx supabas
 Edge Functions locais leem `supabase/functions/.env` (fora do Git). Para PDF e fotos:
 ```
 PROJECT_PDF_ALLOWED_ORIGIN=http://localhost:5173
+CLOUDFLARE_ACCOUNT_ID=
+CLOUDFLARE_API_TOKEN=
 PROJECT_PHOTO_ALLOWED_ORIGIN=http://localhost:5173,http://localhost:5183   # 5183 = Playwright
 ```
 Em produção, só a origem real do app (nunca `localhost`). Função nova ou `.env` alterado: `npx supabase stop` e `start`.
+A exportação de RDO usa Cloudflare Browser Rendering via `rdo-pdf`. Configure o ID da conta e o token apenas no servidor. Veja o [brief da exportação](docs/delegacao/C-02-pdf.md) para testar e publicar.
+
 Fotos: agende `POST /functions/v1/project-photo?action=cleanup` com a service key (remove envios não concluídos há 7 dias).
 
 ## Comandos

@@ -207,14 +207,14 @@ isOneToOne: false
                   ]
                 },"daily_reports": {
                   Row: {
-                    "afternoon_note": string | null,"closed_at": string | null,"closed_by": string | null,"closed_by_name": string | null,"content_hash": string | null,"created_at": string,"created_by": string,"id": string,"morning_note": string | null,"no_activity": boolean,"organization_id": string,"prev_chain_hash": string | null,"project_id": string,"report_date": string,"revision": number,"status": Database["public"]['Enums']["daily_report_status"],"updated_at": string,"weather_afternoon": Database["public"]['Enums']["daily_report_weather"] | null,"weather_morning": Database["public"]['Enums']["daily_report_weather"] | null,"workable_afternoon": boolean | null,"workable_morning": boolean | null
+                    "afternoon_note": string | null,"closed_at": string | null,"closed_by": string | null,"closed_by_name": string | null,"content_hash": string | null,"created_at": string,"created_by": string,"id": string,"materials_note": string | null,"morning_note": string | null,"next_day_plan": string | null,"no_activity": boolean,"occurrences_note": string | null,"organization_id": string,"pending_note": string | null,"prev_chain_hash": string | null,"project_id": string,"report_date": string,"revision": number,"status": Database["public"]['Enums']["daily_report_status"],"updated_at": string,"visits_note": string | null,"weather_afternoon": Database["public"]['Enums']["daily_report_weather"] | null,"weather_morning": Database["public"]['Enums']["daily_report_weather"] | null,"workable_afternoon": boolean | null,"workable_morning": boolean | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "afternoon_note"?: string | null,"closed_at"?: string | null,"closed_by"?: string | null,"closed_by_name"?: string | null,"content_hash"?: string | null,"created_at"?: string,"created_by"?: string,"id"?: string,"morning_note"?: string | null,"no_activity"?: boolean,"organization_id": string,"prev_chain_hash"?: string | null,"project_id": string,"report_date": string,"revision"?: number,"status"?: Database["public"]['Enums']["daily_report_status"],"updated_at"?: string,"weather_afternoon"?: Database["public"]['Enums']["daily_report_weather"] | null,"weather_morning"?: Database["public"]['Enums']["daily_report_weather"] | null,"workable_afternoon"?: boolean | null,"workable_morning"?: boolean | null
+                    "afternoon_note"?: string | null,"closed_at"?: string | null,"closed_by"?: string | null,"closed_by_name"?: string | null,"content_hash"?: string | null,"created_at"?: string,"created_by"?: string,"id"?: string,"materials_note"?: string | null,"morning_note"?: string | null,"next_day_plan"?: string | null,"no_activity"?: boolean,"occurrences_note"?: string | null,"organization_id": string,"pending_note"?: string | null,"prev_chain_hash"?: string | null,"project_id": string,"report_date": string,"revision"?: number,"status"?: Database["public"]['Enums']["daily_report_status"],"updated_at"?: string,"visits_note"?: string | null,"weather_afternoon"?: Database["public"]['Enums']["daily_report_weather"] | null,"weather_morning"?: Database["public"]['Enums']["daily_report_weather"] | null,"workable_afternoon"?: boolean | null,"workable_morning"?: boolean | null
                   }
                   Update: {
-                    "afternoon_note"?: string | null,"closed_at"?: string | null,"closed_by"?: string | null,"closed_by_name"?: string | null,"content_hash"?: string | null,"created_at"?: string,"created_by"?: string,"id"?: string,"morning_note"?: string | null,"no_activity"?: boolean,"organization_id"?: string,"prev_chain_hash"?: string | null,"project_id"?: string,"report_date"?: string,"revision"?: number,"status"?: Database["public"]['Enums']["daily_report_status"],"updated_at"?: string,"weather_afternoon"?: Database["public"]['Enums']["daily_report_weather"] | null,"weather_morning"?: Database["public"]['Enums']["daily_report_weather"] | null,"workable_afternoon"?: boolean | null,"workable_morning"?: boolean | null
+                    "afternoon_note"?: string | null,"closed_at"?: string | null,"closed_by"?: string | null,"closed_by_name"?: string | null,"content_hash"?: string | null,"created_at"?: string,"created_by"?: string,"id"?: string,"materials_note"?: string | null,"morning_note"?: string | null,"next_day_plan"?: string | null,"no_activity"?: boolean,"occurrences_note"?: string | null,"organization_id"?: string,"pending_note"?: string | null,"prev_chain_hash"?: string | null,"project_id"?: string,"report_date"?: string,"revision"?: number,"status"?: Database["public"]['Enums']["daily_report_status"],"updated_at"?: string,"visits_note"?: string | null,"weather_afternoon"?: Database["public"]['Enums']["daily_report_weather"] | null,"weather_morning"?: Database["public"]['Enums']["daily_report_weather"] | null,"workable_afternoon"?: boolean | null,"workable_morning"?: boolean | null
                   }
                   Relationships: [
                     {
@@ -1225,6 +1225,9 @@ isOneToOne: false
               "has_attachment": boolean,"id": string,"object_prefix": string
             }[]
                            },
+"finalize_rdo_pdf":
+{ Args: { "p_actor": string,"p_export": string,"p_lease": string,"p_org": string,"p_project": string,"p_sha256": string,"p_size": number }; Returns: string
+                           },
 "get_invitation":
 { Args: { "p_token": string }; Returns: {
               "email_hint": string,"organization_name": string,"role": Database["public"]['Enums']["member_role"],"status": string
@@ -1304,6 +1307,9 @@ isOneToOne: false
               "actual_start": string,"address_summary": string,"client_name": string,"cover_photo_id": string,"handover_on": string,"last_update_published_at": string,"last_update_title": string,"organization_brand_color": string,"organization_id": string,"organization_logo_path": string,"organization_name": string,"planned_end": string,"planned_start": string,"project_id": string,"project_name": string,"published_at": string,"published_physical": number,"published_validated": number,"status": Database["public"]['Enums']["project_status"],"warranty_until": string
             }[]
                            },
+"prepare_rdo_pdf":
+{ Args: { "p_actor": string,"p_from": string,"p_org": string,"p_project": string,"p_to": string }; Returns: Json
+                           },
 "publish_inspection_template":
 { Args: { "p_template": string }; Returns: number
                            },
@@ -1318,6 +1324,9 @@ isOneToOne: false
                            },
 "release_project_photo":
 { Args: { "p_actor": string,"p_attachment": string,"p_lease": string }; Returns: undefined
+                           },
+"release_rdo_pdf":
+{ Args: { "p_actor": string,"p_export": string,"p_lease": string,"p_org": string,"p_project": string }; Returns: boolean
                            },
 "remove_inspection_photo":
 { Args: { "p_attachment": string,"p_inspection": string,"p_item": string }; Returns: undefined
@@ -1341,7 +1350,7 @@ isOneToOne: false
 { Args: { "p_client"?: string,"p_document"?: string,"p_email"?: string,"p_name": string,"p_notes"?: string,"p_org": string,"p_phone"?: string,"p_type": Database["public"]['Enums']["person_type"] }; Returns: string
                            },
 "save_daily_report_draft":
-{ Args: { "p_afternoon"?: Database["public"]['Enums']["daily_report_weather"],"p_afternoon_note"?: string,"p_date": string,"p_morning"?: Database["public"]['Enums']["daily_report_weather"],"p_morning_note"?: string,"p_no_activity"?: boolean,"p_operation"?: string,"p_org": string,"p_project": string,"p_report": string,"p_revision": number,"p_workable_afternoon"?: boolean,"p_workable_morning"?: boolean,"p_workforce"?: Json }; Returns: number
+{ Args: { "p_afternoon"?: Database["public"]['Enums']["daily_report_weather"],"p_afternoon_note"?: string,"p_date": string,"p_equipment"?: Json,"p_materials_note"?: string,"p_morning"?: Database["public"]['Enums']["daily_report_weather"],"p_morning_note"?: string,"p_next_day_plan"?: string,"p_no_activity"?: boolean,"p_occurrences_note"?: string,"p_operation"?: string,"p_org": string,"p_pending_note"?: string,"p_project": string,"p_report": string,"p_revision": number,"p_visits_note"?: string,"p_workable_afternoon"?: boolean,"p_workable_morning"?: boolean,"p_workforce"?: Json }; Returns: number
                            },
 "save_inspection_answers":
 { Args: { "p_answers": Json,"p_inspection": string,"p_notes"?: string }; Returns: undefined
