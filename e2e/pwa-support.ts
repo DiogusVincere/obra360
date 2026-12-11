@@ -49,6 +49,10 @@ export async function checkForUpdate(page: Page) {
 }
 
 /** Há um service worker novo esperando (versão N+1 instalada, N ainda em uso)? */
-export function hasWaitingWorker(page: Page): Promise<boolean> {
-  return page.evaluate(async () => !!(await navigator.serviceWorker.getRegistration())?.waiting)
+export async function hasWaitingWorker(page: Page): Promise<boolean | null> {
+  try {
+    return await page.evaluate(async () => !!(await navigator.serviceWorker.getRegistration())?.waiting)
+  } catch {
+    return null // página recarregando (Atualizar): o expect.poll tenta de novo
+  }
 }
