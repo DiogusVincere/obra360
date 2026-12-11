@@ -62,7 +62,7 @@ export default defineConfig(({ mode }) => {
               // Núcleo de boot (já vai no index): o que main.ts importa da fila offline sem o Dexie (inclui readOnlyMode, só Vue), e os helpers.
               // #38/#44: abort.ts (NO_ABORT), unsavedEdits (#39) e callbackFailure no núcleo; APIs de campo no grupo offline (PERF-04).
               { name: 'nucleo', priority: 2,
-                test: /src[\\/]features[\\/]offline[\\/](names|rawDb|lazy|cleanupBarrier|sessionCache|readOnlyMode)\.ts|src[\\/]shared[\\/]lib[\\/](abort|unsavedEdits)\.ts|src[\\/]features[\\/]auth[\\/]callbackFailure\.ts|src[\\/]features[\\/]offline[\\/]ReadOnlyBanner\.vue|vite\/preload-helper|plugin-vue:export-helper/ },
+                test: /src[\\/]features[\\/]offline[\\/](names|rawDb|lazy|cleanupBarrier|sessionCache|readOnlyMode)\.ts|src[\\/]shared[\\/]lib[\\/](abort|unsavedEdits)\.ts|src[\\/]features[\\/]auth[\\/]callbackFailure\.ts|src[\\/]services[\\/]pinnedUser\.ts|src[\\/]features[\\/]offline[\\/]ReadOnlyBanner\.vue|vite\/preload-helper|plugin-vue:export-helper/ },
               // Fila offline + Dexie: só as telas da equipe baixam (o portal não importa nada daqui; o bundle-budget confere).
               { name: 'offline', priority: 1,
                 test: /src[\\/]features[\\/]offline[\\/][^\\/]+\.ts|src[\\/]features[\\/][^\\/]+[\\/]offline\.ts|src[\\/]shared[\\/]lib[\\/]uuid\.ts|src[\\/]features[\\/](wbs|photos|daily-reports)[\\/](api|pending)\.ts|node_modules[\\/](dexie|uuid)[\\/]/ },
