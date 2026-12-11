@@ -113,15 +113,16 @@ function lateRefusal(request: number) {
 }
 /**
  * force: ignora o "sem rede" do navegador (que às vezes erra: VPN, WebView) e tenta o servidor ("Tentar de novo").
- * No "Tentar de novo" a cópia continua na tela até a resposta nova chegar; recusa do servidor tira tudo.
+ * No "Tentar de novo" (e na volta da rede, keep) a cópia continua na tela até a resposta nova chegar; recusa do
+ * servidor tira tudo.
  */
-async function load(force = false) {
+async function load(force = false, keep = force) {
   const request = ++loadRequest
   reads.abort()
   reads = new AbortController()
   loading.value = true
   error.value = ''
-  if (!force) clearState()
+  if (!keep) clearState()
   try {
     const userId = session.user?.id ?? null
     // PERF-04: a árvore é pedida junto com as permissões, não depois (uma volta de rede a menos no 4G da obra).
@@ -148,7 +149,7 @@ async function load(force = false) {
     if (request !== loadRequest) return
     // Recusa (401/403, permissão revogada): nada do que estava na tela continua. Falha de rede no "Tentar de novo"
     // sem cópia: mantém o que já estava aparecendo.
-    if (classifyFailure(err) !== 'network' || !force) clearState()
+    if (classifyFailure(err) !== 'network' || !keep) clearState()
     error.value = errorMessage(err)
   }
   finally { if (request === loadRequest) loading.value = false }
@@ -473,6 +474,8 @@ watch(() => session.user?.id ?? null, (now, before) => {
 async function resync() {
   if (busy.value || loading.value) return
   if (!projectName.value) { if (error.value) await load(); return }
+  // Permissões vindas do aparelho: relê tudo (sem tirar a cópia da tela antes da resposta), não só a árvore.
+  if (accessCachedAt.value) { await load(false, true); return }
   const request = loadRequest
   try { await refresh(request) } catch (err) {
     // Falha de rede: segue com o que está na tela (o aviso de cache continua). Recusa: sai tudo, como na carga.
