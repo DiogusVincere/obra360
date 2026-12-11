@@ -10,6 +10,8 @@ import type { Enums, Tables } from '@/shared/types/database'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 import { workspaceAccess } from '@/features/projects/access'
 import { updateTypeDisplay } from '@/features/client-portal/labels'
+import { listServicePhotos } from '@/features/photos/api'
+import { buildTree, flatten } from '@/features/wbs/tree'
 import { canArchive, canEdit, personalDataKinds, publishedAt, stateLabels, toLocalInput, updateState, type PublishMode } from './rules'
 
 const props = defineProps<{ orgId: string; projectId: string }>()
@@ -22,6 +24,8 @@ const project = ref<string | null>(null)
 const edit = ref(false)
 const rows = ref<Update[]>([])
 const services = ref<{ id: string; name: string; visible_to_client: boolean }[]>([])
+// Serviços (de avisos "Etapa validada") sem nenhuma foto visível ao cliente.
+const withoutPhoto = ref<Set<string>>(new Set())
 const loading = ref(false)
 const busy = ref(false)
 const error = ref('')
@@ -45,7 +49,19 @@ async function loadRows(request = loadRequest) {
     .eq('organization_id', props.orgId).eq('project_id', props.projectId)
     .order('published_at', { ascending: false, nullsFirst: true }).order('created_at', { ascending: false })
   if (e) throw e
-  if (request === loadRequest) rows.value = data
+  if (request !== loadRequest) return
+  rows.value = data
+  await checkPhotos(data, request)
+}
+
+async function checkPhotos(list: Update[], request: number) {
+  const ids = [...new Set(list.filter((r) => r.type === 'validation' && r.wbs_node_id && !r.archived_at)
+    .map((r) => r.wbs_node_id as string))]
+  const missing = new Set<string>()
+  await Promise.all(ids.map(async (id) => {
+    try { if (!(await listServicePhotos(id)).some((p) => p.visible_to_client)) missing.add(id) } catch { /* lembrete é só um apoio */ }
+  }))
+  if (request === loadRequest) withoutPhoto.value = missing
 }
 
 watch([() => props.orgId, () => props.projectId], async () => {
@@ -53,6 +69,7 @@ watch([() => props.orgId, () => props.projectId], async () => {
   project.value = null
   rows.value = []
   services.value = []
+  withoutPhoto.value = new Set()
   notice.value = ''
   editingId.value = null
   form.value = defaults()
@@ -67,11 +84,12 @@ watch([() => props.orgId, () => props.projectId], async () => {
       && !['archived', 'cancelled'].includes(data.status)
     project.value = data?.name ?? null
     if (!data) return
-    const nodes = await supabase.from('wbs_nodes').select('id, name, visible_to_client').eq('organization_id', props.orgId)
-      .eq('project_id', props.projectId).eq('kind', 'service').eq('active', true).order('position')
+    // A posição vale entre irmãos: a ordem da EAP vem da árvore (grupos incluídos), não de um order simples.
+    const nodes = await supabase.from('wbs_nodes').select('id, name, visible_to_client, kind, parent_id, position, weight, active')
+      .eq('organization_id', props.orgId).eq('project_id', props.projectId).eq('active', true)
     if (nodes.error) throw nodes.error
     if (request !== loadRequest) return
-    services.value = nodes.data
+    services.value = flatten(buildTree(nodes.data)).map((i) => i.node).filter((n) => n.kind === 'service')
     await loadRows(request)
   } catch (err) { if (request === loadRequest) error.value = errorMessage(err) }
   finally { if (request === loadRequest) loading.value = false }
@@ -219,7 +237,7 @@ async function archive(row: Update) {
             class="hint"
           >
             Linguagem simples, sem prometer conformidade ou garantia. Não inclua dados pessoais (CPF, telefone, e-mail,
-            endereço, nomes de trabalhadores ou de terceiros). O nome de quem escreve o aviso aparece no portal do cliente.
+            endereço, nomes de trabalhadores ou de terceiros). Se o perfil de quem escreve tiver nome, ele aparece no portal do cliente.
           </p>
           <p
             v-if="personalData.length"
@@ -299,6 +317,11 @@ async function archive(row: Update) {
               <template v-if="row.wbs_node_id"> · {{ serviceName.get(row.wbs_node_id) ?? 'serviço' }}</template>
               <template v-if="row.published_at"> · {{ formatDateTime(row.published_at) }}</template>
             </span>
+            <span
+              v-if="row.type === 'validation' && row.wbs_node_id && withoutPhoto.has(row.wbs_node_id) && !row.archived_at"
+              class="hint"
+              role="status"
+            >Este serviço ainda não tem foto publicada ao cliente.</span>
             <span class="update-body">{{ row.body }}</span>
           </div>
           <div class="row-aside">

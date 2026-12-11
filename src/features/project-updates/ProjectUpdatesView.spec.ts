@@ -35,13 +35,19 @@ const row = (id: string, title: string, published_at: string | null, extra: obje
   organization_id: 'org', project_id: 'obra', created_at: '2026-12-01T10:00:00Z', ...extra,
 })
 let rows: unknown[]
+const node = (id: string, name: string, parent_id: string | null, position: number, kind = 'service') => ({
+  id, name, parent_id, position, kind, weight: 1, active: true, visible_to_client: id !== 'srv',
+})
+let nodes: unknown[]
+let photos: { visible_to_client: boolean }[]
+vi.mock('@/features/photos/api', () => ({ listServicePhotos: async () => photos }))
 let saveResult: Result
 let view: VueWrapper
 
 function defaultRespond(query: Query): Result {
   if (query.table === 'projects') return { data: { name: 'Obra DEMONSTRATIVA', archived_at: null, status: 'in_progress' }, error: null }
   if (query.table === 'wbs_nodes') {
-    return { data: [{ id: 'srv', name: 'Serviço DEMONSTRATIVO', visible_to_client: false }], error: null }
+    return { data: nodes, error: null }
   }
   if (query.calls.some(([m]) => m === 'update' || m === 'insert')) return saveResult
   return { data: rows, error: null }
@@ -52,6 +58,8 @@ beforeEach(() => {
   rows = [row('rascunho', 'Rascunho DEMONSTRATIVO', null), row('agendado', 'Agendado DEMONSTRATIVO', future),
     row('publicado', 'Publicado DEMONSTRATIVO', '2026-12-01T10:00:00Z', { wbs_node_id: 'srv' })]
   saveResult = { data: [{ id: 'ok' }], error: null }
+  nodes = [{ ...node('srv', 'Serviço DEMONSTRATIVO', null, 0), visible_to_client: false }]
+  photos = []
   respond = defaultRespond
 })
 afterEach(() => {
@@ -68,7 +76,7 @@ async function open(projectId = 'obra') {
 it('carrega só serviços ativos da obra e marca o serviço oculto na lista', async () => {
   await open()
   const nodes = queries.find((q) => q.table === 'wbs_nodes')!
-  expect(has(nodes, 'eq', 'active', true) && has(nodes, 'eq', 'kind', 'service')
+  expect(has(nodes, 'eq', 'active', true)
     && has(nodes, 'eq', 'project_id', 'obra') && has(nodes, 'eq', 'organization_id', 'org')).toBe(true)
   expect(view.text()).toContain('Serviço DEMONSTRATIVO (oculto do cliente)')
 })
@@ -158,4 +166,25 @@ it('trocar de obra descarta a resposta antiga', async () => {
   expect(view.text()).toContain('Obra nova DEMONSTRATIVA')
   expect(view.text()).not.toContain('Obra antiga DEMONSTRATIVA')
   expect(queries.filter((q) => q.table === 'wbs_nodes').every((q) => has(q, 'eq', 'project_id', 'obra-nova'))).toBe(true)
+})
+
+it('lista os serviços na ordem da EAP (grupos incluídos)', async () => {
+  nodes = [node('s3', 'Terceiro', 'g2', 0), node('s1', 'Primeiro', 'g1', 0), node('g2', 'Grupo 2', null, 1, 'group'),
+    node('g1', 'Grupo 1', null, 0, 'group'), node('s2', 'Segundo', 'g1', 1)]
+  view = mount(ProjectUpdatesView, { props: { orgId: 'org', projectId: 'obra' } })
+  await flushPromises()
+  const names = view.findAll('select')[1]!.findAll('option').map((o) => o.text())
+  expect(names).toEqual(['Nenhum', 'Primeiro', 'Segundo', 'Terceiro'])
+})
+
+it('lembra de publicar foto quando o aviso de etapa validada não tem foto visível ao cliente', async () => {
+  rows = [row('v', 'Validado DEMONSTRATIVO', '2026-12-01T10:00:00Z', { type: 'validation', wbs_node_id: 'srv' })]
+  view = mount(ProjectUpdatesView, { props: { orgId: 'org', projectId: 'obra' } })
+  await flushPromises()
+  expect(view.text()).toContain('Este serviço ainda não tem foto publicada ao cliente')
+  photos = [{ visible_to_client: true }]
+  view.unmount()
+  view = mount(ProjectUpdatesView, { props: { orgId: 'org', projectId: 'obra' } })
+  await flushPromises()
+  expect(view.text()).not.toContain('ainda não tem foto')
 })
