@@ -11,6 +11,7 @@ import { errorMessage } from '@/shared/lib/errors'
 import { formatDateTime } from '@/shared/lib/format'
 import { uuidv7 } from '@/shared/lib/uuid'
 import PageStamp from '@/shared/ui/PageStamp.vue'
+import RdoPdfExport from './RdoPdfExport.vue'
 import { addAddendum, closeReport, listReportDates, readProject, readReport } from './api'
 import { confirmedDraft, matchesRdo, pendingDraft, queueDraft } from './offline'
 import type { Addendum, DraftInput, Report, Weather, Workforce } from './api'
@@ -336,6 +337,14 @@ watch([online, () => syncState.sentCount, failedHere], () => {
       Carregando RDO…
     </p>
     <template v-if="project">
+      <RdoPdfExport
+        v-if="canManage && writable"
+        :key="`${orgId}/${projectId}`"
+        :org-id="orgId"
+        :project-id="projectId"
+        :date="date"
+        :online="online"
+      />
       <form @submit.prevent="chooseDay(dateInput)">
         <label>Data do RDO <input
           v-model="dateInput"
