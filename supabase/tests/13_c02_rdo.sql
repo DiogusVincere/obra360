@@ -327,7 +327,7 @@ select ok(p.prosecdef and owner_role.rolbypassrls and has_function_privilege('au
   p.proname || ' usa definidor com BYPASSRLS e execução só da equipe autenticada')
 from pg_proc p join pg_roles owner_role on owner_role.oid = p.proowner
 where p.oid in (
-  'public.save_daily_report_draft(uuid,uuid,uuid,date,integer,public.daily_report_weather,public.daily_report_weather,boolean,boolean,jsonb,boolean,text,text,uuid)'::regprocedure,
+  'public.save_daily_report_draft(uuid,uuid,uuid,date,integer,public.daily_report_weather,public.daily_report_weather,boolean,boolean,jsonb,boolean,text,text,uuid,jsonb,text,text,text,text,text)'::regprocedure,
   'public.close_daily_report(uuid,integer)'::regprocedure,
   'public.add_daily_report_addendum(uuid,text,uuid)'::regprocedure
 );
