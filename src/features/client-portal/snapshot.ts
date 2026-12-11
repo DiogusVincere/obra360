@@ -31,6 +31,11 @@ export type PortalWbsTreeItem = {
   serviceCount: number
   /** Serviços concluídos ou validados neste ramo. */
   completedCount: number
+  /**
+   * Grupo cujo percentual não é explicado só pelos serviços exibidos: o avanço do grupo vem do cálculo
+   * completo da EAP e inclui serviços ainda não publicados ao cliente (contam no percentual).
+   */
+  includesUnpublished: boolean
 }
 
 export type WbsFilterKey = 'all' | 'progress' | 'done' | 'validated' | 'hidden'
@@ -82,6 +87,26 @@ export function parsePublishedSnapshot(raw: Json | null | undefined): PublishedS
   }
 }
 
+function collectServicePhysical(items: PortalWbsTreeItem[], out: number[]): void {
+  for (const item of items) {
+    if (item.node.kind === 'service') out.push(item.node.physical ?? 0)
+    else collectServicePhysical(item.children, out)
+  }
+}
+
+/**
+ * O percentual do grupo é uma média ponderada de todos os serviços ativos. Se ele fica fora da faixa
+ * (mínimo..máximo) dos serviços exibidos, há serviços não publicados ao cliente entrando na conta.
+ */
+export function groupIncludesUnpublished(groupPhysical: number | null, children: PortalWbsTreeItem[]): boolean {
+  if (groupPhysical === null) return false
+  const values: number[] = []
+  collectServicePhysical(children, values)
+  if (values.length === 0) return false
+  const tolerance = 0.5
+  return groupPhysical < Math.min(...values) - tolerance || groupPhysical > Math.max(...values) + tolerance
+}
+
 export function buildPortalWbsTree(nodes: PublishedNode[]): PortalWbsTreeItem[] {
   const ids = new Set(nodes.map((n) => n.id))
   const byParent = new Map<string | null, PublishedNode[]>()
@@ -99,11 +124,17 @@ export function buildPortalWbsTree(nodes: PublishedNode[]): PortalWbsTreeItem[] 
       if (node.kind === 'service') {
         const status = serviceStatusDisplay(node)
         const isDone = status.key === 'done' || status.key === 'validated'
-        return { node, children: [], serviceCount: 1, completedCount: isDone ? 1 : 0 }
+        return { node, children: [], serviceCount: 1, completedCount: isDone ? 1 : 0, includesUnpublished: false }
       }
       const serviceCount = children.reduce((acc, child) => acc + child.serviceCount, 0)
       const completedCount = children.reduce((acc, child) => acc + child.completedCount, 0)
-      return { node, children, serviceCount, completedCount }
+      return {
+        node,
+        children,
+        serviceCount,
+        completedCount,
+        includesUnpublished: groupIncludesUnpublished(node.physical, children),
+      }
     })
   }
 
@@ -133,7 +164,13 @@ export function filterPortalWbsTree(items: PortalWbsTreeItem[], filter: WbsFilte
     if (filteredChildren.length > 0) {
       const serviceCount = filteredChildren.reduce((acc, child) => acc + child.serviceCount, 0)
       const completedCount = filteredChildren.reduce((acc, child) => acc + child.completedCount, 0)
-      result.push({ node: item.node, children: filteredChildren, serviceCount, completedCount })
+      result.push({
+        node: item.node,
+        children: filteredChildren,
+        serviceCount,
+        completedCount,
+        includesUnpublished: item.includesUnpublished,
+      })
     }
   }
   return result

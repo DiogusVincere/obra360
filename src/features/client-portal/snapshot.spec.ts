@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   buildPortalWbsTree,
   filterPortalWbsTree,
+  groupIncludesUnpublished,
   parsePublishedSnapshot,
   summarizeSnapshotServices,
   topLevelGroups,
@@ -102,6 +103,17 @@ describe('snapshot publicado do portal do cliente', () => {
     expect(tree[1]?.node.id).toBe('g-2')
     expect(tree[1]?.serviceCount).toBe(2)
     expect(tree[1]?.completedCount).toBe(1)
+  })
+
+  it('sinaliza grupo cujo percentual inclui serviços não publicados', () => {
+    const snap = parsePublishedSnapshot(DEMO_SNAPSHOT_JSON)!
+    const tree = buildPortalWbsTree(snap.nodes)
+    expect(tree.map((t) => t.includesUnpublished)).toEqual([false, false])
+    const [g1, g2] = tree
+    expect(groupIncludesUnpublished(50, g1!.children)).toBe(true)
+    expect(groupIncludesUnpublished(100, g1!.children)).toBe(false)
+    expect(groupIncludesUnpublished(80, g2!.children)).toBe(false)
+    expect(groupIncludesUnpublished(null, g1!.children)).toBe(false)
   })
 
   it('filtra serviços por situação e por serviços ocultos', () => {
