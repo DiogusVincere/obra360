@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onScopeDispose, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
 import { supabase } from '@/services/supabase'
 import { errorMessage } from '@/shared/lib/errors'
 import { formatDate, formatDateTime } from '@/shared/lib/format'
@@ -17,16 +16,15 @@ import ServicePhotos from '@/features/photos/ServicePhotos.vue'
 import type { CaptureStatus } from '@/features/photos/useCapture'
 import { formatProgress, validateProgressChange } from './progress'
 import { buildTree, flatten, inactiveChain, orderedSiblings, subtreeIds } from './tree'
-import { finishLabel, parseDecimal, serviceStatus, statusMessage, transitionLabel, validatedWithoutClientPhoto } from './labels'
+import { parseDecimal, serviceStatus, transitionLabel } from './labels'
 import { NOTICE_MS, weightSummary } from './rules'
 import {
-  convertToGroup, createNode, duplicateSubtree, getProgress, listNodesWithClientPhoto, listSnapshots, listWbs, publishSnapshot,
+  convertToGroup, createNode, duplicateSubtree, getProgress, listSnapshots, listWbs, publishSnapshot,
   setPlannedQuantity, setRequiresInspection, setWeight, takeSnapshot, updateNode,
   type LiveProgress, type OpStatus, type ProgressUpdate, type WbsRow,
 } from './api'
 
 const props = defineProps<{ orgId: string; projectId: string }>()
-const route = useRoute()
 
 const qualityLabels: Record<string, string> = {
   not_applicable: '', awaiting_inspection: 'Aguardando inspeção', approved: 'Inspeção aprovada', rejected: 'Reprovado',
@@ -36,7 +34,6 @@ const methodLabels = { percent: 'Percentual', quantity: 'Quantidade', milestones
 
 const projectName = ref('')
 const nodes = ref<WbsRow[]>([])
-const clientPhotoNodes = ref<Set<string> | null>(null)
 const progress = ref<LiveProgress>({ project: { physical: null, validated: null, weightsDefaulted: false }, byNode: new Map() })
 const snapshots = ref<Awaited<ReturnType<typeof listSnapshots>>>([])
 const manage = ref(false)
@@ -109,10 +106,6 @@ async function load() {
   manage.value = canUpdate.value = canPublish.value = false
   try {
     const userId = session.user?.id ?? null
-    // PERF-04: a árvore é pedida junto com as permissões, não depois (uma volta de rede a menos no 4G da obra).
-    // Sem permissão, a RLS devolve a árvore vazia e ela é descartada.
-    const tree = readTree()
-    tree.catch(() => undefined)
     const cached = await cachedRead(`wbs-access:${props.orgId}:${props.projectId}`, userId, fetchAccess)
     if (request !== loadRequest) return
     const a = cached.value
@@ -123,46 +116,38 @@ async function load() {
     canUpdate.value = a.update && a.open
     canPublish.value = a.publish && a.open
     projectName.value = a.name
-    if (projectName.value) await refresh(request, tree)
-    // Link direto para o serviço (?servico=<id>): abre o item já selecionado, com as fotos dele.
-    const linked = nodes.value.find((n) => n.id === route.query.servico)
-    if (request === loadRequest && linked && selectedId.value !== linked.id) select(linked)
+    if (projectName.value) await refresh(request)
   } catch (err) { if (request === loadRequest) error.value = errorMessage(err) }
   finally { if (request === loadRequest) loading.value = false }
 }
 async function fetchAccess() {
-  // Tudo numa volta só (PERF-04): o vínculo com a obra vai junto, mesmo que só conte para o colaborador. O id vem da
-  // sessão do aparelho; a RLS decide o que cada consulta devolve.
-  const userId = session.user?.id ?? null
-  const [access, project, link] = await Promise.all([
+  const [access, project, user] = await Promise.all([
     workspaceAccess(props.orgId),
     supabase.from('projects').select('name, status, archived_at').eq('organization_id', props.orgId)
       .eq('id', props.projectId).maybeSingle(),
-    userId ? supabase.from('project_members').select('can_update_services, can_publish')
-      .eq('organization_id', props.orgId).eq('project_id', props.projectId).eq('profile_id', userId)
-      .is('archived_at', null).maybeSingle() : null,
+    supabase.auth.getUser().then((r) => { if (r.error) throw r.error; return r }),
   ])
   if (project.error) throw project.error
   const open = !!project.data && !project.data.archived_at && !['archived', 'cancelled'].includes(project.data.status)
   let update = access.edit
   let publish = access.edit
-  if (!access.edit && access.staff) {
-    update = !!link?.data?.can_update_services
-    publish = !!link?.data?.can_publish
+  if (!access.edit && access.staff && user.data.user) {
+    const link = await supabase.from('project_members').select('can_update_services, can_publish')
+      .eq('organization_id', props.orgId).eq('project_id', props.projectId).eq('profile_id', user.data.user.id)
+      .is('archived_at', null).maybeSingle()
+    update = !!link.data?.can_update_services
+    publish = !!link.data?.can_publish
   }
   return { found: !!project.data, open, edit: access.edit, update, publish, name: project.data?.name ?? '' }
 }
-function readTree() {
-  return cachedRead(`wbs-tree:${props.orgId}:${props.projectId}`, session.user?.id ?? null,
+async function refresh(request = loadRequest) {
+  const tree = await cachedRead(`wbs-tree:${props.orgId}:${props.projectId}`, session.user?.id ?? null,
     () => Promise.all([listWbs(props.orgId, props.projectId), getProgress(props.orgId, props.projectId)]),
     ([list, live]) => ({ list, project: live.project, byNode: [...live.byNode] }),
     (v) => {
       const c = v as { list: WbsRow[]; project: LiveProgress['project']; byNode: [string, LiveProgress['project']][] }
       return [c.list, { project: c.project, byNode: new Map(c.byNode) }] as [WbsRow[], LiveProgress]
     })
-}
-async function refresh(request = loadRequest, pending = readTree()) {
-  const tree = await pending
   if (request !== loadRequest) return
   const [list, live] = tree.value
   cachedAt.value = tree.fromCache ? tree.savedAt : null
@@ -170,10 +155,6 @@ async function refresh(request = loadRequest, pending = readTree()) {
   const shots = !tree.fromCache && (manage.value || canPublish.value)
     ? await listSnapshots(props.orgId, props.projectId) : []
   if (request !== loadRequest) return
-  // Lembrete é só informativo: sem rede ou com falha na consulta, simplesmente não aparece.
-  const withPhoto = tree.fromCache ? null : await listNodesWithClientPhoto(props.orgId, props.projectId).catch(() => null)
-  if (request !== loadRequest) return
-  clientPhotoNodes.value = withPhoto
   nodes.value = list
   progress.value = live
   snapshots.value = shots
@@ -317,7 +298,7 @@ const transitions = computed<Transition[]>(() => {
   if (!n || n.kind !== 'service' || selectedInactive.value) return []
   const all: Record<OpStatus, Transition[]> = {
     not_started: [{ to: 'in_progress', label: 'Iniciar', manager: false, reason: false }],
-    in_progress: [{ to: 'finished', label: finishLabel(n.requires_inspection), manager: false, reason: false }],
+    in_progress: [{ to: 'finished', label: 'Concluir', manager: false, reason: false }],
     suspended: [{ to: 'in_progress', label: 'Retomar', manager: true, reason: false }],
     finished: [{ to: 'in_progress', label: 'Reabrir', manager: true, reason: true }],
     cancelled: [],
@@ -345,7 +326,7 @@ async function applyStatus(t: Transition) {
     type: STATUS_OP, payload, org_id: props.orgId, project_id: props.projectId, target_id: n.id,
     label: `Status: ${n.name} → ${transitionLabel(t.to)}`,
   })
-  if (await run(sent, statusMessage(t.to, n.requires_inspection))) {
+  if (await run(sent, `Status: ${transitionLabel(t.to)}.`)) {
     statusReason.value = ''
   }
 }
@@ -591,11 +572,6 @@ onScopeDispose(() => {
               :class="{ 'tag-ok': item.node.quality_status === 'approved', 'tag-alerta': item.node.quality_status !== 'approved' }"
             >{{ qualityLabels[item.node.quality_status] }}</span>
             <span
-              v-if="validatedWithoutClientPhoto(item.node, clientPhotoNodes)"
-              class="tag tag-alerta"
-              title="Este serviço foi validado, mas nenhuma foto dele está marcada como visível ao cliente."
-            >Validado sem foto publicada ao cliente</span>
-            <span
               v-if="byTarget.get(item.node.id)"
               class="tag tag-alerta"
               :title="byTarget.get(item.node.id)?.map((o) => o.label).join('\n')"
@@ -604,8 +580,8 @@ onScopeDispose(() => {
             <span class="muted">val. {{ formatProgress(progress.byNode.get(item.node.id)?.validated ?? null) }}</span>
           </div>
           <section
-            v-if="selected"
-            :id="`wbs-painel-${selected.id}`"
+            v-if="selected && selectedId === item.node.id"
+            :id="`wbs-painel-${item.node.id}`"
             class="card-narrow"
             aria-label="Item selecionado"
           >
