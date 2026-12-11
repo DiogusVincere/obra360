@@ -2,13 +2,13 @@
 import { nextTick, ref, shallowRef, watch } from 'vue'
 import { supabase } from '@/services/supabase'
 import { workspaceAccess } from '@/features/projects/access'
-import { errorMessage } from '@/shared/lib/errors'
-import { formatDateTime } from '@/shared/lib/format'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 import {
   actionLabel,
   actorDisplay,
-  entityLabel,
+  eventEntityLabel,
+  formatAuditDateTime,
+  loadMoreAnnouncement,
   resolveAction,
   summarizeChange,
   type AuditActionKind,
@@ -28,6 +28,8 @@ const loading = ref(false)
 const loadingMore = ref(false)
 const listEl = ref<HTMLOListElement | null>(null)
 const error = ref('')
+const loadMoreError = ref('')
+const announcement = ref('')
 
 let loadRequest = 0
 
@@ -35,6 +37,12 @@ function actionTagClass(kind: AuditActionKind): string {
   if (kind === 'insert') return 'tag-ok'
   if (kind === 'archive' || kind === 'delete') return 'tag-alerta'
   return ''
+}
+
+function friendlyError(err: unknown): string {
+  const code = (err as { code?: string } | null)?.code
+  if (code === '42501') return 'Você não tem permissão para consultar o histórico interno desta obra.'
+  return 'Não foi possível carregar o histórico. Tente de novo.'
 }
 
 async function fetchPage(before?: { at: string; id: number }): Promise<{ items: AuditEventRow[]; more: boolean }> {
@@ -60,6 +68,8 @@ async function loadInitial() {
   hasMore.value = false
   allowed.value = false
   error.value = ''
+  loadMoreError.value = ''
+  announcement.value = ''
   loading.value = true
   loadingMore.value = false
   try {
@@ -83,7 +93,7 @@ async function loadInitial() {
     events.value = page.items
     hasMore.value = page.more
   } catch (err) {
-    if (request === loadRequest) error.value = errorMessage(err)
+    if (request === loadRequest) error.value = friendlyError(err)
   } finally {
     if (request === loadRequest) loading.value = false
   }
@@ -94,24 +104,26 @@ async function loadMore() {
   if (!last || loading.value || loadingMore.value || !hasMore.value) return
   const request = loadRequest
   loadingMore.value = true
-  error.value = ''
+  loadMoreError.value = ''
+  announcement.value = ''
   try {
     const page = await fetchPage({ at: last.at, id: last.id })
     if (request !== loadRequest) return
     const firstNew = events.value.length
     events.value = [...events.value, ...page.items]
     hasMore.value = page.more
-    await nextTick()
-    // Foco no primeiro item novo para não perder a posição quando o botão some.
-    const item = listEl.value?.children[firstNew] as HTMLElement | undefined
-    if (item) {
-      item.tabIndex = -1
-      item.focus()
-    } else {
-      listEl.value?.focus()
+    announcement.value = loadMoreAnnouncement(page.items.length, page.more)
+    if (page.items.length) {
+      await nextTick()
+      // Foco no primeiro item novo para não perder a posição quando o botão some.
+      const item = listEl.value?.children[firstNew] as HTMLElement | undefined
+      if (item) {
+        item.tabIndex = -1
+        item.focus()
+      }
     }
   } catch (err) {
-    if (request === loadRequest) error.value = errorMessage(err)
+    if (request === loadRequest) loadMoreError.value = friendlyError(err)
   } finally {
     if (request === loadRequest) loadingMore.value = false
   }
@@ -135,10 +147,16 @@ watch([() => props.orgId, () => props.projectId], () => {
       :subtitle="projectName || undefined"
       :cells="allowed && !loading ? [{ label: 'Registros carregados', value: events.length }] : []"
     />
-    <p class="hint">
+    <p
+      v-if="allowed"
+      class="hint"
+    >
       Linha do tempo interna de auditoria desta obra (horário de Brasília). Visível somente para administradores e engenheiros.
     </p>
-    <p class="hint">
+    <p
+      v-if="allowed"
+      class="hint"
+    >
       Inclui as respostas dos itens de FVS (conforme, não conforme, não se aplica). Textos livres, como observações e justificativas, nunca são exibidos.
     </p>
     <p
@@ -153,10 +171,13 @@ watch([() => props.orgId, () => props.projectId], () => {
       role="status"
       aria-live="polite"
     >
-      {{ loading ? 'Carregando histórico interno…' : loadingMore ? 'Carregando mais registros…' : '' }}
+      {{ loading ? 'Carregando histórico interno…' : loadingMore ? 'Carregando mais registros…' : announcement }}
     </p>
     <template v-if="!loading && allowed">
-      <p v-if="!events.length && !error">
+      <p
+        v-if="!events.length && !error"
+        role="status"
+      >
         Nenhum registro de auditoria encontrado para esta obra.
       </p>
       <ol
@@ -171,11 +192,12 @@ watch([() => props.orgId, () => props.projectId], () => {
           :key="item.id"
         >
           <div class="row-main">
-            <strong>{{ entityLabel(item.table_name, item.new_values ?? item.old_values) }}</strong>
+            <strong>{{ eventEntityLabel(item) }}</strong>
             <span class="row-meta">{{ summarizeChange(item) }}</span>
             <span class="row-meta">
-              Por {{ actorDisplay(item.actor_name) }} ·
-              <time :datetime="item.at">{{ formatDateTime(item.at) }}</time>
+              Por {{ actorDisplay(item.actor_name) }}
+              <span aria-hidden="true">·</span>
+              <time :datetime="item.at">{{ formatAuditDateTime(item.at) }}</time>
             </span>
           </div>
           <div class="row-aside">
@@ -190,13 +212,20 @@ watch([() => props.orgId, () => props.projectId], () => {
         v-if="hasMore"
         class="actions"
       >
+        <p
+          v-if="loadMoreError"
+          class="error"
+          role="alert"
+        >
+          {{ loadMoreError }}
+        </p>
         <button
           type="button"
-          class="button-secondary"
+          class="button button-secondary"
           :disabled="loadingMore"
           @click="loadMore"
         >
-          {{ loadingMore ? 'Carregando…' : 'Carregar mais' }}
+          {{ loadingMore ? 'Carregando…' : loadMoreError ? 'Tentar de novo' : 'Carregar mais' }}
         </button>
       </div>
     </template>
