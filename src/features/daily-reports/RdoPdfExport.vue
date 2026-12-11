@@ -12,9 +12,20 @@ type Exported = Awaited<ReturnType<typeof rdoPdfStorage.exportPeriod>> & { expir
 const result = ref<Exported | null>(null)
 // Margem para o clique não chegar ao Storage com o link já vencido.
 const LINK_MARGIN_MS = 15_000
+const ttlMinutes = Math.round(RDO_PDF_LINK_TTL_MS / 60_000)
 const status = computed(() => result.value
-  ? 'PDF pronto. O link de download vale 5 minutos; depois disso, um novo link é gerado ao clicar.'
+  ? `PDF pronto. O link de download vale ${ttlMinutes} minutos; depois disso, um novo link é gerado ao clicar.`
   : busy.value ? 'Preparando PDF…' : '')
+const MAX_DAYS = 30
+// Mensagem do período escolhido, mostrada antes do clique e reaproveitada na geração.
+const periodError = computed(() => {
+  const start = Date.parse(from.value)
+  const end = Date.parse(to.value)
+  if (Number.isNaN(start) || Number.isNaN(end)) return 'Informe datas válidas no período.'
+  if (end < start) return 'A data final não pode ser anterior à inicial.'
+  if ((end - start) / 86_400_000 > MAX_DAYS) return 'Selecione um período de até 31 dias.'
+  return ''
+})
 
 watch(() => props.date, (date) => { from.value = date; to.value = date })
 watch([from, to], () => { result.value = null; error.value = '' })
@@ -26,8 +37,7 @@ async function generate() {
   result.value = null
   const input = { orgId: props.orgId, projectId: props.projectId, from: from.value, to: to.value }
   try {
-    const days = (Date.parse(input.to) - Date.parse(input.from)) / 86_400_000
-    if (!(days >= 0 && days <= 30)) throw new Error('Selecione um período de até 31 dias.')
+    if (periodError.value) throw new Error(periodError.value)
     const pdf = await rdoPdfStorage.exportPeriod(input)
     if (input.from === from.value && input.to === to.value) {
       result.value = { ...pdf, expiresAt: Date.now() + RDO_PDF_LINK_TTL_MS - LINK_MARGIN_MS }
@@ -58,21 +68,29 @@ async function download(event: MouseEvent) {
     <h2>Exportar RDOs em PDF</h2>
     <form @submit.prevent="generate">
       <fieldset :disabled="busy">
-        <legend>Período dos RDOs fechados</legend>
-        <label>De <input
+        <legend>Período dos Relatórios Diários de Obra (RDOs) fechados</legend>
+        <label>Data inicial <input
           v-model="from"
           type="date"
-          :max="to || undefined"
           required
+          :aria-invalid="periodError ? 'true' : undefined"
+          aria-describedby="rdo-pdf-period-help"
         ></label>
-        <label>Até <input
+        <label>Data final <input
           v-model="to"
           type="date"
-          :min="from || undefined"
           required
+          :aria-invalid="periodError ? 'true' : undefined"
+          aria-describedby="rdo-pdf-period-help"
         ></label>
       </fieldset>
-      <button :disabled="busy || !online">
+      <p
+        id="rdo-pdf-period-help"
+        :class="{ error: periodError }"
+      >
+        {{ periodError || 'O PDF reúne no máximo 31 dias e só inclui RDOs fechados; RDOs ainda abertos não constam.' }}
+      </p>
+      <button :disabled="busy || !online || !!periodError">
         {{ busy ? 'Preparando PDF…' : 'Gerar PDF' }}
       </button>
       <p v-if="!online">
@@ -93,11 +111,15 @@ async function download(event: MouseEvent) {
       <p>
         <a
           :href="result.url"
-          rel="noreferrer"
+          target="_blank"
+          rel="noopener noreferrer"
           @click="download"
         >Baixar PDF</a>
       </p>
-      <p>SHA-256 do PDF <code style="overflow-wrap: anywhere">{{ result.sha256 }}</code></p>
+      <p>
+        Código de verificação do arquivo PDF (SHA-256). Ele confirma que este arquivo não foi alterado; é diferente do código de cada RDO impresso no documento.
+      </p>
+      <p><code style="overflow-wrap: anywhere">{{ result.sha256 }}</code></p>
     </template>
   </section>
 </template>

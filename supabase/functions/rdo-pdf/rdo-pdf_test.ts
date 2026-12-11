@@ -1,5 +1,6 @@
 import { test } from 'vitest'
 import { CloudflarePdfRenderer, type PdfRenderer } from '../_shared/pdf-renderer.ts'
+import { RDO_PDF_NOTICE as RDO_PDF_NOTICE_V2, renderRdoPdf as renderRdoPdfV2 } from './template-v2.ts'
 import { MAX_RDO_HTML_BYTES, RDO_PDF_NOTICE, RdoPdfTooLargeError, renderRdoPdf, type RdoPdfSource } from './template-v1.ts'
 
 function assert(value: unknown, message: string): asserts value {
@@ -121,4 +122,56 @@ test('Equipamentos e anotações (US-22) aparecem só quando preenchidos', async
     && html.includes('<h3>Plano do dia seguinte</h3>'), 'Anotações preenchidas devem vir rotuladas')
   assert(html.split('<h3>Equipamentos</h3>').length === 2 && !html.includes('<h3>Visitas</h3>'),
     'RDO sem equipamentos ou anotação não imprime seção vazia')
+})
+
+// ---- Template v2 (ADR-0006, adendo de 11/12/2026) ----
+const reportV2 = {
+  report_date: '2026-12-08', closed_at: '2026-12-09T02:00:00Z', closed_by_name: null,
+  content_hash: 'a'.repeat(64), closed_by: '12345678-aaaa-bbbb-cccc-000000000000', weather_morning: 'sun', weather_afternoon: 'sun',
+  workable_morning: true, workable_afternoon: true, morning_note: null, afternoon_note: null, no_activity: false,
+  workforce: [{ role_name: 'Pedreiro DEMONSTRATIVO', own_or_third: 'own', quantity: 2 }, { role_name: 'Servente', own_or_third: 'third', quantity: 1200 }],
+  addenda: [{ text: 'Adendo DEMONSTRATIVO', author_name: null, author_id: 'abcdef01-0000-0000-0000-000000000000', created_at: '2026-12-09T14:00:00Z', content_hash: 'b'.repeat(64) }],
+} as const
+
+async function htmlV2(source: RdoPdfSource, options?: { appName?: string }) {
+  let html = ''
+  let footer = ''
+  await renderRdoPdfV2({ async render(value, o) { html = value; footer = o.footer; return new Uint8Array() } }, source,
+    '9f2e477a-1111-2222-3333-444444444444', '2026-12-11T16:05:09Z', options)
+  return { html, footer }
+}
+
+test('Template v2: identificação rotulada, aviso jurídico e rodapé sem uuid cru', async () => {
+  const source: RdoPdfSource = { version: 1, project_name: 'Obra <X>', project_code: 'OB-7', from: '2026-12-01', to: '2026-12-10', reports: [reportV2] }
+  const { html, footer } = await htmlV2(source, { appName: 'Meu Sistema' })
+  assert(html.includes('<strong>Obra:</strong> OB-7 · Obra &lt;X&gt;') && html.includes('Meu Sistema'), 'Obra rotulada e nome do sistema configurável')
+  assert(html.includes('<title>RDO · OB-7 · Obra &lt;X&gt; · 01/12/2026 a 10/12/2026</title>'), 'Título com obra e período')
+  assert(html.includes(RDO_PDF_NOTICE_V2) && ['Lei nº 14.063/2020', 'assinatura eletrônica simples', 'ICP-Brasil', 'RFC 3161', 'laudo', 'ART/RRT/TRT', 'responsável técnico']
+    .every((term) => RDO_PDF_NOTICE_V2.includes(term)), 'Aviso do ADR-0006 com a Lei 14.063/2020')
+  assert(!/Livro de Ordem/i.test(html) && !html.includes('anotações livres'), 'Sem termos proibidos')
+  assert(footer.includes('Obra OB-7') && footer.includes('Código da exportação 9F2E477A') && !footer.includes('9f2e477a-1111')
+    && footer.includes('11/12/2026') && footer.includes('horário de Brasília, registro do servidor')
+    && footer.includes('pageNumber') && footer.includes('totalPages'), 'Rodapé com obra, código curto e fuso')
+})
+
+test('Template v2: cabeçalho com dia da semana, tabelas acessíveis, total e fallbacks', async () => {
+  const source: RdoPdfSource = { version: 1, project_name: 'Obra', project_code: 'OB-7', from: '2026-12-08', to: '2026-12-09', reports: [
+    reportV2, { ...reportV2, report_date: '2026-12-09', workforce: [], weather_morning: 'neve' as 'sun', addenda: [], equipment: [{ role_name: 'Betoneira', own_or_third: 'third', quantity: 1 }] },
+  ] }
+  const { html } = await htmlV2(source)
+  assert(html.includes('RDO de terça-feira, 08/12/2026') && html.includes('RDO de quarta-feira, 09/12/2026'), 'Dia da semana no cabeçalho do RDO')
+  assert(html.includes('<th scope="col">Contratação</th>') && html.includes('<td>Própria</td>') && html.includes('<td>Terceirizada</td>')
+    && html.includes('<th scope="col" class="num">Pessoas</th>') && html.includes('<td class="num">1.200</td>'), 'Concordância, scope e números à direita')
+  assert(html.includes('Total de pessoas no dia</th><td class="num">1.202</td>'), 'Total de pessoas por dia')
+  assert(html.includes('Sem efetivo registrado') && html.includes('Clima: Não informado'), 'Fallbacks de efetivo e clima')
+  assert(html.includes('<th scope="col" class="num">Quantidade</th>') && html.includes('Locada ou de terceiro'), 'Equipamentos')
+  assert(html.includes('Usuário sem nome cadastrado (registro 12345678)') && html.includes('Usuário sem nome cadastrado (registro ABCDEF01)')
+    && !html.includes('12345678-aaaa'), 'Signatário e autor sem nome mostram código curto')
+  assert(html.includes('Adendo nº 1') && html.includes('09/12/2026, 11:00:00 (horário de Brasília, registro do servidor)'), 'Adendo numerado, com fuso')
+  assert(html.includes('@page{size:A4') && html.includes('11pt/1.4') && html.includes('font-weight:700'), 'CSS de página e legibilidade')
+})
+
+test('Template v2: período sem RDO fechado mostra mensagem', async () => {
+  const { html } = await htmlV2({ version: 1, project_name: 'Obra', project_code: 'OB-7', from: '2026-12-01', to: '2026-12-10', reports: [] })
+  assert(html.includes('Nenhum Relatório Diário de Obra fechado no período de 01/12/2026 a 10/12/2026'), 'Mensagem de período vazio')
 })
