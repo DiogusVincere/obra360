@@ -6,6 +6,7 @@ import { installLoadFailureHandlers } from './app/loadFailure'
 import { useSessionStore } from './features/auth/session'
 import { config } from './shared/config'
 import { clearAllCacheLazy, hasCachedDataLazy, pruneCacheLazy, runPendingCacheCleanup, startOfflineQueue, whenOfflineStarted } from './features/offline/lazy'
+import { clearLegacyNext } from './features/auth/next'
 import { AUTH_STORAGE_KEY, supabase } from './services/supabase'
 import { watchSessionCache } from './features/offline/sessionCache'
 import { initPwa } from './app/pwa'
@@ -15,6 +16,7 @@ import './shared/ui/base.css'
 document.title = config.appName
 // Limpeza de cache que ficou pendente (logout sem o chunk do Dexie e sem IndexedDB): antes de qualquer leitura.
 await runPendingCacheCleanup()
+clearLegacyNext()
 
 // Vigia do cache registrado antes de ler a sessão salva: um refresh inválido ao abrir o app emite SIGNED_OUT cedo.
 // Vale também no portal: o Dexie só é baixado se houver banco local a limpar.

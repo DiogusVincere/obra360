@@ -7,6 +7,8 @@ import { clearAllCacheLazy, clearUserCacheLazy, whenOfflineStarted } from '@/fea
 import { cacheOwnersRaw, offlineDbExists } from '@/features/offline/rawDb'
 import { claimRecoveryReload, enterReadOnly, EXPIRY_MARGIN_MS, probeRecovery, readOnlyIdentity, readOnlyOffline, readStoredIdentity, recentRecoveryReload, resolveReadOnlyStartup } from '@/features/offline/readOnlyMode'
 import { classifyIdentityChange, handleIdentityChange } from './identity'
+import { setExpectedUser } from '@/services/pinnedUser'
+import { runTransitionHooks, switching } from './transition'
 import { cleanupBarrier } from '@/features/offline/cleanupBarrier'
 
 const RECOVERY_POLL_MS = 30_000
@@ -35,13 +37,15 @@ export const useSessionStore = defineStore('session', () => {
   let recovering = false
   let recoveryTimer: ReturnType<typeof setInterval> | null = null
 
-  const identityDeps = (email?: string) => ({
+  const identityDeps = (email?: string, previousEmail?: string) => ({
     // Fila só existe se foi ligada nesta aba (o portal não baixa o Dexie); sem fila, não há o que congelar.
     freeze: () => whenOfflineStarted((m) => m.freezeSubmissions()),
     clearNext,
     consumeNext: () => consumeNext(email),
-    saveResume: (path: string) => saveNext(path),
-    settle: () => cleanupBarrier(),
+    // A rota de quem perdeu a sessão só vale para o e-mail dele.
+    saveResume: (path: string) => saveNext(path, undefined, undefined, previousEmail),
+    begin: () => { switching.value = true },
+    settle: async () => { await runTransitionHooks(); await cleanupBarrier() },
     go: (url: string) => window.location.replace(url),
     path: () => window.location.pathname + window.location.search,
   })
@@ -102,6 +106,7 @@ export const useSessionStore = defineStore('session', () => {
       ? await Promise.race([pending, new Promise<'slow'>((r) => setTimeout(() => r('slow'), SLOW_REFRESH_MS))]) : await pending
     const { data, error } = slow === 'slow' ? { data: { session: null }, error: null } : slow
     session.value = data.session
+    setExpectedUser(data.session?.user.id ?? null)
     // Sem rede e com o login vencido: mostra a cópia do aparelho só para leitura, se (e só se) ela for do mesmo dono.
     const frozen = await resolveReadOnlyStartup({
       sessionUid: data.session?.user.id ?? null,
@@ -120,11 +125,15 @@ export const useSessionStore = defineStore('session', () => {
     subscription = supabase.auth.onAuthStateChange((event, s) => {
       // Em modo só leitura o dono da tela é a identidade congelada: logout ou troca em outra aba também recarrega esta.
       const frozenUid = event === 'SIGNED_OUT' || event === 'SIGNED_IN' ? readOnlyIdentity.value?.uid ?? null : null
-      const previous = session.value?.user.id ?? frozenUid
+      const previousSessionUid = session.value?.user.id ?? null
+      const previous = previousSessionUid ?? frozenUid
+      const previousEmail = session.value?.user.email
       session.value = s
+      // Login nesta aba (não havia sessão): a aba passa a pertencer a quem entrou.
+      if (!previousSessionUid && s) setExpectedUser(s.user.id)
       if (s && readOnlyIdentity.value?.uid === s.user.id) setTimeout(() => void tryRecover(), 0)
       // Sessão perdida de vez ou outra pessoa assumiu (outra aba): recarrega a aba, sem deixar tela nem store de quem saiu.
-      void handleIdentityChange(classifyIdentityChange(previous, s?.user.id ?? null), identityDeps(s?.user.email), { intentional: signingOut })
+      void handleIdentityChange(classifyIdentityChange(previous, s?.user.id ?? null), identityDeps(s?.user.email, previousEmail), { intentional: signingOut })
     }).data.subscription
     ready.value = true
   }

@@ -9,6 +9,7 @@ import ReadOnlyBanner from '@/features/offline/ReadOnlyBanner.vue'
 import { useSessionStore } from '@/features/auth/session'
 import { config } from '@/shared/config'
 import { pendingOpsCount } from '@/features/offline/lazy'
+import { switching } from '@/features/auth/transition'
 
 const session = useSessionStore()
 const route = useRoute()
@@ -44,49 +45,76 @@ async function signOut() {
 </script>
 
 <template>
-  <header
-    v-if="!isPortal"
-    class="topbar"
+  <div
+    :inert="switching || undefined"
+    :aria-hidden="switching || undefined"
+    :class="{ 'app-switching': switching }"
   >
-    <RouterLink
-      to="/"
-      class="brand"
-    >
-      {{ config.appName }}
-    </RouterLink>
-    <div
-      v-if="session.user"
-      class="topbar-user"
+    <header
+      v-if="!isPortal"
+      class="topbar"
     >
       <RouterLink
-        v-if="platform"
-        to="/dev"
-        class="topbar-link"
+        to="/"
+        class="brand"
       >
-        Plataforma
+        {{ config.appName }}
       </RouterLink>
-      <RouterLink
-        to="/perfil"
-        class="topbar-link"
+      <div
+        v-if="session.user"
+        class="topbar-user"
       >
-        Meu perfil
-      </RouterLink>
-      <span class="email">{{ session.user.email }}</span>
-      <button
-        type="button"
-        class="link"
-        :disabled="signingOut"
-        :aria-busy="signingOut"
-        @click="signOut"
-      >
-        Sair
-      </button>
-    </div>
-  </header>
-  <UpdateBanner v-if="needRefresh" />
-  <!-- route.matched: com a rota ainda vazia não se sabe se é portal; nada da equipe monta antes disso (PERF-02a). -->
-  <ReadOnlyBanner v-if="!isPortal" />
-  <SyncIndicator v-if="route.matched.length && !isPortal" />
-  <AnnouncementsBar v-if="route.matched.length && !isPortal" />
-  <RouterView />
+        <RouterLink
+          v-if="platform"
+          to="/dev"
+          class="topbar-link"
+        >
+          Plataforma
+        </RouterLink>
+        <RouterLink
+          to="/perfil"
+          class="topbar-link"
+        >
+          Meu perfil
+        </RouterLink>
+        <span class="email">{{ session.user.email }}</span>
+        <button
+          type="button"
+          class="link"
+          :disabled="signingOut"
+          :aria-busy="signingOut"
+          @click="signOut"
+        >
+          Sair
+        </button>
+      </div>
+    </header>
+    <UpdateBanner v-if="needRefresh" />
+    <!-- route.matched: com a rota ainda vazia não se sabe se é portal; nada da equipe monta antes disso (PERF-02a). -->
+    <ReadOnlyBanner v-if="!isPortal" />
+    <SyncIndicator v-if="route.matched.length && !isPortal" />
+    <AnnouncementsBar v-if="route.matched.length && !isPortal" />
+    <RouterView />
+  </div>
+  <div
+    v-if="switching"
+    class="switching-overlay"
+    role="alert"
+  >
+    Trocando de conta…
+  </div>
 </template>
+
+<style scoped>
+.app-switching { visibility: hidden; }
+.switching-overlay {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--fundo, #fff);
+  color: var(--nanquim, #111);
+  font-size: 1.125rem;
+  z-index: 1000;
+}
+</style>

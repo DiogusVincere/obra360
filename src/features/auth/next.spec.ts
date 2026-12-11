@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { bindNextEmail, clearNext, consumeNext, NEXT_TTL_MS, safeNext, saveNext } from './next'
+import { BIND_WINDOW_MS, bindNextEmail, clearLegacyNext, clearNext, consumeNext, NEXT_TTL_MS, safeNext, saveNext } from './next'
 
 describe('safeNext', () => {
   it('aceita caminho interno', () => expect(safeNext('/convite/abc')).toBe('/convite/abc'))
@@ -8,6 +8,16 @@ describe('safeNext', () => {
     expect(safeNext('/\\evil.example')).toBe('/')
     expect(safeNext('https://evil.example')).toBe('/')
     expect(safeNext(undefined)).toBe('/')
+  })
+  it('rejeita caracteres de controle e barra invertida, que o navegador normaliza para host externo', () => {
+    expect(safeNext('/\t/evil.example')).toBe('/')
+    expect(safeNext('/\n/evil.example')).toBe('/')
+    expect(safeNext('/\r/evil.example')).toBe('/')
+    expect(safeNext('/a\\b')).toBe('/')
+    expect(safeNext('/ok\u0000')).toBe('/')
+  })
+  it('mantém caminho com query e fragmento da própria origem', () => {
+    expect(safeNext('/org/1?x=2#y')).toBe('/org/1?x=2#y')
   })
 })
 
@@ -38,6 +48,30 @@ describe('saveNext / consumeNext', () => {
     sessionStorage.setItem('obra360.postLoginNext', '{x')
     expect(consumeNext('a@x.com')).toBe('/')
     bindNextEmail('a@x.com')
+  })
+
+  describe('destino sem dono', () => {
+    it('parado além da janela: não é ligado a quem pede o link depois, é descartado', () => {
+      saveNext('/org/1/eap', sessionStorage, 0)
+      bindNextEmail('b@x.com', sessionStorage, BIND_WINDOW_MS + 1)
+      expect(consumeNext('b@x.com', sessionStorage, BIND_WINDOW_MS + 2)).toBe('/')
+    })
+    it('dentro da janela: liga normalmente', () => {
+      saveNext('/org/1/eap', sessionStorage, 0)
+      bindNextEmail('a@x.com', sessionStorage, BIND_WINDOW_MS - 1)
+      expect(consumeNext('a@x.com', sessionStorage, BIND_WINDOW_MS)).toBe('/org/1/eap')
+    })
+    it('rota guardada na perda de sessão já nasce ligada ao e-mail de quem a tinha: B não a herda', () => {
+      saveNext('/org/1/eap', sessionStorage, Date.now(), 'a@x.com')
+      bindNextEmail('b@x.com')
+      expect(consumeNext('b@x.com')).toBe('/')
+    })
+  })
+
+  it('remove a chave legada do localStorage', () => {
+    localStorage.setItem('obra360.postLoginNext', '{"path":"/convite/x"}')
+    clearLegacyNext()
+    expect(localStorage.getItem('obra360.postLoginNext')).toBeNull()
   })
 
   describe('destino ligado ao e-mail', () => {

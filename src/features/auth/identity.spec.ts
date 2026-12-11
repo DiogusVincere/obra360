@@ -73,4 +73,17 @@ describe('handleIdentityChange', () => {
     expect(d.go).toHaveBeenCalledOnce()
     vi.useRealTimers()
   })
+
+  it('esconde a tela na hora, antes de esperar a limpeza', async () => {
+    const order: string[] = []
+    let finish!: () => void
+    const d = { ...deps('/org/1'), begin: () => order.push('oculta'), settle: () => new Promise<void>((r) => { finish = r }) }
+    d.go.mockImplementation(() => order.push('recarrega'))
+    const done = handleIdentityChange('switched', d)
+    await Promise.resolve()
+    expect(order).toEqual(['oculta'])
+    finish()
+    await done
+    expect(order).toEqual(['oculta', 'recarrega'])
+  })
 })

@@ -14,7 +14,8 @@ import { uuidv7 } from '@/shared/lib/uuid'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 import RdoPdfExport from './RdoPdfExport.vue'
 import { addAddendum, closeReport, listReportDates, readProject, readReport } from './api'
-import { confirmedDraft, matchesRdo, pendingDraft, queueDraft } from './offline'
+import { confirmedDraft, matchesRdo, pendingDraft, persistDraftForOwner, queueDraft } from './offline'
+import { onIdentityTransition, switching } from '@/features/auth/transition'
 import type { Addendum, DraftInput, Equipment, Report, Weather, Workforce } from './api'
 
 const props = defineProps<{ orgId: string; projectId: string }>()
@@ -103,7 +104,7 @@ function readOverNetwork<T>(read: () => Promise<T>, force = false): Promise<T> {
 }
 // Edições ainda fora da fila: se a aba for recarregada (troca de conta, sessão vencida), o navegador pergunta antes.
 function warnBeforeUnload(event: BeforeUnloadEvent) {
-  if (!dirty.value && !addendum.value) return
+  if (switching.value || (!dirty.value && !addendum.value)) return
   event.preventDefault()
   event.returnValue = ''
 }
@@ -115,6 +116,7 @@ onMounted(() => {
 onUnmounted(() => {
   loadRequest++
   reads.abort()
+  stopTransitionHook()
   window.removeEventListener('online', updateOnline)
   window.removeEventListener('offline', updateOnline)
   window.removeEventListener('beforeunload', warnBeforeUnload)
@@ -321,23 +323,41 @@ function save() {
   return saveToQueue()
 }
 
+function onlyNewEntries() {
+  const values = form.value
+  const previous = JSON.parse(saved.value) as typeof values
+  return values.workforce.length > previous.workforce.length
+    && JSON.stringify({ ...values, workforce: values.workforce.slice(0, previous.workforce.length) }) === saved.value
+}
+
+function currentDraft(): DraftInput {
+  const values = form.value
+  return { ...values, orgId: props.orgId, projectId: props.projectId, date: date.value,
+    morningNote: values.workableMorning === false ? values.morningNote : '',
+    afternoonNote: values.workableAfternoon === false ? values.afternoonNote : '',
+    workforce: values.workforce.map((entry) => ({ ...entry })),
+    equipment: values.equipment.map((entry) => ({ ...entry })),
+  }
+}
+
+// Troca de conta obrigatória: a edição ainda fora da fila é guardada sob o dono desta tela (nunca de quem entrou),
+// e o aviso do navegador não pode cancelar o reload.
+const ownerId = session.user?.id ?? null
+const stopTransitionHook = onIdentityTransition(async () => {
+  if (!ownerId || !dirty.value || !project.value || !writable.value || closed.value || failedHere.value || refreshRequired.value) return
+  if (form.value.workforce.some((entry) => !entry.role_name.trim() || !Number.isInteger(entry.quantity) || entry.quantity < 0)) return
+  if (form.value.equipment.some((entry) => !entry.role_name.trim() || !Number.isInteger(entry.quantity) || entry.quantity < 0)) return
+  await persistDraftForOwner(ownerId, currentDraft(), onlyNewEntries())
+})
+
 async function saveToQueue() {
   busy.value = true
   error.value = ''
   notice.value = ''
   queuedNotice.value = false
   const request = loadRequest
-  const values = form.value
-  const previous = JSON.parse(saved.value) as typeof values
-  const newEntries = values.workforce.length > previous.workforce.length
-    && JSON.stringify({ ...values, workforce: values.workforce.slice(0, previous.workforce.length) }) === saved.value
   try {
-    const outcome = await queueDraft({ ...values, orgId: props.orgId, projectId: props.projectId, date: date.value,
-      morningNote: form.value.workableMorning === false ? form.value.morningNote : '',
-      afternoonNote: form.value.workableAfternoon === false ? form.value.afternoonNote : '',
-      workforce: values.workforce.map((entry) => ({ ...entry })),
-      equipment: values.equipment.map((entry) => ({ ...entry })),
-    }, newEntries)
+    const outcome = await queueDraft(currentDraft(), onlyNewEntries())
     if (request !== loadRequest) return
     if (outcome === 'sent') {
       await refreshAfterWrite('Rascunho salvo.')
