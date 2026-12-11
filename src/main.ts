@@ -49,7 +49,7 @@ void sessionCache.afterInit(session.session)
 // Também as fontes Barlow: o portal fica com a fonte do sistema e não baixa webfont (PERF-02b).
 // PERF-04: o download da fila começa já no início da navegação, junto com o chunk da tela (antes era uma 3ª onda
 // de JavaScript, só depois de a tela carregar). O beforeResolve abaixo continua esperando por ela.
-router.beforeEach((to) => {
+const stopEarly = router.beforeEach((to) => {
   if (to.meta.portal !== true) void startOfflineQueue().catch(() => undefined)
 })
 const stopGuard = router.beforeResolve(async (to) => {
@@ -57,7 +57,7 @@ const stopGuard = router.beforeResolve(async (to) => {
   void import('./shared/ui/fonts.css')
   await startOfflineQueue().catch(() => undefined)
 })
-import.meta.hot?.dispose(() => stopGuard())
+import.meta.hot?.dispose(() => { stopEarly(); stopGuard() })
 app.use(router)
 // Chunk da rota que não baixa depois do mount: uma recarga automática por sessão e, se repetir, a tela de falha.
 // Com o #32 o app só monta depois da rota inicial: a falha pode vir antes do mount, e aí o mount não pode cobrir a tela.
