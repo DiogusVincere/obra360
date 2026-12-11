@@ -5,12 +5,16 @@ import { db } from '@/features/offline/db'
 import { syncState } from '@/features/offline/sync'
 import { addAddendum, closeReport, readReport, type Report } from './api'
 import DailyReportView from './DailyReportView.vue'
+import { queueDraft } from './offline'
 
 vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }) }))
 vi.mock('@/features/auth/session', () => ({ useSessionStore: () => ({ user: { id: 'user' } }) }))
 vi.mock('@/features/projects/access', () => ({ workspaceAccess: async () => ({ staff: true, edit: true }) }))
 // A exportação em PDF tem teste próprio; aqui fica fora da tela.
 vi.mock('./RdoPdfExport.vue', () => ({ default: { render: () => null } }))
+vi.mock('./offline', async (original) => ({
+  ...await original<typeof import('./offline')>(), queueDraft: vi.fn(),
+}))
 vi.mock('./api', () => ({
   addAddendum: vi.fn(), closeReport: vi.fn(), readReport: vi.fn(),
   readProject: async () => ({ name: 'Obra DEMONSTRATIVA', status: 'in_progress', archived_at: null }),
@@ -19,7 +23,7 @@ vi.mock('./api', () => ({
 
 const draft = { id: 'rdo', revision: 1, status: 'draft' } as Report
 const closed = { ...draft, status: 'closed', content_hash: 'hash-demonstrativo' } as const
-const snapshot = (report: Report) => ({ report, workforce: [], addenda: [], suggestedFrom: null })
+const snapshot = (report: Report) => ({ report, workforce: [], equipment: [], addenda: [], suggestedFrom: null })
 const networkError = new TypeError('Failed to fetch')
 let view: VueWrapper
 
@@ -98,6 +102,57 @@ it('ignora a sugestão de efetivo de um RDO anterior à véspera', async () => {
     addenda: [],
     suggestedFrom: '2000-01-01',
     workforce: [{ id: 'entry', role_name: 'Equipe DEMONSTRATIVA', own_or_third: 'own', quantity: 2 }],
+    equipment: [{ id: 'eq', role_name: 'Betoneira DEMONSTRATIVA', own_or_third: 'third', quantity: 1 }],
   })
   expect(view.find('input[list="rdo-workforce-roles"]').exists()).toBe(false)
+  expect(view.find('input[list="rdo-equipment-names"]').exists()).toBe(false)
+})
+
+function yesterday() {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(new Date())
+  const day = ['year', 'month', 'day'].map((role) => parts.find((part) => part.type === role)?.value).join('-')
+  return new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10)
+}
+
+it('pré-preenche os equipamentos com os do RDO da véspera para confirmar', async () => {
+  await open({
+    report: null,
+    addenda: [],
+    suggestedFrom: yesterday(),
+    workforce: [],
+    equipment: [{ id: 'eq', role_name: 'Betoneira DEMONSTRATIVA', own_or_third: 'third', quantity: 2 }],
+  })
+  const field = view.get<HTMLInputElement>('input[list="rdo-equipment-names"]')
+  expect(field.element.value).toBe('Betoneira DEMONSTRATIVA')
+  expect(view.text()).toContain('Equipamentos copiados do RDO de')
+  expect(view.text()).not.toContain('Revise o efetivo copiado')
+})
+
+it('envia equipamentos e anotações livres ao salvar o rascunho', async () => {
+  vi.mocked(queueDraft).mockResolvedValue('queued')
+  await open({
+    ...snapshot(draft),
+    equipment: [{ id: 'eq', role_name: 'Betoneira DEMONSTRATIVA', own_or_third: 'third', quantity: 2 }],
+  })
+  const label = view.findAll('label').find((item) => item.text().startsWith('Materiais recebidos'))
+  await label?.get('textarea').setValue('Cimento DEMONSTRATIVO')
+  await view.get('input[list="rdo-equipment-names"]').setValue('Gerador DEMONSTRATIVO')
+  await view.findAll('form').find((item) => item.text().includes('Salvar rascunho'))?.trigger('submit')
+  await vi.waitFor(() => expect(queueDraft).toHaveBeenCalledOnce())
+  expect(vi.mocked(queueDraft).mock.calls[0]?.[0]).toMatchObject({
+    equipment: [{ id: 'eq', role_name: 'Gerador DEMONSTRATIVO', own_or_third: 'third', quantity: 2 }],
+    materialsNote: 'Cimento DEMONSTRATIVO', visitsNote: '', occurrencesNote: '', pendingNote: '', nextDayPlan: '',
+  })
+})
+
+it('carrega as anotações livres do RDO e mostra os rótulos em português', async () => {
+  await open(snapshot({ ...draft, pending_note: 'Aguardando laudo DEMONSTRATIVO', next_day_plan: 'Concretar laje DEMONSTRATIVA' } as Report))
+  for (const label of ['Materiais recebidos', 'Visitas', 'Ocorrências', 'Pendências', 'Plano do dia seguinte']) {
+    expect(view.findAll('label').some((item) => item.text().startsWith(label))).toBe(true)
+  }
+  const values = view.findAll('textarea').map((item) => item.element.value)
+  expect(values).toContain('Aguardando laudo DEMONSTRATIVO')
+  expect(values).toContain('Concretar laje DEMONSTRATIVA')
 })
