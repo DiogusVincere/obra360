@@ -130,8 +130,8 @@ Conferência dos tipos:
 
 | # | PR | Head | Depende de | CI | Navegador (C-01B) | Pendências antes do merge |
 |---|---|---|---|---|---|---|
-| 6 | #17 G-02: tela de avisos ao cliente | b583e09 | — | verde | — | Correções de acessibilidade aplicadas. Entra depois do #27 e do #30. Cria `src/shared/ui/ConfirmDialog.vue` (alertdialog genérico). |
-| 7 | #19 G-02c: publicar agora e arquivar com a hora do servidor | fe1dd2a (já contém o #17) | #17 | verde | — | Depois do #17: trocar a base para `main` (`gh pr edit 19 --base main`). |
+| 6 | #17 G-02: tela de avisos ao cliente | 26fcee6 | — | verde | — | Correções de acessibilidade aplicadas. Entra depois do #27 e do #30. Cria `src/shared/ui/ConfirmDialog.vue` (alertdialog genérico).  `ConfirmDialog` acessível (foco preso, Esc, fundo inerte com `Teleport` para o `body`, pilha de diálogos). |
+| 7 | #19 G-02c: publicar agora e arquivar com a hora do servidor | 6da5c24 (já contém o #17 26fcee6) | #17 | verde | — | Depois do #17: trocar a base para `main` (`gh pr edit 19 --base main`). |
 | 8 | #22 C-04: exportação completa dos dados da empresa | c6af9af | — | verde | — | Entra depois do #19. UX da tela: "Válido até HH:MM", aviso de LGPD junto aos links e nome correto do arquivo vencido. **Pendência de implantação:** agendar a rotina `cleanup` externa (roteiro, seção 4). Link de 120 s, limpeza só pela ação `cleanup` com agendador externo (roteiro, seção 4) e e-mails de convites mascarados. Ativa o `pg_cron` (por isso o #27 tem o cast). No conflito em `docs/planejamento/cobertura-backlog.md`, manter a versão do #24. |
 | 9 | #27 US-14: agendamento do snapshot semanal | 8b34409 (919fd2a + main 770a9bb) | — | verde | — | Precisa entrar com o head 919fd2a (cast `current_database()::text`). Sem ele, o pgTAP 25 quebra depois do #22. |
 | 10 | #26 US-27: concluir envia para inspeção | f2efac1 | — | verde | — | Correções de UX aplicadas: rótulo "Finalizar execução e enviar para inspeção", confirmação e mensagens offline. Entra depois do #27 e do #30. |
@@ -153,13 +153,19 @@ Fila sugerida: #27 e #30, depois #26, #17, #19 (base `main`) e #22.
 - o alertdialog próprio do `UpdateBanner` do #39;
 - um diálogo inline no `WbsView` do #26.
 
-Depois que os três entrarem, unificar no `ConfirmDialog`. É melhoria de manutenção e não bloqueia nenhum merge.
+Depois que os três entrarem, unificar no `ConfirmDialog` do #17, candidato a substituir os outros dois desde o head 26fcee6. É
+melhoria de manutenção e não bloqueia nenhum merge.
+
+**Texto entre o #40 e o #26:** o #40 orienta no `QualityView` a usar "Concluir" na EAP, e o E2E
+`e2e/textos-ensaio.spec.ts` espera `/use "Concluir" na EAP/`. O #26 renomeia o botão para "Finalizar execução e enviar
+para inspeção" quando a inspeção é exigida. Quem mergear o segundo dos dois ajusta a orientação e o E2E para o rótulo do
+#26.
 
 ## 2. Pronto, depende de decisão
 
 | PR | Head | Decisão pendente | CI | Navegador (C-01B) | Pendências |
 |---|---|---|---|---|---|
-| #40 Textos do ensaio (I7, I8, M6, M8) | 2c87122 | R28 (percentual do grupo no portal) | verde | I7, M6 e M8 passaram | Rebase depois do #41: `WbsView.vue` precisa manter a tag do I8 e o painel no item; `DailyReportView.vue` também. |
+| #40 Textos do ensaio (I7, I8, M6, M8) | 1fd4f1b | R28 (percentual do grupo no portal) | verde | I7, M6 e M8 passaram | Rebase depois do #41: `WbsView.vue` precisa manter a tag do I8 e o painel no item; `DailyReportView.vue` também. |
 | #42 I5: FVS, serviço e NC sincronizados | 877dcfa | R22 a R27, R29 e R30 (regras do RT) | verde | 7 itens passaram (40639a4) | Endurecimento feito pelo planejamento (guardas com NULL, `FOR UPDATE`, filtro de obra). O ensaio usou 23dc1d0; o f301775 entra na próxima rodada. Regenerar os tipos. Head 877dcfa (CI verde): o rascunho de reinspeção anterior ao retrabalho é descartado e a aprovação com ele falha; a resolução manual grava o id da reinspeção na trilha; testes de anon/PUBLIC (pgTAP 27, plan 97). |
 | #39 PWA-01: app instalável sem rede (rascunho) | 677951f | **Aceite do ADR-0016** | rodando (o ebe8bf3 falhou no A5) | relatório da C-01B pendente | A base já é `main`, com a main mesclada. Nome do banco offline em `names.ts` (904c7ba). Achados da revisão 7617693179 corrigidos: portal sem IndexedDB, denylist, preloadError antes do mount, TTL, confirmação no banner, duplo clique, idempotência. O registro adiado do SW (sessão de CI) quebrou o A5; a correção está com a sessão de CI. |
 
