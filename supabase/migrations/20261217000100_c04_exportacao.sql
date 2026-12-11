@@ -251,6 +251,15 @@ begin
 end;
 $$;
 
+-- E-mail de convite sem vínculo (pendente, expirado ou revogado: used_by nulo) é dado de quem ainda não é da empresa:
+-- sai um marcador no lugar. Vale para a tabela e para as cópias na auditoria.
+create function app.data_export_mask_invite(p_json jsonb)
+returns jsonb language sql immutable set search_path = '' as $$
+  select case when jsonb_typeof(p_json) = 'object' and p_json ? 'email'
+      and coalesce(jsonb_typeof(p_json -> 'used_by'), 'null') = 'null'
+    then jsonb_set(p_json, '{email}', '"[omitido: convite sem vínculo]"') else p_json end;
+$$;
+
 create function public.data_export_page(p_export uuid, p_lease uuid, p_table text, p_offset bigint, p_limit int)
 returns jsonb language plpgsql security definer set search_path = '' set timezone = 'UTC' as $$
 declare
@@ -270,12 +279,20 @@ begin
     || '(select * from public.%2$I t where %3$s order by %1$s offset $3 limit $4) t',
     s.order_by, p_table, s.filter)
   into v_rows using v_org, s.excluded, p_offset, p_limit, s.included;
+  if p_table = 'invitations' then
+    select coalesce(jsonb_agg(app.data_export_mask_invite(x.e) order by x.n), '[]') into v_rows
+    from jsonb_array_elements(v_rows) with ordinality as x(e, n);
+  end if;
   -- A auditoria guarda cópias das linhas: as colunas excluídas de qualquer tabela também saem de old_data/new_data.
   if p_table = 'audit_logs' then
     -- Colunas excluídas de qualquer tabela + segredos técnicos fixos, em qualquer nível das cópias.
     select coalesce(jsonb_agg(e || jsonb_build_object(
-      'old_data', app.data_export_strip(e -> 'old_data', k.secret),
-      'new_data', app.data_export_strip(e -> 'new_data', k.secret))
+      'old_data', case when e ->> 'table_name' = 'invitations'
+        then app.data_export_mask_invite(app.data_export_strip(e -> 'old_data', k.secret))
+        else app.data_export_strip(e -> 'old_data', k.secret) end,
+      'new_data', case when e ->> 'table_name' = 'invitations'
+        then app.data_export_mask_invite(app.data_export_strip(e -> 'new_data', k.secret))
+        else app.data_export_strip(e -> 'new_data', k.secret) end)
       order by x.n), '[]')
     into v_rows
     from jsonb_array_elements(v_rows) with ordinality as x(e, n),
@@ -404,7 +421,7 @@ begin
 end;
 $$;
 
--- Limpeza sem pg_cron: a geração de links e a ação cleanup (service key, para cron externo) chamam a Edge Function, que apaga os arquivos das exportações vencidas
+-- Limpeza sem pg_cron: só a ação cleanup (service key, rotina agendada externa; nunca a geração de links) chama a Edge Function, que apaga os arquivos das exportações vencidas
 -- ou com falha e marca a linha. O registro (e a auditoria) fica; só os ZIPs saem.
 create function public.data_exports_to_clean(p_limit int default 20)
 returns table (id uuid, organization_id uuid) language plpgsql security definer set search_path = '' as $$
@@ -450,7 +467,8 @@ begin
 end;
 $$;
 
-revoke execute on function app.data_export_org(uuid, uuid), app.data_export_source(text), app.data_export_strip(jsonb, text[])
+revoke execute on function app.data_export_org(uuid, uuid), app.data_export_source(text), app.data_export_strip(jsonb, text[]),
+  app.data_export_mask_invite(jsonb)
   from public, anon, authenticated, service_role;
 revoke execute on function public.request_data_export(uuid), public.claim_data_export(uuid, uuid),
   public.release_data_export(uuid, uuid), public.data_export_tables(),

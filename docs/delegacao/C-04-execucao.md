@@ -29,7 +29,7 @@ Brief: [C-04-exportacao.md](C-04-exportacao.md). Branch `feat/c-04-exportacao`.
    bytes e SHA-256 do ZIP). No fim, `finish_data_export` marca `ready` com `expires_at = now() + 24 h`.
 6. O admin acompanha o estado na tela (atualiza a cada 5 s enquanto há exportação em andamento) e clica em
    "Gerar links": a ação `links` lê a linha pela RLS (só admin da empresa), grava a trilha (`record_data_export_links`,
-   que confere de novo o admin e o prazo) e assina cada parte por 10 min. A exportação fica disponível por 24 h e a
+   que confere de novo o admin e o prazo) e assina cada parte por 2 min (120 s). A exportação fica disponível por 24 h e a
    tela gera links novos quando os anteriores vencem.
 
 ### Regras garantidas no banco
@@ -38,6 +38,16 @@ Brief: [C-04-exportacao.md](C-04-exportacao.md). Branch `feat/c-04-exportacao`.
   cliente, pessoa de fora, admin de outra empresa e anônimo recebem 42501 (pgTAP).
 - Links: no máximo 10 gerações por hora por exportação (`P0429`, HTTP 429); cada geração grava uma linha de auditoria com o autor
   explícito (sem mexer no JWT). Perfis e `audit_logs` saem por lista branca de colunas; segredos somem em qualquer nível do JSON.
+- E-mail de convite sem vínculo (`used_by` nulo: pendente, expirado ou revogado) sai como `[omitido: convite sem vínculo]` na tabela
+  `invitations` e nas cópias históricas de `audit_logs` (`app.data_export_mask_invite`).
+- Mensagem de 42501 no pedido é fixa na função; o código vai ao log do servidor, sem dado pessoal.
+
+### Risco residual: link assinado repassável
+
+O link assinado do Storage é um bearer: quem o receber pode baixar o ZIP sem sessão, durante os 120 s de validade, mesmo que o admin
+perca o acesso nesse intervalo. Mitigações: validade de 120 s; admin ativo e empresa não suspensa são revalidados a cada geração
+(`record_data_export_links`); cota de 10 gerações/hora e trilha de auditoria com o autor. Não há proxy de download nem uso único
+(decisão: custo e complexidade maiores que o risco da janela). [RECOMENDAÇÃO] Reavaliar se o ZIP passar a conter dados mais sensíveis.
   A limpeza só fecha a exportação (inclusive com falha, auditada) se o bucket não tiver mais objetos dela.
 - Cotas por empresa, sob advisory lock: uma em andamento (`requested`/`running`) e 3 pedidos em 24 h corridas,
   contando os que falharam. Pedido parado há 10 min (nunca começou, ou reserva vencida há 10 min) vira `failed` e
@@ -84,12 +94,22 @@ exportadas: são controle interno, não dado de negócio.
 
 ## Limpeza dos ZIPs vencidos (sem pg_cron)
 
-A cada geração de links e na ação `cleanup` (service key, para um cron externo diário, como em `project-pdf`), a função
+Só a ação `cleanup` (service key, rotina agendada externa; a ação `links` não limpa nada, para não gerar trabalho fora da cota), a função
 primeiro marca como falha os processamentos abandonados (reserva vencida há 10 min ou pedido que nunca começou) de
 qualquer empresa e depois reserva até 20 linhas (`data_exports_to_clean`, com `for update skip locked` e `cleanup_claimed_at`), lista o prefixo
 `<org>/<exportação>/` no bucket em páginas de 1.000 até esvaziar, apaga os objetos e marca `mark_data_export_cleaned` (`ready` vencida vira `expired`;
 `failed` só ganha `files_removed_at`). Listar o prefixo também apaga parte gravada e não registrada por uma invocação
-que caiu. [RECOMENDAÇÃO] Agendar a ação `cleanup` uma vez por dia (pendência de deploy). Sem o agendamento, um ZIP vencido de
+que caiu. O `pg_cron` não resolve sozinho: apagar objetos exige a API do Storage (service key), e o #22 não ativa `pg_net`. Por isso a rotina é externa.
+
+**Roteiro de implantação (obrigatório):** agendar 1x por dia (ex.: 03:00 UTC), com retentativa:
+
+```
+curl -fsS -X POST "$SUPABASE_URL/functions/v1/data-export" \
+  -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" -H "Content-Type: application/json" -d '{"action":"cleanup"}'
+```
+
+A resposta é 200 quando tudo foi limpo e 502 enquanto restar lote pendente: repetir (a cada 5 min, até 12 vezes) até 200. Alertar se
+não houver 200 em 48 h. A chave fica só no segredo do agendador (nunca no repositório). Sem o agendamento, um ZIP vencido de
 empresa que nunca mais gera links fica no bucket, mas nenhum link novo é assinado depois de `expires_at`.
 
 ## Volume: 2.000 fotos (processamento em lotes)
@@ -132,7 +152,7 @@ continuação: configurar `verify_jwt = false` para `data-export` (a função j�
 
 - [HIPÓTESE] E-mail ao admin quando a exportação ficar pronta: o projeto não tem provedor de e-mail. Não implementado;
   a tela mostra o estado e os links. Decidir o provedor (ADR) e enviar só o aviso, nunca o link assinado por e-mail.
-- Agendar a ação `cleanup` (cron externo diário com a service key).
+- Agendar a ação `cleanup` (roteiro em "Limpeza dos ZIPs vencidos"; cron externo diário com a service key).
 - Variável `DATA_EXPORT_ALLOWED_ORIGIN` (origem do app) precisa ser configurada no deploy da função, como
   `PROJECT_PDF_ALLOWED_ORIGIN`.
 - `SCHEMA_VERSION` no manifest é uma constante da função: atualizar quando a lista de tabelas mudar.
