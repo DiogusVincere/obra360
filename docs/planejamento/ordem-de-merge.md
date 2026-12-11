@@ -97,9 +97,13 @@ O Actions voltou com o repositório público. O ensaio passou em `0ab3f5e` (run 
 
 ## #52 (modo só leitura sem rede com login vencido): integração no ensaio
 
-**Fora da fila por enquanto:** o coordenador encontrou uma regressão com login real, ainda em correção.
+**Head bea03e9 (CI verde).** A suposta regressão com login real vinha do roteiro de teste, que editava só o
+`expires_at` com o JWT ainda válido. A recusa nesse caso é deliberada.
+- Entraram E2E permanentes com login real pelo link.
+- A tolerância do `exp` subiu para 60 s.
+- O #52 volta à fila depois da revalidação do C-01B.
 
-**Head 547db10 (sobre o #36 b18199b, CI verde).** Onde diverge do ensaio, vale a versão do #52:
+**Head 547db10 (sobre o #36 b18199b), substituído pelo bea03e9.** Onde diverge do ensaio, vale a versão do #52:
 - `signOut` em modo só leitura mantém o `wasReadOnly`: só limpeza local, sem chamar o supabase-js. O `scope:'local'`
   sem teto trazia de volta os 22 s do "Sair".
 - O #52 usa o `clearAllCache` direto. Depois do #32, troca pela versão `Lazy`.
