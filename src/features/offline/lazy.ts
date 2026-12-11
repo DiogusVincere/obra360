@@ -1,7 +1,7 @@
 // Fila offline e cache de leitura (Dexie, ADR-0003) carregados sob demanda (PERF-02a): o Portal do Cliente não
 // baixa o Dexie. Este módulo não importa o Dexie; só o puxa quando a equipe entra numa rota interna ou quando há
 // dados locais a limpar. A limpeza por usuário continua obrigatória (logout, troca de usuário, sessão encerrada).
-import { cacheCleanupPending, clearCacheRaw, freshEntry, markCacheCleanupPending, markCacheUntrusted, offlineDbExists,
+import { cacheCleanupPending, cacheUntrusted, clearCacheRaw, freshEntry, markCacheCleanupPending, markCacheUntrusted, offlineDbExists,
   offlineDbState, unmarkCacheCleanupPending } from './rawDb'
 
 type Boot = typeof import('./boot')
@@ -13,8 +13,10 @@ let syncLoaded: SyncControls | null = null
 /** Liga a fila offline (handlers, sincronização). Idempotente; chamado na primeira rota da equipe. */
 export function startOfflineQueue(): Promise<Boot> {
   boot ??= import('./boot').then(async (m) => {
-    // Limpeza que ficou pendente no boot do app: nova tentativa antes de a fila (e o cache) voltar a ser usada.
-    await runPendingCacheCleanup()
+    // Limpeza que FALHOU no boot do app: nova tentativa antes de a fila (e o cache) voltar a ser usada. Só a marca
+    // de falha conta: a de "pendente" também existe enquanto a limpeza do login está em andamento, e aí apagaria o
+    // cache do usuário atual.
+    if (cacheUntrusted()) await runPendingCacheCleanup()
     m.start()
     return m
   }).catch((err: unknown) => { boot = null; throw err })
