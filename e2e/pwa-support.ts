@@ -94,7 +94,7 @@ export function outboxSnapshot(page: Page): Promise<Record<string, unknown[]>> {
       if (v instanceof Blob) return { size: v.size, type: v.type, sha256: hex(await crypto.subtle.digest('SHA-256', await v.arrayBuffer())) }
       if (v instanceof ArrayBuffer || ArrayBuffer.isView(v)) {
         const bytes = v instanceof ArrayBuffer ? new Uint8Array(v) : new Uint8Array(v.buffer, v.byteOffset, v.byteLength)
-        return { size: bytes.byteLength, sha256: hex(await crypto.subtle.digest('SHA-256', bytes)) }
+        return { size: bytes.byteLength, sha256: hex(await crypto.subtle.digest('SHA-256', bytes.slice())) }
       }
       if (Array.isArray(v)) return Promise.all(v.map(plain))
       if (v && typeof v === 'object') {
