@@ -85,8 +85,8 @@ O Actions voltou com o repositório público. O ensaio passou em `0ab3f5e` (run 
 | #32 | 644f753 (lighthouse 12.8.2 fixo em devDependency, `npx --no-install`) |
 | #33 | 4f0b0af |
 | #34 | 9746086 |
-| #38 | 67f4ba5 |
-| #44 | 852c70c |
+| #38 | 048bc86 (CI 48849504472 verde; Foto 5,20 s) |
+| #44 | 668165e (CI 48849512008 verde; Foto 5,20 s) |
 | #39 | 56e78f5 (atualização sem recarregar com edição aberta, convite fora do fallback, deploy real no E2E, foto assinada fora do cache) |
 
 **#22:** PASS completo do C-01B em c6af9af.
@@ -96,6 +96,22 @@ O Actions voltou com o repositório público. O ensaio passou em `0ab3f5e` (run 
 - frontend falhou só no orçamento de bundle: em `campo-lista-de-servicos` a rota tem 17 arquivos, e o limite é 16
   (PERF-04, medido + 2). Os PRs da pilha somam arquivos na rota. Quem mergear por último reavalia o limite ou
   agrupa os chunks.
+
+**Correção do orçamento (#38 048bc86, #44 668165e):**
+- O `codeSplitting` do `vite.config.ts` passa a pôr no grupo `nucleo` o `shared/lib/(abort|unsavedEdits).ts` e o
+  `auth/callbackFailure.ts`.
+- No grupo `offline` entram `features/(wbs|photos|daily-reports)/(api|pending).ts`.
+- Na junção com o ensaio fica a versão do ensaio (PWA e o `readOnlyMode` do #52 no `nucleo`), mais essas entradas.
+
+| Página | Entrada + rota | gzip |
+|---|---|---|
+| EAP | 11 + 13 | 173,1 KB |
+| RDO | 11 + 9 | 164,6 KB |
+| Portal lista | 11 + 10 | 127,5 KB |
+| Portal resumo | 11 + 14 | 134,1 KB |
+
+Ainda pendente: há uma importação circular entre o `nucleo` e o `pinnedUser`, que importa o `readOnlyMode` do #52. O
+build passa assim mesmo.
 
 **Junção no ensaio com o #32 644f753:**
 - `lighthouse-portal.spec.ts` fica com o helper `lighthouseTable` (`e2e/perf/lighthouse.ts`).
