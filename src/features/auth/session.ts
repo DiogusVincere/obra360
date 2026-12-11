@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from '@/services/supabase'
-import { clearNext, consumeNext, saveNext } from './next'
+import { bindNextEmail, clearNext, consumeNext, saveNext } from './next'
 import { clearUserCache } from '@/features/offline/cache'
 import { freezeSubmissions } from '@/features/offline/sync'
 import { classifyIdentityChange, handleIdentityChange } from './identity'
@@ -27,7 +27,7 @@ export const useSessionStore = defineStore('session', () => {
       void handleIdentityChange(classifyIdentityChange(previous, s?.user.id ?? null), {
         freeze: freezeSubmissions,
         clearNext,
-        consumeNext: () => consumeNext(),
+        consumeNext: () => consumeNext(s?.user.email),
         saveResume: (path) => saveNext(path),
         settle: () => cleanupBarrier(),
         go: (url) => window.location.replace(url),
@@ -39,7 +39,8 @@ export const useSessionStore = defineStore('session', () => {
 
   async function sendMagicLink(email: string, next?: string) {
     // Sem destino na URL, vale o que já está guardado na aba (ex.: convite); nunca sobrescreve com '/'.
-    if (next) saveNext(next)
+    if (next) saveNext(next, undefined, undefined, email)
+    else bindNextEmail(email)
     const redirectTo = `${window.location.origin}/auth/callback`
     const { error } = await supabase.auth.signInWithOtp({ email: email.trim().toLowerCase(), options: { emailRedirectTo: redirectTo } })
     if (error) throw error

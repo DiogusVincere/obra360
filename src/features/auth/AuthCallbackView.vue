@@ -14,7 +14,7 @@ onMounted(async () => {
     error.value = 'Link inválido ou expirado. Solicite um novo.'
     return
   }
-  const next = consumeNext()
+  const next = consumeNext(data.session.user.email)
   await router.replace(next)
 })
 </script>
