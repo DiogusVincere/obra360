@@ -54,3 +54,21 @@ Não mudam a decisão; registram escolhas de detalhe.
   ou quando a sessão termina; a fila pendente fica até ser enviada (é dado de trabalho ainda não entregue) e sair com
   pendências pede confirmação. IndexedDB não é cifrado: risco aceito no MVP, mitigado por prazo e limpeza.
 - `navigator.storage.persist()` é pedido na abertura do app; se negado, a tela avisa quando houver pendências.
+
+## Decisão do produto: sem rede e com o login vencido, só leitura (dezembro/2026)
+**[FATO]** Decidido pelo usuário (produto): "sem rede e login vencido: só leitura".
+- Quando o aparelho está sem rede **e** a sessão está vencida (o refresh falha por falta de rede), o app não manda para
+  `/entrar`: mostra a cópia do aparelho do último usuário, só para leitura, com uma faixa persistente (`role="status"`).
+- Só vale se (a) a sessão vencida ainda está guardada no aparelho e (b) **todo** o cache de leitura pertence ao uid dessa
+  sessão. Sem sessão guardada (logout explícito), cache vazio, de outra conta ou misto: vai para `/entrar` como antes.
+  O logout explícito continua apagando sessão e cache, inclusive sem rede.
+- Nenhuma gravação nova entra na fila e nada é enviado ou apagado enquanto o modo vale (a fila pendente fica intacta).
+  Decisão: **bloquear** gravações, em vez de enfileirá-las no uid congelado (mais simples e sem risco de uid errado).
+  Botões de gravação (progresso, status, foto, RDO, FVS, NC) ficam desabilitados.
+- Rede de volta (evento `online`, volta ao primeiro plano ou sondagem a cada 30 s): renova a sessão. Mesmo usuário: sai do
+  modo, recarrega a tela e a fila volta a ser enviada. Token recusado ou revogado (com rede): `/entrar` limpo
+  (`loginRedirect`, sem query nem token). Erros 401/403 com rede nunca caem na cópia. Portal do cliente fora do escopo.
+- Implementação: `src/features/offline/readOnlyMode.ts` (flag `readOnlyOffline`, decisão e recuperação), guard em
+  `src/features/auth/guard.ts`, faixa `ReadOnlyBanner.vue`. O `cachedRead` não muda.
+- Custo/limite: o supabase-js guarda a falha do refresh por 60 s; a saída do modo pode levar até esse tempo. Token vencido
+  sem rede não trava a abertura: após 3 s o app segue como "sem rede" (o supabase-js tentaria ~25 s).

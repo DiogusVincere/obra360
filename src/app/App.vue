@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { isPlatformAdmin } from '@/features/platform/api'
 import AnnouncementsBar from '@/shared/ui/AnnouncementsBar.vue'
 import SyncIndicator from '@/features/offline/SyncIndicator.vue'
+import ReadOnlyBanner from '@/features/offline/ReadOnlyBanner.vue'
 import { useSessionStore } from '@/features/auth/session'
 import { config } from '@/shared/config'
 import { useOutbox } from '@/features/offline/useOutbox'
@@ -59,6 +60,7 @@ async function signOut() {
       </button>
     </div>
   </header>
+  <ReadOnlyBanner v-if="!isPortal" />
   <SyncIndicator v-if="!isPortal" />
   <AnnouncementsBar v-if="!isPortal" />
   <RouterView />

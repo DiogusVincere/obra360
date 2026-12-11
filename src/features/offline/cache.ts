@@ -57,3 +57,8 @@ export async function pruneCache(currentUserId: string, now = Date.now()) {
 export async function foreignPendingCount(currentUserId: string): Promise<number> {
   return db.outbox.filter((o) => o.user_id !== currentUserId).count()
 }
+
+/** Donos (uid) das leituras guardadas no aparelho; o modo só leitura só vale se for um único dono, o da sessão vencida. */
+export async function cacheOwners(): Promise<string[]> {
+  return (await db.cache.orderBy('user_id').uniqueKeys()).map(String)
+}

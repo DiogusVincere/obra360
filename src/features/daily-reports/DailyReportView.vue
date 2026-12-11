@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { readOnlyOffline } from '@/features/offline/readOnlyMode'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useSessionStore } from '@/features/auth/session'
@@ -68,7 +69,7 @@ const queuedHere = computed(() => pending.value.some((op) => matchesRdo(op, prop
 const failedHere = computed(() => failed.value.find((op) => matchesRdo(op, props.orgId, props.projectId, date.value)))
 const rejectedDraft = computed(() => failedHere.value?.payload as DraftInput | undefined)
 const writable = computed(() => !!project.value && !project.value.archived_at
-  && !['archived', 'cancelled'].includes(project.value.status))
+  && !['archived', 'cancelled'].includes(project.value.status) && !readOnlyOffline.value)
 let loadRequest = 0
 
 function updateOnline() { online.value = navigator.onLine }
@@ -354,7 +355,7 @@ watch([online, () => syncState.sentCount, failedHere], () => {
         ></label>
         <button
           class="button-secondary"
-          :disabled="busy"
+          :disabled="readOnlyOffline || busy"
         >
           Abrir dia
         </button>
@@ -375,7 +376,7 @@ watch([online, () => syncState.sentCount, failedHere], () => {
           <button
             type="button"
             class="button-secondary"
-            :disabled="busy || item.report_date === date"
+            :disabled="readOnlyOffline || busy || item.report_date === date"
             @click="chooseDay(item.report_date)"
           >
             Abrir
@@ -443,7 +444,7 @@ watch([online, () => syncState.sentCount, failedHere], () => {
         <button
           type="button"
           class="button-secondary"
-          :disabled="busy || loading"
+          :disabled="readOnlyOffline || busy || loading"
           @click="discardDraft"
         >
           Descartar dados locais
@@ -556,14 +557,14 @@ watch([online, () => syncState.sentCount, failedHere], () => {
           v-if="!closed && writable"
           class="actions"
         >
-          <button :disabled="busy || loading || refreshRequired || !!failedHere">
+          <button :disabled="readOnlyOffline || busy || loading || refreshRequired || !!failedHere">
             Salvar rascunho
           </button>
           <button
             v-if="report && canManage"
             type="button"
             class="button-secondary"
-            :disabled="busy || loading || refreshRequired || !online || dirty || queuedHere || !!failedHere"
+            :disabled="readOnlyOffline || busy || loading || refreshRequired || !online || dirty || queuedHere || !!failedHere"
             @click="close"
           >
             Fechar RDO
@@ -606,11 +607,11 @@ watch([online, () => syncState.sentCount, failedHere], () => {
           <p>O adendo registra uma assinatura eletrônica simples com autoria, data e hora do servidor e hash SHA-256.</p>
           <label>Texto do adendo <textarea
             v-model="addendum"
-            :disabled="busy || loading || refreshRequired"
+            :disabled="readOnlyOffline || busy || loading || refreshRequired"
             maxlength="4000"
             required
           /></label>
-          <button :disabled="busy || loading || refreshRequired || !online">
+          <button :disabled="readOnlyOffline || busy || loading || refreshRequired || !online">
             Registrar adendo
           </button>
         </form>

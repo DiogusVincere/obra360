@@ -7,6 +7,7 @@ import { db, type OutboxFiles, type OutboxOp } from './db'
 import { errorMessage } from '@/shared/lib/errors'
 import { backoffMs, classifyFailure } from './errors'
 import { pinUser } from '@/services/pinnedUser'
+import { assertWritable, readOnlyOffline } from './readOnlyMode'
 
 export type Handler = (payload: unknown, op: OutboxOp, isCurrent: () => Promise<boolean>) => Promise<void>
 export type SubmitResult = 'sent' | 'queued'
@@ -49,6 +50,7 @@ export function setUserProvider(provider: () => Promise<string | null>) {
 export type FilesInput = OutboxFiles['files']
 
 export async function enqueue(input: NewOp, userId: string, now = Date.now(), files?: FilesInput): Promise<OutboxOp> {
+  assertWritable()
   const op: OutboxOp = {
     op_id: input.op_id ?? uuidv7(now),
     type: input.type,
@@ -116,6 +118,7 @@ export async function submit(input: NewOp, files?: FilesInput, options: {
   save?: typeof enqueue
   keepRejected?: boolean
 } = {}): Promise<SubmitResult> {
+  assertWritable()
   if (frozen) throw new Error('Sua sessão mudou. Entre novamente para salvar.')
   const userId = await currentUser()
   if (!userId || frozen) throw new Error(frozen ? 'Sua sessão mudou. Entre novamente para salvar.' : 'Entre novamente para salvar.')
@@ -141,7 +144,8 @@ export function flush(options: { force?: boolean } = {}): Promise<void> {
 }
 
 async function drain(force: boolean) {
-  if (frozen) return
+  // Modo só leitura: a fila fica intacta (nada enviado, nada apagado) até a sessão voltar.
+  if (frozen || readOnlyOffline.value) return
   const userId = await currentUser()
   if (!userId) return
   syncState.sessionExpired = false

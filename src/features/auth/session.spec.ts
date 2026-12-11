@@ -1,0 +1,85 @@
+import 'fake-indexeddb/auto'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { AuthRetryableFetchError } from '@supabase/supabase-js'
+import { db } from '@/features/offline/db'
+import { leaveReadOnly, readOnlyOffline } from '@/features/offline/readOnlyMode'
+
+const A = '11111111-1111-4111-8111-111111111111'
+const B = '22222222-2222-4222-8222-222222222222'
+const KEY = 'sb-test-auth-token'
+
+const auth = vi.hoisted(() => ({
+  getSession: vi.fn(),
+  signOut: vi.fn(),
+  onAuthStateChange: vi.fn(() => ({ data: { subscription: { unsubscribe: vi.fn() } } })),
+}))
+vi.mock('@/services/supabase', () => ({ AUTH_STORAGE_KEY: 'sb-test-auth-token', supabase: { auth } }))
+
+import { useSessionStore } from './session'
+
+const saveCache = (uid: string) => db.cache.put({ key: `${uid}:k`, user_id: uid, value: 1, saved_at: new Date().toISOString() })
+const networkDown = () => auth.getSession.mockResolvedValue({ data: { session: null }, error: new AuthRetryableFetchError('Failed to fetch', 0) })
+const storeSession = (uid: string) => localStorage.setItem(KEY, JSON.stringify({ user: { id: uid, email: 'a@x.com' }, expires_at: 1, refresh_token: 'r' }))
+
+beforeEach(async () => {
+  leaveReadOnly()
+  localStorage.clear()
+  await db.cache.clear()
+  setActivePinia(createPinia())
+  auth.getSession.mockReset()
+  auth.signOut.mockReset().mockResolvedValue({ error: null })
+})
+
+describe('store de sessão: sem rede e login vencido', () => {
+  it('mostra a cópia do mesmo dono, só leitura', async () => {
+    storeSession(A); await saveCache(A); networkDown()
+    const s = useSessionStore()
+    await s.init()
+    expect(readOnlyOffline.value).toBe(true)
+    expect(s.user?.id).toBe(A)
+  })
+
+  it('sem sessão guardada (logout explícito): não mostra o cache e vai ao fluxo normal', async () => {
+    await saveCache(A); networkDown()
+    const s = useSessionStore()
+    await s.init()
+    expect(readOnlyOffline.value).toBe(false)
+    expect(s.user).toBeNull()
+  })
+
+  it('cache de outra conta: recusa', async () => {
+    storeSession(A); await saveCache(B); networkDown()
+    const s = useSessionStore()
+    await s.init()
+    expect(readOnlyOffline.value).toBe(false)
+    expect(s.user).toBeNull()
+  })
+
+  it('refresh recusado com rede (sem erro de rede): não entra no modo', async () => {
+    storeSession(A); await saveCache(A)
+    auth.getSession.mockResolvedValue({ data: { session: null }, error: null })
+    Object.defineProperty(navigator, 'onLine', { value: true, configurable: true })
+    const s = useSessionStore()
+    await s.init()
+    expect(readOnlyOffline.value).toBe(false)
+  })
+
+  it('logout explícito no modo: apaga sessão guardada e cópia, nada fica visível', async () => {
+    storeSession(A); await saveCache(A); networkDown()
+    const s = useSessionStore()
+    await s.init()
+    await s.signOut()
+    expect(readOnlyOffline.value).toBe(false)
+    expect(localStorage.getItem(KEY)).toBeNull()
+    expect(await db.cache.count()).toBe(0)
+    expect(s.user).toBeNull()
+  })
+
+  it('logout offline com sessão ativa: cai para o encerramento local', async () => {
+    auth.signOut.mockResolvedValueOnce({ error: new AuthRetryableFetchError('Failed to fetch', 0) }).mockResolvedValueOnce({ error: null })
+    const s = useSessionStore()
+    await s.signOut()
+    expect(auth.signOut).toHaveBeenLastCalledWith({ scope: 'local' })
+  })
+})

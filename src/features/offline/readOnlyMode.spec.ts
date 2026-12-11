@@ -1,0 +1,164 @@
+import 'fake-indexeddb/auto'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { mount } from '@vue/test-utils'
+import { db } from './db'
+import { cacheOwners } from './cache'
+import { assertWritable, enterReadOnly, leaveReadOnly, probeRecovery, ReadOnlyError, readOnlyOffline, readStoredIdentity,
+  resolveReadOnlyStartup, READ_ONLY_BANNER, type FrozenIdentity } from './readOnlyMode'
+import { registerHandler, resetSyncForTests, setUserProvider, submit, flush, enqueue } from './sync'
+import ReadOnlyBanner from './ReadOnlyBanner.vue'
+import PhotoButton from '@/features/photos/PhotoButton.vue'
+import { authGuard } from '@/features/auth/guard'
+import { consumeNext } from '@/features/auth/next'
+
+vi.mock('@/features/photos/useCapture', async () => {
+  const { ref } = await import('vue')
+  return { useCapture: () => ({ working: ref(false), capture: async () => null }) }
+})
+
+const A = '11111111-1111-4111-8111-111111111111'
+const B = '22222222-2222-4222-8222-222222222222'
+const stored = (uid = A): FrozenIdentity => ({ uid, email: 'a@x.com' })
+const base = { sessionUid: null, stored: stored(), networkDown: true, cacheOwners: async () => [A] }
+
+beforeEach(() => { leaveReadOnly(); sessionStorage.clear() })
+afterEach(() => leaveReadOnly())
+
+describe('readStoredIdentity', () => {
+  it('lê o dono da sessão guardada', () => {
+    expect(readStoredIdentity(JSON.stringify({ user: { id: A, email: 'a@x.com' }, expires_at: 1 }))).toEqual(stored())
+  })
+  it.each([null, '', 'nao-json', '{}', JSON.stringify({ user: { id: 'x' } }), JSON.stringify({ user: { id: 7 } })])(
+    'recusa %s', (raw) => expect(readStoredIdentity(raw)).toBeNull())
+})
+
+describe('resolveReadOnlyStartup (segurança do aparelho compartilhado)', () => {
+  it('sessão vencida + sem rede + cache do mesmo dono: modo só leitura', async () => {
+    expect(await resolveReadOnlyStartup(base)).toEqual(stored())
+  })
+  it('sem sessão guardada (logout explícito): nunca mostra cache', async () => {
+    expect(await resolveReadOnlyStartup({ ...base, stored: null })).toBeNull()
+  })
+  it('cache de outro uid: recusa', async () => {
+    expect(await resolveReadOnlyStartup({ ...base, cacheOwners: async () => [B] })).toBeNull()
+  })
+  it('cache misto (dele e de outra conta): recusa', async () => {
+    expect(await resolveReadOnlyStartup({ ...base, cacheOwners: async () => [A, B] })).toBeNull()
+  })
+  it('cache vazio ou ilegível: recusa', async () => {
+    expect(await resolveReadOnlyStartup({ ...base, cacheOwners: async () => [] })).toBeNull()
+    expect(await resolveReadOnlyStartup({ ...base, cacheOwners: async () => { throw new Error('idb') } })).toBeNull()
+  })
+  it('com rede e login vencido (401/403) nunca cai na cópia', async () => {
+    expect(await resolveReadOnlyStartup({ ...base, networkDown: false })).toBeNull()
+  })
+  it('sessão válida: modo normal', async () => {
+    expect(await resolveReadOnlyStartup({ ...base, sessionUid: A })).toBeNull()
+  })
+  it('cacheOwners lê os donos reais do IndexedDB', async () => {
+    await db.cache.clear()
+    await db.cache.bulkPut([
+      { key: `${A}:x`, user_id: A, value: 1, saved_at: new Date().toISOString() },
+      { key: `${B}:x`, user_id: B, value: 1, saved_at: new Date().toISOString() },
+    ])
+    expect((await cacheOwners()).sort()).toEqual([A, B])
+    expect(await resolveReadOnlyStartup({ ...base, cacheOwners })).toBeNull()
+    await db.cache.where('user_id').equals(B).delete()
+    expect(await resolveReadOnlyStartup({ ...base, cacheOwners })).toEqual(stored())
+    await db.cache.clear()
+  })
+})
+
+describe('probeRecovery (rede de volta)', () => {
+  it('mesmo usuário renovado: recuperou', async () => {
+    expect(await probeRecovery(A, async () => ({ uid: A, networkError: false }))).toBe('recovered')
+  })
+  it('ainda sem rede: continua em leitura', async () => {
+    expect(await probeRecovery(A, async () => ({ uid: null, networkError: true }))).toBe('offline')
+  })
+  it('refresh recusado com rede: /entrar', async () => {
+    expect(await probeRecovery(A, async () => ({ uid: null, networkError: false }))).toBe('login')
+  })
+  it('outra conta: troca', async () => {
+    expect(await probeRecovery(A, async () => ({ uid: B, networkError: false }))).toBe('switched')
+  })
+})
+
+describe('flag readOnlyOffline', () => {
+  it('liga e desliga, e barra a gravação', () => {
+    expect(readOnlyOffline.value).toBe(false)
+    expect(() => assertWritable()).not.toThrow()
+    enterReadOnly(stored())
+    expect(readOnlyOffline.value).toBe(true)
+    expect(() => assertWritable()).toThrow(ReadOnlyError)
+    leaveReadOnly()
+    expect(readOnlyOffline.value).toBe(false)
+  })
+})
+
+describe('fila em modo só leitura', () => {
+  beforeEach(async () => { resetSyncForTests(); await db.outbox.clear(); setUserProvider(async () => A) })
+
+  it('não grava, não envia e não apaga o que já estava pendente', async () => {
+    let sent = 0
+    registerHandler('t', async () => { sent++; throw { code: '', message: 'TypeError: Failed to fetch' } })
+    expect(await submit({ type: 't', payload: {}, org_id: 'o', label: 'antes' })).toBe('queued')
+    const before = (await db.outbox.toArray()).map((o) => o.op_id)
+    const attempts = sent
+    enterReadOnly(stored())
+    await expect(submit({ type: 't', payload: {}, org_id: 'o', label: 'depois' })).rejects.toBeInstanceOf(ReadOnlyError)
+    await expect(enqueue({ type: 't', payload: {}, org_id: 'o', label: 'x' }, A)).rejects.toBeInstanceOf(ReadOnlyError)
+    await flush({ force: true })
+    expect(sent).toBe(attempts)
+    expect((await db.outbox.toArray()).map((o) => o.op_id)).toEqual(before)
+  })
+
+  it('ao sair do modo a fila é solta', async () => {
+    let sent = 0
+    let fail = true
+    registerHandler('t', async () => { sent++; if (fail) throw { code: '', message: 'TypeError: Failed to fetch' } })
+    await submit({ type: 't', payload: {}, org_id: 'o', label: 'a' })
+    enterReadOnly(stored())
+    leaveReadOnly()
+    fail = false
+    await flush({ force: true })
+    expect(await db.outbox.count()).toBe(0)
+    expect(sent).toBeGreaterThan(1)
+  })
+})
+
+describe('guard do router em modo só leitura', () => {
+  const to = (path: string, meta: Record<string, unknown> = {}) => ({ path, meta })
+  it('com o dono da cópia a navegação segue; sem usuário vai a /entrar limpo', () => {
+    expect(authGuard(to('/org/1/obras/2/eap'), { id: A }, true)).toBe(true)
+    expect(authGuard(to('/org/1/obras/2/eap?token=segredo'), null, false)).toEqual({ path: '/entrar' })
+    expect(JSON.stringify(sessionStorage)).not.toContain('segredo')
+    expect(consumeNext()).toBe('/org/1/obras/2/eap')
+  })
+  it('rotas públicas sempre passam e a plataforma volta ao início', () => {
+    expect(authGuard(to('/entrar', { public: true }), null, false)).toBe(true)
+    expect(authGuard(to('/dev', { platform: true }), { id: A }, true)).toEqual({ path: '/' })
+    expect(authGuard(to('/dev', { platform: true }), { id: A }, false)).toBe(true)
+  })
+})
+
+describe('interface em modo só leitura', () => {
+  it('faixa com role=status e o texto da decisão, só dentro do modo', () => {
+    const w = mount(ReadOnlyBanner)
+    expect(w.find('[role="status"]').exists()).toBe(false)
+    enterReadOnly(stored())
+    return w.vm.$nextTick().then(() => {
+      const bar = w.find('[role="status"]')
+      expect(bar.text()).toBe(READ_ONLY_BANNER)
+      expect(bar.text()).toContain('Sem conexão e com o login vencido. Você está vendo a cópia deste aparelho, só para leitura.')
+    })
+  })
+  it('botão Foto fica desabilitado com o motivo', async () => {
+    const w = mount(PhotoButton, { props: { orgId: 'o', projectId: 'p', nodeId: 'n', nodeName: 'Alvenaria' } })
+    expect(w.get('button').attributes('disabled')).toBeUndefined()
+    enterReadOnly(stored())
+    await w.vm.$nextTick()
+    expect(w.get('button').attributes('disabled')).toBeDefined()
+    expect(w.get('button').attributes('title')).toContain('Somente leitura')
+  })
+})
