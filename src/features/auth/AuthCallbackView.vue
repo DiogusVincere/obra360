@@ -3,7 +3,7 @@ import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { supabase } from '@/services/supabase'
 import { useSessionStore } from './session'
-import { callbackFailed, maskEmail } from './callbackFailure'
+import { callbackFailed, maskEmail, preExchange } from './callbackFailure'
 import { consumeNext } from './next'
 
 const router = useRouter()
@@ -14,11 +14,11 @@ const error = ref('')
 const stillSignedIn = ref('')
 
 onMounted(async () => {
-  const failed = callbackFailed(route.query, window.location.hash)
-  // Tira code, error e error_description da URL e do histórico (o código PKCE é de uso único).
-  if (failed) await router.replace({ path: route.path, query: {}, hash: '' })
   // O cliente (detectSessionInUrl + PKCE) já troca o ?code= pela sessão na inicialização.
   const { data } = await supabase.auth.getSession()
+  const failed = callbackFailed(preExchange(), data.session?.user.id ?? null)
+  // Tira code, error e error_description da URL e do histórico (o código PKCE é de uso único).
+  if (failed || route.query.code || route.query.error) await router.replace({ path: route.path, query: {}, hash: '' })
   if (!data.session) {
     error.value = 'Link inválido ou expirado. Solicite um novo.'
     return
