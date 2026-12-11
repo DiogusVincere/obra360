@@ -48,6 +48,27 @@ Depois deles:
 - o #17 também recebeu a main (c50aa9e);
 - o ensaio recebeu a main.
 
+## Simulação da fila seguinte (11/12/2026, sobre a main 11b1d3b)
+Simulação feita numa branch local descartável, sem push, mesclando cada head em ordem. O que cada PR precisa logo
+antes do merge:
+
+| Passo | PR | Head | Conflito | Migração / tipos | Antes do merge |
+|---|---|---|---|---|---|
+| 1 | #29 | 84ae26d | não | 1 migração; tipos já em dia | nada; base `main`, CI verde |
+| 2 | #17 | c50aa9e | não | sem migração nova em relação à main | nada; main já recebida, CI verde |
+| 3 | #19 | 99a90be | não | 1 migração, sem mudança de tipos | trocar a base para `main` depois do #17 (`gh pr edit 19 --base main`) |
+| 4 | #22 | ccfc7cf | **sim**, em `src/shared/types/database.ts` | 1 migração; tipos mudam | receber a main antes do merge. Resolução: manter as três funções em ordem alfabética, `fail_data_export`, `finalize_rdo_pdf` (vem do #12) e `finish_data_export`, com o fechamento `},` em 27 espaços, como o gerador escreve. O resultado coincide com os tipos do ensaio, já validados pelo CI. |
+| 5 | #27 | 919fd2a | não | nenhuma | nada |
+| 6 | #26 | f614f1f | não | nenhuma | nada |
+| 7 | #28 | 46b7d1a | não | 1 migração; tipos mudam, junção automática correta | nada além de esperar o CI depois de receber a main |
+| 8 | #30 | da9d7dd | não | nenhuma | nada |
+
+Conferência dos tipos:
+- O `database.ts` da simulação, depois dos 8 merges, é igual ao do ensaio #31, que o job `database` validou. As únicas
+  diferenças são as colunas e os parâmetros do #43, que fica fora desta fila: `can_validate`, `p_can_validate` e
+  `p_full_name`.
+- Nenhum PR da fila precisa regenerar os tipos. Basta resolver o conflito do #22 como descrito acima.
+
 ## 1. Pronto para mergear
 
 | # | PR | Head | Depende de | CI | Navegador (C-01B) | Pendências antes do merge |
