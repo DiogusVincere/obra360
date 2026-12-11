@@ -14,10 +14,21 @@
 --        add constraint daily_report_entries_type_check check (type = 'workforce');
 --   6. alter table public.daily_reports drop column materials_note, drop column visits_note,
 --        drop column occurrences_note, drop column pending_note, drop column next_day_plan;
+--   7. alter table public.daily_report_entries drop constraint daily_report_entries_quantity_max;
+--
+-- Revisão (achados externos do PR #29): quantity já recusa NaN e Infinity (em numeric, NaN é maior que Infinity e falha
+-- em `quantity < 'Infinity'`); o teto abaixo evita valores absurdos que o hash e o PDF teriam de carregar.
+-- status e no_activity são NOT NULL (status é enum draft/closed), então não há guarda aberta por NULL. As funções daqui
+-- exigem auth.uid() não nulo de forma explícita. Os gatilhos do RDO não têm exceção por papel nem lista de bloqueio
+-- ampla: forbid_change_when('status','closed') cobre um enum de dois valores e rdo_guard_entry exige RDO em rascunho.
 
 alter table public.daily_report_entries drop constraint daily_report_entries_type_check;
 alter table public.daily_report_entries
   add constraint daily_report_entries_type_check check (type in ('workforce', 'equipment'));
+
+-- Quantidade finita (já garantida pela constraint original) e com teto de 100000 por linha.
+alter table public.daily_report_entries
+  add constraint daily_report_entries_quantity_max check (quantity <= 100000);
 
 alter table public.daily_reports
   add column materials_note text check (length(materials_note) <= 2000 and materials_note !~ '\m[0-9]{3}[.]?[0-9]{3}[.]?[0-9]{3}[-]?[0-9]{2}\M'),
@@ -85,6 +96,9 @@ declare
   request_digest text;
   affected int;
 begin
+  if auth.uid() is null then
+    raise exception 'Sem permissão para gravar o RDO' using errcode = '42501';
+  end if;
   perform app.assert_rdo_project(p_org, p_project, false);
   if p_workforce is null or jsonb_typeof(p_workforce) <> 'array' then
     raise exception 'Informe o efetivo como uma lista' using errcode = '23514';
@@ -217,6 +231,9 @@ declare
   previous_hash text;
   has_workforce boolean;
 begin
+  if actor is null then
+    raise exception 'Sem permissão para gravar o RDO' using errcode = '42501';
+  end if;
   select * into report from public.daily_reports where id = p_report;
   if not found then raise exception 'Sem permissão para gravar o RDO' using errcode = '42501'; end if;
   perform app.assert_rdo_project(report.organization_id, report.project_id, true);
