@@ -6,13 +6,26 @@ import { useSessionStore } from './features/auth/session'
 import { config } from './shared/config'
 import { clearAllCacheLazy, pruneCacheLazy, startOfflineQueue, whenOfflineStarted } from './features/offline/lazy'
 import { supabase } from './services/supabase'
+import { watchSessionCache } from './features/offline/sessionCache'
 import './shared/ui/base.css'
 
 document.title = config.appName
 
+// Vigia do cache registrado antes de ler a sessão salva: um refresh inválido ao abrir o app emite SIGNED_OUT cedo.
+// Vale também no portal: o Dexie só é baixado se houver banco local a limpar.
+const storageKey = (supabase.auth as unknown as { storageKey: string }).storageKey
+const sessionCache = watchSessionCache(supabase.auth, {
+  clearAll: clearAllCacheLazy,
+  prune: pruneCacheLazy,
+  onSignedOut: () => whenOfflineStarted((m) => m.resetSyncState()),
+  onSignedIn: () => whenOfflineStarted((m) => m.flush({ force: true })),
+}, () => !!localStorage.getItem(storageKey))
+
 const app = createApp(App)
 app.use(createPinia())
-await useSessionStore().init()
+const session = useSessionStore()
+await session.init()
+sessionCache.afterInit(session.session)
 // Fila offline (ADR-0003) só para a equipe: ligada antes de abrir a primeira rota fora do portal, para os handlers
 // estarem registrados quando a tela montar (PERF-02a: o portal do cliente não baixa o Dexie).
 router.beforeResolve(async (to) => {
@@ -23,18 +36,3 @@ app.use(router)
 // e montava o indicador da fila, baixando o Dexie e criando o banco local também no portal.
 await router.isReady().catch(() => undefined)
 app.mount('#app')
-
-// Cache de leitura sai do aparelho também quando a sessão termina sem clicar em "Sair" (outra aba, expiração).
-let lastUserId: string | null = null
-supabase.auth.onAuthStateChange((event, s) => {
-  const uid = s?.user.id ?? null
-  // Sem usuário logado não há cache a preservar: limpa tudo, inclusive quando o app abre já sem sessão.
-  // Vale também no portal: o Dexie só é baixado se houver banco local a limpar.
-  if (event === 'SIGNED_OUT') {
-    void clearAllCacheLazy().catch(() => undefined)
-    whenOfflineStarted((m) => m.resetSyncState())
-  }
-  if (uid && uid !== lastUserId) void pruneCacheLazy(uid).catch(() => undefined)
-  lastUserId = uid
-  if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') whenOfflineStarted((m) => m.flush({ force: true }))
-})
