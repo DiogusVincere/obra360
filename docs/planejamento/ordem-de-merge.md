@@ -59,6 +59,8 @@ Depois deles:
 - o ensaio recebeu a main.
 
 O #29 entrou em 11/12/2026, com o OK do usuário. A main ficou em `770a9bb`, com CI verde.
+O #27 e o #30 entraram em 11/12/2026, com o OK do usuário. A main ficou em `381ad22` (CI da main em andamento).
+Próximos, cada um com novo OK do usuário: #17, #19 e #22.
 
 ## 4ª rodada do ensaio (verde, 11/12/2026)
 O Actions voltou com o repositório público. O ensaio passou em `0ab3f5e` (run 48824577253). A rodada tinha a main
@@ -133,10 +135,8 @@ Conferência dos tipos:
 | 6 | #17 G-02: tela de avisos ao cliente | 03c8bfb | — | verde | — | Correções de acessibilidade aplicadas. Entra depois do #27 e do #30. Cria `src/shared/ui/ConfirmDialog.vue` (alertdialog genérico).  `ConfirmDialog` acessível (foco preso, Esc, fundo inerte com `Teleport` para o `body`, pilha de diálogos).  Head 03c8bfb: lembrete da fotografia em `.warning` no formulário e no diálogo de "Etapa validada"; a publicação continua sem bloqueio. |
 | 7 | #19 G-02c: publicar agora e arquivar com a hora do servidor | 251edb0 | #17 | verde | — | Depois do #17: trocar a base para `main` (`gh pr edit 19 --base main`).  |
 | 8 | #22 C-04: exportação completa dos dados da empresa | c6af9af | — | verde | — | Entra depois do #19. UX da tela: "Válido até HH:MM", aviso de LGPD junto aos links e nome correto do arquivo vencido. **Pendência de implantação:** agendar a rotina `cleanup` externa (roteiro, seção 4). Link de 120 s, limpeza só pela ação `cleanup` com agendador externo (roteiro, seção 4) e e-mails de convites mascarados. Ativa o `pg_cron` (por isso o #27 tem o cast). No conflito em `docs/planejamento/cobertura-backlog.md`, manter a versão do #24. |
-| 9 | #27 US-14: agendamento do snapshot semanal | 8b34409 (919fd2a + main 770a9bb) | — | verde | — | Precisa entrar com o head 919fd2a (cast `current_database()::text`). Sem ele, o pgTAP 25 quebra depois do #22. |
 | 10 | #26 US-27: concluir envia para inspeção | f2efac1 | — | verde | — | Correções de UX aplicadas: rótulo "Finalizar execução e enviar para inspeção", confirmação e mensagens offline. Entra depois do #27 e do #30. |
 | 11 | #28 US-21: histórico interno de auditoria por obra | 360cc77 | — | verde | — | UI corrigida: textos leigos sem campo técnico nem uuid, datas dd/mm/aaaa, anúncio e foco no "Carregar mais". Regenerar os tipos se o job `database` acusar. |
-| 12 | #30 Testar os alertas de ART e alvará | d3ba823 (da9d7dd + main 770a9bb) | — | verde | — | nenhuma |
 | 13 | #36 Limpar o cache quando a sessão vence | 5a2c67c | — | verde | — | Entrar **antes** do #32 e do #44. O ensaio usou 145eaf8; o head novo entra na próxima rodada.  Head 5a2c67c (rodada 4, main mesclada): dono da aba, overlay na troca de conta, destino sem dono expira em 2 min, `safeNext` por URL. No conflito de `cache.ts` com o #44, vale a versão do #44 (`cacheEpoch` compatível). O #52 se atualiza sobre o 5a2c67c. |
 | 14 | #43 Membros e convites | fd66f45 | — | verde | itens 1 a 5 passaram (head anterior) | Corrige o bloqueante do convite (emissor sem `can_validate` não concede validação), a ligação direta de `can_validate`, a reativação de suspenso só por admin e o segundo convite sobre vínculo ativo; 15 pgTAP novos (plan 47). Regenerar os tipos se o job `database` acusar. Entra no ensaio na próxima rodada. |
 | 15 | #41 EAP no celular | 0162a8f | — | verde | — | Rebase depois do #17 e do #28: os links "Avisos ao cliente" e "Histórico interno" vão para o bloco de atalhos. O `NOTICE_MS` saiu (avisos ficam até "Fechar aviso"). Head 0162a8f: foco no título do painel, Esc e "Fechar item", `aria-labelledby`, 320 px sem rolagem lateral, "Validado"/"Executado" no lugar de "val.", `role=status` sempre montado. O #26 porta a confirmação para este painel: quem mergear o segundo refaz a junção no `WbsView.vue` (resolução no ensaio). |
@@ -146,7 +146,7 @@ Conferência dos tipos:
 | 17 | #24 Roteiro, perguntas, ADR-0015, ADR-0016, cobertura e esta ordem | — | — | só docs | — | Nenhuma. Os ADRs 0015 e 0016 entram como **Propostos**. |
 | 18 | #37 Guia de uso do piloto | 2ff2eb9 | — | só Markdown | — | Sem "prova técnica" nem "Livro de Ordem"; FVS só para quem pode validar; recursos ainda não lançados aparecem como "(em liberação)". **Pendência contínua:** depois de cada merge de recurso, trocar o "(em liberação)" correspondente pelo texto definitivo e conferir os textos dos botões. |
 
-Fila sugerida: #27 e #30, depois #26, #17, #19 (base `main`) e #22.
+Fila sugerida: #17, #19 (base `main`) e #22; o #26 depois.
 
 **Três diálogos de confirmação separados:**
 - o `src/shared/ui/ConfirmDialog.vue` do #17;
