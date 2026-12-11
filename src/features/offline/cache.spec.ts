@@ -55,7 +55,9 @@ describe('época do cache de leitura', () => {
       expect(await db.cache.count()).toBe(0)
       // A resposta pendurada chega só agora: a gravação é descartada.
       fetchA.done('dados novos de A')
-      for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r))
+      // setImmediate é do Node (fora dos tipos do app) e continua real: o setTimeout está falso neste teste.
+      const tick = (globalThis as unknown as { setImmediate: (f: () => void) => void }).setImmediate
+      for (let i = 0; i < 5; i++) await new Promise<void>((r) => tick(() => r()))
       expect(await db.cache.count()).toBe(0)
     })
   })

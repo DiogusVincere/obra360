@@ -40,7 +40,7 @@ select case when exists (select 1 from pg_extension where extname = 'pg_cron')
   else skip('pg_cron indisponível neste ambiente', 1) end;
 
 select case when exists (select 1 from pg_extension where extname = 'pg_cron')
-  then is(pg_temp.cron_job('database'), current_database(), 'O job roda neste banco')
+  then is(pg_temp.cron_job('database'), current_database()::text, 'O job roda neste banco')
   else skip('pg_cron indisponível neste ambiente', 1) end;
 
 -- O horário UTC do job corresponde a domingo 23h em São Paulo (sem horário de verão desde 2019).
