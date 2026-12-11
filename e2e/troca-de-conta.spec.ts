@@ -11,9 +11,10 @@ test('outra conta assume a sessão na mesma aba: a tela de A é descartada e nen
 
   // B entra em outra aba: a sessão guardada muda e esta aba, ao voltar ao primeiro plano, recebe o novo usuário.
   const sessionB = await loginSession(b)
+  // O supabase-js avisa as outras abas do login pelo BroadcastChannel (nome = chave da sessão).
   await page.evaluate(([key, value]) => {
     localStorage.setItem(key as string, value as string)
-    document.dispatchEvent(new Event('visibilitychange'))
+    new BroadcastChannel(key as string).postMessage({ event: 'SIGNED_IN', session: JSON.parse(value as string) })
   }, [authStorageKey(), sessionB])
 
   await expect(page).not.toHaveURL(/\/eap/)
