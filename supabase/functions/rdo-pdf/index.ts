@@ -45,7 +45,7 @@ async function readInput(request: Request) {
 }
 
 Deno.serve(async (request) => {
-  if (!allowedOrigin) return fail('Origem do serviço de PDF não configurada', 503)
+  if (!allowedOrigin) return fail('A geração de PDF ainda não foi configurada neste ambiente. Avise o administrador da conta ou o suporte.', 503)
   const origin = request.headers.get('Origin')
   if (origin && origin !== allowedOrigin) return fail('Origem não autorizada', 403)
   if (request.method === 'OPTIONS') return new Response(null, { headers, status: 204 })
@@ -93,7 +93,7 @@ Deno.serve(async (request) => {
         const account = Deno.env.get('CLOUDFLARE_ACCOUNT_ID') ?? ''
         const apiToken = Deno.env.get('CLOUDFLARE_API_TOKEN') ?? ''
         // Sem segredos não adianta tentar de novo: avisa que falta configuração.
-        if (!/^[a-z0-9]+$/i.test(account) || !apiToken) return release(fail('Geração de PDF não configurada', 503))
+        if (!/^[a-z0-9]+$/i.test(account) || !apiToken) return release(fail('A geração de PDF ainda não foi configurada neste ambiente. Avise o administrador da conta ou o suporte.', 503))
         const renderer = new CloudflarePdfRenderer(account, apiToken)
         const bytes = await renderRdoPdf(renderer, reservation.source, reservation.id, reservation.createdAt)
         const { error: uploadError } = await bucket.upload(key, bytes, { contentType: 'application/pdf', upsert: false })
