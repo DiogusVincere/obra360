@@ -6,8 +6,8 @@ import { cachedRead, cacheOwners, NoLocalCopyError } from './cache'
 import { classifyFailure } from './errors'
 import { guardedFetch } from '@/services/pinnedUser'
 import { assertWritable, enterReadOnly, leaveReadOnly, probeRecovery, ReadOnlyError, readOnlyOffline, readStoredIdentity,
-  resolveReadOnlyStartup, READ_ONLY_BANNER, READ_ONLY_MAX_AGE_MS, claimRecoveryReload, recentRecoveryReload, type FrozenIdentity } from './readOnlyMode'
-import { registerHandler, resetSyncForTests, setUserProvider, submit, flush, enqueue } from './sync'
+  resolveReadOnlyStartup, READ_ONLY_BANNER, READ_ONLY_MAX_AGE_MS, claimRecoveryReload, recentRecoveryReload, clockIncoherent, lockWrites, unlockWrites, tokenIsFresh, writesBlocked, readOnlyExpired, type FrozenIdentity } from './readOnlyMode'
+import { registerHandler, resetSyncForTests, setUserProvider, submit, flush, enqueue, retry, discard } from './sync'
 import ReadOnlyBanner from './ReadOnlyBanner.vue'
 import PhotoButton from '@/features/photos/PhotoButton.vue'
 import { authGuard } from '@/features/auth/guard'
@@ -20,13 +20,13 @@ vi.mock('@/features/photos/useCapture', async () => {
 
 const A = '11111111-1111-4111-8111-111111111111'
 const B = '22222222-2222-4222-8222-222222222222'
-const jwt = (uid: string) => `h.${btoa(JSON.stringify({ sub: uid }))}.s`
 const EXP = 1_000_000
+const jwt = (uid: string, exp = EXP) => `h.${btoa(JSON.stringify({ sub: uid, exp, iat: exp - 3600 }))}.s`
 const raw = (uid = A, extra: Record<string, unknown> = {}) => JSON.stringify({ user: { id: uid, email: 'a@x.com' }, access_token: jwt(uid), refresh_token: 'r', expires_at: EXP, ...extra })
-const stored = (uid = A): FrozenIdentity => ({ uid, email: 'a@x.com', expiresAtMs: EXP * 1000 })
+const stored = (uid = A): FrozenIdentity => ({ uid, email: 'a@x.com', expiresAtMs: EXP * 1000, iatMs: (EXP - 3600) * 1000 })
 const base = { sessionUid: null, stored: stored(), networkDown: true, cacheOwners: async () => [A], now: EXP * 1000 + 60_000 }
 
-beforeEach(() => { leaveReadOnly(); sessionStorage.clear() })
+beforeEach(() => { leaveReadOnly(); unlockWrites(); sessionStorage.clear() })
 afterEach(() => leaveReadOnly())
 
 describe('readStoredIdentity', () => {
@@ -38,6 +38,8 @@ describe('readStoredIdentity', () => {
     expect(readStoredIdentity(raw(A, { access_token: jwt(B) }))).toBeNull()
     expect(readStoredIdentity(raw(A, { refresh_token: '' }))).toBeNull()
     expect(readStoredIdentity(raw(A, { expires_at: 'x' }))).toBeNull()
+    // expires_at editado para o futuro diverge do exp do JWT: recusa
+    expect(readStoredIdentity(raw(A, { expires_at: EXP + 86400 }))).toBeNull()
   })
   it.each([null, '', 'nao-json', '{}', JSON.stringify({ user: { id: 'x' } }), JSON.stringify({ user: { id: 7 } })])(
     'recusa %s', (raw) => expect(readStoredIdentity(raw)).toBeNull())
@@ -59,6 +61,10 @@ describe('resolveReadOnlyStartup (segurança do aparelho compartilhado)', () => 
   it('passou de 7 dias do vencimento: não abre mais', async () => {
     expect(await resolveReadOnlyStartup({ ...base, now: EXP * 1000 + READ_ONLY_MAX_AGE_MS - 1 })).toEqual(stored())
     expect(await resolveReadOnlyStartup({ ...base, now: EXP * 1000 + READ_ONLY_MAX_AGE_MS + 1 })).toBeNull()
+  })
+  it('relógio antes do iat do JWT: incoerente, recusa', async () => {
+    expect(await resolveReadOnlyStartup({ ...base, now: (EXP - 7200) * 1000 })).toBeNull()
+    expect(clockIncoherent(stored(), (EXP - 7200) * 1000)).toBe(true)
   })
   it('registro sem dono no cache: recusa', async () => {
     expect(await resolveReadOnlyStartup({ ...base, cacheOwners: async () => [A, ''] })).toBeNull()
@@ -228,5 +234,42 @@ describe('barreiras de gravação em modo só leitura', () => {
     enterReadOnly(stored())
     const w = mount(ReadOnlyBanner)
     expect(w.text()).toContain('Cópia de a@x.com')
+  })
+})
+
+describe('trava de gravação sem modo só leitura e demais barreiras', () => {
+  it('JWT vencido sem refresh confirmado bloqueia gravação, fila e retry/discard; token novo solta', async () => {
+    const old = jwt(A, Math.floor(Date.now() / 1000) - 60)
+    const fresh = jwt(A, Math.floor(Date.now() / 1000) + 3600)
+    expect(tokenIsFresh(old)).toBe(false)
+    expect(tokenIsFresh(fresh)).toBe(true)
+    expect(tokenIsFresh(null)).toBe(false)
+    resetSyncForTests(); setUserProvider(async () => A)
+    lockWrites()
+    expect(writesBlocked.value).toBe(true)
+    await expect(submit({ type: 't', payload: {}, org_id: 'o', label: 'x' })).rejects.toBeInstanceOf(ReadOnlyError)
+    await expect(retry('x')).rejects.toBeInstanceOf(ReadOnlyError)
+    await expect(discard('x')).rejects.toBeInstanceOf(ReadOnlyError)
+    unlockWrites()
+    expect(writesBlocked.value).toBe(false)
+  })
+  it('prazo de 7 dias e relógio incoerente expiram a cópia aberta', () => {
+    expect(readOnlyExpired(stored(), EXP * 1000 + READ_ONLY_MAX_AGE_MS - 1)).toBe(false)
+    expect(readOnlyExpired(stored(), EXP * 1000 + READ_ONLY_MAX_AGE_MS + 1)).toBe(true)
+    expect(readOnlyExpired(stored(), (EXP - 7200) * 1000)).toBe(true)
+  })
+  it('cachedRead recusa dono diferente da identidade congelada e linha de outro uid', async () => {
+    await db.cache.clear()
+    await db.cache.put({ key: `${A}:k`, user_id: B, value: 1, saved_at: new Date().toISOString() })
+    enterReadOnly(stored())
+    await expect(cachedRead('k', B, async () => 1)).rejects.toBeInstanceOf(NoLocalCopyError)
+    await expect(cachedRead('k', A, async () => 1)).rejects.toBeInstanceOf(NoLocalCopyError)
+    leaveReadOnly()
+    await db.cache.clear()
+  })
+  it('sem sessionStorage a recuperação conclui sem o marcador', () => {
+    const broken = { getItem() { throw new Error('x') }, setItem() { throw new Error('x') } } as unknown as Storage
+    expect(claimRecoveryReload(broken)).toBe(true)
+    expect(recentRecoveryReload(broken)).toBe(false)
   })
 })

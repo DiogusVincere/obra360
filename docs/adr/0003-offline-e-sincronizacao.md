@@ -81,3 +81,8 @@ Não mudam a decisão; registram escolhas de detalhe.
   "Sair" em qualquer modo apaga sessão guardada e cópia e, em modo só leitura, recarrega em `/entrar`; sem rede o
   refresh token continua válido no servidor até expirar (a tela não avisa isso).
 - Sair em modo só leitura é imediato (sem esperar o supabase-js; revogação no servidor descartada); cachedRead no modo lê só a cópia ou lança NoLocalCopyError; Qualidade mostra aviso de sem cópia.
+- Segunda revisão de segurança (#52): o prazo de "vencido" vem do `exp` do próprio JWT; `expires_at` divergente do `exp`,
+  ou relógio antes do `iat`, recusa o modo. Abertura sem confirmação do servidor com JWT vencido trava as gravações
+  (`writesBlocked`) até chegar um token novo válido, também fora do modo. O prazo de 7 dias vale com a aba aberta (timer e
+  `visibilitychange`). "Sair" avisa as outras abas por `BroadcastChannel`. Com rede, o refresh lento é esperado (a cópia só
+  abre sem esperar se `navigator.onLine` for falso). "Tentar de novo" e "Descartar" ficam desabilitados e barrados.

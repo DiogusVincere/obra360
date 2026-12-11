@@ -11,6 +11,7 @@ import { db } from './db'
 import { offlineDbExists } from './rawDb'
 import { orphanText } from './orphanText'
 import { discard, flush, retry, syncState } from './sync'
+import { writesBlocked } from './readOnlyMode'
 import { useOutbox } from './useOutbox'
 
 const session = useSessionStore()
@@ -114,6 +115,7 @@ const visible = computed(() => !online.value || !!status.value || syncState.sess
       v-if="online && pending.length && !syncState.sending"
       type="button"
       class="link"
+      :disabled="writesBlocked"
       @click="flush({ force: true })"
     >
       Enviar agora
@@ -141,6 +143,7 @@ const visible = computed(() => !online.value || !!status.value || syncState.sess
             v-if="isRdoOp(op)"
             type="button"
             class="link"
+            :disabled="writesBlocked"
             @click="discardRdo(op.op_id)"
           >
             Descartar dados locais
@@ -149,6 +152,7 @@ const visible = computed(() => !online.value || !!status.value || syncState.sess
             <button
               type="button"
               class="link"
+              :disabled="writesBlocked"
               @click="retry(op.op_id)"
             >
               Tentar de novo
@@ -156,6 +160,7 @@ const visible = computed(() => !online.value || !!status.value || syncState.sess
             <button
               type="button"
               class="link"
+              :disabled="writesBlocked"
               @click="discard(op.op_id)"
             >
               Descartar

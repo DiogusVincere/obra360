@@ -3,7 +3,7 @@ import { readOnlyOffline } from '@/features/offline/readOnlyMode'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useSessionStore } from '@/features/auth/session'
-import { cachedRead } from '@/features/offline/cache'
+import { cachedRead, NoLocalCopyError } from '@/features/offline/cache'
 import { classifyFailure } from '@/features/offline/errors'
 import { discard, syncState } from '@/features/offline/sync'
 import { useOutbox } from '@/features/offline/useOutbox'
@@ -125,7 +125,7 @@ async function load(requireFresh = false) {
         Promise.all([readProject(orgId, projectId), workspaceAccess(orgId), listReportDates(orgId, projectId)]))),
       cachedRead(`rdo:${orgId}:${projectId}:${selected}`, userId, () => readOverNetwork(() =>
         readReport(orgId, projectId, selected))).catch((err: unknown) => {
-        if (requireFresh || classifyFailure(err) !== 'network') throw err
+        if (requireFresh || err instanceof NoLocalCopyError || classifyFailure(err) !== 'network') throw err
         return { fromCache: true, value: { report: null, workforce: [], addenda: [], suggestedFrom: null } }
       }),
     ])

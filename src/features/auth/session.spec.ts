@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { AuthApiError, AuthRetryableFetchError } from '@supabase/supabase-js'
 import { db } from '@/features/offline/db'
-import { leaveReadOnly, readOnlyOffline } from '@/features/offline/readOnlyMode'
+import { leaveReadOnly, readOnlyOffline, unlockWrites, writesBlocked } from '@/features/offline/readOnlyMode'
 
 const A = '11111111-1111-4111-8111-111111111111'
 const B = '22222222-2222-4222-8222-222222222222'
@@ -20,11 +20,12 @@ import { useSessionStore } from './session'
 
 const saveCache = (uid: string) => db.cache.put({ key: `${uid}:k`, user_id: uid, value: 1, saved_at: new Date().toISOString() })
 const networkDown = () => auth.getSession.mockResolvedValue({ data: { session: null }, error: new AuthRetryableFetchError('Failed to fetch', 0) })
-const jwt = (uid: string) => `h.${btoa(JSON.stringify({ sub: uid }))}.s`
-const storeSession = (uid: string, expiresAt = Math.floor(Date.now() / 1000) - 60) => localStorage.setItem(KEY, JSON.stringify({ user: { id: uid, email: 'a@x.com' }, access_token: jwt(uid), refresh_token: 'r', expires_at: expiresAt }))
+const jwt = (uid: string, exp: number) => `h.${btoa(JSON.stringify({ sub: uid, exp, iat: exp - 3600 }))}.s`
+const storeSession = (uid: string, expiresAt = Math.floor(Date.now() / 1000) - 60) => localStorage.setItem(KEY, JSON.stringify({ user: { id: uid, email: 'a@x.com' }, access_token: jwt(uid, expiresAt), refresh_token: 'r', expires_at: expiresAt }))
 
 beforeEach(async () => {
   leaveReadOnly()
+  unlockWrites()
   localStorage.clear()
   await db.cache.clear()
   setActivePinia(createPinia())
@@ -74,6 +75,26 @@ describe('store de sessão: sem rede e login vencido', () => {
     await s.init()
     Object.defineProperty(navigator, 'onLine', { value: true, configurable: true })
     expect(readOnlyOffline.value).toBe(false)
+  })
+
+  it('expires_at editado para o futuro (JWT vencido) não abre a cópia', async () => {
+    const exp = Math.floor(Date.now() / 1000) - 600
+    localStorage.setItem(KEY, JSON.stringify({ user: { id: A }, access_token: jwt(A, exp), refresh_token: 'r', expires_at: exp + 86400 }))
+    await saveCache(A); networkDown()
+    const s = useSessionStore()
+    await s.init()
+    expect(readOnlyOffline.value).toBe(false)
+  })
+
+  it('sessão com JWT vencido devolvida sem refresh: gravações ficam bloqueadas', async () => {
+    const exp = Math.floor(Date.now() / 1000) - 600
+    const session = { user: { id: A, email: 'a@x.com' }, access_token: jwt(A, exp), refresh_token: 'r', expires_at: exp + 86400 }
+    storeSession(A)
+    auth.getSession.mockResolvedValue({ data: { session }, error: null })
+    const s = useSessionStore()
+    await s.init()
+    expect(writesBlocked.value).toBe(true)
+    unlockWrites()
   })
 
   it('sessão adulterada (sem tokens) não abre a cópia', async () => {

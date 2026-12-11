@@ -7,7 +7,7 @@ import { db, type OutboxFiles, type OutboxOp } from './db'
 import { errorMessage } from '@/shared/lib/errors'
 import { backoffMs, classifyFailure } from './errors'
 import { pinUser } from '@/services/pinnedUser'
-import { assertWritable, readOnlyOffline } from './readOnlyMode'
+import { assertWritable, writesBlocked } from './readOnlyMode'
 
 export type Handler = (payload: unknown, op: OutboxOp, isCurrent: () => Promise<boolean>) => Promise<void>
 export type SubmitResult = 'sent' | 'queued'
@@ -145,7 +145,7 @@ export function flush(options: { force?: boolean } = {}): Promise<void> {
 
 async function drain(force: boolean) {
   // Modo só leitura: a fila fica intacta (nada enviado, nada apagado) até a sessão voltar.
-  if (frozen || readOnlyOffline.value) return
+  if (frozen || writesBlocked.value) return
   const userId = await currentUser()
   if (!userId) return
   syncState.sessionExpired = false
@@ -230,12 +230,14 @@ function messageOf(err: unknown): string {
 
 /** "Tentar de novo" de um envio com erro: volta para a fila na mesma posição (mesmo op_id). */
 export async function retry(opId: string) {
+  assertWritable()
   await db.outbox.update(opId, { status: 'pending', next_attempt_at: 0 })
   await flush({ force: true })
 }
 
 /** Descartar um envio recusado pelo servidor (decisão do usuário; nada foi gravado no servidor). */
 export async function discard(opId: string) {
+  assertWritable()
   rejections.delete(opId)
   await db.transaction('rw', db.outbox, db.files, async () => {
     if ((await db.outbox.get(opId))?.status === 'error') {

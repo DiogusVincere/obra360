@@ -1,7 +1,7 @@
 // Cache de leitura (ADR-0003): última versão vista de cada tela de campo, por usuário, para abrir sem rede.
 import { db } from './db'
 import { classifyFailure } from './errors'
-import { readOnlyOffline } from './readOnlyMode'
+import { readOnlyIdentity, readOnlyOffline } from './readOnlyMode'
 
 /** Cache de leitura vale 30 dias; depois disso a tela pede conexão (minimização de dados no aparelho). */
 export const CACHE_TTL_MS = 30 * 24 * 60 * 60_000
@@ -17,7 +17,7 @@ export function bumpCacheEpoch() { cacheEpoch++ }
 /** Sem cópia deste dado no aparelho (modo só leitura). O nome faz `classifyFailure` tratá-lo como falta de rede. */
 export class NoLocalCopyError extends Error {
   constructor() {
-    super('Sem cópia deste dado neste aparelho. Conecte-se e entre de novo para carregar.')
+    super('Sem cópia neste aparelho. Conecte-se e entre de novo para carregar.')
     this.name = 'NetworkError'
   }
 }
@@ -30,8 +30,11 @@ export async function cachedRead<T>(key: string, userId: string | null, fetcher:
   // Modo só leitura (sem rede e login vencido): não toca a rede (o supabase-js seguraria a chamada pela renovação da
   // sessão); lê a cópia do aparelho ou diz com clareza que não há cópia.
   if (readOnlyOffline.value && userId) {
+    // Só o dono congelado lê, e só linhas dele (uid da linha igual ao da identidade); troca de dono no meio recusa.
+    const owner = readOnlyIdentity.value?.uid
+    if (owner !== userId) throw new NoLocalCopyError()
     const hit = await db.cache.get(`${userId}:${key}`)
-    if (!hit || Date.now() - Date.parse(hit.saved_at) > CACHE_TTL_MS) throw new NoLocalCopyError()
+    if (!hit || hit.user_id !== owner || readOnlyIdentity.value?.uid !== owner || Date.now() - Date.parse(hit.saved_at) > CACHE_TTL_MS) throw new NoLocalCopyError()
     return { value: unpack(hit.value), fromCache: true, savedAt: hit.saved_at }
   }
   try {
