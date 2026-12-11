@@ -1225,6 +1225,9 @@ isOneToOne: false
               "has_attachment": boolean,"id": string,"object_prefix": string
             }[]
                            },
+"finalize_rdo_pdf":
+{ Args: { "p_actor": string,"p_export": string,"p_lease": string,"p_org": string,"p_project": string,"p_sha256": string,"p_size": number }; Returns: string
+                           },
 "get_invitation":
 { Args: { "p_token": string }; Returns: {
               "email_hint": string,"organization_name": string,"role": Database["public"]['Enums']["member_role"],"status": string
@@ -1304,6 +1307,9 @@ isOneToOne: false
               "actual_start": string,"address_summary": string,"client_name": string,"cover_photo_id": string,"handover_on": string,"last_update_published_at": string,"last_update_title": string,"organization_brand_color": string,"organization_id": string,"organization_logo_path": string,"organization_name": string,"planned_end": string,"planned_start": string,"project_id": string,"project_name": string,"published_at": string,"published_physical": number,"published_validated": number,"status": Database["public"]['Enums']["project_status"],"warranty_until": string
             }[]
                            },
+"prepare_rdo_pdf":
+{ Args: { "p_actor": string,"p_from": string,"p_org": string,"p_project": string,"p_to": string }; Returns: Json
+                           },
 "publish_inspection_template":
 { Args: { "p_template": string }; Returns: number
                            },
@@ -1318,6 +1324,9 @@ isOneToOne: false
                            },
 "release_project_photo":
 { Args: { "p_actor": string,"p_attachment": string,"p_lease": string }; Returns: undefined
+                           },
+"release_rdo_pdf":
+{ Args: { "p_actor": string,"p_export": string,"p_lease": string,"p_org": string,"p_project": string }; Returns: boolean
                            },
 "remove_inspection_photo":
 { Args: { "p_attachment": string,"p_inspection": string,"p_item": string }; Returns: undefined

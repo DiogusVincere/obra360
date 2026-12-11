@@ -21,6 +21,10 @@ async function openDraft(page: Page, scenario: FieldScenario) {
   await page.getByLabel('Pessoas', { exact: true }).fill('2')
   await page.getByRole('button', { name: 'Salvar rascunho' }).click()
   await expect(page.getByText('Rascunho salvo.', { exact: true })).toBeVisible()
+  // O aviso aparece antes da releitura obrigatória (refreshAfterWrite) terminar. Se a rede cair nesse meio-tempo,
+  // o RDO fica bloqueado até atualizar online (comportamento intencional). Espera o formulário ser liberado.
+  await expect(page.getByLabel('Pessoas', { exact: true })).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Salvar rascunho' })).toBeEnabled()
 }
 
 async function saveOffline(page: Page, quantity = 4) {

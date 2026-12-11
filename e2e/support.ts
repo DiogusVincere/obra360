@@ -4,8 +4,22 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import type { BrowserContext } from '@playwright/test'
 
 const url = () => process.env.E2E_SUPABASE_URL as string
+/**
+ * Falha na hora se a chave de serviço receber erro HTTP (permission denied, linha inexistente em .single(), etc.).
+ * O cliente do Supabase não lança erro: sem isto, um teste que não confere `error` lê `data` vazio e segue.
+ */
+async function failOnError(input: RequestInfo | URL, init?: RequestInit) {
+  const response = await fetch(input, init)
+  if (!response.ok) {
+    const path = new URL(typeof input === 'string' || input instanceof URL ? input : input.url).pathname
+    const body = (await response.clone().text()).slice(0, 300)
+    throw new Error(`E2E: chave de serviço recebeu ${response.status} em ${init?.method ?? 'GET'} ${path}: ${body}`)
+  }
+  return response
+}
+
 export const admin = (): SupabaseClient => createClient(url(), process.env.E2E_SERVICE_ROLE_KEY as string,
-  { auth: { persistSession: false, autoRefreshToken: false } })
+  { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: failOnError } })
 
 export type FieldScenario = { orgId: string; projectId: string; nodeId: string; userId: string; email: string; password: string }
 
