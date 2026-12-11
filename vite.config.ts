@@ -39,7 +39,8 @@ export default defineConfig(({ mode }) => {
           // O portal do cliente não funciona offline (ADR-0016): os chunks dele ficam fora do precache, que fica menor.
           globIgnores: ['**/assets/Portal*'],
           navigateFallback: 'index.html',
-          navigateFallbackDenylist: [/^\/auth\/callback/, /^\/storage\//, /^\/functions\//, /^\/rest\//, /^\/auth\/v1\//],
+          // /convite/:token vai sempre à rede: o token do convite não passa pelo fallback do service worker.
+          navigateFallbackDenylist: [/^\/auth\/callback/, /^\/convite\//, /^\/storage\//, /^\/functions\//, /^\/rest\//, /^\/auth\/v1\//],
           cleanupOutdatedCaches: true,
         },
       }),

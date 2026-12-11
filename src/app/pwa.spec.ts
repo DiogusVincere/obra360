@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  afterFirstScreen, countPendingOps, handlePreloadError, initPwa, REGISTER_DELAY_MS, pendingPrompt, resetPwaForTests, RELOAD_TTL_MS,
-  UNKNOWN_PENDING_MESSAGE, type CountDeps,
+  afterFirstScreen, countPendingOps, handleNeedReload, handlePreloadError, initPwa, needRefresh, NO_SESSION_PENDING_MESSAGE,
+  performUpdate, REGISTER_DELAY_MS, pendingPrompt, reloadBlocked, resetPwaForTests, RELOAD_TTL_MS, UNKNOWN_PENDING_MESSAGE,
+  UNSAVED_EDITS_MESSAGE, type CountDeps,
 } from './pwa'
 import { isPortalPath } from '@/features/offline/db'
 
@@ -52,6 +53,37 @@ describe('handlePreloadError', () => {
   })
 })
 
+describe('handleNeedReload (versão nova assumiu o controle em todas as abas)', () => {
+  afterEach(() => resetPwaForTests())
+  it('aba sem edição aberta recarrega', () => {
+    const reload = vi.fn()
+    handleNeedReload(reload, () => false)
+    expect(reload).toHaveBeenCalledOnce()
+  })
+  it('outra aba com rascunho sujo não recarrega: mostra o aviso e espera', () => {
+    const reload = vi.fn()
+    needRefresh.value = true
+    handleNeedReload(reload, () => true)
+    expect(reload).not.toHaveBeenCalled()
+    expect(reloadBlocked.value).toBe(true)
+    expect(needRefresh.value).toBe(false)
+  })
+  it('a aba que pediu a atualização recarrega mesmo com edição (a pessoa confirmou)', async () => {
+    const reload = vi.fn()
+    await performUpdate()
+    handleNeedReload(reload, () => true)
+    expect(reload).toHaveBeenCalledOnce()
+  })
+})
+
+it('handlePreloadError não recarrega com edição aberta', () => {
+  const reload = vi.fn()
+  const event = ev()
+  handlePreloadError(event, memoryStorage(), reload, 1_000, true, () => true)
+  expect(reload).not.toHaveBeenCalled()
+  expect(event.defaultPrevented).toBe(false)
+})
+
 describe('pendingPrompt', () => {
   it('null sem pendências', async () => {
     expect(await pendingPrompt({ countPending: async () => 0 })).toBeNull()
@@ -59,6 +91,14 @@ describe('pendingPrompt', () => {
   it('mensagem com a contagem', async () => {
     expect(await pendingPrompt({ countPending: async () => 2 })).toContain('Há 2 itens ainda não enviados')
     expect(await pendingPrompt({ countPending: async () => 1 })).toContain('Há 1 item ainda não enviado')
+  })
+  it('sem sessão: confirmação genérica, sem número', async () => {
+    const message = await pendingPrompt({ countPending: async () => 'sem-sessao' })
+    expect(message).toBe(NO_SESSION_PENDING_MESSAGE)
+    expect(message).not.toMatch(/\d/)
+  })
+  it('edição não salva nesta tela: avisa que será perdida', async () => {
+    expect(await pendingPrompt({ countPending: async () => 0, unsaved: () => true })).toBe(UNSAVED_EDITS_MESSAGE)
   })
   it('texto genérico quando a contagem falha', async () => {
     expect(await pendingPrompt({ countPending: async () => { throw new Error('x') } })).toBe(UNKNOWN_PENDING_MESSAGE)
@@ -79,9 +119,9 @@ describe('countPendingOps', () => {
     expect(await countPendingOps(d)).toBe(2)
     expect(d.countAll).not.toHaveBeenCalled()
   })
-  it('sem sessão conta a fila inteira, não 0', async () => {
-    const d = make({ userId: async () => null })
-    expect(await countPendingOps(d)).toBe(5)
+  it('sem sessão não revela a contagem de outras contas, mas não diz 0', async () => {
+    expect(await countPendingOps(make({ userId: async () => null }))).toBe('sem-sessao')
+    expect(await countPendingOps(make({ userId: async () => null, countAll: async () => 0 }))).toBe(0)
   })
   it('sem banco devolve 0 sem consultar a sessão nem criar o banco', async () => {
     const userId = vi.fn(async () => 'u1')

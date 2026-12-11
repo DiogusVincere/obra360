@@ -69,7 +69,7 @@ jobs:
         run: |
           cat > supabase/functions/.env <<ENV
           PROJECT_PDF_ALLOWED_ORIGIN=http://localhost:$E2E_PORT
-          PROJECT_PHOTO_ALLOWED_ORIGIN=http://localhost:$E2E_PORT
+          PROJECT_PHOTO_ALLOWED_ORIGIN=http://localhost:$E2E_PORT,http://localhost:5184
           DATA_EXPORT_ALLOWED_ORIGIN=$DATA_EXPORT_ALLOWED_ORIGIN
           ENV
       - name: Subir Supabase local com edge runtime

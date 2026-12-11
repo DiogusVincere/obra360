@@ -3,7 +3,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const pendingPrompt = vi.hoisted(() => vi.fn())
 const performUpdate = vi.hoisted(() => vi.fn())
-vi.mock('./pwa', () => ({ pendingPrompt, performUpdate }))
+const reloadBlocked = vi.hoisted(() => ({ value: false }))
+vi.mock('./pwa', async () => {
+  const { ref } = await import('vue')
+  const blocked = ref(false)
+  Object.defineProperty(reloadBlocked, 'value', { get: () => blocked.value, set: (v: boolean) => { blocked.value = v } })
+  return { pendingPrompt, performUpdate, reloadBlocked: blocked }
+})
 
 import UpdateBanner from './UpdateBanner.vue'
 
@@ -11,7 +17,15 @@ const mountIt = () => mount(UpdateBanner, { attachTo: document.body })
 const buttonByText = (w: ReturnType<typeof mountIt>, t: string) => w.findAll('button').find((b) => b.text() === t)!
 
 describe('UpdateBanner', () => {
-  beforeEach(() => { vi.clearAllMocks(); document.body.innerHTML = '' })
+  beforeEach(() => { vi.clearAllMocks(); reloadBlocked.value = false; document.body.innerHTML = '' })
+
+  it('versão nova ativada em outra aba com edição aberta aqui: pede para salvar e recarregar, sem atualizar', async () => {
+    reloadBlocked.value = true
+    const w = mountIt()
+    expect(w.text()).toContain('Salve o que está editando')
+    expect(buttonByText(w, 'Recarregar')).toBeTruthy()
+    expect(w.findAll('button').some((b) => b.text() === 'Atualizar')).toBe(false)
+  })
 
   it('sem pendências atualiza direto', async () => {
     pendingPrompt.mockResolvedValue(null)

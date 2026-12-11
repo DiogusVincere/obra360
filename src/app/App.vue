@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { isPlatformAdmin } from '@/features/platform/api'
 import AnnouncementsBar from '@/shared/ui/AnnouncementsBar.vue'
 import UpdateBanner from './UpdateBanner.vue'
-import { needRefresh } from './pwa'
+import { needRefresh, reloadBlocked } from './pwa'
 import ReadOnlyBanner from '@/features/offline/ReadOnlyBanner.vue'
 import { useSessionStore } from '@/features/auth/session'
 import { config } from '@/shared/config'
@@ -94,7 +94,7 @@ async function signOut() {
         </button>
       </div>
     </header>
-    <UpdateBanner v-if="needRefresh" />
+    <UpdateBanner v-if="needRefresh || reloadBlocked" />
     <!-- route.matched: com a rota ainda vazia não se sabe se é portal; nada da equipe monta antes disso (PERF-02a). -->
     <ReadOnlyBanner v-if="!isPortal" />
     <SyncIndicator v-if="route.matched.length && !isPortal" />

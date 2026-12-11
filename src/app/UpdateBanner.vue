@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nextTick, ref } from 'vue'
-import { pendingPrompt, performUpdate } from './pwa'
+import { pendingPrompt, performUpdate, reloadBlocked } from './pwa'
 
 type Mode = 'idle' | 'checking' | 'confirm' | 'updating'
 const mode = ref<Mode>('idle')
@@ -26,6 +26,10 @@ async function onUpdate() {
   mode.value = 'confirm'
   await nextTick()
   confirmButton.value?.focus()
+}
+
+function reload() {
+  location.reload()
 }
 
 async function cancel() {
@@ -59,6 +63,15 @@ async function cancel() {
         @click="cancel"
       >
         Cancelar
+      </button>
+    </template>
+    <template v-else-if="reloadBlocked">
+      <span>O app foi atualizado em outra aba. Salve o que está editando e toque em Recarregar.</span>
+      <button
+        type="button"
+        @click="reload"
+      >
+        Recarregar
       </button>
     </template>
     <template v-else>
