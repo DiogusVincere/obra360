@@ -156,6 +156,18 @@ Fila sugerida: #27 e #30, depois #26, #17, #19 (base `main`) e #22.
 Depois que os três entrarem, unificar no `ConfirmDialog` do #17, candidato a substituir os outros dois desde o head 26fcee6. É
 melhoria de manutenção e não bloqueia nenhum merge.
 
+**Dois tratadores de `vite:preloadError` (#39 e #48):**
+- O `initPwa` do #39 recarrega uma vez por janela de tempo, só com rede (`pwa:preload-reload`).
+- O `installLoadFailureHandlers` do #48 recarrega uma vez por sessão e depois mostra a tela de falha
+  (`obra360:recarga-automatica`). Ele também trata `router.onError`.
+- No ensaio os dois convivem, e no primeiro erro com rede os dois pedem a recarga.
+- Quem mergear o segundo unifica: uma só regra de recarga e a tela de falha do #48 no fim. Também decide o caso sem
+  rede, em que o #39 não recarrega e o #48 recarrega.
+
+**`main.ts` com o #48 sobre o #32:** o `installLoadFailureHandlers` vai depois de `app.use(router)` e antes de
+`await router.isReady()`. O aviso do `index.html` fica com o texto do #48, mais o `boot-guard.js` depois dos
+`preconnect` do #34. O `testIgnore` do Playwright une `perf`, `headers` e `build`.
+
 **Texto entre o #40 e o #26:** o #40 orienta no `QualityView` a usar "Concluir" na EAP, e o E2E
 `e2e/textos-ensaio.spec.ts` espera `/use "Concluir" na EAP/`. O #26 renomeia o botão para "Finalizar execução e enviar
 para inspeção" quando a inspeção é exigida. Quem mergear o segundo dos dois ajusta a orientação e o E2E para o rótulo do
