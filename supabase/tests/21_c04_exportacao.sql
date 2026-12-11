@@ -1,7 +1,7 @@
 -- Brief C-04 — Exportação completa dos dados da empresa: só admin, cotas, filtro estrito por empresa, segredos fora,
 -- contagens, reserva do processamento, limpeza e auditoria.
 begin;
-select plan(83);
+select plan(86);
 \ir _fixtures.inc
 
 create function tests.c04(n int) returns uuid language sql immutable as $$
@@ -56,10 +56,27 @@ insert into public.audit_logs (organization_id, table_name, row_id, action, old_
   (tests.org('A'), 'terms_acceptances', 'demonstrativo', 'UPDATE', '{"ip": "10.0.0.1", "phone": "11999990000"}',
    '{"ip": "10.0.0.1", "user_agent": "Navegador DEMONSTRATIVO", "accepted": true}');
 
+-- RDO fechado com efetivo nas duas empresas (pelas RPCs, como no app).
+create function tests.c04_rdo(p_user text, p_org uuid, p_project uuid, p_report uuid, p_entry uuid)
+returns void language plpgsql as $$
+declare rev int;
+begin
+  perform tests.login(p_user);
+  rev := public.save_daily_report_draft(p_org, p_project, p_report, date '2026-11-03', 0, 'sun', 'cloud', true, true,
+    jsonb_build_array(jsonb_build_object('id', p_entry, 'role_name', 'Equipe DEMONSTRATIVA', 'own_or_third', 'own',
+      'quantity', 3)));
+  perform public.close_daily_report(p_report, rev);
+  perform set_config('role', 'postgres', true);
+end $$;
+select tests.c04_rdo('eng_a', tests.org('A'), tests.c04(1), tests.c04(31), tests.c04(33));
+select tests.c04_rdo('admin_b', tests.org('B'), tests.c04(2), tests.c04(32), tests.c04(34));
+reset role;
+
 -- Ids da empresa B que não podem aparecer em nenhuma página exportada da empresa A.
 create function tests.c04_has_b(p jsonb) returns boolean language sql stable as $$
   select p::text ~ (tests.org('B')::text || '|' || tests.uid('admin_b')::text || '|' || tests.c04(2)::text || '|'
-    || tests.c04(12)::text || '|' || tests.c04(23)::text || '|convite-b@')
+    || tests.c04(12)::text || '|' || tests.c04(23)::text || '|' || tests.c04(32)::text || '|' || tests.c04(34)::text
+    || '|convite-b@')
 $$;
 
 -- ---------------------------------------------------------------- estrutura e lista única de tabelas
@@ -166,6 +183,12 @@ select ok((select bool_and(not tests.c04_has_b(rows)) from c04_pages),
   'Nenhuma página da empresa A contém ids ou dados da empresa B');
 select ok((select bool_and(jsonb_array_length(rows) = total and total = tests.c04_expected(table_name)) from c04_pages),
   'Linhas exportadas = contagem da RPC = count(*) da empresa, em toda tabela');
+select is((select total from c04_pages where table_name = 'daily_reports'), 1::bigint,
+  'Exporta o RDO fechado da empresa A (e só ele)');
+select ok((select rows::text like '%' || tests.c04(31) || '%' and rows::text like '%"status": "closed"%'
+  from c04_pages where table_name = 'daily_reports'), 'A linha exportada é o RDO fechado da empresa A');
+select ok((select total = 1 and rows::text like '%' || tests.c04(33) || '%' and rows::text not like '%' || tests.c04(34) || '%'
+  from c04_pages where table_name = 'daily_report_entries'), 'Exporta o efetivo da empresa A e nenhum da empresa B');
 select is((select total from c04_pages where table_name = 'projects'),
   (select count(*) from public.projects where organization_id = tests.org('A')), 'Contagem = count(*) da empresa');
 select is((select total from c04_pages where table_name = 'audit_logs'),
