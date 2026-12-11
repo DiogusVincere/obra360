@@ -25,7 +25,7 @@ Brief: [C-04-exportacao.md](C-04-exportacao.md). Branch `feat/c-04-exportacao`.
    até o início do processamento) em `arquivos/<obra>/<anexo>/<variante>.<ext>`, até 20 MB ou 200 arquivos por parte,
    4 downloads por vez, cada uma com
    `manifest-parte-NN.json` (origem, bytes, SHA-256 de cada arquivo).
-5. Cada parte vai para `org-exports/<org>/<exportação>/parte-NN.zip` e é registrada (`record_data_export_part`, com
+5. Cada parte vai para `org-exports/<org>/<exportação>/parte-NN-<reserva>.zip` e é registrada (`record_data_export_part`, com
    bytes e SHA-256 do ZIP). No fim, `finish_data_export` marca `ready` com `expires_at = now() + 24 h`.
 6. O admin acompanha o estado na tela (atualiza a cada 5 s enquanto há exportação em andamento) e clica em
    "Gerar links": a ação `links` lê a linha pela RLS (só admin da empresa), grava a trilha (`record_data_export_links`,
@@ -36,6 +36,9 @@ Brief: [C-04-exportacao.md](C-04-exportacao.md). Branch `feat/c-04-exportacao`.
 
 - Só `admin` ativo da empresa solicita e lê (`request_data_export` e RLS de `data_exports`). Engenheiro, colaborador,
   cliente, pessoa de fora, admin de outra empresa e anônimo recebem 42501 (pgTAP).
+- Links: no máximo 10 gerações por hora por exportação (`P0429`, HTTP 429); cada geração grava uma linha de auditoria com o autor
+  explícito (sem mexer no JWT). Perfis e `audit_logs` saem por lista branca de colunas; segredos somem em qualquer nível do JSON.
+  A limpeza só fecha a exportação (inclusive com falha, auditada) se o bucket não tiver mais objetos dela.
 - Cotas por empresa, sob advisory lock: uma em andamento (`requested`/`running`) e 3 pedidos em 24 h corridas,
   contando os que falharam. Pedido parado há 10 min (nunca começou, ou reserva vencida há 10 min) vira `failed` e
   libera a vaga.
@@ -50,7 +53,7 @@ Brief: [C-04-exportacao.md](C-04-exportacao.md). Branch `feat/c-04-exportacao`.
 - Auditoria: pedido (INSERT), cada troca de estado e cada geração de links, sem `lease`/`lease_until`
   (`app.audit_c01_redacted`); a renovação do lease não gera linha.
 - `service_role` só lê `data_exports`: toda escrita passa pelas RPCs, que conferem estado e reserva. Parte registrada
-  precisa ter número, bytes, SHA-256 e caminho `<org>/<exportação>/parte-NN.zip`.
+  precisa ter número, bytes, SHA-256 e caminho `<org>/<exportação>/parte-NN-<reserva>.zip`.
 
 ## Lista de tabelas: ponto único
 
