@@ -2,7 +2,8 @@
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import LegalAcceptance from './LegalAcceptance.vue'
-import { acceptInvitation, getInvitation } from './api'
+import { acceptInvitation, getInvitation, getMyProfile } from './api'
+import { validateFullName } from './rules'
 import { useSessionStore } from '@/features/auth/session'
 import { errorMessage } from '@/shared/lib/errors'
 import { ROLE_LABELS } from '@/shared/lib/format'
@@ -13,6 +14,7 @@ const router = useRouter()
 const session = useSessionStore()
 const info = ref<Awaited<ReturnType<typeof getInvitation>>>(null)
 const documentIds = ref<string[] | null>(null)
+const fullName = ref('')
 const error = ref('')
 const loading = ref(true)
 
@@ -26,6 +28,8 @@ const STATUS: Record<string, string> = {
 onMounted(async () => {
   try {
     info.value = await getInvitation(props.token)
+    // Se a pessoa já tem nome no perfil, ele vem preenchido.
+    if (session.user) fullName.value = (await getMyProfile(session.user.id).catch(() => null))?.full_name ?? ''
   } catch (e) {
     error.value = errorMessage(e)
   } finally {
@@ -36,8 +40,13 @@ onMounted(async () => {
 async function accept() {
   if (!documentIds.value) return
   error.value = ''
+  const name = validateFullName(fullName.value)
+  if (!name.ok) {
+    error.value = name.message
+    return
+  }
   try {
-    const orgId = await acceptInvitation(props.token, documentIds.value)
+    const orgId = await acceptInvitation(props.token, documentIds.value, name.value)
     await router.replace(`/org/${orgId}`)
   } catch (e) {
     error.value = errorMessage(e)
@@ -86,13 +95,22 @@ async function accept() {
         </RouterLink>
       </template>
       <template v-else>
+        <label for="accept-full-name">Nome completo</label>
+        <input
+          id="accept-full-name"
+          v-model="fullName"
+          autocomplete="name"
+          required
+          minlength="2"
+          maxlength="120"
+        >
         <LegalAcceptance
           :kinds="['terms', 'privacy']"
           @change="documentIds = $event"
         />
         <button
           type="button"
-          :disabled="!documentIds"
+          :disabled="!documentIds || fullName.trim().length < 2"
           @click="accept"
         >
           Aceitar convite

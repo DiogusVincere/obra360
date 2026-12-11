@@ -10,6 +10,7 @@ export const router = createRouter({
     { path: '/convite/:token', component: () => import('@/features/organizations/AcceptInvitationView.vue'), props: true, meta: { public: true } },
     { path: '/', component: () => import('./HomeView.vue') },
     { path: '/criar-empresa', component: () => import('@/features/organizations/CreateOrganizationView.vue') },
+    { path: '/perfil', component: () => import('@/features/organizations/ProfileView.vue') },
     { path: '/org/:orgId', component: () => import('./OrgHomeView.vue'), props: true },
     { path: '/org/:orgId/membros', component: () => import('@/features/organizations/MembersView.vue'), props: true },
     { path: '/org/:orgId/clientes', component: () => import('@/features/clients/ClientsView.vue'), props: true },

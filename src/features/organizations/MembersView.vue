@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import {
   createInvitation, getOrganization, listInvitations, listMembers, myPermissions, revokeInvitation, setCanValidate,
   validationWarning, type MemberRole, type MyPermissions,
 } from './api'
 import { useSessionStore } from '@/features/auth/session'
+import { canOfferValidate, defaultCanValidate, inviteExpiryLabel } from './rules'
 import { errorMessage } from '@/shared/lib/errors'
 import { formatDateTime, ROLE_LABELS } from '@/shared/lib/format'
 import PageStamp from '@/shared/ui/PageStamp.vue'
@@ -14,7 +15,13 @@ const members = ref<Awaited<ReturnType<typeof listMembers>>>([])
 const invitations = ref<Awaited<ReturnType<typeof listInvitations>>>([])
 const email = ref('')
 const role = ref<MemberRole>('collaborator')
+const inviteCanValidate = ref(false)
+watch(role, (value) => (inviteCanValidate.value = defaultCanValidate(value)))
 const lastLink = ref('')
+const lastExpiry = ref('')
+// O link só existe no navegador de quem acabou de gerar (o banco guarda apenas o hash).
+const knownLinks = ref<Record<string, string>>({})
+const copiedId = ref('')
 const error = ref('')
 const session = useSessionStore()
 const me = ref<MyPermissions | null>(null)
@@ -32,8 +39,10 @@ onMounted(() => load().catch((e) => (error.value = errorMessage(e))))
 async function invite() {
   error.value = ''
   try {
-    const inv = await createInvitation(props.orgId, email.value, role.value)
+    const inv = await createInvitation(props.orgId, email.value, role.value, canOfferValidate(role.value) && inviteCanValidate.value)
     lastLink.value = inv.link
+    lastExpiry.value = formatDateTime(inv.expires_at)
+    knownLinks.value[inv.invitation_id] = inv.link
     email.value = ''
     await load()
   } catch (e) {
@@ -62,10 +71,17 @@ async function toggleValidate(id: string, event: Event) {
 }
 
 function inviteStatus(i: (typeof invitations.value)[number]): string {
-  if (i.revoked_at) return 'Cancelado'
-  if (i.used_at) return 'Aceito'
-  if (new Date(i.expires_at) <= new Date()) return 'Expirado'
-  return `Válido até ${formatDateTime(i.expires_at)}`
+  return inviteExpiryLabel(i, new Date(), formatDateTime)
+}
+
+async function copyKnown(id: string) {
+  try {
+    await navigator.clipboard.writeText(knownLinks.value[id] ?? '')
+    copiedId.value = id
+    setTimeout(() => (copiedId.value = ''), 2500)
+  } catch {
+    copiedId.value = ''
+  }
 }
 
 function selectAll(event: Event) {
@@ -143,6 +159,7 @@ async function copyLink() {
               <input
                 type="checkbox"
                 :checked="m.can_validate"
+                :aria-label="`Pode validar serviços: ${m.profiles?.full_name || 'pessoa sem nome'}`"
                 @change="toggleValidate(m.id, $event)"
               >
               Pode validar serviços
@@ -157,6 +174,15 @@ async function copyLink() {
             class="warning row-note"
           >
             {{ validationWarning(m.profiles, m.can_validate) }}
+            <RouterLink
+              v-if="m.id === me?.memberId"
+              to="/perfil"
+            >
+              Completar meu perfil
+            </RouterLink>
+            <template v-else>
+              Peça para a pessoa completar o perfil em Meu perfil.
+            </template>
           </p>
         </li>
       </ul>
@@ -197,6 +223,18 @@ async function copyLink() {
             {{ ROLE_LABELS.admin }}
           </option>
         </select>
+        <label
+          v-if="role === 'engineer'"
+          class="check"
+          for="inv-validate"
+        >
+          <input
+            id="inv-validate"
+            v-model="inviteCanValidate"
+            type="checkbox"
+          >
+          Pode validar serviços
+        </label>
         <button type="submit">
           Gerar link de convite
         </button>
@@ -206,7 +244,7 @@ async function copyLink() {
         class="notice"
         role="status"
       >
-        <p><strong>Link criado.</strong> Ele aparece só agora, vale 72 horas e funciona uma única vez. Envie por WhatsApp ou e-mail.</p>
+        <p><strong>Link criado.</strong> Ele aparece só agora, vale 72 horas (até {{ lastExpiry }}) e funciona uma única vez. Envie por WhatsApp ou e-mail.</p>
         <div class="copy-field">
           <input
             :value="lastLink"
@@ -225,7 +263,7 @@ async function copyLink() {
       </div>
 
       <h2 v-if="invitations.length">
-        Convites enviados
+        Convites gerados
       </h2>
       <ul
         v-if="invitations.length"
@@ -239,6 +277,14 @@ async function copyLink() {
             <strong>{{ i.email }}</strong>
             <span class="row-meta">{{ ROLE_LABELS[i.role] }}. {{ inviteStatus(i) }}</span>
           </div>
+          <button
+            v-if="knownLinks[i.id] && !i.used_at && !i.revoked_at"
+            type="button"
+            class="button-secondary"
+            @click="copyKnown(i.id)"
+          >
+            {{ copiedId === i.id ? 'Copiado' : 'Copiar link' }}
+          </button>
           <button
             v-if="!i.used_at && !i.revoked_at"
             type="button"
