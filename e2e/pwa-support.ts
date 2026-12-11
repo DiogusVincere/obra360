@@ -1,4 +1,5 @@
 // Apoio aos E2E de PWA: rodam contra `vite build && vite preview` (o service worker não existe no `vite dev`).
+import { readFileSync, writeFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 
 export const PWA_URL = `http://localhost:${process.env.E2E_PWA_PORT ?? 5184}`
@@ -26,4 +27,28 @@ export function cacheUrls(page: Page): Promise<string[]> {
     }
     return urls
   })
+}
+
+/**
+ * Simula o deploy de uma versão nova: troca um caractere de uma `revision` do precache em `dist/sw.js`.
+ * O tamanho do arquivo não muda (o `vite preview` guarda os cabeçalhos da partida). Devolve a função que restaura.
+ */
+export function publishNewServiceWorker(): () => void {
+  const file = 'dist/sw.js'
+  const original = readFileSync(file, 'utf8')
+  const bumped = original.replace(/revision:"([0-9a-f]*)([0-9a-f])"/, (_m, head: string, last: string) =>
+    `revision:"${head}${last === '0' ? '1' : '0'}"`)
+  if (bumped === original) throw new Error('dist/sw.js sem revision para trocar')
+  writeFileSync(file, bumped)
+  return () => writeFileSync(file, original)
+}
+
+/** Pede ao navegador que procure versão nova do service worker. */
+export async function checkForUpdate(page: Page) {
+  await page.evaluate(async () => { await (await navigator.serviceWorker.ready).update() })
+}
+
+/** Há um service worker novo esperando (versão N+1 instalada, N ainda em uso)? */
+export function hasWaitingWorker(page: Page): Promise<boolean> {
+  return page.evaluate(async () => !!(await navigator.serviceWorker.getRegistration())?.waiting)
 }

@@ -16,11 +16,12 @@ test('A2: reabre sem rede com a mesma contagem de pendentes e a EAP do aparelho'
   const eap = `/org/${s.orgId}/obras/${s.projectId}/eap`
 
   await page.goto(eap)
+  // Antes de abrir o serviço: esperar o controle pode recarregar a página.
+  await waitForControlled(page)
   await page.getByRole('button', { name: 'Alvenaria DEMONSTRATIVO', exact: true }).click()
   await setProgress(page, '40')
   await expect(page.getByText('Progresso salvo.')).toBeVisible()
   await expect(page.getByRole('button', { name: /Salvar progresso/i })).toBeEnabled()
-  await waitForControlled(page)
 
   await context.setOffline(true)
   await setProgress(page, '60')

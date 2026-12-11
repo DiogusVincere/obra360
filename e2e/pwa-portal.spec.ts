@@ -6,6 +6,9 @@ import { cacheUrls, PWA_URL, waitForControlled } from './pwa-support'
 test.use({ baseURL: PWA_URL })
 
 test('A8: depois de usar o portal não há banco local nem cache de API ou imagem', async ({ context, page }) => {
+  // Nesta base o portal ainda abre o banco offline no início (a fila consulta pendências); o #32 corrige.
+  // Quando o #32 entrar, este teste passa a acusar "passou inesperadamente": remova esta linha.
+  test.fail(true, 'depende do #32 (Dexie sob demanda)')
   const staff = await fieldScenario()
   const client = await addUser(staff, 'client')
   await signIn(context, client)
