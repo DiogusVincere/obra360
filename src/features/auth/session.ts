@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from '@/services/supabase'
-import { clearNext, consumeNext, saveNext } from './next'
+import { bindNextEmail, clearNext, consumeNext, saveNext } from './next'
 import { clearUserCacheLazy, whenOfflineStarted } from '@/features/offline/lazy'
 import { classifyIdentityChange, handleIdentityChange } from './identity'
 import { cleanupBarrier } from '@/features/offline/cleanupBarrier'
@@ -27,7 +27,7 @@ export const useSessionStore = defineStore('session', () => {
         // Fila só existe se foi ligada nesta aba (o portal não baixa o Dexie); sem fila, não há o que congelar.
         freeze: () => whenOfflineStarted((m) => m.freezeSubmissions()),
         clearNext,
-        consumeNext: () => consumeNext(),
+        consumeNext: () => consumeNext(s?.user.email),
         saveResume: (path) => saveNext(path),
         settle: () => cleanupBarrier(),
         go: (url) => window.location.replace(url),
@@ -39,7 +39,8 @@ export const useSessionStore = defineStore('session', () => {
 
   async function sendMagicLink(email: string, next?: string) {
     // Sem destino na URL, vale o que já está guardado na aba (ex.: convite); nunca sobrescreve com '/'.
-    if (next) saveNext(next)
+    if (next) saveNext(next, undefined, undefined, email)
+    else bindNextEmail(email)
     const redirectTo = `${window.location.origin}/auth/callback`
     const { error } = await supabase.auth.signInWithOtp({ email: email.trim().toLowerCase(), options: { emailRedirectTo: redirectTo } })
     if (error) throw error
