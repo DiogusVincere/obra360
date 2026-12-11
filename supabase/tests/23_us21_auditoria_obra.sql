@@ -1,0 +1,345 @@
+-- US-21 · Linha do tempo interna (auditoria) por obra: permissões, isolamento, saneamento e paginação por cursor.
+begin;
+select plan(18);
+\ir _fixtures.inc
+
+create function tests.us21(p_n int) returns uuid language sql immutable as $$
+  select ('9f210000-0000-7000-8000-' || lpad(p_n::text, 12, '0'))::uuid;
+$$;
+
+create function tests.us21_collect_pages(p_org uuid, p_project uuid, p_page_size int)
+returns bigint[]
+language plpgsql
+as $$
+declare
+  v_before timestamptz := null;
+  v_before_id bigint := null;
+  v_ids bigint[] := '{}';
+  v_batch bigint[];
+  v_last_at timestamptz;
+  v_last_id bigint;
+  v_pages int := 0;
+begin
+  loop
+    v_pages := v_pages + 1;
+    if v_pages > 50 then
+      raise exception 'Loop excessivo na paginação do teste';
+    end if;
+
+    with page as (
+      select r.id, r.at
+      from public.list_project_audit(p_org, p_project, v_before, v_before_id, p_page_size) r
+    )
+    select
+      coalesce(array_agg(p.id order by p.at desc, p.id desc), '{}'),
+      (select p2.at from page p2 order by p2.at asc, p2.id asc limit 1),
+      (select p2.id from page p2 order by p2.at asc, p2.id asc limit 1)
+    into v_batch, v_last_at, v_last_id
+    from page p;
+
+    exit when cardinality(v_batch) = 0;
+    v_ids := v_ids || v_batch;
+    v_before := v_last_at;
+    v_before_id := v_last_id;
+  end loop;
+  return v_ids;
+end;
+$$;
+
+grant execute on function tests.us21(int), tests.us21_collect_pages(uuid, uuid, int) to anon, authenticated;
+
+-- Perfis com nome e telefone (telefone nunca deve sair no retorno).
+update public.profiles
+set full_name = 'Ana Admin (DEMONSTRATIVO)', phone = '11999990000'
+where id = tests.uid('admin_a');
+
+update public.profiles
+set full_name = 'Bruno Engenheiro (DEMONSTRATIVO)', phone = '11988887777'
+where id = tests.uid('eng_a');
+
+-- Obras em Org A (A1 e A2) e Org B (B1).
+insert into public.projects (id, organization_id, code, name, type, contract_mode, status, created_by) values
+  (tests.us21(1), tests.org('A'), 'US21-A1', 'Obra A1 DEMONSTRATIVO', 'residential_new', 'lump_sum', 'planning', tests.uid('admin_a')),
+  (tests.us21(2), tests.org('A'), 'US21-A2', 'Obra A2 DEMONSTRATIVO', 'residential_new', 'lump_sum', 'planning', tests.uid('admin_a')),
+  (tests.us21(3), tests.org('B'), 'US21-B1', 'Obra B1 DEMONSTRATIVO', 'residential_new', 'lump_sum', 'planning', tests.uid('admin_b'));
+
+-- Vincula col_a e cli_a ativamente à Obra A1 para provar que continuam sem permissão na auditoria.
+insert into public.project_members (id, organization_id, project_id, profile_id, can_update_services, created_by)
+values (tests.us21(10), tests.org('A'), tests.us21(1), tests.uid('col_a'), true, tests.uid('admin_a'));
+
+insert into public.clients (id, organization_id, name, person_type, email, phone, profile_id, created_by)
+values (tests.us21(11), tests.org('A'), 'Cliente A DEMONSTRATIVO', 'PF', 'cli_a@teste.local', '11911112222', tests.uid('cli_a'), tests.uid('admin_a'));
+
+insert into public.project_clients (id, organization_id, project_id, client_id, created_by)
+values (tests.us21(12), tests.org('A'), tests.us21(1), tests.us21(11), tests.uid('admin_a'));
+
+-- Eventos reais feitos por engenheiro na Obra A1 (obra e tabela filha com project_id).
+select tests.login('eng_a');
+update public.projects
+set status = 'in_progress'
+where organization_id = tests.org('A') and id = tests.us21(1);
+
+insert into public.documents (id, organization_id, project_id, category, title)
+values (tests.us21(20), tests.org('A'), tests.us21(1), 'design', 'Planta baixa DEMONSTRATIVO');
+
+-- Eventos em outra obra (A2) e outra empresa (B1).
+select tests.logout();
+insert into public.documents (id, organization_id, project_id, category, title, created_by) values
+  (tests.us21(21), tests.org('A'), tests.us21(2), 'design', 'Documento A2 DEMONSTRATIVO', tests.uid('admin_a')),
+  (tests.us21(22), tests.org('B'), tests.us21(3), 'design', 'Documento B1 DEMONSTRATIVO', tests.uid('admin_b'));
+
+-- Evento sintético na Obra A1 com colunas sensíveis + campos seguros para validar saneamento na RPC.
+insert into public.audit_logs (organization_id, table_name, row_id, action, old_data, new_data, actor_id, at)
+values (
+  tests.org('A'),
+  'projects',
+  tests.us21(1)::text,
+  'UPDATE',
+  jsonb_build_object(
+    'id', tests.us21(1),
+    'name', 'Obra A1 DEMONSTRATIVO',
+    'status', 'planning',
+    'ip', '192.0.2.10',
+    'user_agent', 'OldAgent/1.0',
+    'token_hash', 'hash_antigo_segredo',
+    'email', 'antigo@segredo.local',
+    'phone', '11900001111',
+    'telefone', '11900002222',
+    'cpf', '11122233344',
+    'cnpj', '11222333000144',
+    'latitude', -23.5505,
+    'longitude', -46.6333,
+    'storage_key', 'org/a/segredo/old'
+  ),
+  jsonb_build_object(
+    'id', tests.us21(1),
+    'name', 'Registro saneado DEMONSTRATIVO',
+    'status', 'in_progress',
+    'ip', '192.0.2.99',
+    'user_agent', 'SecretAgent/9.9',
+    'token_hash', 'tok_hash_segredo',
+    'email', 'vazamento@segredo.local',
+    'phone', '11977776666',
+    'telefone', '11966665555',
+    'cpf', '12345678901',
+    'cnpj', '12345678000199',
+    'latitude', -22.9068,
+    'longitude', -43.1729,
+    'storage_key', 'org/a/segredo/new'
+  ),
+  tests.uid('admin_a'),
+  '2026-12-09T10:00:00Z'::timestamptz
+);
+
+-- Três eventos adicionais para paginação por cursor (dois com o mesmo `at` para testar desempate por `id`).
+insert into public.audit_logs (organization_id, table_name, row_id, action, old_data, new_data, actor_id, at) values
+  (
+    tests.org('A'), 'wbs_nodes', tests.us21(30)::text, 'INSERT', null,
+    jsonb_build_object('id', tests.us21(30), 'project_id', tests.us21(1), 'kind', 'service', 'name', 'Serviço empate 1 DEMONSTRATIVO'),
+    tests.uid('eng_a'), '2026-12-08T12:00:00Z'::timestamptz
+  ),
+  (
+    tests.org('A'), 'wbs_nodes', tests.us21(31)::text, 'INSERT', null,
+    jsonb_build_object('id', tests.us21(31), 'project_id', tests.us21(1), 'kind', 'service', 'name', 'Serviço empate 2 DEMONSTRATIVO'),
+    tests.uid('eng_a'), '2026-12-08T12:00:00Z'::timestamptz
+  ),
+  (
+    tests.org('A'), 'daily_reports', tests.us21(32)::text, 'INSERT', null,
+    jsonb_build_object('id', tests.us21(32), 'project_id', tests.us21(1), 'report_date', '2026-12-07', 'status', 'draft'),
+    null, '2026-12-07T12:00:00Z'::timestamptz
+  );
+
+-- ---------------------------------------------------------------- Admin da Org A
+select tests.login('admin_a');
+
+select lives_ok(
+  format('select * from public.list_project_audit(%L, %L)', tests.org('A'), tests.us21(1)),
+  'Admin da empresa lê a auditoria da obra'
+);
+
+select ok(
+  exists (select 1 from public.list_project_audit(tests.org('A'), tests.us21(1)) where table_name = 'projects')
+  and exists (select 1 from public.list_project_audit(tests.org('A'), tests.us21(1)) where table_name = 'documents' and row_id = tests.us21(20)::text),
+  'Auditoria traz eventos da própria obra e de tabelas filhas com project_id'
+);
+
+select ok(
+  exists (
+    select 1 from public.list_project_audit(tests.org('A'), tests.us21(1))
+    where table_name = 'documents' and row_id = tests.us21(20)::text
+      and actor_name = 'Bruno Engenheiro (DEMONSTRATIVO)'
+  )
+  and not exists (
+    select 1 from public.list_project_audit(tests.org('A'), tests.us21(1))
+    where actor_name like '%@%' or actor_name like '%11999990000%' or actor_name like '%11988887777%'
+  ),
+  'actor_name exibe o nome do perfil e nunca e-mail ou telefone'
+);
+
+select ok(
+  exists (
+    select 1 from public.list_project_audit(tests.org('A'), tests.us21(1))
+    where table_name = 'projects'
+      and action = 'UPDATE'
+      and 'status' = any (changed_fields)
+      and old_values ->> 'status' = 'planning'
+      and new_values ->> 'status' = 'in_progress'
+  ),
+  'UPDATE na obra retorna changed_fields e valores seguros antes/depois'
+);
+
+select is(
+  (
+    select count(*)::int from public.list_project_audit(tests.org('A'), tests.us21(1), null, null, 100)
+    where row_id in (tests.us21(2)::text, tests.us21(3)::text, tests.us21(21)::text, tests.us21(22)::text)
+  ),
+  0,
+  'Nenhum evento de outra obra ou outra empresa aparece na auditoria da Obra A1'
+);
+
+select throws_ok(
+  format('select * from public.list_project_audit(%L, %L)', tests.org('A'), tests.us21(3)),
+  '42501',
+  null,
+  'Admin da Org A recebe erro de permissão ao informar obra da Org B'
+);
+
+-- ---------------------------------------------------------------- Engenheiro da Org A
+select tests.login('eng_a');
+
+select lives_ok(
+  format('select * from public.list_project_audit(%L, %L)', tests.org('A'), tests.us21(1)),
+  'Engenheiro da empresa lê a auditoria da obra'
+);
+
+select ok(
+  (select count(*) from public.list_project_audit(tests.org('A'), tests.us21(1), null, null, 100)) >= 8
+  and not exists (
+    select 1 from public.list_project_audit(tests.org('A'), tests.us21(1), null, null, 100)
+    where row_id in (tests.us21(2)::text, tests.us21(3)::text, tests.us21(21)::text, tests.us21(22)::text)
+  ),
+  'Engenheiro recebe os eventos da obra A1 sem vazar outras obras ou empresas'
+);
+
+-- ---------------------------------------------------------------- Papéis bloqueados
+select tests.login('col_a');
+select throws_ok(
+  format('select * from public.list_project_audit(%L, %L)', tests.org('A'), tests.us21(1)),
+  '42501',
+  null,
+  'Colaborador (mesmo vinculado à obra) recebe erro de permissão'
+);
+
+select tests.login('cli_a');
+select throws_ok(
+  format('select * from public.list_project_audit(%L, %L)', tests.org('A'), tests.us21(1)),
+  '42501',
+  null,
+  'Cliente (mesmo vinculado à obra) recebe erro de permissão'
+);
+
+select tests.login('outsider');
+select throws_ok(
+  format('select * from public.list_project_audit(%L, %L)', tests.org('A'), tests.us21(1)),
+  '42501',
+  null,
+  'Usuário sem organização recebe erro de permissão'
+);
+
+select tests.login('admin_b');
+select throws_ok(
+  format('select * from public.list_project_audit(%L, %L)', tests.org('A'), tests.us21(1)),
+  '42501',
+  null,
+  'Admin de outra empresa recebe erro de permissão'
+);
+
+select tests.login_anon();
+select throws_ok(
+  format('select * from public.list_project_audit(%L, %L)', tests.org('A'), tests.us21(1)),
+  '42501',
+  null,
+  'Anônimo não pode executar list_project_audit'
+);
+
+-- ---------------------------------------------------------------- Saneamento de colunas sensíveis e paginação
+select tests.login('admin_a');
+
+select is(
+  (
+    select count(*)::int
+    from public.list_project_audit(tests.org('A'), tests.us21(1), null, null, 100) r
+    where coalesce(r.old_values, '{}'::jsonb) ?| array[
+            'ip', 'user_agent', 'token_hash', 'email', 'e_mail', 'phone', 'telefone',
+            'cpf', 'cnpj', 'document_number', 'document_number_masked', 'latitude', 'longitude', 'storage_key'
+          ]
+       or coalesce(r.new_values, '{}'::jsonb) ?| array[
+            'ip', 'user_agent', 'token_hash', 'email', 'e_mail', 'phone', 'telefone',
+            'cpf', 'cnpj', 'document_number', 'document_number_masked', 'latitude', 'longitude', 'storage_key'
+          ]
+       or r.changed_fields && array[
+            'ip', 'user_agent', 'token_hash', 'email', 'e_mail', 'phone', 'telefone',
+            'cpf', 'cnpj', 'document_number', 'document_number_masked', 'latitude', 'longitude', 'storage_key'
+          ]
+       or (coalesce(r.old_values::text, '') || coalesce(r.new_values::text, '') || coalesce(r.actor_name, ''))
+          ~* '(192\.0\.2\.|SecretAgent|OldAgent|tok_hash_segredo|hash_antigo_segredo|vazamento@segredo|antigo@segredo|11977776666|11966665555|12345678901|12345678000199|org/a/segredo)'
+  ),
+  0,
+  'Colunas e valores sensíveis nunca aparecem no retorno da auditoria'
+);
+
+select ok(
+  exists (
+    select 1
+    from public.list_project_audit(tests.org('A'), tests.us21(1), null, null, 100)
+    where at = '2026-12-09T10:00:00Z'::timestamptz
+      and new_values ->> 'name' = 'Registro saneado DEMONSTRATIVO'
+      and 'name' = any (changed_fields)
+  ),
+  'Campos seguros do mesmo evento continuam presentes após o saneamento'
+);
+
+select is(
+  tests.us21_collect_pages(tests.org('A'), tests.us21(1), 2),
+  (
+    select array_agg(r.id order by r.at desc, r.id desc)
+    from public.list_project_audit(tests.org('A'), tests.us21(1), null, null, 100) r
+  ),
+  'Paginação por cursor (at, id) percorre todos os eventos sem duplicar nem pular'
+);
+
+select is(
+  (
+    with tied as (
+      select r.id, r.at
+      from public.list_project_audit(tests.org('A'), tests.us21(1), null, null, 100) r
+      where r.at = '2026-12-08T12:00:00Z'::timestamptz
+      order by r.id desc
+      limit 1
+    )
+    select nxt.row_id
+    from tied t
+    cross join lateral public.list_project_audit(tests.org('A'), tests.us21(1), t.at, t.id, 1) nxt
+  ),
+  tests.us21(30)::text,
+  'Desempate por id no cursor traz o segundo evento com mesmo carimbo de tempo'
+);
+
+select is(
+  (
+    with last_row as (
+      select r.id, r.at
+      from public.list_project_audit(tests.org('A'), tests.us21(1), null, null, 100) r
+      order by r.at asc, r.id asc
+      limit 1
+    )
+    select count(*)::int
+    from last_row l
+    cross join lateral public.list_project_audit(tests.org('A'), tests.us21(1), l.at, l.id, 10) nxt
+  ),
+  0,
+  'Cursor posicionado no último evento devolve zero registros'
+);
+
+select * from finish();
+rollback;
