@@ -32,3 +32,24 @@ test('sessão vencida com refresh inválido limpa o cache de leitura ao abrir o 
   await expect(page).toHaveURL(/\/entrar/)
   await expect.poll(() => cacheCount(page)).toBe(0)
 })
+
+test('sem rede com token vencido: o token fica guardado e o cache de quem está no campo é preservado', async ({ context, page }) => {
+  const s = await fieldScenario()
+  await signIn(context, s)
+  await page.goto(`/org/${s.orgId}/obras/${s.projectId}/rdo`)
+  await expect(page.getByRole('button', { name: 'Salvar rascunho' })).toBeVisible()
+  await expect.poll(() => cacheCount(page)).toBeGreaterThan(0)
+  const before = await cacheCount(page)
+
+  // Token vencido, mas o refresh não chega ao servidor (rede de obra caiu): o supabase-js mantém o token guardado.
+  await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((k) => k.endsWith('-auth-token')) as string
+    const saved = JSON.parse(localStorage.getItem(key) as string)
+    localStorage.setItem(key, JSON.stringify({ ...saved, expires_at: 1 }))
+  })
+  await page.route('**/auth/v1/token**', (route) => route.abort('internetdisconnected'))
+  await page.reload()
+  await page.waitForLoadState('networkidle')
+  expect(await page.evaluate(() => Object.keys(localStorage).some((k) => k.endsWith('-auth-token')))).toBe(true)
+  expect(await cacheCount(page)).toBe(before)
+})
