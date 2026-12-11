@@ -4,6 +4,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { isPlatformAdmin } from '@/features/platform/api'
 import AnnouncementsBar from '@/shared/ui/AnnouncementsBar.vue'
 import SyncIndicator from '@/features/offline/SyncIndicator.vue'
+import UpdateBanner from './UpdateBanner.vue'
+import { needRefresh, reloadBlocked } from './pwa'
 import { useSessionStore } from '@/features/auth/session'
 import { config } from '@/shared/config'
 import { useOutbox } from '@/features/offline/useOutbox'
@@ -17,7 +19,8 @@ watch(() => session.user?.id, async (uid) => {
   platform.value = uid ? await isPlatformAdmin() : false
 }, { immediate: true })
 
-const { ops } = useOutbox(computed(() => session.user?.id))
+// Portal (e a rota ainda não resolvida) não consulta nem cria o banco offline.
+const { ops } = useOutbox(computed(() => (route.matched.length && !isPortal.value ? session.user?.id : null)))
 async function signOut() {
   // Sair não apaga a fila: os itens ficam no aparelho e são enviados no próximo login desta pessoa.
   if (ops.value.length && !window.confirm(`Há ${ops.value.length} ${ops.value.length === 1 ? 'item' : 'itens'} ainda não `
@@ -59,7 +62,9 @@ async function signOut() {
       </button>
     </div>
   </header>
-  <SyncIndicator v-if="!isPortal" />
+  <UpdateBanner v-if="needRefresh || reloadBlocked" />
+  <!-- Só depois de a rota resolver: antes dela, a rota inicial "/" faria o portal abrir o banco offline. -->
+  <SyncIndicator v-if="route.matched.length && !isPortal" />
   <AnnouncementsBar v-if="!isPortal" />
   <RouterView />
 </template>

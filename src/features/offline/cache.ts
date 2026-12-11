@@ -1,5 +1,5 @@
 // Cache de leitura (ADR-0003): última versão vista de cada tela de campo, por usuário, para abrir sem rede.
-import { db } from './db'
+import { db, offlineDbExists } from './db'
 import { classifyFailure } from './errors'
 
 /** Cache de leitura vale 30 dias; depois disso a tela pede conexão (minimização de dados no aparelho). */
@@ -23,11 +23,13 @@ export async function cachedRead<T>(key: string, userId: string | null, fetcher:
 
 /** Ao sair, apaga o cache do usuário (dados da empresa não ficam no aparelho). A fila pendente fica. */
 export async function clearUserCache(userId: string) {
+  if (await offlineDbExists() === false) return // nada a apagar; não cria o banco (ex.: portal)
   await db.cache.where('user_id').equals(userId).delete()
 }
 
 /** Sessão encerrada sem saber de quem (ex.: token vencido ao abrir o app): sai todo o cache. A fila fica. */
 export async function clearAllCache() {
+  if (await offlineDbExists() === false) return
   await db.cache.clear()
 }
 
