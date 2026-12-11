@@ -5,7 +5,7 @@ import { AUTH_STORAGE_KEY, supabase } from '@/services/supabase'
 import { bindNextEmail, clearNext, consumeNext, saveNext } from './next'
 import { clearAllCacheLazy, clearCacheOnSignOut, whenOfflineStarted } from '@/features/offline/lazy'
 import { cacheOwnersRaw, offlineDbExists } from '@/features/offline/rawDb'
-import { claimRecoveryReload, enterReadOnly, lockWrites, probeRecovery, readOnlyExpired, readOnlyIdentity, readOnlyOffline, readStoredIdentity, READ_ONLY_MAX_AGE_MS, recentRecoveryReload, resolveReadOnlyStartup, tokenIsFresh, unlockWrites, type FrozenIdentity } from '@/features/offline/readOnlyMode'
+import { claimRecoveryReload, enterReadOnly, lockWrites, probeRecovery, readOnlyExpired, readOnlyIdentity, readOnlyOffline, readStoredIdentity, setReadOnlyChecking, READ_ONLY_MAX_AGE_MS, recentRecoveryReload, resolveReadOnlyStartup, tokenIsFresh, unlockWrites, type FrozenIdentity } from '@/features/offline/readOnlyMode'
 import { classifyIdentityChange, handleIdentityChange } from './identity'
 import { condemnTab, isTabCondemned, setExpectedUser } from '@/services/pinnedUser'
 import { runTransitionHooks, switching } from './transition'
@@ -150,12 +150,13 @@ export const useSessionStore = defineStore('session', () => {
       channel = new BroadcastChannel(AUTH_CHANNEL)
       channel.onmessage = (e: MessageEvent) => { if ((e.data as { type?: string } | null)?.type === 'signout') otherTabSignedOut() }
     }
-    // Token vencido sem rede: o supabase-js tenta renovar por ~25 s antes de desistir. Só quando o aparelho diz que está
-    // sem rede a abertura não espera tudo isso: passados 3 s segue como "sem rede" (a renovação continua em segundo plano
-    // e o resultado dela decide em seguida: recusa leva a /entrar; renovada, a aba recarrega). Com rede, espera o servidor.
-    // Depois de um recarregamento de recuperação espera o resultado real (sem atalho pelo relógio, que pode estar errado).
+    // Token vencido: o supabase-js tenta renovar por ~25 s antes de desistir sem rede. A abertura não espera tudo isso:
+    // passados 3 s mostra a cópia só para leitura ("Verificando conexão…" se o aparelho diz que há rede) e a renovação
+    // segue em segundo plano. O resultado decide: renovada, a aba recarrega; recusa (401/403) leva a /entrar; erro de
+    // rede deixa a cópia só para leitura. Depois de um recarregamento de recuperação espera o resultado real (sem atalho
+    // pelo relógio, que pode estar errado).
     const pending = supabase.auth.getSession()
-    const slow = storedExpired() && !recentRecoveryReload() && !navigator.onLine
+    const slow = storedExpired() && !recentRecoveryReload()
       ? await Promise.race([pending, new Promise<'slow'>((r) => setTimeout(() => r('slow'), SLOW_REFRESH_MS))]) : await pending
     const { data, error } = slow === 'slow' ? { data: { session: null }, error: null } : slow
     session.value = data.session
@@ -175,7 +176,10 @@ export const useSessionStore = defineStore('session', () => {
       setExpectedUser(frozen.uid)
       scheduleExpiry(frozen)
       startRecoveryWatch()
-      if (slow === 'slow') void pending.then(() => undefined, () => undefined).then(() => tryRecover())
+      if (slow === 'slow') {
+        setReadOnlyChecking(navigator.onLine)
+        void pending.then(() => undefined, () => undefined).then(() => { setReadOnlyChecking(false); return tryRecover() })
+      }
     }
     // Uma inscrição só, mesmo com init repetido (HMR, testes).
     subscription?.unsubscribe()
