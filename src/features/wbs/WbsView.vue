@@ -60,7 +60,6 @@ const busy = ref(false)
 const error = ref('')
 const notice = ref('')
 const selectedId = ref<string | null>(null)
-const panelTitle = ref<HTMLHeadingElement | null>(null)
 // O aviso fica até a próxima ação ou até a pessoa fechar (WCAG 2.2.1: nada some sozinho).
 
 // Participação "% do nível" só entre itens que entram no cálculo do banco (grupo sem filho contado fica de fora).
@@ -228,8 +227,8 @@ function select(node: WbsRow) {
   weightForm.value.reason = ''
   planForm.value.reason = ''
   syncValues(node, true)
-  // Leva o foco ao título do painel que acabou de abrir (WCAG 2.4.3).
-  if (selectedId.value) void nextTick(() => panelTitle.value?.focus())
+  // Foco: abre → título do painel; fecha → botão do item (WCAG 2.4.3). Busca por id: ref dentro de v-for vira array.
+  void nextTick(() => document.getElementById(selectedId.value ? `wbs-painel-titulo-${selectedId.value}` : `wbs-item-${node.id}`)?.focus())
 }
 
 async function savePlan() {
@@ -484,10 +483,16 @@ onScopeDispose(() => {
     >
       Sem conexão. Mostrando a EAP salva no aparelho em {{ formatDateTime(cachedAt) }}; o progresso pode estar desatualizado.
     </p>
+    <!-- Região viva sempre montada (anuncia o aviso); o bloco visível fica fora dela. -->
+    <p
+      class="sr-only"
+      role="status"
+    >
+      {{ notice }}
+    </p>
     <p
       v-if="notice"
       class="success notice-row"
-      role="status"
     >
       <span>{{ notice }}</span>
       <button
@@ -523,12 +528,14 @@ onScopeDispose(() => {
         >
           <div class="row-main">
             <button
-              class="link"
+              :id="`wbs-item-${item.node.id}`"
+              class="link item-toggle"
               type="button"
               :aria-expanded="selectedId === item.node.id"
               :aria-controls="selectedId === item.node.id ? `wbs-painel-${item.node.id}` : undefined"
               @click="select(item.node)"
             >
+              <span aria-hidden="true">{{ selectedId === item.node.id ? '▾' : '▸' }}</span>
               <strong>{{ item.node.name }}</strong>
             </button>
             <span class="row-meta">
@@ -580,21 +587,29 @@ onScopeDispose(() => {
               class="tag tag-alerta"
               :title="byTarget.get(item.node.id)?.map((o) => o.label).join('\n')"
             >{{ byTarget.get(item.node.id)?.some((o) => o.status === 'error') ? 'erro no envio' : 'salvo no aparelho' }}</span>
-            <span>{{ formatProgress(progress.byNode.get(item.node.id)?.physical ?? null) }}</span>
-            <span class="muted">val. {{ formatProgress(progress.byNode.get(item.node.id)?.validated ?? null) }}</span>
+            <span>Executado {{ formatProgress(progress.byNode.get(item.node.id)?.physical ?? null) }}</span>
+            <span class="muted">Validado {{ formatProgress(progress.byNode.get(item.node.id)?.validated ?? null) }}</span>
           </div>
           <section
             v-if="selected && selectedId === item.node.id"
             :id="`wbs-painel-${item.node.id}`"
-            class="card-narrow"
-            aria-label="Item selecionado"
+            class="card-narrow item-panel"
+            :aria-labelledby="`wbs-painel-titulo-${item.node.id}`"
+            @keydown.esc="select(item.node)"
           >
             <h2
-              ref="panelTitle"
+              :id="`wbs-painel-titulo-${item.node.id}`"
               tabindex="-1"
             >
               {{ selected.name }}
             </h2>
+            <button
+              type="button"
+              class="button-secondary"
+              @click="select(item.node)"
+            >
+              Fechar item
+            </button>
             <p
               v-if="selectedInactive"
               class="hint"
@@ -1020,10 +1035,13 @@ onScopeDispose(() => {
 .item-panel {
   flex: 1 1 100%;
   min-width: 0;
+  width: auto;
+  max-width: 32rem;
   padding: 1rem;
   background: var(--concreto);
   border-radius: var(--raio);
 }
+.item-toggle { display: inline-flex; align-items: center; gap: 0.375rem; text-align: left; }
 .tag-quebra {
   white-space: normal;
   overflow-wrap: anywhere;

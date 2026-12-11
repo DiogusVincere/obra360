@@ -15,6 +15,7 @@ async function onFile(event: Event) {
   const status = await capture(target.files?.[0], { orgId: props.orgId, projectId: props.projectId,
     nodeId: props.nodeId, nodeName: props.nodeName, visible: !!props.canChooseVisibility && visible.value })
   target.value = ''
+  visible.value = false // cada foto começa oculta do cliente; marcar de novo é um gesto deliberado
   if (status) emit('status', status)
 }
 </script>
@@ -36,7 +37,7 @@ async function onFile(event: Event) {
       type="button"
       class="button-secondary photo-button"
       :disabled="working"
-      :aria-label="`Tirar foto de ${nodeName}`"
+      :aria-label="working ? `Salvando foto de ${nodeName}` : `Tirar foto de ${nodeName}`"
       @click="input?.click()"
     >
       {{ working ? 'Salvando…' : 'Foto' }}
@@ -54,7 +55,7 @@ async function onFile(event: Event) {
 </template>
 
 <style scoped>
-.photo-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.photo-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1rem; }
 .photo-visible { margin: 0; font-size: 0.9375rem; min-height: 2.75rem; display: inline-flex; align-items: center; gap: 0.375rem; }
 .photo-visible input { width: 1.25rem; height: 1.25rem; }
 .photo-button { min-height: 2.75rem; padding-inline: 0.875rem; }
