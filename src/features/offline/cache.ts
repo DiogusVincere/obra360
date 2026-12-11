@@ -4,7 +4,10 @@ import { classifyFailure } from './errors'
 import { readOnlyIdentity, readOnlyOffline } from './readOnlyMode'
 
 /** Cache de leitura vale 30 dias; depois disso a tela pede conexão (minimização de dados no aparelho). */
-export const CACHE_TTL_MS = 30 * 24 * 60 * 60_000
+import { CACHE_TTL_MS } from './names'
+import { cacheUntrusted } from './rawDb'
+
+export { CACHE_TTL_MS }
 
 /** Sem cópia deste dado no aparelho (modo só leitura). O nome faz `classifyFailure` tratá-lo como falta de rede. */
 export class NoLocalCopyError extends Error {
@@ -71,6 +74,8 @@ const running = new Map<number, { controller: AbortController; userId: string | 
 const stale = new Set<number>()
 
 async function readCopy<T>(userId: string, key: string, unpack: (v: unknown) => T): Promise<Cached<T> | null> {
+  // Limpeza que falhou: a cópia não é confiável até uma limpeza dar certo.
+  if (cacheUntrusted()) return null
   const hit = await db.cache.get(`${userId}:${key}`)
   if (!hit || Date.now() - Date.parse(hit.saved_at) > CACHE_TTL_MS) return null
   return { value: unpack(hit.value), fromCache: true, savedAt: hit.saved_at }

@@ -1,24 +1,42 @@
 // Fila offline e cache de leitura (Dexie, ADR-0003) carregados sob demanda (PERF-02a): o Portal do Cliente não
 // baixa o Dexie. Este módulo não importa o Dexie; só o puxa quando a equipe entra numa rota interna ou quando há
 // dados locais a limpar. A limpeza por usuário continua obrigatória (logout, troca de usuário, sessão encerrada).
-import { cacheCleanupPending, clearCacheRaw, markCacheCleanupPending, offlineDbExists, unmarkCacheCleanupPending } from './rawDb'
+import { cacheCleanupPending, cacheUntrusted, clearCacheRaw, freshEntry, markCacheCleanupPending, markCacheUntrusted, offlineDbExists,
+  offlineDbState, unmarkCacheCleanupPending } from './rawDb'
 
 type Boot = typeof import('./boot')
+/** O que os eventos de sessão usam da fila (sync.ts). */
+export type SyncControls = Pick<Boot, 'flush' | 'freezeSubmissions' | 'resetSyncState'>
 let boot: Promise<Boot> | null = null
+let syncLoaded: SyncControls | null = null
 
 /** Liga a fila offline (handlers, sincronização). Idempotente; chamado na primeira rota da equipe. */
 export function startOfflineQueue(): Promise<Boot> {
-  boot ??= import('./boot').then((m) => { m.start(); return m })
-    .catch((err: unknown) => { boot = null; throw err })
+  boot ??= import('./boot').then(async (m) => {
+    // Limpeza que FALHOU no boot do app: nova tentativa antes de a fila (e o cache) voltar a ser usada. Só a marca
+    // de falha conta: a de "pendente" também existe enquanto a limpeza do login está em andamento, e aí apagaria o
+    // cache do usuário atual.
+    if (cacheUntrusted()) await runPendingCacheCleanup()
+    m.start()
+    return m
+  }).catch((err: unknown) => { boot = null; throw err })
   return boot
 }
 
+/** sync.ts avisa que foi carregado (por qualquer caminho, não só pelo boot): os eventos de sessão chegam a ele. */
+export function noteSyncLoaded(controls: SyncControls) {
+  syncLoaded = controls
+}
+
 /**
- * Executa só se a fila já foi ligada neste aparelho/aba (sem baixar o Dexie à toa). Evento que chega antes do boot
- * (ex.: SIGNED_IN da recuperação da sessão) não se perde: `startSync` já faz um envio ao ligar a fila.
+ * Executa só se a fila já está carregada nesta aba (sem baixar o Dexie à toa). Evento que chega antes do boot
+ * (ex.: SIGNED_IN da recuperação da sessão) não se perde: `startSync` já faz um envio ao ligar a fila. Se o boot
+ * falhou mas alguma tela carregou o sync.ts, o evento vai direto para ele (logout zera o estado da fila).
  */
-export function whenOfflineStarted(action: (m: Boot) => unknown) {
-  if (boot) void boot.then(action).catch(() => undefined)
+export function whenOfflineStarted(action: (m: SyncControls) => unknown) {
+  const run = (m: SyncControls) => { try { return action(m) } catch { return undefined } }
+  if (boot) void boot.then(run, () => (syncLoaded ? run(syncLoaded) : undefined)).catch(() => undefined)
+  else if (syncLoaded) void Promise.resolve(syncLoaded).then(run).catch(() => undefined)
 }
 
 /** Há banco offline neste aparelho? Sem a API `indexedDB.databases()`, presume que sim: a limpeza nunca é pulada. */
@@ -40,8 +58,21 @@ export async function hasCachedDataLazy(): Promise<boolean> {
  */
 async function withCache(action: (cache: typeof import('./cache')) => Promise<unknown>,
   keepRaw: Parameters<typeof clearCacheRaw>[0]): Promise<void> {
-  if (!(await hasOfflineDb())) return
+  const state = boot ? 'sim' : await offlineDbState()
+  if (state === 'nao') return
   markCacheCleanupPending()
+  // Sem saber se há banco (navegador sem indexedDB.databases()) e sem a fila ligada (portal do cliente): só o plano
+  // B, que não baixa o Dexie e não cria o banco.
+  if (state === 'incerto') {
+    try {
+      await clearCacheRaw(keepRaw)
+    } catch (err) {
+      markCacheUntrusted()
+      throw err
+    }
+    unmarkCacheCleanupPending()
+    return
+  }
   try {
     await action(await import('./cache'))
   } catch (err) {
@@ -50,6 +81,7 @@ async function withCache(action: (cache: typeof import('./cache')) => Promise<un
       await clearCacheRaw(keepRaw)
     } catch (rawErr) {
       markCacheCleanupPending()
+      markCacheUntrusted()
       throw rawErr
     }
   }
@@ -60,19 +92,39 @@ async function withCache(action: (cache: typeof import('./cache')) => Promise<un
 export const clearUserCacheLazy = (userId: string) =>
   withCache((c) => c.clearUserCache(userId), (e) => e.user_id !== userId)
 /** Sessão encerrada sem saber de quem: sai todo o cache. */
-export const clearAllCacheLazy = () => withCache((c) => c.clearAllCache(), () => false)
-/** Login: cache de outra pessoa e cache vencido saem do aparelho (no plano B, só o de outra pessoa). */
-export const pruneCacheLazy = (userId: string) =>
-  withCache((c) => c.pruneCache(userId), (e) => e.user_id === userId)
+export const clearAllCacheLazy = () => {
+  // Logout pelo botão "Sair" desta aba já limpou o cache do usuário: o SIGNED_OUT que vem logo depois não repete.
+  if (signOutCleanedAt && Date.now() - signOutCleanedAt < SIGN_OUT_WINDOW_MS) {
+    signOutCleanedAt = 0
+    return Promise.resolve()
+  }
+  return withCache((c) => c.clearAllCache(), () => false)
+}
 
-/** No boot, antes de qualquer leitura: conclui a limpeza que ficou pendente (sem baixar o Dexie). */
+const SIGN_OUT_WINDOW_MS = 10_000
+let signOutCleanedAt = 0
+/** "Sair" desta aba: limpa o cache do usuário antes do signOut e dispensa a limpeza repetida do SIGNED_OUT. */
+export async function clearCacheOnSignOut(userId: string) {
+  await clearUserCacheLazy(userId)
+  signOutCleanedAt = Date.now()
+}
+/** Login: cache de outra pessoa e cache vencido saem do aparelho (também no plano B). */
+export const pruneCacheLazy = (userId: string) =>
+  withCache((c) => c.pruneCache(userId), (e) => e.user_id === userId && freshEntry(e))
+
+/**
+ * No boot, antes de qualquer leitura: conclui a limpeza que ficou pendente (sem baixar o Dexie). Se falhar, a marca
+ * fica e o cache segue não confiável: cachedRead e o rascunho do RDO não usam a cópia até uma limpeza dar certo
+ * (nova tentativa ao ligar a fila e em cada limpeza de sessão).
+ */
 export async function runPendingCacheCleanup() {
   if (!cacheCleanupPending()) return
   try {
     await clearCacheRaw()
     unmarkCacheCleanupPending()
   } catch (err) {
-    console.warn('Limpeza pendente do cache ainda não foi possível.', err)
+    markCacheUntrusted()
+    console.warn('Limpeza pendente do cache ainda não foi possível; a cópia do aparelho fica sem uso até limpar.', err)
   }
 }
 

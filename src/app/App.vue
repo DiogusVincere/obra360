@@ -16,9 +16,14 @@ const route = useRoute()
 const router = useRouter()
 const isPortal = computed(() => route.meta.portal === true)
 const platform = ref(false)
-// O portal do cliente não consulta permissão de plataforma.
-watch([() => session.user?.id, isPortal], async ([uid, portal]) => {
-  platform.value = uid && !portal ? await isPlatformAdmin() : false
+// O portal do cliente não consulta permissão de plataforma; antes de a rota resolver, também não. Resposta de uma
+// consulta antiga (outro usuário, rota já trocada) é descartada.
+let platformRequest = 0
+watch([() => session.user?.id, isPortal, () => route.matched.length > 0], async ([uid, portal, resolved]) => {
+  const request = ++platformRequest
+  if (!uid || portal || !resolved) { platform.value = false; return }
+  const admin = await isPlatformAdmin().catch(() => false)
+  if (request === platformRequest) platform.value = admin
 }, { immediate: true })
 
 // Indicador da fila só nas telas da equipe; o portal do cliente não baixa o Dexie (PERF-02a).

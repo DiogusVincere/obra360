@@ -52,11 +52,12 @@ void sessionCache.afterInit(session.session)
 router.beforeEach((to) => {
   if (to.meta.portal !== true) void startOfflineQueue().catch(() => undefined)
 })
-router.beforeResolve(async (to) => {
+const stopGuard = router.beforeResolve(async (to) => {
   if (to.meta.portal === true) return
   void import('./shared/ui/fonts.css')
   await startOfflineQueue().catch(() => undefined)
 })
+import.meta.hot?.dispose(() => stopGuard())
 app.use(router)
 // Chunk da rota que não baixa depois do mount: uma recarga automática por sessão e, se repetir, a tela de falha.
 // Com o #32 o app só monta depois da rota inicial: a falha pode vir antes do mount, e aí o mount não pode cobrir a tela.

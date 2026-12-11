@@ -3,7 +3,7 @@ import { ref, computed } from 'vue'
 import { isAuthRetryableFetchError, type Session } from '@supabase/supabase-js'
 import { AUTH_STORAGE_KEY, supabase } from '@/services/supabase'
 import { bindNextEmail, clearNext, consumeNext, saveNext } from './next'
-import { clearAllCacheLazy, clearUserCacheLazy, whenOfflineStarted } from '@/features/offline/lazy'
+import { clearAllCacheLazy, clearCacheOnSignOut, whenOfflineStarted } from '@/features/offline/lazy'
 import { cacheOwnersRaw, offlineDbExists } from '@/features/offline/rawDb'
 import { claimRecoveryReload, enterReadOnly, lockWrites, probeRecovery, readOnlyExpired, readOnlyIdentity, readOnlyOffline, readStoredIdentity, READ_ONLY_MAX_AGE_MS, recentRecoveryReload, resolveReadOnlyStartup, tokenIsFresh, unlockWrites, type FrozenIdentity } from '@/features/offline/readOnlyMode'
 import { classifyIdentityChange, handleIdentityChange } from './identity'
@@ -238,7 +238,8 @@ export const useSessionStore = defineStore('session', () => {
         await within(clearAllCacheLazy(), 3000)
       } else {
         // O cache de leitura sai com o usuário; a fila pendente fica e volta a ser enviada no próximo login dele.
-        if (uid) await within(clearUserCacheLazy(uid), 3000)
+        // O SIGNED_OUT que vem em seguida não repete a limpeza (clearCacheOnSignOut).
+        if (uid) await within(clearCacheOnSignOut(uid), 3000)
         await within(supabase.auth.signOut(), 4000)
         // Garante a saída local mesmo se a rede falhou ou demorou.
         await supabase.auth.signOut({ scope: 'local' }).catch(() => undefined)

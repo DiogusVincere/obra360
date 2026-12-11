@@ -134,3 +134,112 @@ describe('limpeza do cache quando o chunk do Dexie não carrega (deploy novo, se
     }
   })
 })
+
+describe('correções da revisão (portal, limpeza pendente, eventos de sessão)', () => {
+  afterEach(() => {
+    vi.doUnmock('./cache')
+    vi.doUnmock('./boot')
+    vi.restoreAllMocks()
+    localStorage.clear()
+  })
+
+  it('portal em navegador sem indexedDB.databases(): limpa sem baixar o Dexie e sem criar o banco', async () => {
+    const original = indexedDB.databases
+    Object.defineProperty(indexedDB, 'databases', { value: undefined, configurable: true })
+    const loaded = vi.fn()
+    vi.doMock('./cache', () => { loaded(); return {} })
+    try {
+      const lazy = await import('./lazy')
+      await lazy.clearAllCacheLazy()
+      await lazy.pruneCacheLazy('cliente')
+      expect(loaded).not.toHaveBeenCalled()
+    } finally {
+      Object.defineProperty(indexedDB, 'databases', { value: original, configurable: true })
+    }
+    expect(await exists()).toBe(false)
+    expect(localStorage.getItem('obra360:limpeza-cache-pendente')).toBeNull()
+  })
+
+  it('limpeza pendente que falha no boot: a cópia do aparelho não é usada até limpar', async () => {
+    const { db } = await import('./db')
+    await db.cache.put({ key: 'equipe:rdo', user_id: 'equipe', value: 'velho', saved_at })
+    localStorage.setItem('obra360:limpeza-cache-pendente', '1')
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const open = vi.spyOn(indexedDB, 'open').mockImplementation(() => { throw new DOMException('indisponível', 'UnknownError') })
+    const lazy = await import('./lazy')
+    await lazy.runPendingCacheCleanup()
+    open.mockRestore()
+    expect(localStorage.getItem('obra360:limpeza-cache-pendente')).toBe('1')
+    expect(localStorage.getItem('obra360:cache-nao-confiavel')).toBe('1')
+
+    const { cachedRead } = await import('./cache')
+    const offline = () => Promise.reject(new TypeError('Failed to fetch'))
+    await expect(cachedRead('rdo', 'equipe', offline)).rejects.toThrow('Failed to fetch')
+
+    await lazy.runPendingCacheCleanup()
+    expect(localStorage.getItem('obra360:limpeza-cache-pendente')).toBeNull()
+    expect(localStorage.getItem('obra360:cache-nao-confiavel')).toBeNull()
+  })
+
+  it('limpeza só em andamento (marca pendente, sem falha) não tira a cópia do usuário atual', async () => {
+    const { db } = await import('./db')
+    await db.cache.put({ key: 'equipe:rdo', user_id: 'equipe', value: 'copia', saved_at })
+    localStorage.setItem('obra360:limpeza-cache-pendente', '1')
+    const { cachedRead } = await import('./cache')
+    const r = await cachedRead('rdo', 'equipe', () => Promise.reject(new TypeError('Failed to fetch')))
+    expect(r).toMatchObject({ value: 'copia', fromCache: true })
+  })
+
+  it('ligar a fila durante a limpeza do login (marca pendente, sem falha) não apaga o cache', async () => {
+    const { db } = await import('./db')
+    await db.cache.put({ key: 'equipe:rdo', user_id: 'equipe', value: 'copia', saved_at })
+    localStorage.setItem('obra360:limpeza-cache-pendente', '1')
+    vi.doMock('./boot', () => ({ start: vi.fn() }))
+    const lazy = await import('./lazy')
+    await lazy.startOfflineQueue()
+    expect(await db.cache.count()).toBe(1)
+  })
+
+  it('boot que falha não perde os eventos de sessão se o sync.ts foi carregado por outro caminho', async () => {
+    vi.doMock('./boot', () => { throw new Error('chunk') })
+    const lazy = await import('./lazy')
+    await expect(lazy.startOfflineQueue()).rejects.toThrow()
+    const controls = { flush: vi.fn(), resetSyncState: vi.fn() }
+    lazy.noteSyncLoaded(controls as never)
+    lazy.whenOfflineStarted((m) => m.resetSyncState())
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(controls.resetSyncState).toHaveBeenCalledOnce()
+  })
+
+  it('plano B do login respeita a validade: cópia vencida do próprio usuário também sai', async () => {
+    const { db } = await import('./db')
+    const old = new Date(Date.now() - 31 * 24 * 60 * 60_000).toISOString()
+    await db.cache.bulkPut([
+      { key: 'equipe:novo', user_id: 'equipe', value: 1, saved_at },
+      { key: 'equipe:velho', user_id: 'equipe', value: 2, saved_at: old },
+      { key: 'outra:x', user_id: 'outra', value: 3, saved_at },
+    ])
+    db.close()
+    vi.resetModules()
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    vi.doMock('./cache', () => { throw new Error('Failed to fetch dynamically imported module') })
+    const lazy = await import('./lazy')
+    await lazy.pruneCacheLazy('equipe')
+    vi.doUnmock('./cache')
+    vi.resetModules()
+    const fresh = await import('./db')
+    expect((await fresh.db.cache.toArray()).map((c) => c.key)).toEqual(['equipe:novo'])
+  })
+
+  it('"Sair" desta aba limpa uma vez: o SIGNED_OUT logo depois não repete a limpeza', async () => {
+    const { db } = await import('./db')
+    await db.cache.put({ key: 'outra:x', user_id: 'outra', value: 1, saved_at })
+    const lazy = await import('./lazy')
+    await lazy.clearCacheOnSignOut('equipe')
+    await lazy.clearAllCacheLazy()
+    expect(await db.cache.count()).toBe(1)
+    // Fora da janela do logout, o SIGNED_OUT limpa tudo.
+    await lazy.clearAllCacheLazy()
+    expect(await db.cache.count()).toBe(0)
+  })
+})

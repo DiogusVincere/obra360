@@ -8,6 +8,7 @@ import { errorMessage } from '@/shared/lib/errors'
 import { backoffMs, classifyFailure } from './errors'
 import { expectedUser, pinUser, setExpectedUser } from '@/services/pinnedUser'
 import { assertWritable, writesBlocked } from './readOnlyMode'
+import { noteSyncLoaded } from './lazy'
 
 export type Handler = (payload: unknown, op: OutboxOp, isCurrent: () => Promise<boolean>) => Promise<void>
 export type SubmitResult = 'sent' | 'queued'
@@ -327,3 +328,6 @@ export function resetSyncForTests() {
   setExpectedUser(null)
   Object.assign(syncState, { sending: false, sessionExpired: false, lastSentAt: 0, sentCount: 0, lastSent: null, persistDenied: false })
 }
+
+// Eventos de sessão (main.ts) chegam à fila mesmo quando ela foi carregada fora do boot (lazy.ts).
+noteSyncLoaded({ flush, freezeSubmissions, resetSyncState })
