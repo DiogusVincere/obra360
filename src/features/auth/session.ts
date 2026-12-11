@@ -28,6 +28,7 @@ export const useSessionStore = defineStore('session', () => {
         freeze: freezeSubmissions,
         clearNext,
         consumeNext: () => consumeNext(),
+        saveResume: (path) => saveNext(path),
         settle: () => cleanupBarrier(),
         go: (url) => window.location.replace(url),
         path: () => window.location.pathname + window.location.search,

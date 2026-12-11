@@ -17,15 +17,19 @@ describe('handleIdentityChange', () => {
     expect(d.go).not.toHaveBeenCalled()
   })
 
-  it('sessão perdida numa tela de A: congela a fila, apaga o destino e recarrega em /entrar só com o caminho (sem query)', async () => {
-    const d = deps('/org/1/obras/2/eap?token=segredo#x')
-    expect(await handleIdentityChange('lost', d)).toBe('/entrar?next=%2Forg%2F1%2Fobras%2F2%2Feap')
+  it('sessão perdida numa tela de A: congela a fila, apaga o destino, guarda só o caminho e recarrega em /entrar limpo', async () => {
+    const saveResume = vi.fn()
+    const d = { ...deps('/org/1/obras/2/eap?token=segredo#x'), saveResume }
+    expect(await handleIdentityChange('lost', d)).toBe('/entrar')
+    expect(saveResume).toHaveBeenCalledWith('/org/1/obras/2/eap')
     expect(d.freeze).toHaveBeenCalledOnce()
     expect(d.clearNext).toHaveBeenCalledOnce()
   })
 
   it('rota de convite nunca vira next', async () => {
-    expect(await handleIdentityChange('lost', deps('/convite/TOKEN-SECRETO'))).toBe('/entrar')
+    const saveResume = vi.fn()
+    expect(await handleIdentityChange('lost', { ...deps('/convite/TOKEN-SECRETO'), saveResume })).toBe('/entrar')
+    expect(saveResume).not.toHaveBeenCalled()
   })
 
   it('"Sair" pedido pelo usuário e telas públicas vão a /entrar limpo', async () => {
