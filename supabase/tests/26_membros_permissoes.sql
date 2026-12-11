@@ -1,6 +1,6 @@
 -- Membros e convites: permissão "lança progresso" da obra, "pode validar" no convite e nome no aceite.
 begin;
-select plan(32);
+select plan(47);
 \ir _fixtures.inc
 
 create temp table docs as
@@ -132,6 +132,86 @@ select is((select status::text from public.organization_members
   'Vínculo continua suspenso após a tentativa');
 select is((select i.used_at from inv_suspended join public.invitations i on i.id = inv_suspended.invitation_id),
   null::timestamptz, 'Tentativa do membro suspenso não consome o convite');
+
+-- ---------------------------------------------------------------- reativação de suspenso (só administrador)
+select tests.login('eng_a');
+select throws_ok($$ update public.organization_members set status = 'active'
+  where organization_id = tests.org('A') and profile_id = tests.uid('outsider') $$,
+  '42501', 'Somente administradores reativam um membro suspenso', 'Engenheiro gestor não reativa membro suspenso');
+select tests.login('admin_a');
+select lives_ok($$ update public.organization_members set status = 'active'
+  where organization_id = tests.org('A') and profile_id = tests.uid('outsider') $$,
+  'Administrador reativa membro suspenso');
+select tests.logout();
+select is((select status::text from public.organization_members
+  where organization_id = tests.org('A') and profile_id = tests.uid('outsider')), 'active', 'Membro ficou ativo');
+
+-- ---------------------------------------------------------------- UPDATE direto de can_validate
+update public.organization_members set can_validate = false
+where organization_id = tests.org('A') and profile_id in (tests.uid('outsider'), tests.uid('eng_a'));
+select tests.login('eng_a');
+select throws_ok($$ update public.organization_members set can_validate = true
+  where organization_id = tests.org('A') and profile_id = tests.uid('outsider') $$,
+  '42501', 'Você não pode conceder validação de serviços', 'Engenheiro gestor sem can_validate não liga can_validate de outro');
+select tests.logout();
+update public.organization_members set can_validate = true
+where organization_id = tests.org('A') and profile_id = tests.uid('eng_a');
+select tests.login('eng_a');
+select lives_ok($$ update public.organization_members set can_validate = true
+  where organization_id = tests.org('A') and profile_id = tests.uid('outsider') $$,
+  'Engenheiro gestor com can_validate liga can_validate de outro engenheiro');
+select tests.login('admin_a');
+select throws_ok($$ update public.organization_members set can_validate = true
+  where organization_id = tests.org('A') and profile_id = tests.uid('col_a') $$,
+  '23514', 'Só administrador ou engenheiro pode validar serviços', 'Colaborador nunca tem can_validate');
+select throws_ok($$ update public.organization_members set can_validate = true
+  where organization_id = tests.org('A') and profile_id = tests.uid('cli_a') $$,
+  '23514', 'Só administrador ou engenheiro pode validar serviços', 'Cliente nunca tem can_validate');
+select tests.logout();
+update public.organization_members set can_validate = false
+where organization_id = tests.org('A') and profile_id = tests.uid('outsider');
+select tests.login('admin_a');
+select lives_ok($$ update public.organization_members set can_validate = true
+  where organization_id = tests.org('A') and profile_id = tests.uid('outsider') $$,
+  'Administrador liga can_validate de engenheiro');
+select tests.logout();
+select is((select can_validate from public.organization_members
+  where organization_id = tests.org('A') and profile_id = tests.uid('outsider')), true, 'can_validate do engenheiro ficou ligado');
+
+-- ---------------------------------------------------------------- aceite revalida o emissor do convite com "pode validar"
+delete from public.organization_members where organization_id = tests.org('A') and profile_id = tests.uid('outsider');
+select tests.login('eng_a');
+create temp table inv_rev as select * from public.create_invitation(tests.org('A'), 'outsider@teste.local', 'engineer', 72, true);
+select tests.logout();
+grant select on inv_rev to authenticated;
+update public.organization_members set can_validate = false
+where organization_id = tests.org('A') and profile_id = tests.uid('eng_a');
+select tests.login('outsider');
+select throws_ok($$ select public.accept_invitation((select token from inv_rev), (select tp from docs)) $$,
+  '42501', 'Este convite não pode mais conceder validação de serviços. Peça um novo convite.',
+  'Emissor que perdeu can_validate não concede a flag no aceite');
+select tests.logout();
+select is((select count(*)::int from public.organization_members
+  where organization_id = tests.org('A') and profile_id = tests.uid('outsider')), 0, 'Aceite recusado não cria vínculo');
+
+-- ---------------------------------------------------------------- dois convites: o segundo não sobrescreve vínculo ativo
+select tests.login('admin_a');
+create temp table inv_one as select * from public.create_invitation(tests.org('A'), 'outsider@teste.local', 'engineer', 72, true);
+select tests.logout();
+grant select on inv_one to authenticated;
+insert into public.invitations (organization_id, email, role, token_hash, expires_at, created_by)
+values (tests.org('A'), 'outsider@teste.local', 'collaborator', app.token_hash('token-segundo-convite'),
+  now() + interval '1 day', tests.uid('admin_a'));
+select tests.login('outsider');
+select lives_ok($$ select public.accept_invitation((select token from inv_one), (select tp from docs)) $$,
+  'Primeiro convite (engenheiro com validar) é aceito pelo administrador emissor');
+select throws_ok($$ select public.accept_invitation('token-segundo-convite', (select tp from docs)) $$,
+  '23505', 'Você já participa desta organização', 'Segundo convite não sobrescreve vínculo ativo');
+select tests.logout();
+select is((select role::text from public.organization_members
+  where organization_id = tests.org('A') and profile_id = tests.uid('outsider')), 'engineer', 'Papel do vínculo ativo preservado');
+select is((select can_validate from public.organization_members
+  where organization_id = tests.org('A') and profile_id = tests.uid('outsider')), true, 'Flag do vínculo ativo preservada');
 
 select * from finish();
 rollback;
