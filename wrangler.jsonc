@@ -1,0 +1,13 @@
+// ADR-0007: frontend estático em Cloudflare Workers Static Assets (plano Free). Só assets, sem Worker próprio
+// (`main`), para todo request continuar gratuito. Deploy: `npm run build && npx wrangler deploy` (ver
+// docs/implantacao/roteiro.md). Os cabeçalhos vêm de dist/_headers, gerado no build.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "obra360-web",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    // Rota da SPA sem arquivo correspondente devolve index.html com 200 (dispensa _redirects).
+    "not_found_handling": "single-page-application"
+  }
+}
