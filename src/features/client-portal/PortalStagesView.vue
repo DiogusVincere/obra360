@@ -123,6 +123,7 @@ function toggleGroup(groupId: string) {
               class="portal-wbs-trigger"
               :aria-expanded="isGroupOpen(item.node.id)"
               :aria-controls="`portal-stage-panel-${item.node.id}`"
+              :aria-describedby="item.includesUnpublished ? `portal-stage-note-${item.node.id}` : undefined"
               @click="toggleGroup(item.node.id)"
             >
               <span class="portal-wbs-head">
@@ -144,6 +145,13 @@ function toggleGroup(groupId: string) {
               <span class="portal-meta">
                 {{ item.completedCount }} de {{ item.serviceCount }}
                 {{ item.serviceCount === 1 ? 'serviço concluído ou validado' : 'serviços concluídos ou validados' }}
+              </span>
+              <span
+                v-if="item.includesUnpublished"
+                :id="`portal-stage-note-${item.node.id}`"
+                class="portal-meta"
+              >
+                Inclui serviços ainda não publicados
               </span>
             </button>
 

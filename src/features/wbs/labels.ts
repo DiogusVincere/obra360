@@ -37,3 +37,15 @@ export function parseDecimal(raw: string): number | null {
   const value = Number(text.replace(',', '.'))
   return Number.isFinite(value) ? value : null
 }
+
+/**
+ * Lembrete da equipe: serviço com inspeção aprovada que ainda não tem foto publicada ao cliente.
+ * `clientPhotoNodes` null = não foi possível consultar (sem rede): não avisa.
+ */
+export function validatedWithoutClientPhoto(
+  node: { kind: string; quality_status: string | null; id: string },
+  clientPhotoNodes: ReadonlySet<string> | null,
+): boolean {
+  return node.kind === 'service' && node.quality_status === 'approved' && clientPhotoNodes !== null
+    && !clientPhotoNodes.has(node.id)
+}

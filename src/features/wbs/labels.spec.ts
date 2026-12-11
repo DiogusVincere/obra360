@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { finishLabel, parseDecimal, serviceStatus, statusMessage } from './labels'
+import { finishLabel, parseDecimal, serviceStatus, statusMessage, validatedWithoutClientPhoto } from './labels'
 
 describe('rótulo do status (concluído derivado, ADR-0002)', () => {
   it('finalizado sem inspeção exigida é Concluído', () => {
@@ -41,5 +41,18 @@ describe('enviar para inspeção ao concluir (US-27)', () => {
     expect(finishLabel(null)).toBe('Concluir')
     expect(statusMessage('finished', false)).toBe('Status: Concluído.')
     expect(statusMessage('suspended', true)).toBe('Status: Suspenso.')
+  })
+})
+
+describe('lembrete de validado sem foto ao cliente', () => {
+  const node = { id: 'n1', kind: 'service', quality_status: 'approved' }
+  it('avisa só quando aprovado e sem foto visível', () => {
+    expect(validatedWithoutClientPhoto(node, new Set())).toBe(true)
+    expect(validatedWithoutClientPhoto(node, new Set(['n1']))).toBe(false)
+    expect(validatedWithoutClientPhoto({ ...node, quality_status: 'rejected' }, new Set())).toBe(false)
+    expect(validatedWithoutClientPhoto({ ...node, kind: 'group' }, new Set())).toBe(false)
+  })
+  it('não avisa quando a consulta não foi feita', () => {
+    expect(validatedWithoutClientPhoto(node, null)).toBe(false)
   })
 })
