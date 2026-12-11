@@ -45,10 +45,23 @@ test('Lighthouse mobile do modo campo e tempo até poder fotografar (só reporta
     await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 562.5,
       downloadThroughput: (1474.56 * 1024) / 8, uploadThroughput: (675 * 1024) / 8 })
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
+    // Waterfall (última rodada): cada requisição com início e fim relativos à navegação, para achar o que atrasa.
+    const reqs = new Map<object, { url: string; start: number; end?: number; size?: number }>()
+    page.on('request', (r) => reqs.set(r, { url: r.url(), start: Date.now() }))
+    page.on('requestfinished', (r) => { const e = reqs.get(r); if (e) e.end = Date.now() })
+    page.on('requestfailed', (r) => { const e = reqs.get(r); if (e) e.end = Date.now() })
     const start = Date.now()
     await page.goto(eap, { waitUntil: 'commit' })
     await expect(page.getByRole('button', photoButton)).toBeEnabled({ timeout: 60_000 })
-    times.push((Date.now() - start) / 1000)
+    const done = Date.now()
+    times.push((done - start) / 1000)
+    if (run === RUNS) {
+      const short = (u: string) => u.replace(/^https?:\/\/[^/]+/, '').replace(/\?.*/, (q) => q.length > 50 ? `${q.slice(0, 50)}…` : q)
+      const rows = [...reqs.values()].filter((r) => r.start <= done).sort((a, b) => a.start - b.start)
+        .map((r) => `| ${r.start - start} | ${r.end ? r.end - start : '—'} | ${r.end ? r.end - r.start : '—'} | \`${short(r.url)}\` |`)
+      report('Waterfall até o botão "Foto" habilitado (última rodada; ms desde a navegação)',
+        `Botão habilitado em ${done - start} ms.\n\n| Início | Fim | Duração | Requisição |\n|---|---|---|---|\n${rows.join('\n')}`)
+    }
     await context.close()
   }
   await browser.close()
@@ -56,6 +69,9 @@ test('Lighthouse mobile do modo campo e tempo até poder fotografar (só reporta
   report('Tempo até poder fotografar (modo campo; 4G lento + CPU 4x; aparelho sem cache)',
     `| Medida | Mediana | Rodadas |\n|---|---|---|\n| Abrir a EAP até o botão "Foto" do serviço habilitado | ${
       sorted[Math.floor(sorted.length / 2)]?.toFixed(2)} s | ${times.map((t) => `${t.toFixed(2)} s`).join(' / ')} |`)
+
+  // Bissecção de desempenho: só o tempo até a foto (sem as rodadas do Lighthouse).
+  if (process.env.PERF_ONLY_PHOTO) return
 
   // 2) Lighthouse: o colaborador entra num perfil persistente, tira uma foto pelo app (a galeria do serviço fica com
   //    ela) e abre as 3 telas; a sessão e a cópia do aparelho ficam no perfil.
