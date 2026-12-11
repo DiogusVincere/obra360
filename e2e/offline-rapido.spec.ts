@@ -6,14 +6,18 @@ import { fieldScenario, signIn, type FieldScenario } from './support'
 
 const API = /127\.0\.0\.1:\d+\/(rest|auth|functions)\//
 const LIMIT_MS = 2_000
+// Conexão pendurada: tempo-limite de leitura com cópia no aparelho (2,5 s) + folga de montagem da tela.
+const HUNG_LIMIT_MS = 4_000
 const eapPath = (s: FieldScenario) => `/org/${s.orgId}/obras/${s.projectId}/eap`
 const rdoPath = (s: FieldScenario) => `/org/${s.orgId}/obras/${s.projectId}/rdo`
 
 /** Servidor inalcançável (rede do aparelho "ligada", mas sem resposta): abre a tela e mede da tela montada até a
  *  cópia do aparelho aparecer. É o caso que esperava as novas tentativas automáticas. */
-async function unreachable(context: BrowserContext, path: string, cached: (page: Page) => Promise<void>) {
+async function unreachable(context: BrowserContext, path: string, cached: (page: Page) => Promise<void>,
+  mode: 'cair' | 'pendurar' = 'cair') {
   const page = await context.newPage()
-  await page.route(API, (route) => route.abort('internetdisconnected'))
+  // "cair": a requisição falha na hora. "pendurar": nunca responde (Wi-Fi sem internet, rede que descarta pacotes).
+  await page.route(API, (route) => mode === 'cair' ? route.abort('internetdisconnected') : new Promise<void>(() => undefined))
   await page.goto(path)
   await expect(page.getByRole('link', { name: 'Voltar à obra' })).toBeVisible()
   const start = Date.now()
@@ -23,7 +27,6 @@ async function unreachable(context: BrowserContext, path: string, cached: (page:
   return elapsed
 }
 
-/** Aparelho sem rede (navigator.onLine falso): com o app já aberto, navega pela SPA para a tela e mede. */
 /** Navegação da própria SPA (como um link interno), pelo roteador do app, sem recarregar a página. */
 async function spaPush(page: Page, to: string) {
   await page.evaluate((path) => {
@@ -72,7 +75,9 @@ test('sem rede, EAP e RDO mostram a cópia do aparelho em menos de 2 s', async (
     await expect(p.getByRole('button', { name: 'Alvenaria DEMONSTRATIVO', exact: true })).toBeVisible()
   }
   const rdoCached = async (p: Page) => {
-    await expect(p.getByLabel('Função', { exact: true })).toHaveValue('Equipe DEMONSTRATIVA', { timeout: 10_000 })
+    // Cópia do aparelho sempre com aviso e data, como na EAP (dado velho nunca aparece como atual).
+    await expect(p.getByText(/Mostrando o RDO salvo no aparelho em/)).toBeVisible({ timeout: 10_000 })
+    await expect(p.getByLabel('Função', { exact: true })).toHaveValue('Equipe DEMONSTRATIVA')
   }
   const results = {
     'servidor inalcançável': { EAP: await unreachable(context, eapPath(s), eapCached), RDO: await unreachable(context, rdoPath(s), rdoCached) },
@@ -85,6 +90,34 @@ test('sem rede, EAP e RDO mostram a cópia do aparelho em menos de 2 s', async (
     expect(r.RDO, `RDO (${mode})`).toBeLessThan(LIMIT_MS)
   }
   console.log(`OFFLINE-02 tempo até a cópia do aparelho — ${times.join(' · ')}`)
+
+  // Wi-Fi sem internet / conexão pendurada: o servidor não responde nunca. Com cópia no aparelho, a tela não espera
+  // a requisição e mostra a cópia depois do tempo-limite de leitura (CACHE_READ_TIMEOUT_MS = 2,5 s).
+  const hung = { EAP: await unreachable(context, eapPath(s), eapCached, 'pendurar'),
+    RDO: await unreachable(context, rdoPath(s), rdoCached, 'pendurar') }
+  console.log(`OFFLINE-02 conexão pendurada — EAP ${hung.EAP} ms, RDO ${hung.RDO} ms`)
+  expect(hung.EAP).toBeLessThan(HUNG_LIMIT_MS)
+  expect(hung.RDO).toBeLessThan(HUNG_LIMIT_MS)
+})
+
+test('navegador diz "sem rede" por engano: a cópia aparece e "Tentar de novo" busca o servidor', async ({ context, page }) => {
+  const s = await fieldScenario()
+  await signIn(context, s)
+  // Guarda a cópia com rede.
+  await page.goto(eapPath(s))
+  await expect(page.getByRole('button', { name: 'Alvenaria DEMONSTRATIVO', exact: true })).toBeVisible()
+  await page.close()
+  // navigator.onLine falso com a rede funcionando (VPN, WebView): o app vai direto para a cópia.
+  const p = await context.newPage()
+  await p.addInitScript(() => Object.defineProperty(Navigator.prototype, 'onLine', { get: () => false }))
+  await p.goto(eapPath(s))
+  const warning = p.getByText(/Mostrando a EAP salva no aparelho/)
+  await expect(warning).toBeVisible()
+  const server = p.waitForRequest(API)
+  await p.getByRole('button', { name: 'Tentar de novo' }).click()
+  await server
+  await expect(warning).toBeHidden()
+  await expect(p.getByRole('button', { name: 'Alvenaria DEMONSTRATIVO', exact: true })).toBeVisible()
 })
 
 /** Deixa 1 progresso na fila do aparelho (salvo sem rede) e fecha a aba. */

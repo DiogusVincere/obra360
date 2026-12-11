@@ -68,3 +68,13 @@ Não mudam a decisão; registram um detalhe de leitura sem rede.
   tentativa sobre o mesmo envio.
 - Leitura nova com cópia no aparelho deve seguir a mesma regra: `.retry(false)` em cada consulta `GET` do fetcher
   do `cachedRead`. O E2E `e2e/offline-rapido.spec.ts` exige a cópia na tela em menos de 2 s.
+- **Conexão pendurada** (Wi-Fi sem internet, rede que descarta pacotes): com cópia no aparelho, o `cachedRead` usa
+  a cópia depois de `CACHE_READ_TIMEOUT_MS` (2,5 s). A leitura segue em segundo plano e, se responder, atualiza a
+  cópia. Sem cópia, a tela continua esperando a rede, porque no 4G lento a resposta ainda pode chegar.
+- **Portal cativo:**
+  - com HTTPS, o redirecionamento para a página do portal falha como erro de rede e cai na cópia;
+  - 511 e outros 5xx do gateway também caem na cópia.
+- **Resposta do servidor que não é falha de rede** (401, 403, recusa da RLS): nunca cai na cópia, e a cópia daquela
+  tela é apagada. Permissão revogada não continua valendo offline.
+- **`navigator.onLine` falso por engano** (VPN, WebView): o aviso de cópia na EAP e no RDO tem "Tentar de novo",
+  que vai ao servidor ignorando o `navigator.onLine`.
