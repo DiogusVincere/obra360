@@ -28,11 +28,14 @@ const lines = []
 for (const [name, { routes, maxGzipKB }] of Object.entries(budget)) {
   const chunks = closure([entry, ...routes])
   const leaked = chunks.filter((key) => internal.test(key))
+  // PERF-02a: a fila offline da equipe (Dexie) não pode voltar para o portal.
+  const dexie = chunks.filter((key) => fs.readFileSync(`dist/${manifest[key].file}`, 'utf8').includes('Dexie'))
   const kb = chunks.reduce((sum, key) => sum + gzip(manifest[key].file) + (manifest[key].css ?? []).reduce((s, c) => s + gzip(c), 0), 0) / 1024
-  const ok = kb <= maxGzipKB && leaked.length === 0
+  const ok = kb <= maxGzipKB && leaked.length === 0 && dexie.length === 0
   failed ||= !ok
   lines.push(`| ${name} | ${kb.toFixed(1)} KB | ${maxGzipKB} KB | ${chunks.length} | ${ok ? 'ok' : 'ESTOUROU'} |`)
   if (leaked.length) lines.push(`|  ↳ telas internas no portal: ${leaked.join(', ')} | | | | |`)
+  if (dexie.length) lines.push(`|  ↳ Dexie (fila offline) no portal: ${dexie.map((key) => manifest[key].file).join(', ')} | | | | |`)
 }
 const report = ['| Página | JS+CSS gzip | Limite | Chunks | Situação |', '|---|---|---|---|---|', ...lines].join('\n')
 console.log(report)

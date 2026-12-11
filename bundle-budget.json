@@ -1,4 +1,4 @@
 {
-  "portal-lista-de-obras": { "routes": ["src/features/client-portal/PortalProjectsView.vue"], "maxGzipKB": 171 },
-  "portal-resumo-da-obra": { "routes": ["src/features/client-portal/PortalProjectLayout.vue", "src/features/client-portal/PortalProjectSummaryView.vue"], "maxGzipKB": 178 }
+  "portal-lista-de-obras": { "routes": ["src/features/client-portal/PortalProjectsView.vue"], "maxGzipKB": 130 },
+  "portal-resumo-da-obra": { "routes": ["src/features/client-portal/PortalProjectLayout.vue", "src/features/client-portal/PortalProjectSummaryView.vue"], "maxGzipKB": 137 }
 }

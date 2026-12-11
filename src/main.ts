@@ -4,11 +4,7 @@ import App from './app/App.vue'
 import { router } from './app/router'
 import { useSessionStore } from './features/auth/session'
 import { config } from './shared/config'
-import { resetSyncState, setUserProvider, startSync, flush } from './features/offline/sync'
-import { clearAllCache, pruneCache } from './features/offline/cache'
-import { registerWbsHandlers } from './features/wbs/offline'
-import { registerRdoHandlers } from './features/daily-reports/offline'
-import { registerPhotoHandlers } from './features/photos/offline'
+import { clearAllCacheLazy, pruneCacheLazy, startOfflineQueue, whenOfflineStarted } from './features/offline/lazy'
 import { supabase } from './services/supabase'
 import './shared/ui/base.css'
 
@@ -17,25 +13,25 @@ document.title = config.appName
 const app = createApp(App)
 app.use(createPinia())
 await useSessionStore().init()
+// Fila offline (ADR-0003) só para a equipe: ligada antes de abrir a primeira rota fora do portal, para os handlers
+// estarem registrados quando a tela montar (PERF-02a: o portal do cliente não baixa o Dexie).
+router.beforeResolve(async (to) => {
+  if (to.meta.portal !== true) await startOfflineQueue().catch(() => undefined)
+})
 app.use(router)
 app.mount('#app')
 
-// Fila offline (ADR-0003): a sessão local basta para saber de quem são as pendências, mesmo sem rede.
-setUserProvider(async () => (await supabase.auth.getSession()).data.session?.user.id ?? null)
-registerWbsHandlers()
-registerRdoHandlers()
-registerPhotoHandlers()
-startSync()
 // Cache de leitura sai do aparelho também quando a sessão termina sem clicar em "Sair" (outra aba, expiração).
 let lastUserId: string | null = null
 supabase.auth.onAuthStateChange((event, s) => {
   const uid = s?.user.id ?? null
   // Sem usuário logado não há cache a preservar: limpa tudo, inclusive quando o app abre já sem sessão.
+  // Vale também no portal: o Dexie só é baixado se houver banco local a limpar.
   if (event === 'SIGNED_OUT') {
-    void clearAllCache().catch(() => undefined)
-    resetSyncState()
+    void clearAllCacheLazy().catch(() => undefined)
+    whenOfflineStarted((m) => m.resetSyncState())
   }
-  if (uid && uid !== lastUserId) void pruneCache(uid).catch(() => undefined)
+  if (uid && uid !== lastUserId) void pruneCacheLazy(uid).catch(() => undefined)
   lastUserId = uid
-  if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') void flush({ force: true })
+  if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') whenOfflineStarted((m) => m.flush({ force: true }))
 })

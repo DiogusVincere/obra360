@@ -3,7 +3,7 @@ import { ref, computed } from 'vue'
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from '@/services/supabase'
 import { saveNext } from './next'
-import { clearUserCache } from '@/features/offline/cache'
+import { clearUserCacheLazy } from '@/features/offline/lazy'
 
 export const useSessionStore = defineStore('session', () => {
   const session = ref<Session | null>(null)
@@ -28,7 +28,7 @@ export const useSessionStore = defineStore('session', () => {
 
   async function signOut() {
     // O cache de leitura sai com o usuário; a fila pendente fica e volta a ser enviada no próximo login dele.
-    if (user.value) await clearUserCache(user.value.id).catch(() => undefined)
+    if (user.value) await clearUserCacheLazy(user.value.id).catch(() => undefined)
     await supabase.auth.signOut()
   }
 

@@ -1,12 +1,11 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { isPlatformAdmin } from '@/features/platform/api'
 import AnnouncementsBar from '@/shared/ui/AnnouncementsBar.vue'
-import SyncIndicator from '@/features/offline/SyncIndicator.vue'
 import { useSessionStore } from '@/features/auth/session'
 import { config } from '@/shared/config'
-import { useOutbox } from '@/features/offline/useOutbox'
+import { pendingOpsCount } from '@/features/offline/lazy'
 
 const session = useSessionStore()
 const route = useRoute()
@@ -17,10 +16,13 @@ watch(() => session.user?.id, async (uid) => {
   platform.value = uid ? await isPlatformAdmin() : false
 }, { immediate: true })
 
-const { ops } = useOutbox(computed(() => session.user?.id))
+// Indicador da fila só nas telas da equipe; o portal do cliente não baixa o Dexie (PERF-02a).
+const SyncIndicator = defineAsyncComponent(() => import('@/features/offline/SyncIndicator.vue'))
 async function signOut() {
+  const uid = session.user?.id
+  const count = uid ? await pendingOpsCount(uid).catch(() => 0) : 0
   // Sair não apaga a fila: os itens ficam no aparelho e são enviados no próximo login desta pessoa.
-  if (ops.value.length && !window.confirm(`Há ${ops.value.length} ${ops.value.length === 1 ? 'item' : 'itens'} ainda não `
+  if (count && !window.confirm(`Há ${count} ${count === 1 ? 'item' : 'itens'} ainda não `
     + 'enviados. Eles ficam guardados neste aparelho até você entrar de novo. Sair mesmo assim?')) return
   await session.signOut()
   await router.replace('/entrar')
