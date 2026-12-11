@@ -78,8 +78,9 @@ export async function demoJpeg(page: Page, label: string) {
 }
 
 /**
- * Retrato da fila offline lido direto do IndexedDB (todos os stores menos o cache de leitura). Arquivos (Blob)
- * viram { size, type, sha256 } para comparar o conteúdo dos anexos antes e depois da atualização.
+ * Retrato da fila offline lido direto do IndexedDB (todos os stores menos o cache de leitura). Bytes (Blob,
+ * ArrayBuffer) viram { size, sha256 } para comparar o conteúdo dos anexos antes e depois da atualização. Os campos de
+ * tentativa de envio (attempts, status, next_attempt_at, last_error) ficam fora: mudam a cada tentativa sem rede.
  */
 export function outboxSnapshot(page: Page): Promise<Record<string, unknown[]>> {
   return page.evaluate(async () => {
@@ -91,6 +92,10 @@ export function outboxSnapshot(page: Page): Promise<Record<string, unknown[]>> {
     const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('')
     const plain = async (v: unknown): Promise<unknown> => {
       if (v instanceof Blob) return { size: v.size, type: v.type, sha256: hex(await crypto.subtle.digest('SHA-256', await v.arrayBuffer())) }
+      if (v instanceof ArrayBuffer || ArrayBuffer.isView(v)) {
+        const bytes = v instanceof ArrayBuffer ? new Uint8Array(v) : new Uint8Array(v.buffer, v.byteOffset, v.byteLength)
+        return { size: bytes.byteLength, sha256: hex(await crypto.subtle.digest('SHA-256', bytes)) }
+      }
       if (Array.isArray(v)) return Promise.all(v.map(plain))
       if (v && typeof v === 'object') {
         const out: Record<string, unknown> = {}
@@ -106,7 +111,12 @@ export function outboxSnapshot(page: Page): Promise<Record<string, unknown[]>> {
         req.onsuccess = () => resolve(req.result)
         req.onerror = () => reject(req.error)
       })
-      out[name] = await Promise.all(rows.map(plain))
+      const retry = ['attempts', 'status', 'next_attempt_at', 'last_error']
+      out[name] = await Promise.all(rows.map(async (row) => {
+        const value = await plain(row)
+        if (name === 'outbox' && value && typeof value === 'object') for (const k of retry) delete (value as Record<string, unknown>)[k]
+        return value
+      }))
     }
     db.close()
     return out

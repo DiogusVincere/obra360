@@ -96,6 +96,8 @@ test('A11: deploy real (2º build): a fila sai igual da atualização, com ids, 
     await expect(page.getByTestId('sync-indicator')).toContainText('2 itens salvos no aparelho')
     const before = await outboxSnapshot(page)
     expect(before.outbox).toHaveLength(2)
+    // A foto tem bytes guardados (variantes), comparados por tamanho e SHA-256 depois da atualização.
+    expect(JSON.stringify(before)).toMatch(/"sha256":"[0-9a-f]{64}"/)
 
     // Deploy: o servidor passa a servir o build N+1. A API segue bloqueada para a fila não ser enviada.
     await page.route(/127\.0\.0\.1:\d+\/(rest|auth|functions)\//, (route) => route.abort('internetdisconnected'))
