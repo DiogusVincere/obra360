@@ -169,6 +169,11 @@ select throws_ok(format('select public.change_quality_status(%L, %L)', tests.m7_
   '23514', null, 'Aprovar só pela FVS');
 select lives_ok(format('select public.change_quality_status(%L, %L)', tests.m7_id(11), 'in_correction'),
   'Equipe passa o serviço para correção');
+-- A NC aberta só vai à correção pelo gestor (open -> analysis é do gestor; o colaborador só leva NC em análise).
+select tests.login('eng_a');
+select public.change_nonconformity_status(current_setting('tests.m7_nc_fvs')::uuid, 'analysis');
+select public.change_nonconformity_status(current_setting('tests.m7_nc_fvs')::uuid, 'correcting');
+select tests.login('col_a');
 select throws_ok(format('select public.change_quality_status(%L, %L)', tests.m7_id(11), 'awaiting_reinspection'),
   '23514', null, 'Pedir reinspeção exige ação corretiva na NC que entrou em correção (I5)');
 select tests.login('eng_a');

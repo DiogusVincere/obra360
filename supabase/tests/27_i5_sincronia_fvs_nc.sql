@@ -1,6 +1,6 @@
 -- I5 — Sincronia FVS ↔ serviço ↔ NC: pedir reinspeção move a NC de FVS em correção; aprovar a reinspeção a resolve.
 begin;
-select plan(62);
+select plan(83);
 \ir _fixtures.inc
 
 create function tests.i5_id(p_n int) returns uuid language sql immutable as $$
@@ -41,10 +41,11 @@ begin
   return nc;
 end;
 $$;
--- Iniciar correção do serviço (equipe de campo): leva junto as NCs de FVS; depois, ação corretiva opcional (gestor).
+-- Iniciar correção do serviço pelo gestor (eng_a): leva junto as NCs de FVS, inclusive as abertas; depois, ação
+-- corretiva opcional. O colaborador só leva NC em análise (ver S8).
 create function tests.i5_correct(p_nc uuid, p_node uuid, p_action text) returns void language plpgsql as $$
 begin
-  perform tests.login('col_a');
+  perform tests.login('eng_a');
   perform public.change_quality_status(p_node, 'in_correction');
   if p_action is not null then
     perform tests.login('eng_a');
@@ -77,6 +78,10 @@ insert into public.wbs_nodes (id, organization_id, project_id, kind, name, measu
 select tests.i5_id(10 + n), tests.org('A'), tests.i5_id(1), 'service', 'Servico I5-' || n || ' DEMONSTRATIVO', 'percent', true,
   tests.uid('admin_a')
 from generate_series(1, 6) n;
+insert into public.wbs_nodes (id, organization_id, project_id, kind, name, measurement_method, requires_inspection, created_by) values
+  (tests.i5_id(19), tests.org('A'), tests.i5_id(1), 'service', 'Servico I5-9 DEMONSTRATIVO', 'percent', true, tests.uid('admin_a')),
+  (tests.i5_id(20), tests.org('A'), tests.i5_id(1), 'service', 'Servico I5-10 DEMONSTRATIVO', 'percent', true, tests.uid('admin_a')),
+  (tests.i5_id(23), tests.org('A'), tests.i5_id(1), 'service', 'Servico I5-23 DEMONSTRATIVO', 'percent', true, tests.uid('admin_a'));
 insert into public.wbs_nodes (id, organization_id, project_id, kind, name, measurement_method, requires_inspection, created_by)
 values (tests.i5_id(18), tests.org('A'), tests.i5_id(1), 'service', 'Servico I5-8 DEMONSTRATIVO', 'percent', true, tests.uid('admin_a'));
 update public.wbs_nodes set name = 'Alvenaria I5 DEMONSTRATIVO' where id = tests.i5_id(11);
@@ -137,8 +142,8 @@ select tests.login('eng_a');
 select matches(public.conclude_inspection(current_setting('tests.i5_ins1')::uuid, 'approved'), '^[0-9a-f]{64}$',
   'Reinspeção aprovada devolve o SHA-256');
 select is(tests.i5_st(current_setting('tests.i5_nc1')::uuid), 'resolved', 'Aprovar a reinspeção resolve a NC de FVS');
-select is(tests.i5_hist(current_setting('tests.i5_nc1')::uuid, 'resolved', 'FVS de reinspeção aprovada (tentativa 2)'), 1,
-  'Histórico da NC registra a resolução com a tentativa');
+select is(tests.i5_hist(current_setting('tests.i5_nc1')::uuid, 'resolved', 'FVS de reinspeção aprovada (tentativa 2, inspeção ' || current_setting('tests.i5_ins1') || ')'), 1,
+  'Histórico da NC registra a resolução com a tentativa e a inspeção');
 select is((select created_by from public.status_history where entity = 'nonconformity'
   and entity_id = current_setting('tests.i5_nc1')::uuid and to_value = 'resolved'), tests.uid('eng_a'),
   'Histórico atribui a resolução a quem aprovou');
@@ -160,8 +165,8 @@ select set_config('request.jwt.claims', json_build_object('sub', tests.uid('admi
 update public.nonconformities set status = 'open' where id = current_setting('tests.i5_nc2')::uuid;
 select tests.login('col_a');
 select throws_ok(format('select public.change_quality_status(%L, %L)', tests.i5_id(12), 'awaiting_reinspection'), '23514',
-  'A NC «Reprovação na FVS: Servico I5-2 DEMONSTRATIVO» ainda não está em correção; inicie a correção antes de pedir reinspeção',
-  'Pedir reinspeção com NC de FVS aberta é recusado');
+  'A NC «Reprovação na FVS: Servico I5-2 DEMONSTRATIVO» ainda não está em correção; peça ao engenheiro para iniciar a correção antes de pedir reinspeção',
+  'Colaborador pedir reinspeção com NC de FVS aberta é recusado e orientado');
 select is(tests.i5_st(current_setting('tests.i5_nc2')::uuid), 'open', 'Recusa: a NC não muda');
 select is(tests.i5_q(tests.i5_id(12)), 'in_correction', 'Recusa: o serviço continua em correção');
 
@@ -209,7 +214,7 @@ select tests.login('eng_a');
 select lives_ok(format('select public.conclude_inspection(%L, %L)', current_setting('tests.i5_ins4'), 'approved'),
   'Reinspeção aprova com NC encerrada');
 select is(tests.i5_st(current_setting('tests.i5_nc4')::uuid), 'closed', 'NC encerrada não muda ao aprovar');
-select is(tests.i5_hist(current_setting('tests.i5_nc4')::uuid, 'resolved', 'FVS de reinspeção aprovada (tentativa 2)'), 0,
+select is(tests.i5_hist(current_setting('tests.i5_nc4')::uuid, 'resolved', 'FVS de reinspeção aprovada (tentativa 2, inspeção ' || current_setting('tests.i5_ins4') || ')'), 0,
   'NC encerrada não ganha histórico de resolução');
 
 -- ---------------------------------------------------------------- S5: NC cancelada não muda
@@ -226,6 +231,41 @@ select tests.login('eng_a');
 select lives_ok(format('select public.conclude_inspection(%L, %L)', current_setting('tests.i5_ins5'), 'approved'),
   'Reinspeção aprova com NC cancelada');
 select is(tests.i5_st(current_setting('tests.i5_nc5')::uuid), 'cancelled', 'NC cancelada não muda ao aprovar');
+
+-- ---------------------------------------------------------------- S8: colaborador só move NC em análise; NC aberta fica
+select set_config('tests.i5_nc9', tests.i5_reject(tests.i5_id(19), current_setting('tests.i5_tpl')::uuid)::text, true);
+select tests.login('col_a');
+select lives_ok(format('select public.change_quality_status(%L, %L)', tests.i5_id(19), 'in_correction'),
+  'Colaborador inicia a correção do serviço com NC de FVS aberta');
+select is(tests.i5_st(current_setting('tests.i5_nc9')::uuid), 'open',
+  'Colaborador não move NC aberta (open -> analysis é do gestor)');
+select is(tests.i5_hist(current_setting('tests.i5_nc9')::uuid, 'analysis', 'Análise não registrada: correção iniciada pelo serviço (etapa automática)'), 0,
+  'NC aberta não ganha histórico quando o colaborador inicia a correção');
+select throws_ok(format('select public.change_quality_status(%L, %L)', tests.i5_id(19), 'awaiting_reinspection'), '23514',
+  'A NC «Reprovação na FVS: Servico I5-9 DEMONSTRATIVO» ainda não está em correção; peça ao engenheiro para iniciar a correção antes de pedir reinspeção',
+  'Colaborador não pede reinspeção com NC aberta: mensagem manda falar com o engenheiro');
+select tests.login('eng_a');
+select throws_ok(format('select public.change_quality_status(%L, %L)', tests.i5_id(19), 'awaiting_reinspection'), '23514',
+  'A NC «Reprovação na FVS: Servico I5-9 DEMONSTRATIVO» ainda não está em correção; inicie a correção antes de pedir reinspeção',
+  'Gestor também não pede reinspeção com NC aberta, com a mensagem de gestor');
+select public.change_nonconformity_status(current_setting('tests.i5_nc9')::uuid, 'analysis');
+select public.change_nonconformity_status(current_setting('tests.i5_nc9')::uuid, 'correcting');
+select public.update_nonconformity(current_setting('tests.i5_nc9')::uuid, 'Reprovação na FVS', null, 'medium', null, null, null, 'Refeito', false);
+select tests.login('col_a');
+select lives_ok(format('select public.change_quality_status(%L, %L)', tests.i5_id(19), 'awaiting_reinspection'),
+  'Depois que o gestor leva a NC à correção, o colaborador pede a reinspeção');
+select is(tests.i5_st(current_setting('tests.i5_nc9')::uuid), 'awaiting_reinspection', 'NC vai para aguardando reinspeção');
+select tests.logout();
+select set_config('tests.i5_nc10', tests.i5_reject(tests.i5_id(20), current_setting('tests.i5_tpl')::uuid)::text, true);
+select tests.login('eng_a');
+select public.change_nonconformity_status(current_setting('tests.i5_nc10')::uuid, 'analysis');
+select tests.login('col_a');
+select public.change_quality_status(tests.i5_id(20), 'in_correction');
+select is(tests.i5_st(current_setting('tests.i5_nc10')::uuid), 'correcting',
+  'Colaborador leva a NC em análise para correção (permitido pela regra de campo da NC)');
+select is(tests.i5_hist(current_setting('tests.i5_nc10')::uuid, 'correcting', 'Correção iniciada pelo serviço'), 1,
+  'Histórico da NC em análise registra a correção iniciada');
+select tests.logout();
 
 -- ---------------------------------------------------------------- S6: isolamento entre empresas
 select set_config('tests.i5_nc6', tests.i5_reject(tests.i5_id(16), current_setting('tests.i5_tpl')::uuid)::text, true);
@@ -309,6 +349,45 @@ select is(tests.i5_st(current_setting('tests.i5_nc7')::uuid), 'resolved', 'NC do
 select is(tests.i5_snap(array[current_setting('tests.i5_ncx')::uuid, current_setting('tests.i5_ncy')::uuid,
   current_setting('tests.i5_ncb')::uuid]), current_setting('tests.i5_snap'),
   'Aprovar não muda status nem histórico de NC de outra obra e de outra empresa');
+select tests.logout();
+
+-- ---------------------------------------------------------------- S9: NULLs e sessão sem identidade (fail-closed)
+-- Serviço 12 está em correção com a NC reaberta; FVS ins3 (serviço 13) segue em rascunho.
+select tests.login('col_a');
+select throws_ok(format('select public.change_quality_status(%L, NULL::public.service_quality_status)', tests.i5_id(12)), '23514', null,
+  'Status de destino nulo é recusado');
+select is(tests.i5_st(current_setting('tests.i5_nc2')::uuid), 'open', 'Destino nulo não mexe na NC');
+select tests.login('eng_a');
+select throws_ok(format('select public.conclude_inspection(%L, NULL::public.inspection_status)', current_setting('tests.i5_ins3')),
+  '22023', null, 'Resultado nulo não conclui a FVS');
+select is((select status::text from public.inspections where id = current_setting('tests.i5_ins3')::uuid), 'draft',
+  'Resultado nulo deixa a FVS em rascunho');
+select is(tests.i5_q(tests.i5_id(13)), 'awaiting_reinspection', 'Resultado nulo não reprova nem aprova o serviço');
+select tests.logout();
+select throws_ok(format('select public.conclude_inspection(%L, %L)', current_setting('tests.i5_ins3'), 'approved'), '42501', null,
+  'Sem identidade (auth.uid nulo) não conclui a FVS');
+select throws_ok(format('select public.change_quality_status(%L, %L)', tests.i5_id(12), 'awaiting_reinspection'), '42501', null,
+  'Sem identidade (auth.uid nulo) não muda o status do serviço');
+
+-- ---------------------------------------------------------------- S10: NC de FVS aguardando reinspeção sem ação corretiva bloqueia a aprovação
+select set_config('tests.i5_nc11', tests.i5_reject(tests.i5_id(23), current_setting('tests.i5_tpl')::uuid)::text, true);
+select tests.i5_correct(current_setting('tests.i5_nc11')::uuid, tests.i5_id(23), null);
+-- Dado antigo: NC aguardando reinspeção sem ação corretiva.
+select set_config('request.jwt.claims', json_build_object('sub', tests.uid('admin_a'), 'role', 'authenticated')::text, true);
+update public.nonconformities set status = 'awaiting_reinspection' where id = current_setting('tests.i5_nc11')::uuid;
+update public.wbs_nodes set quality_status = 'awaiting_reinspection' where id = tests.i5_id(23);
+select set_config('tests.i5_ins11', tests.i5_reinspect(tests.i5_id(23), current_setting('tests.i5_tpl')::uuid)::text, true);
+select tests.login('eng_a');
+select throws_ok(format('select public.conclude_inspection(%L, %L)', current_setting('tests.i5_ins11'), 'approved'), '23514',
+  'A NC «Reprovação na FVS: Servico I5-23 DEMONSTRATIVO» aguarda reinspeção sem ação corretiva. Preencha a ação corretiva antes de aprovar.',
+  'NC de FVS sem ação corretiva não é ignorada: bloqueia a aprovação');
+select is(tests.i5_st(current_setting('tests.i5_nc11')::uuid), 'awaiting_reinspection', 'Bloqueio deixa a NC como está');
+select is((select status::text from public.inspections where id = current_setting('tests.i5_ins11')::uuid), 'draft',
+  'Bloqueio deixa a FVS em rascunho');
+select public.update_nonconformity(current_setting('tests.i5_nc11')::uuid, 'Reprovação na FVS', null, 'medium', null, null, null, 'Refeito', false);
+select lives_ok(format('select public.conclude_inspection(%L, %L)', current_setting('tests.i5_ins11'), 'approved'),
+  'Com a ação corretiva preenchida, a aprovação passa');
+select is(tests.i5_st(current_setting('tests.i5_nc11')::uuid), 'resolved', 'NC é resolvida na aprovação');
 select tests.logout();
 
 select * from finish();
