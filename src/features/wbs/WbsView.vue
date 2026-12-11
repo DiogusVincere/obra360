@@ -483,26 +483,23 @@ onScopeDispose(() => {
     >
       Sem conexão. Mostrando a EAP salva no aparelho em {{ formatDateTime(cachedAt) }}; o progresso pode estar desatualizado.
     </p>
-    <!-- Região viva sempre montada (anuncia o aviso); o bloco visível fica fora dela. -->
-    <p
-      class="sr-only"
-      role="status"
-    >
-      {{ notice }}
-    </p>
-    <p
-      v-if="notice"
-      class="success notice-row"
-    >
-      <span>{{ notice }}</span>
+    <!-- Região viva sempre montada (anuncia o aviso); o botão de fechar fica fora dela. -->
+    <div class="notice-row">
+      <p
+        role="status"
+        :class="{ success: notice }"
+      >
+        {{ notice }}
+      </p>
       <button
+        v-if="notice"
         type="button"
         class="link"
         @click="notice = ''"
       >
         Fechar aviso
       </button>
-    </p>
+    </div>
     <p
       v-if="loading"
       role="status"
