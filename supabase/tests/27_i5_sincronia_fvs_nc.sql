@@ -429,8 +429,7 @@ select tests.logout();
 select set_config('tests.i5_nc13', tests.i5_reject(tests.i5_id(25), current_setting('tests.i5_tpl')::uuid)::text, true);
 select tests.i5_correct(current_setting('tests.i5_nc13')::uuid, tests.i5_id(25), 'Refeito');
 select set_config('request.jwt.claims', json_build_object('sub', tests.uid('admin_a'), 'role', 'authenticated')::text, true);
-update public.nonconformities set status = 'closed', closed_at = now(), closed_by = tests.uid('admin_a')
-where id = current_setting('tests.i5_nc13')::uuid;
+update public.nonconformities set status = 'resolved' where id = current_setting('tests.i5_nc13')::uuid;
 select tests.login('col_a');
 select public.change_quality_status(tests.i5_id(25), 'awaiting_reinspection');
 select tests.logout();
@@ -439,8 +438,7 @@ select tests.login('eng_a');
 select public.conclude_inspection(current_setting('tests.i5_insD')::uuid, 'approved');
 select tests.logout();
 -- Dado antigo: NC de FVS voltou a aguardar reinspeção depois da reinspeção aprovada.
-update public.nonconformities set status = 'awaiting_reinspection', closed_at = null, closed_by = null
-where id = current_setting('tests.i5_nc13')::uuid;
+update public.nonconformities set status = 'awaiting_reinspection' where id = current_setting('tests.i5_nc13')::uuid;
 select tests.login('eng_a');
 select lives_ok(format('select public.change_nonconformity_status(%L, %L, %L)', current_setting('tests.i5_nc13'), 'resolved', 'Conferido em campo'),
   'Gestor resolve a NC de FVS com a reinspeção aprovada');
