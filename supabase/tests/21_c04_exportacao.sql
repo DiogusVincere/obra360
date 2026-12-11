@@ -150,7 +150,7 @@ select throws_ok($$ select public.claim_data_export(null, gen_random_uuid()) $$,
 select throws_ok($$ select public.data_export_page(current_setting('tests.c04_first')::uuid, gen_random_uuid(),
   'projects', 0, 10) $$, '55P03', null, 'Página exige a reserva vigente');
 reset role;
-select ok((select bool_and(not has_function_privilege(r, p.oid, 'execute')) and count(*) = 32
+select ok((select bool_and(not has_function_privilege(r, p.oid, 'execute')) and count(*) = 34
   from pg_proc p join pg_namespace n on n.oid = p.pronamespace, unnest(array['anon', 'authenticated']) r
   where (n.nspname = 'public' and p.proname in ('claim_data_export', 'release_data_export', 'data_export_tables',
     'data_export_page', 'data_export_count', 'data_export_files', 'record_data_export_part', 'finish_data_export',
