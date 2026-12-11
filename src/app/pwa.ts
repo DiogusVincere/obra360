@@ -95,15 +95,18 @@ export function initPwa() {
   initialized = true
   window.addEventListener('vite:preloadError', (e) => handlePreloadError(e))
   if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return
-  // O registro espera a 1ª tela: o precache (~1 MB) disputava o 4G lento com os dados e os chunks da EAP e atrasava
-  // o botão de foto (7,21 s contra 5,62 s sem o SW, ensaio #31). O listener acima continua ligado desde já.
-  afterFirstScreen(() => void import('virtual:pwa-register').then(({ registerSW }) => {
+  // 1ª instalação (nenhum SW controla a página): o registro espera a 1ª tela, porque o precache (~1 MB) disputava o
+  // 4G lento com os dados e os chunks da EAP e atrasava o botão de foto (7,21 s contra 5,62 s sem o SW, ensaio #31).
+  // Com SW já instalado, o precache existe e o registro só confere a versão: imediato, para o aviso de versão nova
+  // aparecer logo. O listener acima continua ligado desde já.
+  const schedule = navigator.serviceWorker.controller ? (run: () => void) => run() : afterFirstScreen
+  schedule(() => void import('virtual:pwa-register').then(({ registerSW }) => {
     let registration: ServiceWorkerRegistration | undefined
     const check = () => { void registration?.update().catch(() => undefined) }
     applyUpdate = registerSW({
       onNeedRefresh() { needRefresh.value = true },
       onRegisteredSW(_url, r) { registration = r; check() },
-      // A espera pelo "load" já aconteceu em afterFirstScreen.
+      // Na 1ª instalação a espera pelo "load" já aconteceu em afterFirstScreen; com SW instalado, não precisa.
       immediate: true,
     })
     // Antes do registro terminar, registration fica indefinido e a checagem não faz nada.
