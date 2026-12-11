@@ -212,8 +212,8 @@ select throws_ok(format('select public.change_nonconformity_status(%L, %L)', cur
 select matches(public.conclude_inspection(current_setting('tests.m7_ins2')::uuid, 'approved'), '^[0-9a-f]{64}$', 'Reinspeção aprovada');
 select throws_ok(format('select public.change_nonconformity_status(%L, %L, %L)', current_setting('tests.m7_nc_fvs'), 'correcting',
   'Voltou'), '23514', null, 'NC de FVS não volta à correção depois da reinspeção aprovada');
-select lives_ok(format('select public.change_nonconformity_status(%L, %L)', current_setting('tests.m7_nc_fvs'), 'resolved'),
-  'NC de FVS resolvida depois da reinspeção');
+select is((select status::text from public.nonconformities where id = current_setting('tests.m7_nc_fvs')::uuid), 'resolved',
+  'NC de FVS é resolvida pela aprovação da reinspeção (I5)');
 select is((select quality_status::text from public.wbs_nodes where id = tests.m7_id(11)), 'approved', 'Serviço aprovado');
 select is((select count(*)::int from public.status_history where entity_id = tests.m7_id(11) and field = 'quality_status'), 5,
   'Histórico guarda cada mudança de qualidade');

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  activeChainServices, answersPayload, blockingFvsNcs, conclusionProblem, hasApprovedInspectionAfterNc,
+  activeChainServices, answersPayload, blockingFvsNcs, blockingNcMessage, conclusionProblem, hasApprovedInspectionAfterNc,
   inspectionConfirmMessage, linkedFvsNcs, ncSteps, parseInspectionPayload, photoProblem, templateItemsChanged, templateItemsPayload,
 } from './rules'
 
@@ -214,5 +214,19 @@ describe('payload formato 2', () => {
         photos: [{ attachment_id: 'f1', sha256: 'y' }, { sha256: 'sem id' }] }] })
     expect(p?.photos).toEqual(['g1'])
     expect(p?.answers[0]?.photos).toEqual(['f1'])
+  })
+})
+
+describe('aviso de NC que bloqueia a aprovação', () => {
+  it('NC em correção manda registrar a ação e pedir a reinspeção do serviço', () => {
+    const msg = blockingNcMessage({ title: 'Juntas', status: 'correcting' })
+    expect(msg).toContain('"Juntas"')
+    expect(msg).toContain('peça a reinspeção do serviço')
+    expect(msg).toContain('resolvida')
+  })
+  it('NC aberta ou em análise manda levar até a correção primeiro', () => {
+    expect(blockingNcMessage({ title: 'X', status: 'open' })).toContain('Aberta')
+    expect(blockingNcMessage({ title: 'X', status: 'analysis' })).toContain('Em análise')
+    expect(blockingNcMessage({ title: 'X', status: 'open' })).toContain('Em correção')
   })
 })
