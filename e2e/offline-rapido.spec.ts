@@ -26,6 +26,9 @@ async function unreachable(context: BrowserContext, path: string, cached: (page:
 /** Aparelho sem rede (navigator.onLine falso): com o app já aberto, navega pela SPA para a tela e mede. */
 async function offlineSpa(context: BrowserContext, from: string, path: string, cached: (page: Page) => Promise<void>) {
   const page = await context.newPage()
+  // Sem service worker, o código da tela só existe na aba que já a abriu com rede: visita o destino, volta e cai.
+  await page.goto(path)
+  await expect(page.getByRole('link', { name: 'Voltar à obra' })).toBeVisible()
   await page.goto(from)
   await expect(page.getByRole('link', { name: 'Voltar à obra' })).toBeVisible()
   await context.setOffline(true)
