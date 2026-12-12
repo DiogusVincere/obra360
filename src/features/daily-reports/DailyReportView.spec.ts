@@ -4,11 +4,14 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { db } from '@/features/offline/db'
 import { syncState } from '@/features/offline/sync'
 import { addAddendum, closeReport, readReport, type Report } from './api'
+import { reactive } from 'vue'
+import { resetTransitionForTests, runTransitionHooks, switching } from '@/features/auth/transition'
 import DailyReportView from './DailyReportView.vue'
 import { queueDraft } from './offline'
 
 vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }) }))
-vi.mock('@/features/auth/session', () => ({ useSessionStore: () => ({ user: { id: 'user' } }) }))
+const sessionMock = vi.hoisted(() => ({ current: null as unknown as { user: { id: string } | null } }))
+vi.mock('@/features/auth/session', () => ({ useSessionStore: () => sessionMock.current }))
 vi.mock('@/features/projects/access', () => ({ workspaceAccess: async () => ({ staff: true, edit: true }) }))
 // A exportação em PDF tem teste próprio; aqui fica fora da tela.
 vi.mock('./RdoPdfExport.vue', () => ({ default: { render: () => null } }))
@@ -29,6 +32,9 @@ let view: VueWrapper
 
 beforeEach(async () => {
   vi.resetAllMocks()
+  resetTransitionForTests()
+  sessionMock.current = reactive({ user: { id: 'user' } as { id: string } | null })
+  localStorage.clear()
   await db.cache.clear()
   await db.outbox.clear()
 })
@@ -96,6 +102,15 @@ it('preserva o texto e a chave de idempotência do adendo após perda da respost
   expect(textarea.element.value).toBe('')
 })
 
+it('troca de conta ou saída: o adendo não enviado é guardado sob o dono e volta depois do reload', async () => {
+  await open(snapshot(closed))
+  await view.get('textarea[maxlength="4000"]').setValue('Adendo DEMONSTRATIVO')
+  await runTransitionHooks('user')
+  view.unmount()
+  await open(snapshot(closed))
+  await vi.waitFor(() => expect(view.get<HTMLTextAreaElement>('textarea[maxlength="4000"]').element.value).toBe('Adendo DEMONSTRATIVO'))
+})
+
 it('ignora a sugestão de efetivo de um RDO anterior à véspera', async () => {
   await open({
     report: null,
@@ -155,4 +170,33 @@ it('carrega as anotações livres do RDO e mostra os rótulos em português', as
   const values = view.findAll('textarea').map((item) => item.element.value)
   expect(values).toContain('Aguardando laudo DEMONSTRATIVO')
   expect(values).toContain('Concretar laje DEMONSTRATIVA')
+})
+
+const twoEquipment = {
+  ...snapshot(draft),
+  equipment: [
+    { id: 'eq1', role_name: 'Betoneira DEMONSTRATIVA', own_or_third: 'third', quantity: 2 },
+    { id: 'eq2', role_name: 'Gerador DEMONSTRATIVO', own_or_third: 'own', quantity: 1 },
+  ],
+} as Awaited<ReturnType<typeof readReport>>
+
+it('troca de conta: linha incompleta fica de fora e o resto do rascunho é guardado', async () => {
+  await open(twoEquipment)
+  await view.findAll('input[list="rdo-equipment-names"]')[1]?.setValue('')
+  await runTransitionHooks('user')
+  const [op] = await db.outbox.where('user_id').equals('user').toArray()
+  expect(op?.payload).toMatchObject({ equipment: [{ id: 'eq1', role_name: 'Betoneira DEMONSTRATIVA' }] })
+  expect((op?.payload as { equipment: unknown[] }).equipment).toHaveLength(1)
+})
+
+it('troca de conta: dono fixado no primeiro usuário, mesmo se a tela montou antes dele (rascunho não se perde)', async () => {
+  sessionMock.current.user = null
+  vi.mocked(readReport).mockResolvedValue(twoEquipment)
+  view = mount(DailyReportView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
+  sessionMock.current.user = { id: 'primeiro' }
+  await vi.waitFor(() => expect(view.text()).toContain('Obra DEMONSTRATIVA'))
+  await view.findAll('input[list="rdo-equipment-names"]')[0]?.setValue('Betoneira B DEMONSTRATIVA')
+  switching.value = true
+  await runTransitionHooks('primeiro')
+  expect(await db.outbox.where('user_id').equals('primeiro').count()).toBe(1)
 })
