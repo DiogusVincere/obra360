@@ -105,6 +105,8 @@ jobs:
         run: npx playwright install-deps chromium
       - name: Testes E2E (Playwright)
         run: npx playwright test
+      - name: Cabeçalhos de segurança no build (CSP sem violação; DEPLOY-01)
+        run: npx playwright test -c playwright.headers.config.ts
       - name: Guardar resultados dos E2E
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
