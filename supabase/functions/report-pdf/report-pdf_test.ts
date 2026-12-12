@@ -1,0 +1,79 @@
+// @vitest-environment node
+import { createHash } from 'node:crypto'
+import { describe, expect, it, vi } from 'vitest'
+import type { PdfRenderer } from '../_shared/pdf-renderer.ts'
+import { renderReportPdf, storeReportPdf, type ReportSource, type ReportStorageProvider } from './template-v1.ts'
+
+const source: ReportSource = {
+  version: 1, kind: 'progress_weekly', from: '2026-12-01', to: '2026-12-07',
+  company: 'Empresa DEMONSTRATIVA', color: '#274670',
+  logo: { key: 'logo.png', mime: 'image/png', etag: 'DEMONSTRATIVO' },
+  project: 'Obra DEMONSTRATIVA <script>', code: 'A1', clients: ['Cliente DEMONSTRATIVO'],
+  responsibilities: [{ name: 'Profissional DEMONSTRATIVO', type: 'ART', number: 'ART-DEMONSTRATIVA' }],
+  progress_at: '2026-12-07T12:00:00Z', physical: 44.5, validated: 30, weights_defaulted: true,
+  services: [
+    { name: 'Serviço concluído DEMONSTRATIVO', status: 'finished', physical: 100, validated: 100 },
+    { name: 'Serviço em execução DEMONSTRATIVO', status: 'in_progress', physical: 50, validated: 0 },
+    { name: 'Serviço pendente DEMONSTRATIVO', status: 'finished', physical: 100, validated: 0 },
+  ],
+  photos: [{ key: 'photo/display', mime: 'image/jpeg', hash: 'DEMONSTRATIVO', description: 'Foto DEMONSTRATIVA',
+    at: '2026-12-04T16:00:00Z' }],
+}
+
+const id = 'c0300000-0000-7000-8000-000000000010'
+const created = '2026-12-08T15:00:00Z'
+const pdf = new TextEncoder().encode('%PDF-1.7\nDEMONSTRATIVO')
+const image = vi.fn<ReportStorageProvider['image']>(async (asset) => `data:${asset.mime};base64,AA==`)
+
+describe('PDF do relatório', () => {
+  it('renderiza os mesmos dados para o mesmo snapshot e põe o identificador no rodapé', async () => {
+    const renderer = { render: vi.fn<PdfRenderer['render']>(async () => pdf) }
+    const storage: ReportStorageProvider = { image, readPdf: async () => null, writePdf: async () => {} }
+    await renderReportPdf(renderer, source, id, created, storage)
+    await renderReportPdf(renderer, structuredClone(source), id, created, storage)
+
+    expect(renderer.render.mock.calls).toHaveLength(2)
+    expect(renderer.render.mock.calls[0]).toEqual(renderer.render.mock.calls[1])
+    const [html, options] = renderer.render.mock.calls[0]!
+    expect(html).toContain('Físico 44,5% · Validado 30%')
+    expect(html).toContain('ART-DEMONSTRATIVA')
+    expect(html).toContain('Foto DEMONSTRATIVA')
+    expect(html).toContain('Serviços concluídos')
+    expect(html).toContain('Serviços em execução')
+    expect(html).toContain('Serviços não iniciados, suspensos ou aguardando validação')
+    expect(html).toContain('não é laudo técnico')
+    expect(html).toContain('data:image/png;base64,')
+    expect(html).toContain('data:image/jpeg;base64,')
+    expect(html).not.toContain('<script>')
+    expect(html).not.toContain('photo/display')
+    expect(options.footer).toContain(id)
+    expect(options.footer).toContain('08/12/2026, 12:00')
+    expect(options.footer).toContain('pageNumber')
+  })
+
+  it('atesta os bytes armazenados e recupera gravações sem renderizar novamente', async () => {
+    let stored: Uint8Array<ArrayBuffer> | null = null
+    const winningPdf = new TextEncoder().encode('%PDF-1.7\nDEMONSTRATIVO armazenado')
+    const storage: ReportStorageProvider = {
+      image,
+      readPdf: async () => stored,
+      writePdf: vi.fn(async () => { stored = winningPdf }),
+    }
+    const renderer = { render: vi.fn<PdfRenderer['render']>(async () => pdf) }
+    const first = await storeReportPdf(renderer, source, id, created, storage)
+    const retry = await storeReportPdf(renderer, source, id, created, storage)
+    expect(first).toEqual({ size: winningPdf.length, hash: createHash('sha256').update(winningPdf).digest('hex') })
+    expect(retry).toEqual(first)
+    expect(renderer.render).toHaveBeenCalledOnce()
+    expect(storage.writePdf).toHaveBeenCalledOnce()
+  })
+
+  it('rejeita objeto armazenado que não é PDF', async () => {
+    const storage: ReportStorageProvider = {
+      image, readPdf: async () => new TextEncoder().encode('DEMONSTRATIVO'), writePdf: vi.fn(),
+    }
+    const renderer = { render: vi.fn<PdfRenderer['render']>() }
+    await expect(storeReportPdf(renderer, source, id, created, storage)).rejects.toThrow('PDF armazenado inválido')
+    expect(renderer.render).not.toHaveBeenCalled()
+  })
+})

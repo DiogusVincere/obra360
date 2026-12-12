@@ -45,6 +45,25 @@ async function photos(s: FieldScenario) {
   return data
 }
 
+test('painel do item: foco ao abrir e fechar, Escape e sem rolagem lateral em 320 px', async ({ context, page }) => {
+  const s = await fieldScenario()
+  await signIn(context, s)
+  await page.setViewportSize({ width: 320, height: 640 })
+  await openWbs(page, s)
+  const toggle = page.locator(`#wbs-item-${s.nodeId}`)
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.locator(`#wbs-painel-titulo-${s.nodeId}`)).toBeFocused()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  await page.keyboard.press('Escape')
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await expect(toggle).toBeFocused()
+  await toggle.click()
+  await page.getByRole('button', { name: 'Fechar item' }).click()
+  await expect(toggle).toBeFocused()
+})
+
 test('foto em 3 toques: registra hash, hora da câmera e hora do servidor; GPS só na coluna restrita', async ({ context, page }) => {
   const s = await fieldScenario()
   await signIn(context, s)
@@ -131,7 +150,7 @@ test('serviço oculto preserva o original (restrito) e o cliente baixa foto publ
   await expect(page.getByLabel(/Local \(pavimento/)).toBeFocused()
   expect(chooser).toBe(0)
   await page.getByLabel(/Local \(pavimento/).fill('Térreo · banheiro · parede hidráulica')
-  await page.getByLabel('Visível ao cliente', { exact: true }).check()
+  await page.getByRole('region', { name: 'Fotos do serviço' }).getByLabel('Visível ao cliente', { exact: true }).check()
   const file = await cameraJpeg(page, 9)
   await page.getByTestId('foto-detalhada').setInputFiles(file)
   await expect(page.getByText('Foto enviada.')).toBeVisible()
