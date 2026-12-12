@@ -18,7 +18,8 @@ export const STALE_MS = 24 * 60 * 60_000
 
 const handlers = new Map<string, Handler>()
 const rejections = new Map<string, unknown>()
-let currentUser: () => Promise<string | null> = async () => null
+const notStarted = async () => null
+let currentUser: () => Promise<string | null> = notStarted
 let sessionVersion = 0
 /** Identidade da aba mudou (outra pessoa entrou ou a sessão acabou): nada novo entra na fila até recarregar. */
 let frozen = false
@@ -133,6 +134,8 @@ export async function submit(input: NewOp, files?: FilesInput, options: {
   keepRejected?: boolean
 } = {}): Promise<SubmitResult> {
   if (frozen) throw new Error('Sua sessão mudou. Entre novamente para salvar.')
+  // A tela abriu sem a fila (boot.ts não baixou): a sessão está boa; quem falta é o código, que lazy.ts tenta de novo.
+  if (currentUser === notStarted) throw new Error('O envio ainda não carregou. Confira a internet e tente salvar de novo.')
   const userId = await currentUser()
   if (!userId) throw new Error('Entre novamente para salvar.')
   assertTabOwner(userId)

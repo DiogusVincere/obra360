@@ -3,8 +3,7 @@ import { db } from './db'
 import { classifyFailure } from './errors'
 
 /** Cache de leitura vale 30 dias; depois disso a tela pede conexão (minimização de dados no aparelho). */
-import { CACHE_TTL_MS } from './names'
-import { cacheUntrusted } from './rawDb'
+import { CACHE_TTL_MS, cacheUntrusted } from './rawDb'
 
 export { CACHE_TTL_MS }
 

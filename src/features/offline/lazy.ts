@@ -3,6 +3,7 @@
 // dados locais a limpar. A limpeza por usuário continua obrigatória (logout, troca de usuário, sessão encerrada).
 import { cacheCleanupPending, cacheUntrusted, clearCacheRaw, freshEntry, markCacheCleanupPending, markCacheUntrusted, offlineDbExists,
   offlineDbState, unmarkCacheCleanupPending } from './rawDb'
+import { isTabCondemned } from '@/services/pinnedUser'
 
 type Boot = typeof import('./boot')
 /** O que os eventos de sessão usam da fila (sync.ts). */
@@ -17,10 +18,40 @@ export function startOfflineQueue(): Promise<Boot> {
     // de falha conta: a de "pendente" também existe enquanto a limpeza do login está em andamento, e aí apagaria o
     // cache do usuário atual.
     if (cacheUntrusted()) await runPendingCacheCleanup()
-    m.start()
+    // Sessão encerrada ou trocada enquanto o código baixava: a fila não liga nesta aba; o recarregamento a liga.
+    if (!isTabCondemned()) m.start()
     return m
-  }).catch((err: unknown) => { boot = null; throw err })
+  }).catch((err: unknown) => { boot = null; gate = null; retryLater(); throw err })
   return boot
+}
+
+export const QUEUE_RETRY_MS = 30_000
+let retryMs = QUEUE_RETRY_MS
+let retry: (() => void) | null = null
+/** O código da fila não baixou: tenta de novo quando a internet voltar ou após um intervalo, que dobra a cada falha. */
+function retryLater() {
+  if (retry) return
+  const timer = setTimeout(() => retry?.(), retryMs)
+  retryMs *= 2
+  retry = () => {
+    clearTimeout(timer)
+    window.removeEventListener('online', onOnline)
+    retry = null
+    void startOfflineQueue().catch(() => undefined)
+  }
+  window.addEventListener('online', onOnline)
+}
+const onOnline = () => retry?.()
+
+export const QUEUE_WAIT_MS = 8_000
+let gate: Promise<void> | null = null
+/**
+ * Espera da navegação pela fila, com limite: código que falha ou fica pendurado não prende a tela em "Carregando…".
+ * O limite vale uma vez por tentativa; as próximas telas não esperam de novo pelo mesmo download pendurado.
+ */
+export function waitOfflineQueue(): Promise<void> {
+  const started = startOfflineQueue().then(() => undefined, () => undefined)
+  return gate ??= Promise.race([started, new Promise<void>((resolve) => setTimeout(resolve, QUEUE_WAIT_MS))])
 }
 
 /** sync.ts avisa que foi carregado (por qualquer caminho, não só pelo boot): os eventos de sessão chegam a ele. */
@@ -34,9 +65,8 @@ export function noteSyncLoaded(controls: SyncControls) {
  * falhou mas alguma tela carregou o sync.ts, o evento vai direto para ele (logout zera o estado da fila).
  */
 export function whenOfflineStarted(action: (m: SyncControls) => unknown) {
-  const run = (m: SyncControls) => { try { return action(m) } catch { return undefined } }
-  if (boot) void boot.then(run, () => (syncLoaded ? run(syncLoaded) : undefined)).catch(() => undefined)
-  else if (syncLoaded) void Promise.resolve(syncLoaded).then(run).catch(() => undefined)
+  const target: Promise<SyncControls | null> = boot ? boot.catch(() => syncLoaded) : Promise.resolve(syncLoaded)
+  void target.then((m) => m && action(m)).catch(() => undefined)
 }
 
 /**
@@ -79,11 +109,10 @@ async function withCache(action: (cache: typeof import('./cache')) => Promise<un
   try {
     await action(await import('./cache'))
   } catch (err) {
-    console.warn('Limpeza do cache falhou no 1º plano; limpando pelo IndexedDB direto.', err)
+    console.warn('Limpeza do cache: usando o plano B.', err)
     try {
       await clearCacheRaw(keepRaw)
     } catch (rawErr) {
-      markCacheCleanupPending()
       markCacheUntrusted()
       throw rawErr
     }
@@ -127,7 +156,7 @@ export async function runPendingCacheCleanup() {
     unmarkCacheCleanupPending()
   } catch (err) {
     markCacheUntrusted()
-    console.warn('Limpeza pendente do cache ainda não foi possível; a cópia do aparelho fica sem uso até limpar.', err)
+    console.warn('Limpeza do cache: ainda pendente.', err)
   }
 }
 
