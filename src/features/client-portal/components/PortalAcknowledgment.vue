@@ -67,6 +67,7 @@ watch(() => [session.user?.id, props.projectId, props.update?.id, props.update?.
   { immediate: true })
 
 async function open(report: Report) {
+  if (busy.value) return
   const current = scope
   busy.value = true
   loadingId.value = report.id
@@ -172,11 +173,12 @@ async function acknowledge(target: string, state: Acknowledgment, type: 'project
     >
       <h3>{{ reportTitle(report.kind) }}</h3>
       <p>{{ formatReportDay(report.period_start) }} a {{ formatReportDay(report.period_end) }}</p>
+      <!-- aria-disabled, e não disabled: o foco do teclado continua no botão enquanto carrega. -->
       <button
         type="button"
         class="portal-btn-secondary"
         :aria-label="`Carregar PDF: ${reportTitle(report.kind)} (${formatReportDay(report.period_start)} a ${formatReportDay(report.period_end)})`"
-        :disabled="busy"
+        :aria-disabled="busy"
         @click="open(report)"
       >
         {{ loadingId === report.id ? 'Carregando PDF…' : 'Carregar PDF' }}
