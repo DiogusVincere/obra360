@@ -1,6 +1,6 @@
 # Ordem de merge dos PRs abertos
 
-> Estado em 12/12/2026, com a main em `d18c36f`. As seções do ensaio #31 descrevem as rodadas de 11/12 e continuam valendo
+> Estado em 12/12/2026, com a main em `be8052c`. As seções do ensaio #31 descrevem as rodadas de 11/12 e continuam valendo
 > para os PRs abertos. **O #31 nunca é mergeado.**
 > Quem faz o merge é o usuário. Agentes só preparam e abrem PRs.
 
@@ -81,6 +81,12 @@ Cada merge teve o OK do usuário. Ordem de entrada:
 | aca99f6 | #64 | Guia do piloto com os recursos já liberados |
 | 54c3f0c | #21 | Relatórios PDF, ciência e links (US-29 a US-31) |
 | d18c36f | #47 | Trilha de ciência para o engenheiro (US-31) |
+| 14921d7 | #58 | Actions: setup-node |
+| d6888be | #59 | Actions: cache |
+| 4297312 | #60 | Actions: upload-artifact |
+| d6392f4 | #61 | Dependências menores (inclui o vite) |
+| 583a3a2 | #51 | E2E de CSP dos fluxos |
+| be8052c | #18 | Acessibilidade das telas internas |
 
 Ajustes feitos no caminho, úteis para os próximos:
 - as migrações do #21 e do #47 foram renumeradas para `20261223000100`, `20261223000200` e `20261224000100`, porque o prefixo
@@ -104,18 +110,7 @@ O Actions voltou com o repositório público. O ensaio passou em `0ab3f5e` (run 
   E2E grava o token de novo a cada carregamento. O teste passou a conferir o cache depois, com rede. **O #52 precisa
   levar esse ajuste ao `e2e/sessao-vencida.spec.ts` quando receber o #32.**
 
-## Pilha de desempenho: heads novos (CI verde)
-
-| PR | Head |
-|---|---|
-| #32 | 644f753 (lighthouse 12.8.2 fixo em devDependency, `npx --no-install`) |
-| #33 | 4f0b0af |
-| #34 | 9746086 |
-| #38 | 4bcbe26 (CI 48851381502 verde; Foto 5,06 s) |
-| #44 | 0d2eb76 (CI 48851389571 verde; Foto 5,08 s) |
-| #39 | 56e78f5 (atualização sem recarregar com edição aberta, convite fora do fallback, deploy real no E2E, foto assinada fora do cache) |
-
-**#22:** PASS completo do C-01B em c6af9af.
+## Pilha de desempenho: notas de junção
 
 **Ensaio d64844d (run 48843087802):**
 - e2e passou inteiro: 68/68, build 4/4, Foto em 5,55 s e CSP 7/7 com o ZIP baixado.
@@ -235,25 +230,18 @@ O que o #52 real precisa antes do merge:
 
 O registro completo dos conflitos está fora do repositório, no 4º arquivo de conflitos do ensaio.
 
-## 1. Aberto, com CI verde
+## PRs abertos: ordem e dependências
+Heads e resultados do CI ficam só em cada PR, porque mudam a cada envio.
 
-| PR | Head | CI | Observação |
-|---|---|---|---|
-| #51 E2E de CSP dos fluxos | da66c07 | run 48980148547 | Base `main`. O teste do PDF aparece como pulado no CI, por falta de credencial de renderização. |
-| #18 Acessibilidade das telas internas (rascunho) | 9c11e69 | run 48980192714 | A main só tem axe no portal. |
-| #23 Aviso do RDO depois da releitura (rascunho) | 18d6b51 | run 48980110868 | O `refreshAfterWrite` foi refeito sobre o código do #29. |
-| #58 a #60 Actions | 8bf526c / 838c0ff / 66a7f79 | verdes | SHAs fixados conferidos com as tags oficiais. |
-| #61 Dependências menores | fde3497 | run 48977688679 | Traz o vite novo: a pilha de desempenho precisa medir de novo o `bundle:check`. |
-
-O #63 (vue-router 5) fica aberto até decisão do usuário. O #62 foi fechado com o OK do usuário.
-
-## 2. Aberto, com ordem obrigatória
-1. **#36** antes do #32, do #44 e do #52. **Pendência conhecida:** uma linha incompleta do RDO se perde na troca de conta.
-2. **Pilha de desempenho:** #25 → #32 → #33 → #34 → #38 → #44. O #32 segue o passo a passo abaixo.
-3. **#39** (PWA): depende do **aceite do ADR-0016** pelo usuário.
-4. **#52:** depois do #36, do #32 e do #44.
-5. **#48:** quem entrar por último, entre ele e o #39, unifica o tratamento de `vite:preloadError`.
-6. **#31:** nunca mergear; fechar quando a fila acima terminar.
+1. **#36** antes do #23, do #32, do #44 e do #52. **Pendência conhecida:** uma linha incompleta do RDO se perde na troca de conta.
+2. **#23:** conflita com o #36 em `DailyReportView.spec.ts`. Receber a main depois que ele entrar.
+3. **Pilha de desempenho:** #25 → #32 → #33 → #34 → #38 → #44. O #32 segue o passo a passo abaixo. O #61 trouxe um vite
+   novo: medir de novo o `bundle:check`.
+4. **#39** (PWA): depende do **aceite do ADR-0016** pelo usuário.
+5. **#52:** depois do #36, do #32 e do #44.
+6. **#48:** quem entrar por último, entre ele e o #39, unifica o tratamento de `vite:preloadError`.
+7. **#31:** nunca mergear; fechar quando a fila acima terminar.
+8. **#63** (vue-router 5): aberto até decisão do usuário. O #62 foi fechado com o OK do usuário.
 
 **#44 e #36 conflitam em `cache.ts` (`cacheEpoch`):** quem entrar por último fica com uma única versão, a do #44, com o `put`
 condicionado a `epoch === cacheEpoch` (e `!readOnlyOffline.value` se o #52 já estiver na main).

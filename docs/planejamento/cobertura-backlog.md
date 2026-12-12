@@ -2,11 +2,11 @@
 
 > A ordem de merge está em [ordem-de-merge.md](ordem-de-merge.md).
 
-**Data:** 12/12/2026 · **Base:** `origin/main` em `d18c36f` · Backlog de referência: [05-backlog-mvp.md](05-backlog-mvp.md).
+**Data:** 12/12/2026 · **Base:** `origin/main` em `be8052c` · Backlog de referência: [05-backlog-mvp.md](05-backlog-mvp.md).
 
-Entraram na main desde a versão anterior: #12, #15, #17, #19 a #22, #24, #26 a #30, #35, #37, #40 a #43, #45 a #47, #54 a #57
-e #64. Seguem abertos, entre os que tocam o MVP: #18, #23, #36, #39, #48, #51, #52 e a pilha de desempenho (#25, #32, #33,
-#34, #38, #44).
+Entraram na main desde a versão anterior: #12, #15, #17 a #22, #24, #26 a #30, #35, #37, #40 a #43, #45 a #47, #51, #54 a
+#61 e #64. Seguem abertos, entre os que tocam o MVP: #23, #36, #39, #48, #52 e a pilha de desempenho (#25, #32, #33, #34,
+#38, #44).
 
 Legenda: **na main** = código e teste achados em `origin/main`; **em PR #N** = só no PR; **parcial** = parte na main ou no PR, com lacuna descrita; **faltando** = nada encontrado.
 Marcações: **[FATO]** conferido em arquivo; **[HIPÓTESE]** inferido por busca de texto, sem leitura completa do código.
@@ -111,12 +111,10 @@ Resumo (33 histórias): 29 na main, 3 parciais (US-14, US-18, US-22), 1 faltando
 
 | PR | Assunto | Cobre |
 |---|---|---|
-| #18 | Acessibilidade das telas internas | Requisito transversal de acessibilidade |
 | #23 | Aviso de gravação do RDO só depois da releitura | US-22, US-23 |
 | #36 | Limpar o cache de leitura quando a sessão vence | ADR-0003 (retenção no aparelho) |
 | #39 | PWA-01: app instalável que abre sem rede (rascunho; depende do aceite do ADR-0016) | Prompt mestre §2, ADR-0003, plano de testes §4.1 |
 | #48 | Tela de falha na abertura do app | Requisitos não funcionais |
-| #51 | E2E de CSP dos fluxos de PDF, exportação, auditoria e NC | Testes |
 | #52 | Cópia do aparelho só para leitura com login vencido (rascunho, sobre o #36) | ADR-0003 |
 | #25, #32, #33, #34, #38, #44 | Desempenho do portal e do modo campo; cópia do aparelho sem rede | Requisitos não funcionais (rascunhos) |
 
@@ -128,8 +126,8 @@ Resumo (33 histórias): 29 na main, 3 parciais (US-14, US-18, US-22), 1 faltando
 | pt-BR, BRL, dd/mm/aaaa, America/Sao_Paulo | na main | — | `shared/lib/format.spec.ts` |
 | Auditoria automática | na main (`audit_logs`, `integrity_ledger`) | Leitura por obra em "Histórico interno" (US-21) | pgTAP 03, 04, 23 |
 | Sem exclusão física de evidência | na main (imutabilidade, `prevent_change`) | TRUNCATE de `project_updates` bloqueado desde o #19 | pgTAP 03, 13, 18, 20 |
-| Acessibilidade (portal WCAG 2.1 AA) | na main (portal) | Teste das telas internas só no PR #18 | E2E `portal-cliente` (axe) |
-| E2E no CI | na main | Job `e2e`, com o teste de cabeçalhos e CSP (#45) | — |
+| Acessibilidade (portal WCAG 2.1 AA) | na main (portal e telas internas de campo) | Telas internas testadas no celular com as regras até WCAG 2.2 AA: obras, obra, EAP, fotos, RDO, qualidade e membros. O axe não substitui a conferência manual | E2E `portal-cliente` e `a11y-interno` (axe) |
+| E2E no CI | na main | Job `e2e`, com o teste de cabeçalhos e CSP (#45, #51). O teste do PDF do RDO aparece como pulado sem credenciais da Cloudflare | — |
 
 ## O que falta para fechar o MVP
 
@@ -162,7 +160,7 @@ Ordem: mais bloqueante primeiro. Tamanho: P (até 1 dia), M (2-4 dias), G (mais 
 
 ## Pendências
 
-- Status conferidos por leitura e busca no código de `d18c36f`; os testes citados rodam no CI, e nada foi executado localmente.
+- Status conferidos por leitura e busca no código de `be8052c`; os testes citados rodam no CI, e nada foi executado localmente.
 - Itens marcados [HIPÓTESE] pedem leitura do código antes de virar decisão.
 
 ## Próximo passo
