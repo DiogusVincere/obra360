@@ -11,6 +11,8 @@ const url = ref('')
 const error = ref('')
 const busy = ref(false)
 let request = 0
+// Uma mensagem só: não diz se o link foi revogado, venceu ou nunca existiu.
+const LINK_UNAVAILABLE = 'Link indisponível. Peça um novo link à construtora.'
 
 function clearPdf() {
   if (url.value) URL.revokeObjectURL(url.value)
@@ -40,8 +42,9 @@ robots.content = 'noindex, nofollow'
 document.head.appendChild(robots)
 
 async function open() {
+  if (busy.value) return
   if (!/^[0-9a-f]{64}$/.test(token.value)) {
-    error.value = 'Link indisponível.'
+    error.value = LINK_UNAVAILABLE
     return
   }
   const current = ++request
@@ -53,7 +56,10 @@ async function open() {
     const file = await reportStorage.download(signed)
     if (current === request) url.value = URL.createObjectURL(file)
   } catch (failure) {
-    if (current === request) error.value = reportError(failure, 'Link indisponível, expirado ou revogado. Peça um novo link à construtora.')
+    if (current !== request) return
+    // A resposta do servidor não traz a orientação.
+    const unavailable = failure instanceof Error && failure.message === 'Link indisponível'
+    error.value = unavailable ? LINK_UNAVAILABLE : reportError(failure, LINK_UNAVAILABLE)
   } finally {
     if (current === request) busy.value = false
   }
@@ -67,10 +73,11 @@ async function open() {
       Este link é temporário e pessoal. Não o repasse a terceiros. O relatório é um registro de dados da obra, não laudo
       técnico nem aceite.
     </p>
+    <!-- aria-disabled, e não disabled: o foco do teclado continua no botão enquanto carrega. -->
     <button
       type="button"
       class="button"
-      :disabled="busy"
+      :aria-disabled="busy"
       :aria-busy="busy"
       @click="open"
     >
