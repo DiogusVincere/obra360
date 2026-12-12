@@ -18,7 +18,8 @@
     "db:reset": "supabase db reset",
     "db:test": "supabase test db",
     "db:types": "supabase gen types typescript > src/shared/types/database.ts",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "bundle:check": "node scripts/bundle-budget.mjs"
   },
   "dependencies": {
     "@fontsource/barlow": "^5.3.0",
