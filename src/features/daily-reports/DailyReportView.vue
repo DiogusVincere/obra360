@@ -326,7 +326,8 @@ async function saveToQueue() {
   queuedNotice.value = false
   const request = loadRequest
   try {
-    const outcome = await queueDraft(currentDraft(), onlyNewEntries())
+    const values = currentDraft()
+    const outcome = await queueDraft(values, onlyNewEntries())
     if (request !== loadRequest) return
     if (outcome === 'sent') {
       await refreshAfterWrite('Rascunho salvo.', (data) =>
