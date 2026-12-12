@@ -228,15 +228,15 @@ async function load(requireFresh = false, force = false, keepEdits = false) {
       const source = data.suggestedFrom
       suggestedFrom.value = source && Date.parse(selected) - Date.parse(source) === 86_400_000 ? source : null
       const row = data.report
-      changedOnServer.value = false
       // "Tentar de novo" com edição aberta ou gravação em curso: atualiza o resto da tela e deixa o formulário como está.
       if (keep && (dirty.value || busy.value)) {
         if (requireFresh) refreshRequired.value = false
-        // A revisão que este aparelho mesmo enviou não conta como mudança.
-        changedOnServer.value = dirty.value && !busy.value && !!row
+        // Só a resposta do servidor diz se mudou; a revisão que este aparelho mesmo enviou não conta.
+        if (!day.fromCache) changedOnServer.value = dirty.value && !busy.value && !!row
           && ![form.value, confirmed].some((own) => own?.id === row.id && own.revision === row.revision)
         return true
       }
+      changedOnServer.value = false
       const workforce = row || suggestedFrom.value ? data.workforce : []
       // Dados em cache de antes dos equipamentos não trazem a lista.
       const equipment = row || suggestedFrom.value ? data.equipment ?? [] : []
@@ -317,6 +317,7 @@ function addEquipment() {
 async function refreshAfterWrite(message: string, landed: (data: Snapshot) => boolean) {
   notice.value = ''
   awaitedWrite = { message, landed }
+  changedOnServer.value = false
   queuedNotice.value = false
   refreshRequired.value = true
   await load(true)

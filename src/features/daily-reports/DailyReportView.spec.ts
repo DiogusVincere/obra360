@@ -432,3 +432,54 @@ it('exibição da cópia que termina depois da resposta nova não cobre a respos
   await new Promise((resolve) => setTimeout(resolve, 50))
   expect(note()).toBe('novo')
 }, 15_000)
+
+const submitDraft = () => view.findAll('form').find((item) => item.text().includes('Salvar rascunho'))!.trigger('submit')
+
+it('sem rede, a cópia mais antiga que o rascunho já confirmado não vira "mudou no servidor"', async () => {
+  await open(snapshot(draft))
+  await vi.waitFor(async () => expect(await db.cache.count()).toBe(2))
+  const { confirmationKey } = await import('./offline')
+  const day = (await db.cache.toArray()).find((item) => (item.value as { report?: Report }).report)!
+  const date = day.key.split(':').at(-1)!
+  // Revisão 2 gravada por este aparelho; a cópia de leitura ainda é a 1.
+  await db.cache.put({ key: confirmationKey('user', 'org', 'obra', date), user_id: 'user', saved_at: new Date().toISOString(),
+    value: { id: 'rdo', revision: 2, workforce: [], equipment: [], occurrencesNote: 'confirmado' } })
+  view.unmount()
+  setOnline(false)
+  vi.mocked(readReport).mockRejectedValue(networkError)
+  view = mount(DailyReportView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
+  await vi.waitFor(() => expect(view.text()).toContain('Mostrando o RDO salvo'))
+  const note = view.findAll('label').find((item) => item.text().startsWith('Ocorrências'))!.get('textarea')
+  expect(note.element.value).toBe('confirmado')
+  await note.setValue('digitado')
+  const calls = vi.mocked(readReport).mock.calls.length
+  await button('Tentar de novo').trigger('click')
+  await vi.waitFor(() => expect(vi.mocked(readReport).mock.calls.length).toBeGreaterThan(calls))
+  await vi.waitFor(() => expect(button('Tentar de novo').attributes('disabled')).toBeUndefined())
+  expect(note.element.value).toBe('digitado')
+  expect(view.text()).not.toContain('mudou no servidor')
+})
+
+it('gravação confirmada com a releitura falhando: o aviso "mudou no servidor" sai', async () => {
+  const { note, answer } = await openSlow()
+  await note().setValue('digitado')
+  answer('de outra pessoa', 2)
+  await vi.waitFor(() => expect(view.text()).toContain('mudou no servidor'))
+  vi.mocked(queueDraft).mockResolvedValue('sent')
+  vi.mocked(readReport).mockRejectedValue(networkError)
+  await submitDraft()
+  await vi.waitFor(() => expect(view.get('[role="alert"]').text()).toBe(OFFLINE_AFTER_WRITE), { timeout: 5_000 })
+  expect(view.text()).not.toContain('mudou no servidor')
+}, 15_000)
+
+it('rascunho que só entrou na fila: o aviso "mudou no servidor" continua, porque nada foi confirmado', async () => {
+  const { note, answer } = await openSlow()
+  await note().setValue('digitado')
+  answer('de outra pessoa', 2)
+  await vi.waitFor(() => expect(view.text()).toContain('mudou no servidor'))
+  vi.mocked(queueDraft).mockResolvedValue('queued')
+  await submitDraft()
+  await vi.waitFor(() => expect(queueDraft).toHaveBeenCalled())
+  await flushPromises()
+  expect(view.text()).toContain('mudou no servidor')
+}, 15_000)
