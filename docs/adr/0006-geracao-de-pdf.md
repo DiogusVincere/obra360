@@ -79,3 +79,17 @@ Volume estimado: 24 a 600 PDFs por mês, entre 3 e 30 obras. **[HIPÓTESE]** (pe
 3. Conferir preços e limites (Workers Paid, Browser Rendering, Edge Functions do Supabase Pro) na data da contratação.
 
 **Próximo passo:** liberar a exportação de PDF do C-02 e o C-03 sobre a arquitetura acima.
+
+## Adendo de 11/12/2026 — versionamento do template e textos do PDF do RDO
+
+**Decisão.** Template versionado é imutável: `template-v1.ts` fica congelado e `template-v2.ts` passa a gerar todo PDF novo do RDO, sobre a mesma fonte congelada (`version: 1`). PDFs já gravados não mudam (o objeto é imutável e o mesmo hash da fonte só reabre o arquivo existente). Qualquer mudança futura de texto ou layout cria `template-v3.ts`, nunca edita o anterior.
+
+**Mudanças da v2** (revisão do PR #12):
+- Obra rotulada ("Obra:"), nome do sistema configurável (`APP_NAME` da Edge Function, padrão Obra360) e título do HTML com obra e período.
+- Aviso cita a Lei nº 14.063/2020 (fechamento e adendo como assinatura eletrônica simples, gravando o usuário e a data e a hora do servidor), diz que o arquivo PDF não tem assinatura eletrônica avançada nem qualificada (ICP-Brasil) nem carimbo do tempo oficial (RFC 3161), que o SHA-256 de cada RDO só se confere em confronto com o registro original no sistema e que o fechamento no sistema não equivale à validação técnica pelo RT. Texto revisado em 12/12/2026 (revisão do Gemini no PR #55); **pendente revisão por advogado ou RT**.
+- Rodapé em todas as páginas: obra, "Código da exportação" curto (8 caracteres do identificador), horário de Brasília (registro do servidor) e página x de y.
+- Adendo numerado, com fuso e "registro do servidor". Signatário ou autor sem nome: "Usuário sem nome cadastrado (identificador <código curto>)" ("registro" ficaria ambíguo com registro profissional).
+- Efetivo vazio, dia sem atividade na obra, total de pessoas por dia, período sem RDO fechado e clima desconhecido têm texto próprio. O período filtra pela data do RDO, não pela data do fechamento; dias sem RDO lançado não constam.
+- Tabelas com `scope="col"`, números à direita, "Contratação" e "Quantidade"; `@page` A4, `line-height` 1.4, Barlow 400 e 700 embutidas (cerca de 60 KB no total, dentro do teto de 4 MiB do HTML); dia da semana no cabeçalho de cada RDO.
+
+**Fora da v2 (pendências).** Empresa e responsável técnico (nome e registro) não constam da fonte congelada nem do fechamento do RDO; incluí-los exige nova versão da fonte e migração nova. Fica pendente.

@@ -20,9 +20,14 @@ E-mails locais (link mágico): abra o Inbucket/Mailpit indicado por `npx supabas
 Edge Functions locais leem `supabase/functions/.env` (fora do Git). Para PDF e fotos:
 ```
 PROJECT_PDF_ALLOWED_ORIGIN=http://localhost:5173
+CLOUDFLARE_ACCOUNT_ID=
+CLOUDFLARE_API_TOKEN=
+APP_NAME=Obra360   # nome do produto impresso no PDF (opcional)
 PROJECT_PHOTO_ALLOWED_ORIGIN=http://localhost:5173,http://localhost:5183   # 5183 = Playwright
 ```
 Em produção, só a origem real do app (nunca `localhost`). Função nova ou `.env` alterado: `npx supabase stop` e `start`.
+A exportação de RDO usa Cloudflare Browser Rendering via `rdo-pdf`. Configure o ID da conta e o token apenas no servidor. Veja o [brief da exportação](docs/delegacao/C-02-pdf.md) para testar e publicar.
+
 Fotos: agende `POST /functions/v1/project-photo?action=cleanup` com a service key (remove envios não concluídos há 7 dias).
 
 ## Comandos
@@ -33,6 +38,20 @@ Fotos: agende `POST /functions/v1/project-photo?action=cleanup` com a service ke
 | `npm run db:test` | Testes pgTAP (`supabase/tests`): sentinela de RLS, isolamento entre empresas, RPCs, imutabilidade |
 | `npm run test:e2e` | Playwright (`e2e/`): fluxo offline em celular emulado. Requer `npm run db:start`; na primeira vez, `npx playwright install chromium` |
 | `npm run db:types` | Regenera `src/shared/types/database.ts` a partir do schema (commitar o resultado) |
+
+### E2E na máquina local: falhas isoladas de foto
+O Playwright local sobe o Vite em modo dev (`playwright.config.ts`). O CI aquece as Edge Functions antes dos testes;
+a máquina local não. Uma falha isolada em `e2e/fotos.spec.ts` que passa ao repetir costuma vir do ambiente:
+- Edge runtime parado ou frio: `docker ps` mostra `supabase_edge_runtime` como `Exited`. Rode `docker start` e faça
+  uma chamada à função de fotos antes da suíte.
+- Docker recém-iniciado, banco `unhealthy` ou máquina carregada com outras stacks.
+- Primeira visita do Vite dev depois de limpar `node_modules/.vite`, que reotimiza dependências e pode recarregar a página.
+
+Para investigar, guarde a evidência antes da próxima rodada, porque o Playwright limpa `test-results/` a cada execução:
+`npx playwright test e2e/fotos.spec.ts --repeat-each=20 --output=test-results-fotos`, depois `npx playwright show-trace`.
+No CI (11/12/2026, PR #49, apenas diagnóstico), o teste `foto em 3 toques` passou 20 de 20 vezes. A 1ª rodada, fria,
+enviou a foto em 1,2 s e as seguintes em cerca de 0,2 s, contra os 5 s de margem do `expect`. Não há correção de
+código sem um erro reproduzido.
 
 ## Painel da plataforma (`/dev`)
 

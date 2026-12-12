@@ -18,6 +18,7 @@
 | ADR-0006 — PDF | Claude | — | Antes de C-03 |
 | [C-03 Relatórios PDF, ciência e links](C-03-relatorios-ciencia.md) | Codex | ADR-0006, módulos 3, 5 | Após G-02 fase B |
 | [C-04 Exportação de dados](C-04-exportacao.md) | Codex | Todos os módulos de dados | Por último |
+| [PWA-01 App instalável que abre sem rede](PWA-01-app-instalavel-offline.md) (ADR-0016) | A definir | #36, #32 | Após aceite do ADR-0016 |
 | [G-03 Revisão cruzada](G-03-revisao-cruzada.md) | Gemini (código do Codex e do Claude) | Cada módulo | A cada PR |
 
 Revisão cruzada: código do Codex → revisado pelo Claude (subagentes `revisor-*`) **e** pelo Gemini (G-03). Código do Claude → revisado pelo Gemini (G-03) ou Codex.

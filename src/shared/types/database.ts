@@ -165,6 +165,38 @@ isOneToOne: true
       referencedColumns: ["organization_id","profile_id"]
     }
                   ]
+                },"customer_acknowledgments": {
+                  Row: {
+                    "acknowledged_at": string,"client_id": string,"content_hash": string,"content_version": string,"created_at": string,"created_by": string,"id": string,"ip": unknown,"organization_id": string,"profile_id": string,"project_id": string,"project_update_id": string | null,"report_snapshot_id": string | null,"updated_at": string,"user_agent": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "acknowledged_at"?: string,"client_id": string,"content_hash": string,"content_version": string,"created_at"?: string,"created_by": string,"id"?: string,"ip"?: unknown,"organization_id": string,"profile_id": string,"project_id": string,"project_update_id"?: string | null,"report_snapshot_id"?: string | null,"updated_at"?: string,"user_agent"?: string | null
+                  }
+                  Update: {
+                    "acknowledged_at"?: string,"client_id"?: string,"content_hash"?: string,"content_version"?: string,"created_at"?: string,"created_by"?: string,"id"?: string,"ip"?: unknown,"organization_id"?: string,"profile_id"?: string,"project_id"?: string,"project_update_id"?: string | null,"report_snapshot_id"?: string | null,"updated_at"?: string,"user_agent"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "customer_acknowledgments_organization_id_project_id_client_fkey"
+      columns: ["organization_id","project_id","client_id"]
+isOneToOne: false
+      referencedRelation: "project_clients"
+      referencedColumns: ["organization_id","project_id","client_id"]
+    },{
+      foreignKeyName: "customer_acknowledgments_organization_id_project_id_projec_fkey"
+      columns: ["organization_id","project_id","project_update_id"]
+isOneToOne: false
+      referencedRelation: "project_updates"
+      referencedColumns: ["organization_id","project_id","id"]
+    },{
+      foreignKeyName: "customer_acknowledgments_organization_id_project_id_report_fkey"
+      columns: ["organization_id","project_id","report_snapshot_id"]
+isOneToOne: false
+      referencedRelation: "report_snapshots"
+      referencedColumns: ["organization_id","project_id","id"]
+    }
+                  ]
                 },"daily_report_addenda": {
                   Row: {
                     "author_name": string | null,"content_hash": string,"created_at": string,"created_by": string,"daily_report_id": string,"id": string,"organization_id": string,"project_id": string,"text": string,"updated_at": string
@@ -207,14 +239,14 @@ isOneToOne: false
                   ]
                 },"daily_reports": {
                   Row: {
-                    "afternoon_note": string | null,"closed_at": string | null,"closed_by": string | null,"closed_by_name": string | null,"content_hash": string | null,"created_at": string,"created_by": string,"id": string,"morning_note": string | null,"no_activity": boolean,"organization_id": string,"prev_chain_hash": string | null,"project_id": string,"report_date": string,"revision": number,"status": Database["public"]['Enums']["daily_report_status"],"updated_at": string,"weather_afternoon": Database["public"]['Enums']["daily_report_weather"] | null,"weather_morning": Database["public"]['Enums']["daily_report_weather"] | null,"workable_afternoon": boolean | null,"workable_morning": boolean | null
+                    "afternoon_note": string | null,"closed_at": string | null,"closed_by": string | null,"closed_by_name": string | null,"content_hash": string | null,"created_at": string,"created_by": string,"id": string,"materials_note": string | null,"morning_note": string | null,"next_day_plan": string | null,"no_activity": boolean,"occurrences_note": string | null,"organization_id": string,"pending_note": string | null,"prev_chain_hash": string | null,"project_id": string,"report_date": string,"revision": number,"status": Database["public"]['Enums']["daily_report_status"],"updated_at": string,"visits_note": string | null,"weather_afternoon": Database["public"]['Enums']["daily_report_weather"] | null,"weather_morning": Database["public"]['Enums']["daily_report_weather"] | null,"workable_afternoon": boolean | null,"workable_morning": boolean | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "afternoon_note"?: string | null,"closed_at"?: string | null,"closed_by"?: string | null,"closed_by_name"?: string | null,"content_hash"?: string | null,"created_at"?: string,"created_by"?: string,"id"?: string,"morning_note"?: string | null,"no_activity"?: boolean,"organization_id": string,"prev_chain_hash"?: string | null,"project_id": string,"report_date": string,"revision"?: number,"status"?: Database["public"]['Enums']["daily_report_status"],"updated_at"?: string,"weather_afternoon"?: Database["public"]['Enums']["daily_report_weather"] | null,"weather_morning"?: Database["public"]['Enums']["daily_report_weather"] | null,"workable_afternoon"?: boolean | null,"workable_morning"?: boolean | null
+                    "afternoon_note"?: string | null,"closed_at"?: string | null,"closed_by"?: string | null,"closed_by_name"?: string | null,"content_hash"?: string | null,"created_at"?: string,"created_by"?: string,"id"?: string,"materials_note"?: string | null,"morning_note"?: string | null,"next_day_plan"?: string | null,"no_activity"?: boolean,"occurrences_note"?: string | null,"organization_id": string,"pending_note"?: string | null,"prev_chain_hash"?: string | null,"project_id": string,"report_date": string,"revision"?: number,"status"?: Database["public"]['Enums']["daily_report_status"],"updated_at"?: string,"visits_note"?: string | null,"weather_afternoon"?: Database["public"]['Enums']["daily_report_weather"] | null,"weather_morning"?: Database["public"]['Enums']["daily_report_weather"] | null,"workable_afternoon"?: boolean | null,"workable_morning"?: boolean | null
                   }
                   Update: {
-                    "afternoon_note"?: string | null,"closed_at"?: string | null,"closed_by"?: string | null,"closed_by_name"?: string | null,"content_hash"?: string | null,"created_at"?: string,"created_by"?: string,"id"?: string,"morning_note"?: string | null,"no_activity"?: boolean,"organization_id"?: string,"prev_chain_hash"?: string | null,"project_id"?: string,"report_date"?: string,"revision"?: number,"status"?: Database["public"]['Enums']["daily_report_status"],"updated_at"?: string,"weather_afternoon"?: Database["public"]['Enums']["daily_report_weather"] | null,"weather_morning"?: Database["public"]['Enums']["daily_report_weather"] | null,"workable_afternoon"?: boolean | null,"workable_morning"?: boolean | null
+                    "afternoon_note"?: string | null,"closed_at"?: string | null,"closed_by"?: string | null,"closed_by_name"?: string | null,"content_hash"?: string | null,"created_at"?: string,"created_by"?: string,"id"?: string,"materials_note"?: string | null,"morning_note"?: string | null,"next_day_plan"?: string | null,"no_activity"?: boolean,"occurrences_note"?: string | null,"organization_id"?: string,"pending_note"?: string | null,"prev_chain_hash"?: string | null,"project_id"?: string,"report_date"?: string,"revision"?: number,"status"?: Database["public"]['Enums']["daily_report_status"],"updated_at"?: string,"visits_note"?: string | null,"weather_afternoon"?: Database["public"]['Enums']["daily_report_weather"] | null,"weather_morning"?: Database["public"]['Enums']["daily_report_weather"] | null,"workable_afternoon"?: boolean | null,"workable_morning"?: boolean | null
                   }
                   Relationships: [
                     {
@@ -235,6 +267,26 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "projects"
       referencedColumns: ["organization_id","id"]
+    }
+                  ]
+                },"data_exports": {
+                  Row: {
+                    "cleanup_claimed_at": string | null,"created_at": string,"created_by": string,"error_message": string | null,"expires_at": string | null,"files_removed_at": string | null,"finished_at": string | null,"id": string,"last_links_at": string | null,"last_links_by": string | null,"lease": string | null,"lease_until": string | null,"links_in_window": number,"links_window_start": string | null,"organization_id": string,"parts": NonNullable<Json>,"started_at": string | null,"status": Database["public"]['Enums']["data_export_status"],"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "cleanup_claimed_at"?: string | null,"created_at"?: string,"created_by"?: string,"error_message"?: string | null,"expires_at"?: string | null,"files_removed_at"?: string | null,"finished_at"?: string | null,"id"?: string,"last_links_at"?: string | null,"last_links_by"?: string | null,"lease"?: string | null,"lease_until"?: string | null,"links_in_window"?: number,"links_window_start"?: string | null,"organization_id": string,"parts"?: NonNullable<Json>,"started_at"?: string | null,"status"?: Database["public"]['Enums']["data_export_status"],"updated_at"?: string
+                  }
+                  Update: {
+                    "cleanup_claimed_at"?: string | null,"created_at"?: string,"created_by"?: string,"error_message"?: string | null,"expires_at"?: string | null,"files_removed_at"?: string | null,"finished_at"?: string | null,"id"?: string,"last_links_at"?: string | null,"last_links_by"?: string | null,"lease"?: string | null,"lease_until"?: string | null,"links_in_window"?: number,"links_window_start"?: string | null,"organization_id"?: string,"parts"?: NonNullable<Json>,"started_at"?: string | null,"status"?: Database["public"]['Enums']["data_export_status"],"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "data_exports_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
     }
                   ]
                 },"document_versions": {
@@ -509,14 +561,14 @@ isOneToOne: false
                   ]
                 },"invitations": {
                   Row: {
-                    "client_id": string | null,"created_at": string,"created_by": string,"email": string,"expires_at": string,"id": string,"organization_id": string,"revoked_at": string | null,"role": Database["public"]['Enums']["member_role"],"token_hash": string,"updated_at": string,"used_at": string | null,"used_by": string | null
+                    "can_validate": boolean,"client_id": string | null,"created_at": string,"created_by": string,"email": string,"expires_at": string,"id": string,"organization_id": string,"revoked_at": string | null,"role": Database["public"]['Enums']["member_role"],"token_hash": string,"updated_at": string,"used_at": string | null,"used_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "client_id"?: string | null,"created_at"?: string,"created_by"?: string,"email": string,"expires_at": string,"id"?: string,"organization_id": string,"revoked_at"?: string | null,"role": Database["public"]['Enums']["member_role"],"token_hash": string,"updated_at"?: string,"used_at"?: string | null,"used_by"?: string | null
+                    "can_validate"?: boolean,"client_id"?: string | null,"created_at"?: string,"created_by"?: string,"email": string,"expires_at": string,"id"?: string,"organization_id": string,"revoked_at"?: string | null,"role": Database["public"]['Enums']["member_role"],"token_hash": string,"updated_at"?: string,"used_at"?: string | null,"used_by"?: string | null
                   }
                   Update: {
-                    "client_id"?: string | null,"created_at"?: string,"created_by"?: string,"email"?: string,"expires_at"?: string,"id"?: string,"organization_id"?: string,"revoked_at"?: string | null,"role"?: Database["public"]['Enums']["member_role"],"token_hash"?: string,"updated_at"?: string,"used_at"?: string | null,"used_by"?: string | null
+                    "can_validate"?: boolean,"client_id"?: string | null,"created_at"?: string,"created_by"?: string,"email"?: string,"expires_at"?: string,"id"?: string,"organization_id"?: string,"revoked_at"?: string | null,"role"?: Database["public"]['Enums']["member_role"],"token_hash"?: string,"updated_at"?: string,"used_at"?: string | null,"used_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -883,6 +935,52 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"report_snapshots": {
+                  Row: {
+                    "content_hash": string,"created_at": string,"created_by": string,"data": NonNullable<Json>,"generated_at": string | null,"id": string,"kind": string,"organization_id": string,"pdf_sha256": string | null,"pdf_size_bytes": number | null,"period_end": string,"period_start": string,"project_id": string,"publish_to_client": boolean,"updated_at": string,"withdrawn_at": string | null,"withdrawn_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "content_hash": string,"created_at"?: string,"created_by": string,"data": NonNullable<Json>,"generated_at"?: string | null,"id": string,"kind": string,"organization_id": string,"pdf_sha256"?: string | null,"pdf_size_bytes"?: number | null,"period_end": string,"period_start": string,"project_id": string,"publish_to_client": boolean,"updated_at"?: string,"withdrawn_at"?: string | null,"withdrawn_by"?: string | null
+                  }
+                  Update: {
+                    "content_hash"?: string,"created_at"?: string,"created_by"?: string,"data"?: NonNullable<Json>,"generated_at"?: string | null,"id"?: string,"kind"?: string,"organization_id"?: string,"pdf_sha256"?: string | null,"pdf_size_bytes"?: number | null,"period_end"?: string,"period_start"?: string,"project_id"?: string,"publish_to_client"?: boolean,"updated_at"?: string,"withdrawn_at"?: string | null,"withdrawn_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "report_snapshots_organization_id_project_id_fkey"
+      columns: ["organization_id","project_id"]
+isOneToOne: false
+      referencedRelation: "project_indicators"
+      referencedColumns: ["organization_id","project_id"]
+    },{
+      foreignKeyName: "report_snapshots_organization_id_project_id_fkey"
+      columns: ["organization_id","project_id"]
+isOneToOne: false
+      referencedRelation: "projects"
+      referencedColumns: ["organization_id","id"]
+    }
+                  ]
+                },"shared_links": {
+                  Row: {
+                    "access_count": number,"created_at": string,"created_by": string,"expires_at": string,"id": string,"organization_id": string,"project_id": string,"report_snapshot_id": string,"revoked_at": string | null,"token_hash": string,"updated_at": string,"window_count": number,"window_started_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "access_count"?: number,"created_at"?: string,"created_by": string,"expires_at": string,"id"?: string,"organization_id": string,"project_id": string,"report_snapshot_id": string,"revoked_at"?: string | null,"token_hash": string,"updated_at"?: string,"window_count"?: number,"window_started_at"?: string
+                  }
+                  Update: {
+                    "access_count"?: number,"created_at"?: string,"created_by"?: string,"expires_at"?: string,"id"?: string,"organization_id"?: string,"project_id"?: string,"report_snapshot_id"?: string,"revoked_at"?: string | null,"token_hash"?: string,"updated_at"?: string,"window_count"?: number,"window_started_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "shared_links_organization_id_project_id_report_snapshot_id_fkey"
+      columns: ["organization_id","project_id","report_snapshot_id"]
+isOneToOne: false
+      referencedRelation: "report_snapshots"
+      referencedColumns: ["organization_id","project_id","id"]
+    }
+                  ]
                 },"status_history": {
                   Row: {
                     "client_op_id": string | null,"created_at": string,"created_by": string | null,"entity": string,"entity_id": string,"field": string,"from_value": string | null,"id": string,"organization_id": string,"project_id": string,"reason": string | null,"to_value": string,"updated_at": string
@@ -1140,7 +1238,7 @@ isOneToOne: false
           }
           Functions: {
             "accept_invitation":
-{ Args: { "p_document_ids": (string)[],"p_token": string }; Returns: string
+{ Args: { "p_document_ids": (string)[],"p_full_name"?: string,"p_token": string }; Returns: string
                            },
 "add_daily_report_addendum":
 { Args: { "p_id"?: string,"p_report": string,"p_text": string }; Returns: string
@@ -1175,6 +1273,9 @@ isOneToOne: false
 "check_project_photo_upload":
 { Args: { "p_org": string,"p_project": string }; Returns: undefined
                            },
+"claim_data_export":
+{ Args: { "p_export": string,"p_lease": string }; Returns: string
+                           },
 "clear_expired_project_pdf_upload":
 { Args: { "p_id": string }; Returns: undefined
                            },
@@ -1199,7 +1300,7 @@ isOneToOne: false
 { Args: { "p_category"?: string,"p_name": string,"p_org": string }; Returns: string
                            },
 "create_invitation":
-{ Args: { "p_email": string,"p_org": string,"p_role": Database["public"]['Enums']["member_role"],"p_ttl_hours"?: number }; Returns: {
+{ Args: { "p_can_validate"?: boolean,"p_email": string,"p_org": string,"p_role": Database["public"]['Enums']["member_role"],"p_ttl_hours"?: number }; Returns: {
               "expires_at": string,"invitation_id": string,"token": string
             }[]
                            },
@@ -1208,6 +1309,28 @@ isOneToOne: false
                            },
 "create_organization":
 { Args: { "p_cnpj"?: string,"p_document_ids": (string)[],"p_full_name"?: string,"p_legal_name"?: string,"p_name": string }; Returns: string
+                           },
+"create_report_link":
+{ Args: { "p_days": number,"p_report": string }; Returns: Json
+                           },
+"data_export_count":
+{ Args: { "p_export": string,"p_lease": string,"p_table": string }; Returns: number
+                           },
+"data_export_files":
+{ Args: { "p_export": string,"p_lease": string }; Returns: {
+              "attachment_id": string,"mime": string,"object_key": string,"project_id": string,"size_bytes": number,"variant": string
+            }[]
+                           },
+"data_export_page":
+{ Args: { "p_export": string,"p_lease": string,"p_limit": number,"p_offset": number,"p_table": string }; Returns: Json
+                           },
+"data_export_tables":
+{ Args: Record<PropertyKey, never>; Returns: string[]
+                           },
+"data_exports_to_clean":
+{ Args: { "p_limit"?: number }; Returns: {
+              "id": string,"organization_id": string
+            }[]
                            },
 "discard_inspection":
 { Args: { "p_inspection": string,"p_reason": string }; Returns: undefined
@@ -1225,6 +1348,18 @@ isOneToOne: false
               "has_attachment": boolean,"id": string,"object_prefix": string
             }[]
                            },
+"fail_data_export":
+{ Args: { "p_export": string,"p_lease": string,"p_message": string }; Returns: undefined
+                           },
+"finalize_rdo_pdf":
+{ Args: { "p_actor": string,"p_export": string,"p_lease": string,"p_org": string,"p_project": string,"p_sha256": string,"p_size": number }; Returns: string
+                           },
+"finalize_report_pdf":
+{ Args: { "p_actor": string,"p_lease": string,"p_org": string,"p_project": string,"p_report": string,"p_sha256": string,"p_size": number }; Returns: string
+                           },
+"finish_data_export":
+{ Args: { "p_export": string,"p_lease": string }; Returns: string
+                           },
 "get_invitation":
 { Args: { "p_token": string }; Returns: {
               "email_hint": string,"organization_name": string,"role": Database["public"]['Enums']["member_role"],"status": string
@@ -1238,9 +1373,22 @@ isOneToOne: false
 "get_published_progress":
 { Args: { "p_org": string,"p_project": string }; Returns: Json
                            },
+"get_report_pdf":
+{ Args: { "p_actor": string,"p_report": string }; Returns: string
+                           },
 "list_c01_client_contacts":
 { Args: { "p_archived"?: boolean,"p_org": string,"p_project"?: string }; Returns: {
               "email": string,"id": string,"name": string,"phone": string
+            }[]
+                           },
+"list_project_acknowledgments":
+{ Args: { "p_limit"?: number,"p_offset"?: number,"p_org": string,"p_project": string }; Returns: {
+              "acknowledged_at": string,"acknowledgment_id": string,"content_hash": string,"published_at": string,"record_hash": string,"signer_id": string,"signer_name": string,"target_id": string,"target_type": string,"title": string
+            }[]
+                           },
+"list_project_audit":
+{ Args: { "p_before"?: string,"p_before_id"?: number,"p_limit"?: number,"p_org": string,"p_project": string }; Returns: {
+              "action": string,"actor_name": string,"at": string,"changed_fields": (string)[],"id": number,"new_values": Json,"old_values": Json,"row_id": string,"table_name": string
             }[]
                            },
 "list_published_project_documents":
@@ -1252,6 +1400,9 @@ isOneToOne: false
 { Args: { "p_node": string }; Returns: {
               "author_id": string,"captured_at": string,"description": string,"has_original": boolean,"height": number,"id": string,"is_hidden_work": boolean,"location_text": string,"uploaded_at": string,"visible_to_client": boolean,"width": number
             }[]
+                           },
+"mark_data_export_cleaned":
+{ Args: { "p_export": string }; Returns: undefined
                            },
 "photo_object_key":
 { Args: { "p_attachment": string,"p_variant": string }; Returns: string
@@ -1279,6 +1430,9 @@ isOneToOne: false
 "platform_set_suspension":
 { Args: { "p_org": string,"p_reason"?: string,"p_suspend": boolean }; Returns: undefined
                            },
+"portal_acknowledge":
+{ Args: { "p_content_hash": string,"p_content_version": string,"p_project": string,"p_target": string,"p_target_type": string }; Returns: string
+                           },
 "portal_get_project":
 { Args: { "p_project": string }; Returns: {
               "actual_end": string,"actual_start": string,"address_summary": string,"client_name": string,"cover_photo_id": string,"description": string,"handover_on": string,"organization_brand_color": string,"organization_id": string,"organization_logo_path": string,"organization_name": string,"planned_end": string,"planned_start": string,"project_id": string,"project_name": string,"published_snapshot": Json,"status": Database["public"]['Enums']["project_status"],"technical_responsible": string,"warranty_until": string
@@ -1304,11 +1458,33 @@ isOneToOne: false
               "actual_start": string,"address_summary": string,"client_name": string,"cover_photo_id": string,"handover_on": string,"last_update_published_at": string,"last_update_title": string,"organization_brand_color": string,"organization_id": string,"organization_logo_path": string,"organization_name": string,"planned_end": string,"planned_start": string,"project_id": string,"project_name": string,"published_at": string,"published_physical": number,"published_validated": number,"status": Database["public"]['Enums']["project_status"],"warranty_until": string
             }[]
                            },
+"portal_list_reports":
+{ Args: { "p_project": string }; Returns: {
+              "acknowledged_at": string,"can_acknowledge": boolean,"content_hash": string,"content_version": string,"generated_at": string,"id": string,"kind": string,"period_end": string,"period_start": string
+            }[]
+                           },
+"portal_update_ack_state":
+{ Args: { "p_body": string,"p_project": string,"p_published_at": string,"p_title": string,"p_type": string,"p_update": string }; Returns: {
+              "acknowledged_at": string,"can_acknowledge": boolean,"content_hash": string,"content_version": string
+            }[]
+                           },
+"prepare_rdo_pdf":
+{ Args: { "p_actor": string,"p_from": string,"p_org": string,"p_project": string,"p_to": string }; Returns: Json
+                           },
+"prepare_report_pdf":
+{ Args: { "p_actor": string,"p_from": string,"p_kind": string,"p_org": string,"p_project": string,"p_publish": boolean,"p_report": string,"p_to": string }; Returns: Json
+                           },
 "publish_inspection_template":
 { Args: { "p_template": string }; Returns: number
                            },
 "publish_progress_snapshot":
 { Args: { "p_snapshot": string }; Returns: undefined
+                           },
+"record_data_export_links":
+{ Args: { "p_actor": string,"p_export": string }; Returns: string
+                           },
+"record_data_export_part":
+{ Args: { "p_export": string,"p_lease": string,"p_part": Json }; Returns: undefined
                            },
 "record_project_pdf":
 { Args: { "p_actor": string,"p_attachment": string,"p_category": Database["public"]['Enums']["document_category"],"p_document": string,"p_hash": string,"p_notes": string,"p_org": string,"p_project": string,"p_require_internal"?: boolean,"p_size": number,"p_title": string,"p_visible": boolean }; Returns: string
@@ -1316,17 +1492,35 @@ isOneToOne: false
 "record_project_photo":
 { Args: { "p_accuracy": number,"p_actor": string,"p_attachment": string,"p_captured_at": string,"p_description": string,"p_has_original": boolean,"p_height": number,"p_hidden_work": boolean,"p_latitude": number,"p_location_text": string,"p_longitude": number,"p_mime": string,"p_node": string,"p_org": string,"p_original_size": number,"p_project": string,"p_sha256_original": string,"p_sha256_stored": string,"p_size": number,"p_thumb_size": number,"p_visible": boolean,"p_width": number }; Returns: string
                            },
+"release_data_export":
+{ Args: { "p_export": string,"p_lease": string }; Returns: undefined
+                           },
 "release_project_photo":
 { Args: { "p_actor": string,"p_attachment": string,"p_lease": string }; Returns: undefined
                            },
+"release_rdo_pdf":
+{ Args: { "p_actor": string,"p_export": string,"p_lease": string,"p_org": string,"p_project": string }; Returns: boolean
+                           },
+"release_report_pdf":
+{ Args: { "p_actor": string,"p_lease": string,"p_org": string,"p_project": string,"p_report": string }; Returns: boolean
+                           },
 "remove_inspection_photo":
 { Args: { "p_attachment": string,"p_inspection": string,"p_item": string }; Returns: undefined
+                           },
+"renew_data_export":
+{ Args: { "p_export": string,"p_lease": string }; Returns: undefined
+                           },
+"request_data_export":
+{ Args: { "p_org": string }; Returns: string
                            },
 "reserve_project_pdf":
 { Args: { "p_actor": string,"p_org": string,"p_project": string }; Returns: string
                            },
 "reserve_project_photo":
 { Args: { "p_actor": string,"p_attachment": string,"p_lease"?: string,"p_org": string,"p_project": string }; Returns: string
+                           },
+"resolve_report_link":
+{ Args: { "p_token": string }; Returns: Json
                            },
 "restore_c01_project":
 { Args: { "p_org": string,"p_project": string }; Returns: undefined
@@ -1337,11 +1531,14 @@ isOneToOne: false
 "revoke_invitation":
 { Args: { "p_invitation_id": string }; Returns: undefined
                            },
+"revoke_report_link":
+{ Args: { "p_link": string }; Returns: boolean
+                           },
 "save_client":
 { Args: { "p_client"?: string,"p_document"?: string,"p_email"?: string,"p_name": string,"p_notes"?: string,"p_org": string,"p_phone"?: string,"p_type": Database["public"]['Enums']["person_type"] }; Returns: string
                            },
 "save_daily_report_draft":
-{ Args: { "p_afternoon"?: Database["public"]['Enums']["daily_report_weather"],"p_afternoon_note"?: string,"p_date": string,"p_morning"?: Database["public"]['Enums']["daily_report_weather"],"p_morning_note"?: string,"p_no_activity"?: boolean,"p_operation"?: string,"p_org": string,"p_project": string,"p_report": string,"p_revision": number,"p_workable_afternoon"?: boolean,"p_workable_morning"?: boolean,"p_workforce"?: Json }; Returns: number
+{ Args: { "p_afternoon"?: Database["public"]['Enums']["daily_report_weather"],"p_afternoon_note"?: string,"p_date": string,"p_equipment"?: Json,"p_materials_note"?: string,"p_morning"?: Database["public"]['Enums']["daily_report_weather"],"p_morning_note"?: string,"p_next_day_plan"?: string,"p_no_activity"?: boolean,"p_occurrences_note"?: string,"p_operation"?: string,"p_org": string,"p_pending_note"?: string,"p_project": string,"p_report": string,"p_revision": number,"p_visits_note"?: string,"p_workable_afternoon"?: boolean,"p_workable_morning"?: boolean,"p_workforce"?: Json }; Returns: number
                            },
 "save_inspection_answers":
 { Args: { "p_answers": Json,"p_inspection": string,"p_notes"?: string }; Returns: undefined
@@ -1381,10 +1578,13 @@ isOneToOne: false
                            },
 "update_service_progress":
 { Args: { "p_client_created_at"?: string,"p_client_entry_id"?: string,"p_executed_qty"?: number,"p_justification"?: string,"p_node": string,"p_percent"?: number,"p_source"?: Database["public"]['Enums']["progress_source"] }; Returns: string
+                           },
+"withdraw_report":
+{ Args: { "p_report": string }; Returns: boolean
                            }
           }
           Enums: {
-            "attachment_kind": "document"|"photo","attachment_upload_status": "pending"|"complete"|"failed","contract_mode": "administration"|"lump_sum"|"unit_price"|"labor_only"|"consulting","daily_report_status": "draft"|"closed","daily_report_weather": "sun"|"cloud"|"rain"|"storm","daily_report_workforce_kind": "own"|"third","document_category": "design"|"technical_responsibility"|"legal"|"contract"|"memorial"|"report_test"|"safety"|"manual"|"other","inspection_answer": "conforming"|"non_conforming"|"not_applicable","inspection_status": "draft"|"approved"|"rejected"|"discarded","legal_document_kind": "terms"|"privacy"|"dpa","measurement_method": "percent"|"quantity"|"milestones","member_role": "admin"|"engineer"|"collaborator"|"client","member_status": "active"|"suspended"|"revoked","nc_origin": "fvs"|"inspection_visit"|"client"|"other","nc_severity": "low"|"medium"|"high"|"critical","nc_status": "open"|"analysis"|"correcting"|"awaiting_reinspection"|"resolved"|"closed"|"cancelled","person_type": "PF"|"PJ","professional_council": "CREA"|"CAU"|"CFT"|"CRT","progress_snapshot_kind": "weekly"|"manual"|"report","progress_source": "field"|"admin"|"sync","project_status": "planning"|"awaiting_start"|"in_progress"|"suspended"|"completed"|"in_warranty"|"archived"|"cancelled","project_type": "residential_new"|"renovation"|"extension"|"commercial"|"condominium"|"other","project_update_type": "milestone"|"progress"|"photos"|"validation"|"issue"|"document"|"schedule"|"report"|"delivery","service_op_status": "not_started"|"in_progress"|"finished"|"suspended"|"cancelled"|"not_applicable","service_quality_status": "not_applicable"|"awaiting_inspection"|"approved"|"rejected"|"in_correction"|"awaiting_reinspection","technical_activity": "design_architecture"|"design_structure"|"design_installations"|"execution"|"supervision"|"technical_direction"|"report"|"consulting","technical_responsibility_status": "active"|"closed"|"replaced"|"cancelled","technical_responsibility_type": "ART"|"RRT"|"TRT","wbs_node_kind": "group"|"service"
+            "attachment_kind": "document"|"photo","attachment_upload_status": "pending"|"complete"|"failed","contract_mode": "administration"|"lump_sum"|"unit_price"|"labor_only"|"consulting","daily_report_status": "draft"|"closed","daily_report_weather": "sun"|"cloud"|"rain"|"storm","daily_report_workforce_kind": "own"|"third","data_export_status": "requested"|"running"|"ready"|"expired"|"failed","document_category": "design"|"technical_responsibility"|"legal"|"contract"|"memorial"|"report_test"|"safety"|"manual"|"other","inspection_answer": "conforming"|"non_conforming"|"not_applicable","inspection_status": "draft"|"approved"|"rejected"|"discarded","legal_document_kind": "terms"|"privacy"|"dpa","measurement_method": "percent"|"quantity"|"milestones","member_role": "admin"|"engineer"|"collaborator"|"client","member_status": "active"|"suspended"|"revoked","nc_origin": "fvs"|"inspection_visit"|"client"|"other","nc_severity": "low"|"medium"|"high"|"critical","nc_status": "open"|"analysis"|"correcting"|"awaiting_reinspection"|"resolved"|"closed"|"cancelled","person_type": "PF"|"PJ","professional_council": "CREA"|"CAU"|"CFT"|"CRT","progress_snapshot_kind": "weekly"|"manual"|"report","progress_source": "field"|"admin"|"sync","project_status": "planning"|"awaiting_start"|"in_progress"|"suspended"|"completed"|"in_warranty"|"archived"|"cancelled","project_type": "residential_new"|"renovation"|"extension"|"commercial"|"condominium"|"other","project_update_type": "milestone"|"progress"|"photos"|"validation"|"issue"|"document"|"schedule"|"report"|"delivery","service_op_status": "not_started"|"in_progress"|"finished"|"suspended"|"cancelled"|"not_applicable","service_quality_status": "not_applicable"|"awaiting_inspection"|"approved"|"rejected"|"in_correction"|"awaiting_reinspection","technical_activity": "design_architecture"|"design_structure"|"design_installations"|"execution"|"supervision"|"technical_direction"|"report"|"consulting","technical_responsibility_status": "active"|"closed"|"replaced"|"cancelled","technical_responsibility_type": "ART"|"RRT"|"TRT","wbs_node_kind": "group"|"service"
           }
           CompositeTypes: {
             [_ in never]: never
@@ -1504,7 +1704,7 @@ export const Constants = {
           }
         },"public": {
           Enums: {
-            "attachment_kind": ["document", "photo"],"attachment_upload_status": ["pending", "complete", "failed"],"contract_mode": ["administration", "lump_sum", "unit_price", "labor_only", "consulting"],"daily_report_status": ["draft", "closed"],"daily_report_weather": ["sun", "cloud", "rain", "storm"],"daily_report_workforce_kind": ["own", "third"],"document_category": ["design", "technical_responsibility", "legal", "contract", "memorial", "report_test", "safety", "manual", "other"],"inspection_answer": ["conforming", "non_conforming", "not_applicable"],"inspection_status": ["draft", "approved", "rejected", "discarded"],"legal_document_kind": ["terms", "privacy", "dpa"],"measurement_method": ["percent", "quantity", "milestones"],"member_role": ["admin", "engineer", "collaborator", "client"],"member_status": ["active", "suspended", "revoked"],"nc_origin": ["fvs", "inspection_visit", "client", "other"],"nc_severity": ["low", "medium", "high", "critical"],"nc_status": ["open", "analysis", "correcting", "awaiting_reinspection", "resolved", "closed", "cancelled"],"person_type": ["PF", "PJ"],"professional_council": ["CREA", "CAU", "CFT", "CRT"],"progress_snapshot_kind": ["weekly", "manual", "report"],"progress_source": ["field", "admin", "sync"],"project_status": ["planning", "awaiting_start", "in_progress", "suspended", "completed", "in_warranty", "archived", "cancelled"],"project_type": ["residential_new", "renovation", "extension", "commercial", "condominium", "other"],"project_update_type": ["milestone", "progress", "photos", "validation", "issue", "document", "schedule", "report", "delivery"],"service_op_status": ["not_started", "in_progress", "finished", "suspended", "cancelled", "not_applicable"],"service_quality_status": ["not_applicable", "awaiting_inspection", "approved", "rejected", "in_correction", "awaiting_reinspection"],"technical_activity": ["design_architecture", "design_structure", "design_installations", "execution", "supervision", "technical_direction", "report", "consulting"],"technical_responsibility_status": ["active", "closed", "replaced", "cancelled"],"technical_responsibility_type": ["ART", "RRT", "TRT"],"wbs_node_kind": ["group", "service"]
+            "attachment_kind": ["document", "photo"],"attachment_upload_status": ["pending", "complete", "failed"],"contract_mode": ["administration", "lump_sum", "unit_price", "labor_only", "consulting"],"daily_report_status": ["draft", "closed"],"daily_report_weather": ["sun", "cloud", "rain", "storm"],"daily_report_workforce_kind": ["own", "third"],"data_export_status": ["requested", "running", "ready", "expired", "failed"],"document_category": ["design", "technical_responsibility", "legal", "contract", "memorial", "report_test", "safety", "manual", "other"],"inspection_answer": ["conforming", "non_conforming", "not_applicable"],"inspection_status": ["draft", "approved", "rejected", "discarded"],"legal_document_kind": ["terms", "privacy", "dpa"],"measurement_method": ["percent", "quantity", "milestones"],"member_role": ["admin", "engineer", "collaborator", "client"],"member_status": ["active", "suspended", "revoked"],"nc_origin": ["fvs", "inspection_visit", "client", "other"],"nc_severity": ["low", "medium", "high", "critical"],"nc_status": ["open", "analysis", "correcting", "awaiting_reinspection", "resolved", "closed", "cancelled"],"person_type": ["PF", "PJ"],"professional_council": ["CREA", "CAU", "CFT", "CRT"],"progress_snapshot_kind": ["weekly", "manual", "report"],"progress_source": ["field", "admin", "sync"],"project_status": ["planning", "awaiting_start", "in_progress", "suspended", "completed", "in_warranty", "archived", "cancelled"],"project_type": ["residential_new", "renovation", "extension", "commercial", "condominium", "other"],"project_update_type": ["milestone", "progress", "photos", "validation", "issue", "document", "schedule", "report", "delivery"],"service_op_status": ["not_started", "in_progress", "finished", "suspended", "cancelled", "not_applicable"],"service_quality_status": ["not_applicable", "awaiting_inspection", "approved", "rejected", "in_correction", "awaiting_reinspection"],"technical_activity": ["design_architecture", "design_structure", "design_installations", "execution", "supervision", "technical_direction", "report", "consulting"],"technical_responsibility_status": ["active", "closed", "replaced", "cancelled"],"technical_responsibility_type": ["ART", "RRT", "TRT"],"wbs_node_kind": ["group", "service"]
           }
         }
 } as const

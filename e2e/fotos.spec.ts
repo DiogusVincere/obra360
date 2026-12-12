@@ -8,6 +8,8 @@ import { addUser, admin, fieldScenario, signIn, userClient, type FieldScenario }
 
 const API = /127\.0\.0\.1:\d+\/(rest|auth|functions)\//
 const PHOTO_FN = /\/functions\/v1\/project-photo/
+// Mesma origem do app em teste (playwright.config.ts): outra porta de E2E não recebe 403 da função.
+const ORIGIN = `http://localhost:${process.env.E2E_PORT ?? 5183}`
 
 /** JPEG real (gerado pelo navegador) com EXIF de câmera: data e GPS DEMONSTRATIVOS. */
 async function cameraJpeg(page: Page, seed: number) {
@@ -42,6 +44,25 @@ async function photos(s: FieldScenario) {
   if (error) throw error
   return data
 }
+
+test('painel do item: foco ao abrir e fechar, Escape e sem rolagem lateral em 320 px', async ({ context, page }) => {
+  const s = await fieldScenario()
+  await signIn(context, s)
+  await page.setViewportSize({ width: 320, height: 640 })
+  await openWbs(page, s)
+  const toggle = page.locator(`#wbs-item-${s.nodeId}`)
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.locator(`#wbs-painel-titulo-${s.nodeId}`)).toBeFocused()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  await page.keyboard.press('Escape')
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await expect(toggle).toBeFocused()
+  await toggle.click()
+  await page.getByRole('button', { name: 'Fechar item' }).click()
+  await expect(toggle).toBeFocused()
+})
 
 test('foto em 3 toques: registra hash, hora da câmera e hora do servidor; GPS só na coluna restrita', async ({ context, page }) => {
   const s = await fieldScenario()
@@ -129,7 +150,7 @@ test('serviço oculto preserva o original (restrito) e o cliente baixa foto publ
   await expect(page.getByLabel(/Local \(pavimento/)).toBeFocused()
   expect(chooser).toBe(0)
   await page.getByLabel(/Local \(pavimento/).fill('Térreo · banheiro · parede hidráulica')
-  await page.getByLabel('Visível ao cliente', { exact: true }).check()
+  await page.getByRole('region', { name: 'Fotos do serviço' }).getByLabel('Visível ao cliente', { exact: true }).check()
   const file = await cameraJpeg(page, 9)
   await page.getByTestId('foto-detalhada').setInputFiles(file)
   await expect(page.getByText('Foto enviada.')).toBeVisible()
@@ -143,21 +164,21 @@ test('serviço oculto preserva o original (restrito) e o cliente baixa foto publ
   // Cliente: abre a display publicada (sem EXIF/GPS) e não consegue o original.
   const portal = await userClient(client)
   const hidden = await portal.functions.invoke('project-photo', {
-    body: { attachmentId: photo?.id, variant: 'display' }, headers: { Origin: 'http://localhost:5183' },
+    body: { attachmentId: photo?.id, variant: 'display' }, headers: { Origin: ORIGIN },
   })
   // Serviço ainda não visível ao cliente: a foto publicada não abre.
   expect((hidden.error as { context?: Response })?.context?.status).toBe(404)
   const shown = await admin().from('wbs_nodes').update({ visible_to_client: true }).eq('id', s.nodeId)
   expect(shown.error).toBeNull()
   const { data: link, error } = await portal.functions.invoke<{ path: string }>('project-photo', {
-    body: { attachmentId: photo?.id, variant: 'display', download: true }, headers: { Origin: 'http://localhost:5183' },
+    body: { attachmentId: photo?.id, variant: 'display', download: true }, headers: { Origin: ORIGIN },
   })
   expect(error).toBeNull()
   const downloaded = new Uint8Array(await (await fetch(new URL(link?.path as string, process.env.E2E_SUPABASE_URL))).arrayBuffer())
   expect(downloaded.length).toBeGreaterThan(100)
   expect(hasMetadata(downloaded)).toBe(false)
   const denied = await portal.functions.invoke('project-photo', {
-    body: { attachmentId: photo?.id, variant: 'original' }, headers: { Origin: 'http://localhost:5183' },
+    body: { attachmentId: photo?.id, variant: 'original' }, headers: { Origin: ORIGIN },
   })
   expect((denied.error as { context?: Response })?.context?.status).toBe(404)
   const { data: gps } = await portal.from('attachment_locations').select('latitude')
