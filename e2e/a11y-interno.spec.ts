@@ -63,9 +63,11 @@ test('telas de campo da equipe: 0 violações WCAG serious/critical no celular',
 
   await page.goto(base)
   await expect(page.getByText(/Obra .* DEMONSTRATIVO/).first()).toBeVisible()
-  // O nome da obra aparece antes dos blocos da tela: espera a trilha de ciência carregar para analisar a tela cheia.
-  await expect(page.getByText('Nenhum aviso ou relatório publicado.')).toBeVisible()
-  await expectNoSevereAxeViolations(page, 'obra')
+  // O nome da obra aparece antes dos blocos da tela: espera o último bloco para analisar a tela cheia.
+  await expect(page.getByText('Nenhum documento encontrado.')).toBeVisible()
+  // Trilha de ciência é só de administrador e engenheiro; este usuário ainda é colaborador.
+  await expect(page.getByRole('heading', { name: 'Ciência do cliente' })).toHaveCount(0)
+  await expectNoSevereAxeViolations(page, 'obra (colaborador)')
 
   await page.goto(`${base}/eap`)
   const service = page.getByRole('button', { name: 'Alvenaria DEMONSTRATIVO', exact: true })
@@ -90,6 +92,11 @@ test('telas de campo da equipe: 0 violações WCAG serious/critical no celular',
   await expectNoSevereAxeViolations(page, 'RDO (lista e rascunho do dia)')
 
   const templateName = await prepareInspection(s)
+  // A partir daqui o usuário é engenheiro: a tela da obra passa a ter a trilha de ciência.
+  await page.goto(base)
+  await expect(page.getByText('Nenhum aviso ou relatório publicado.')).toBeVisible()
+  await expectNoSevereAxeViolations(page, 'obra (engenheiro)')
+
   await page.goto(`${base}/qualidade`)
   await expect(page.getByText('Aguardando inspeção')).toBeVisible()
   await expectNoSevereAxeViolations(page, 'qualidade (fila de inspeção)')
