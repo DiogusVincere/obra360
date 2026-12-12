@@ -18,7 +18,8 @@
 
 ## 2. Tipografia e escala
 
-- **Família [RECOMENDAÇÃO]:** stack nativa do sistema (`system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif`) — zero custo de download em 4G e excelente legibilidade no Android de entrada (ver [04-orcamento-desempenho.md](04-orcamento-desempenho.md)).
+- **Família [FATO, PERF-02b]:** stack nativa do sistema (`system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif`) — zero custo de download em 4G e excelente legibilidade no Android de entrada (ver [04-orcamento-desempenho.md](04-orcamento-desempenho.md)).
+  - Implementado: as fontes Barlow e Barlow Condensed (telas da equipe) ficam em `src/shared/ui/fonts.css`, importado pelo `main.ts` só fora das rotas `/portal/*`. No portal não há mais `@font-face` de Barlow. Antes, o portal já mostrava a fonte do sistema (`portal.css`), mas baixava 3 arquivos Barlow (~67 KB) declarados globalmente; as capturas do Lighthouse antes/depois são iguais (`perf-02b/`), ou seja, **sem mudança visível**.
 - **Números tabulares:** aplicar `font-variant-numeric: tabular-nums` em percentuais (`44%`), datas (`dd/mm/aaaa`) e contadores para evitar deslocamento horizontal.
 
 | Papel tipográfico | Tamanho | Peso | Altura de linha | Uso |
