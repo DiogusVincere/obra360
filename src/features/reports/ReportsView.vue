@@ -1,0 +1,280 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { useSessionStore } from '@/features/auth/session'
+import { supabase } from '@/services/supabase'
+import {
+  createReportLink, formatReportDay, formatReportTime, listReportLinks, listReports, reportError, reportStorage,
+  reportTitle, reportTitles, revokeReportLink, withdrawReport, type InternalReport, type ReportKind, type ReportLink,
+} from './api'
+
+const props = defineProps<{ orgId: string; projectId: string }>()
+const session = useSessionStore()
+const reports = ref<InternalReport[]>([])
+const links = ref<ReportLink[]>([])
+const canManage = ref(false)
+const kind = ref<ReportKind>('progress_weekly')
+const from = ref('')
+const to = ref('')
+const publish = ref(false)
+const days = ref(7)
+const busy = ref(false)
+const loading = ref(true)
+const error = ref('')
+const opened = ref<{ id: string; url: string } | null>(null)
+const shared = ref<{ id: string; url: string } | null>(null)
+const whatsapp = computed(() => shared.value ? `https://wa.me/?text=${encodeURIComponent(shared.value.url)}` : '')
+let request: { id: string; fingerprint: string } | undefined
+let scope = 0
+
+async function load(current: number) {
+  const { orgId, projectId } = props
+  const member = session.user ? await supabase.from('organization_members').select('role,status')
+    .eq('organization_id', orgId).eq('profile_id', session.user.id).maybeSingle() : null
+  const role = member?.data?.role
+  const manager = member?.data?.status === 'active' && (role === 'admin' || role === 'engineer')
+  const [rows, shares] = await Promise.all([listReports(orgId, projectId), manager ? listReportLinks(orgId, projectId) : []])
+  if (current !== scope) return
+  canManage.value = manager
+  reports.value = rows
+  links.value = shares
+}
+
+watch(() => [props.orgId, props.projectId, session.user?.id], async () => {
+  const current = ++scope
+  request = undefined
+  reports.value = []
+  links.value = []
+  canManage.value = false
+  opened.value = null
+  shared.value = null
+  error.value = ''
+  busy.value = false
+  loading.value = true
+  try {
+    await load(current)
+  } catch (failure) {
+    if (current === scope) error.value = reportError(failure, 'Não foi possível listar os relatórios.')
+  } finally {
+    if (current === scope) loading.value = false
+  }
+}, { immediate: true })
+
+async function perform(action: (current: number) => Promise<void>) {
+  if (busy.value) return
+  const current = scope
+  busy.value = true
+  error.value = ''
+  try {
+    await action(current)
+  } catch (failure) {
+    if (current === scope) error.value = reportError(failure, 'Não foi possível concluir a operação.')
+  } finally {
+    if (current === scope) busy.value = false
+  }
+}
+
+function generate() {
+  return perform(async (current) => {
+    const fields = { orgId: props.orgId, projectId: props.projectId, kind: kind.value, from: from.value, to: to.value, publish: publish.value }
+    const fingerprint = JSON.stringify(fields)
+    if (request?.fingerprint !== fingerprint) request = { id: crypto.randomUUID(), fingerprint }
+    const result = await reportStorage.generate({ ...fields, reportId: request.id })
+    if (current !== scope) return
+    await load(current)
+    const url = await reportStorage.signedUrl(result.id)
+    if (current === scope) {
+      opened.value = { id: result.id, url }
+      request = undefined
+    }
+  })
+}
+
+function open(id: string) {
+  return perform(async (current) => {
+    const url = await reportStorage.signedUrl(id)
+    if (current === scope) opened.value = { id, url }
+  })
+}
+
+function share(id: string) {
+  return perform(async (current) => {
+    const url = await createReportLink(id, days.value)
+    if (current !== scope) return
+    shared.value = { id, url }
+    await load(current)
+  })
+}
+
+function withdraw(id: string) {
+  if (!window.confirm('Retirar este relatório do portal? O cliente e os links deixam de ver o PDF. O registro e as ciências já dadas ficam guardados. Não é possível desfazer.')) return
+  return perform(async (current) => {
+    await withdrawReport(id)
+    if (current !== scope) return
+    shared.value = null
+    await load(current)
+  })
+}
+
+function revoke(id: string) {
+  return perform(async (current) => {
+    await revokeReportLink(id)
+    if (current !== scope) return
+    shared.value = null
+    await load(current)
+  })
+}
+</script>
+
+<template>
+  <main class="container">
+    <RouterLink :to="`/org/${orgId}/obras/${projectId}`">
+      Voltar à obra
+    </RouterLink>
+    <h1>Relatórios da obra</h1>
+    <p
+      v-if="error"
+      role="alert"
+    >
+      {{ error }}
+    </p>
+    <p
+      v-if="loading"
+      role="status"
+    >
+      Carregando relatórios…
+    </p>
+    <form
+      v-if="canManage"
+      class="card"
+      @submit.prevent="generate"
+    >
+      <h2>Gerar relatório PDF</h2>
+      <fieldset :disabled="busy">
+        <label>
+          Tipo
+          <select v-model="kind">
+            <option
+              v-for="(label, key) in reportTitles"
+              :key="key"
+              :value="key"
+            >
+              {{ label }}
+            </option>
+          </select>
+        </label>
+        <label>Início <input
+          v-model="from"
+          type="date"
+          required
+        ></label>
+        <label>Fim <input
+          v-model="to"
+          type="date"
+          :min="from"
+          required
+        ></label>
+        <label><input
+          v-model="publish"
+          type="checkbox"
+        > Publicar no portal e permitir compartilhamento</label>
+        <p class="hint">
+          O relatório publicado fica imutável e visível ao cliente; para corrigir, gere um novo. Quem tiver o link poderá
+          abrir o PDF até a validade ou até você revogar. Confira o conteúdo antes de publicar.
+        </p>
+        <button
+          class="button"
+          type="submit"
+        >
+          Gerar PDF
+        </button>
+      </fieldset>
+    </form>
+    <h2>Relatórios gerados</h2>
+    <p v-if="!loading && reports.length === 0">
+      Nenhum relatório gerado.
+    </p>
+    <article
+      v-for="report in reports"
+      :key="report.id"
+      class="card"
+    >
+      <h3>{{ reportTitle(report.kind) }}</h3>
+      <p>{{ formatReportDay(report.period_start) }} a {{ formatReportDay(report.period_end) }}</p>
+      <p
+        v-if="report.withdrawn_at"
+        class="muted"
+      >
+        Retirado do portal em {{ formatReportTime(report.withdrawn_at) }}
+      </p>
+      <button
+        class="button"
+        type="button"
+        :disabled="busy"
+        @click="open(report.id)"
+      >
+        Carregar PDF
+      </button>
+      <a
+        v-if="opened?.id === report.id"
+        :href="opened.url"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        Abrir PDF
+      </a>
+      <template v-if="canManage && report.publish_to_client && !report.withdrawn_at">
+        <form @submit.prevent="share(report.id)">
+          <label>Validade em dias <input
+            v-model.number="days"
+            type="number"
+            min="1"
+            max="30"
+            required
+          ></label>
+          <button
+            class="button"
+            type="submit"
+            :disabled="busy"
+          >
+            Criar link
+          </button>
+        </form>
+        <div v-if="shared?.id === report.id">
+          <label>Link do relatório <input
+            :value="shared.url"
+            readonly
+            @focus="($event.target as HTMLInputElement).select()"
+          ></label>
+          <a
+            :href="whatsapp"
+            target="_blank"
+            rel="noopener noreferrer"
+          >Enviar por WhatsApp</a>
+        </div>
+        <ul v-if="links.some(link => link.report_snapshot_id === report.id)">
+          <li
+            v-for="link in links.filter(item => item.report_snapshot_id === report.id)"
+            :key="link.id"
+          >
+            {{ link.revoked_at ? 'Revogado' : `Válido até ${formatReportTime(link.expires_at)}` }} · {{ link.access_count }} acessos
+            <button
+              v-if="!link.revoked_at"
+              type="button"
+              :disabled="busy"
+              @click="revoke(link.id)"
+            >
+              Revogar
+            </button>
+          </li>
+        </ul>
+        <button
+          type="button"
+          :disabled="busy"
+          @click="withdraw(report.id)"
+        >
+          Retirar do portal
+        </button>
+      </template>
+    </article>
+  </main>
+</template>

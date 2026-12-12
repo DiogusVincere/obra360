@@ -1,0 +1,194 @@
+<script setup lang="ts">
+import { onBeforeUnmount, ref, watch } from 'vue'
+import { useSessionStore } from '@/features/auth/session'
+import { supabase } from '@/services/supabase'
+import { formatReportDay, formatReportTime, reportStorage, reportTitle } from '@/features/reports/api'
+import type { PortalUpdateItem } from '../api'
+
+const props = defineProps<{ projectId: string; update?: PortalUpdateItem }>()
+
+// Natureza e limite da ciência (AGENTS §4): registro eletrônico simples, não aprovação técnica nem aceite.
+// [RECOMENDAÇÃO] validar a redação com o advogado (LGPD e Lei 14.063/2020).
+const ACK_NOTICE = 'Ciência indica que você viu este conteúdo. Não é aprovação técnica nem aceite da obra. '
+  + 'O sistema registra, em assinatura eletrônica simples (Lei 14.063/2020), quem tomou ciência, quando, o IP e o '
+  + 'navegador usados e qual versão do conteúdo foi vista. A ciência não é laudo, não é assinatura qualificada e não '
+  + 'substitui ART, RRT ou TRT. A avaliação técnica e o aceite da obra continuam com o responsável técnico e com o '
+  + 'contrato entre as partes.'
+const session = useSessionStore()
+type Acknowledgment = { content_hash: string; content_version: string; can_acknowledge: boolean; acknowledged_at: string | null }
+type Report = Acknowledgment & { id: string; kind: string; period_start: string; period_end: string }
+const reports = ref<Report[]>([])
+const updateState = ref<Acknowledgment>()
+const opened = ref<{ id: string; url: string; viewed: boolean }>()
+const busy = ref(false)
+const error = ref('')
+let scope = 0
+
+function clearOpened() {
+  if (opened.value) URL.revokeObjectURL(opened.value.url)
+  opened.value = undefined
+}
+
+onBeforeUnmount(() => {
+  scope++
+  clearOpened()
+})
+
+async function load() {
+  const current = ++scope
+  const { projectId, update } = props
+  reports.value = []
+  updateState.value = undefined
+  clearOpened()
+  error.value = ''
+  busy.value = false
+  if (!session.user) return
+  if (update) {
+    const result = await supabase.rpc('portal_update_ack_state', {
+      p_project: projectId, p_update: update.id, p_title: update.title, p_body: update.body,
+      p_type: update.type, p_published_at: update.published_at,
+    }).maybeSingle()
+    if (current !== scope) return
+    if (result.error) error.value = 'Não foi possível consultar a ciência desta atualização.'
+    else updateState.value = result.data ?? undefined
+    return
+  }
+  const { data, error: failure } = await supabase.rpc('portal_list_reports', { p_project: projectId })
+  if (current !== scope) return
+  if (failure) error.value = 'Não foi possível consultar os relatórios da obra.'
+  else reports.value = data ?? []
+}
+
+watch(() => [session.user?.id, props.projectId, props.update?.id, props.update?.title, props.update?.body, props.update?.type, props.update?.published_at], load,
+  { immediate: true })
+
+async function open(report: Report) {
+  const current = scope
+  busy.value = true
+  error.value = ''
+  clearOpened()
+  try {
+    const url = await reportStorage.signedUrl(report.id)
+    const file = await reportStorage.download(url, report.content_hash)
+    if (current === scope) opened.value = { id: report.id, url: URL.createObjectURL(file), viewed: false }
+  } catch {
+    if (current === scope) error.value = 'Não foi possível abrir o relatório.'
+  } finally {
+    if (current === scope) busy.value = false
+  }
+}
+
+async function acknowledge(target: string, state: Acknowledgment, type: 'project_update' | 'report_snapshot') {
+  const current = scope
+  busy.value = true
+  error.value = ''
+  try {
+    const { data, error: failure } = await supabase.rpc('portal_acknowledge', {
+      p_project: props.projectId, p_target_type: type, p_target: target,
+      p_content_hash: state.content_hash, p_content_version: state.content_version,
+    })
+    if (current !== scope) return
+    if (failure?.code === '40001') {
+      error.value = type === 'report_snapshot'
+        ? 'O relatório mudou. Reabra o PDF antes de registrar ciência.'
+        : 'O conteúdo mudou. Reabra a atualização antes de registrar ciência.'
+    }
+    else if (failure || !data) error.value = 'Não foi possível registrar ciência.'
+    else state.acknowledged_at = data
+  } catch {
+    if (current === scope) error.value = 'Não foi possível registrar ciência.'
+  } finally {
+    if (current === scope) busy.value = false
+  }
+}
+</script>
+
+<template>
+  <div v-if="update">
+    <template v-if="updateState && (updateState.can_acknowledge || updateState.acknowledged_at)">
+      <p>{{ ACK_NOTICE }}</p>
+      <p
+        v-if="updateState.acknowledged_at"
+        role="status"
+      >
+        Ciência registrada em {{ formatReportTime(updateState.acknowledged_at) }}.
+      </p>
+      <button
+        v-else
+        type="button"
+        class="portal-btn-secondary"
+        :disabled="busy"
+        @click="acknowledge(update.id, updateState, 'project_update')"
+      >
+        Registrar ciência
+      </button>
+    </template>
+    <p
+      v-if="error"
+      role="alert"
+    >
+      {{ error }}
+    </p>
+  </div>
+  <section
+    v-else-if="reports.length || error"
+    aria-label="Relatórios publicados"
+  >
+    <h2>Relatórios publicados</h2>
+    <p
+      v-if="error"
+      role="alert"
+    >
+      {{ error }}
+    </p>
+    <article
+      v-for="report in reports"
+      :key="report.id"
+      class="portal-card"
+    >
+      <h3>{{ reportTitle(report.kind) }}</h3>
+      <p>{{ formatReportDay(report.period_start) }} a {{ formatReportDay(report.period_end) }}</p>
+      <button
+        type="button"
+        class="portal-btn-secondary"
+        :disabled="busy"
+        @click="open(report)"
+      >
+        Carregar PDF
+      </button>
+      <a
+        v-if="opened?.id === report.id"
+        :href="opened.url"
+        target="_blank"
+        rel="noopener noreferrer"
+        @click="opened.viewed = true"
+      >
+        Abrir PDF
+      </a>
+      <template v-if="report.can_acknowledge || report.acknowledged_at">
+        <p>{{ ACK_NOTICE }}</p>
+        <p
+          v-if="report.acknowledged_at"
+          role="status"
+        >
+          Ciência registrada em {{ formatReportTime(report.acknowledged_at) }}.
+        </p>
+        <p
+          v-if="!report.acknowledged_at && !(opened?.id === report.id && opened.viewed)"
+          class="muted"
+        >
+          Abra o PDF antes de registrar a ciência.
+        </p>
+        <button
+          v-else-if="!report.acknowledged_at"
+          type="button"
+          class="portal-btn-secondary"
+          :disabled="busy || opened?.id !== report.id || !opened.viewed"
+          @click="acknowledge(report.id, report, 'report_snapshot')"
+        >
+          Registrar ciência
+        </button>
+      </template>
+    </article>
+  </section>
+</template>
