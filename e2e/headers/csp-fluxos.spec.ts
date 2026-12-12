@@ -6,7 +6,7 @@ import { readFileSync, statSync } from 'node:fs'
 import { createClient } from '@supabase/supabase-js'
 import { expect, test, type Download } from '@playwright/test'
 import { addUser, admin, fieldScenario, signIn, userClient, type FieldScenario } from '../support'
-import { violations, watchCsp } from './csp-support'
+import { watchCsp } from './csp-support'
 
 const NOT_CONFIGURED = /ainda não foi configurada neste ambiente/
 
@@ -42,19 +42,20 @@ test('PDF do RDO: fecha o RDO, gera o PDF e baixa pelo link assinado sem violaç
   const boss = await addAdmin(field)
   // Rascunho de hoje com clima e condição de trabalho nos dois turnos (exigidos para fechar).
   const client = await userClient(boss)
+  const date = saoPauloToday()
   const { error } = await client.rpc('save_daily_report_draft', {
-    p_org: field.orgId, p_project: field.projectId, p_report: randomUUID(), p_date: saoPauloToday(), p_revision: 0,
+    p_org: field.orgId, p_project: field.projectId, p_report: randomUUID(), p_date: date, p_revision: 0,
     p_workforce: [{ id: randomUUID(), role_name: 'Equipe DEMONSTRATIVA', own_or_third: 'own', quantity: 2 }],
     p_morning: 'sun', p_afternoon: 'cloud', p_workable_morning: true, p_workable_afternoon: true,
   })
   if (error) throw error
 
   const context = await browser.newContext({ baseURL })
-  const consoleViolations = await watchCsp(context)
+  const csp = await watchCsp(context, baseURL)
   await signIn(context, boss)
   const page = await context.newPage()
   page.on('dialog', (d) => void d.accept())
-  await page.goto(`/org/${field.orgId}/obras/${field.projectId}/rdo`)
+  await page.goto(`/org/${field.orgId}/obras/${field.projectId}/rdo?date=${date}`)
   await page.getByRole('button', { name: 'Fechar RDO' }).click()
   await expect(page.getByRole('heading', { name: 'RDO fechado' })).toBeVisible({ timeout: 30_000 })
 
@@ -63,25 +64,25 @@ test('PDF do RDO: fecha o RDO, gera o PDF e baixa pelo link assinado sem violaç
   const alert = page.getByRole('alert').filter({ hasText: NOT_CONFIGURED })
   await expect(ready.or(alert)).toBeVisible({ timeout: 90_000 })
 
-  if (await alert.isVisible()) {
-    // CI sem CLOUDFLARE_ACCOUNT_ID/CLOUDFLARE_API_TOKEN: a função responde 503 com orientação; a chamada a ela
-    // (connect-src) e a mensagem não podem violar a CSP.
-    test.info().annotations.push({ type: 'aviso', description: 'rdo-pdf sem credenciais de renderização: validada a mensagem 503, não o download.' })
-  } else {
-    await expect(page.getByText(/Código de integridade do arquivo PDF \(SHA-256\)/)).toBeVisible()
-    const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Baixar PDF' }).click()])
-    expect(download.suggestedFilename()).toMatch(/^rdo-\d{4}-\d{2}-\d{2}-\d{4}-\d{2}-\d{2}\.pdf$/)
-    expect(await head(download, 4)).toBe('%PDF')
-  }
-  expect(await violations(page), 'PDF do RDO').toEqual([])
-  expect(consoleViolations, 'PDF do RDO (console)').toEqual([])
+  // Com as credenciais da Cloudflare no ambiente, a mensagem 503 é falha. Sem elas (CI), a chamada à função e a
+  // mensagem ainda não podem violar a CSP, e o teste termina como pulado: o PDF não foi gerado.
+  if (process.env.CLOUDFLARE_API_TOKEN) await expect(alert, 'renderização configurada não pode responder 503').toBeHidden()
+  const notConfigured = await alert.isVisible()
+  if (notConfigured) await csp.check('PDF do RDO sem credenciais')
+  test.skip(notConfigured, 'rdo-pdf sem credenciais de renderização: só a mensagem 503 foi validada, não o PDF.')
+
+  await expect(page.getByText(/Código de integridade do arquivo PDF \(SHA-256\)/)).toBeVisible()
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Baixar PDF' }).click()])
+  expect(download.suggestedFilename()).toMatch(/^rdo-\d{4}-\d{2}-\d{2}-\d{4}-\d{2}-\d{2}\.pdf$/)
+  expect(await head(download, 4)).toBe('%PDF')
+  await csp.check('PDF do RDO')
   await context.close()
 })
 
 test('exportação completa: admin solicita, gera os links assinados e baixa o ZIP sem violação de CSP', async ({ browser, baseURL }) => {
   const boss = await addAdmin(await fieldScenario())
   const context = await browser.newContext({ baseURL })
-  const consoleViolations = await watchCsp(context)
+  const csp = await watchCsp(context, baseURL)
   await signIn(context, boss)
   const page = await context.newPage()
   await page.goto(`/org/${boss.orgId}/exportar-dados`)
@@ -93,23 +94,21 @@ test('exportação completa: admin solicita, gera os links assinados e baixa o Z
   await expect(ready.or(alert)).toBeVisible({ timeout: 120_000 })
 
   // Com a origem configurada (o CI define DATA_EXPORT_ALLOWED_ORIGIN), o download do ZIP é obrigatório:
-  // cair na mensagem 503 aqui é falha. O caminho alternativo só vale sem a variável (máquina local sem a função).
-  const exportConfigured = Boolean(process.env.DATA_EXPORT_ALLOWED_ORIGIN)
-  if (exportConfigured) await expect(alert, 'exportação configurada não pode responder 503').toBeHidden()
-  if (!exportConfigured && await alert.isVisible()) {
-    test.info().annotations.push({ type: 'aviso', description: 'data-export sem origem configurada: validada a mensagem 503, não o download.' })
-  } else {
-    await page.getByRole('button', { name: /^Gerar links da exportação/ }).click()
-    const link = page.getByRole('link', { name: /^Baixar parte 1/ })
-    await expect(link).toBeVisible()
-    const [download] = await Promise.all([page.waitForEvent('download'), link.click()])
-    expect(download.suggestedFilename()).toMatch(/^parte-01-.*\.zip$/)
-    expect(await head(download, 2)).toBe('PK')
-    expect(statSync(await download.path()).size, 'ZIP não vazio').toBeGreaterThan(0)
-    console.log(`[csp-fluxos] exportação: ZIP baixado (${download.suggestedFilename()}, ${statSync(await download.path()).size} bytes)`)
-  }
-  expect(await violations(page), 'exportação da empresa').toEqual([])
-  expect(consoleViolations, 'exportação da empresa (console)').toEqual([])
+  // cair na mensagem 503 aqui é falha. Sem a variável (máquina local sem a função), o teste termina como pulado.
+  if (process.env.DATA_EXPORT_ALLOWED_ORIGIN) await expect(alert, 'exportação configurada não pode responder 503').toBeHidden()
+  const notConfigured = await alert.isVisible()
+  if (notConfigured) await csp.check('exportação sem origem configurada')
+  test.skip(notConfigured, 'data-export sem origem configurada: só a mensagem 503 foi validada, não o download.')
+
+  await page.getByRole('button', { name: /^Gerar links da exportação/ }).click()
+  const link = page.getByRole('link', { name: /^Baixar parte 1/ })
+  await expect(link).toBeVisible()
+  const [download] = await Promise.all([page.waitForEvent('download'), link.click()])
+  expect(download.suggestedFilename()).toMatch(/^parte-01-.*\.zip$/)
+  expect(await head(download, 2)).toBe('PK')
+  expect(statSync(await download.path()).size, 'ZIP não vazio').toBeGreaterThan(0)
+  console.log(`[csp-fluxos] exportação: ZIP baixado (${download.suggestedFilename()}, ${statSync(await download.path()).size} bytes)`)
+  await csp.check('exportação da empresa')
   await context.close()
 })
 
@@ -117,7 +116,7 @@ test('histórico de auditoria da obra: alteração aparece na linha do tempo sem
   const boss = await addAdmin(await fieldScenario(), 'Auditor')
   const { data: profile } = await admin().from('profiles').select('full_name').eq('id', boss.userId).single()
   const context = await browser.newContext({ baseURL })
-  const consoleViolations = await watchCsp(context)
+  const csp = await watchCsp(context, baseURL)
   await signIn(context, boss)
   const page = await context.newPage()
   await page.goto(`/org/${boss.orgId}/obras/${boss.projectId}`)
@@ -131,8 +130,7 @@ test('histórico de auditoria da obra: alteração aparece na linha do tempo sem
   const timeline = page.getByRole('list', { name: 'Linha do tempo interna de auditoria da obra' })
   await expect(timeline.getByRole('listitem').filter({ hasText: `Por ${profile?.full_name}` })
     .filter({ hasText: 'Alterado' }).first()).toBeVisible()
-  expect(await violations(page), 'auditoria da obra').toEqual([])
-  expect(consoleViolations, 'auditoria da obra (console)').toEqual([])
+  await csp.check('auditoria da obra')
   await context.close()
 })
 
@@ -161,7 +159,7 @@ async function qualityScenario(): Promise<FieldScenario & { templateName: string
 test('NC com reinspeção: FVS reprovada, correção, ação corretiva, reinspeção aprovada sem violação de CSP', async ({ browser, baseURL }) => {
   const s = await qualityScenario()
   const context = await browser.newContext({ baseURL })
-  const consoleViolations = await watchCsp(context)
+  const csp = await watchCsp(context, baseURL)
   await signIn(context, s)
   const page = await context.newPage()
   page.on('dialog', (d) => void d.accept())
@@ -202,7 +200,6 @@ test('NC com reinspeção: FVS reprovada, correção, ação corretiva, reinspe�
   expect(fvs?.map((i) => i.status)).toEqual(['rejected', 'approved'])
   const { data: ncs } = await db.from('nonconformities').select('status').eq('wbs_node_id', s.nodeId)
   expect(ncs).toEqual([{ status: 'resolved' }])
-  expect(await violations(page), 'NC com reinspeção').toEqual([])
-  expect(consoleViolations, 'NC com reinspeção (console)').toEqual([])
+  await csp.check('NC com reinspeção')
   await context.close()
 })

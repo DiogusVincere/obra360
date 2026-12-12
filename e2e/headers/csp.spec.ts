@@ -3,7 +3,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import { addUser, admin, fieldScenario, signIn } from '../support'
-import { violations, watchCsp } from './csp-support'
+import { watchCsp } from './csp-support'
 
 /** JPEG DEMONSTRATIVO gerado no navegador. */
 async function demoJpeg(page: Page) {
@@ -72,21 +72,20 @@ test('sem violação de CSP (sem unsafe-inline): login, EAP, foto do serviço, R
 
   // Login (sem sessão).
   const anon = await browser.newContext({ baseURL })
-  const anonConsole = await watchCsp(anon)
+  const anonCsp = await watchCsp(anon, baseURL)
   const login = await anon.newPage()
   await login.goto('/entrar')
   await expect(login.getByRole('button', { name: /link|entrar/i }).first()).toBeVisible()
-  expect(await violations(login), 'login').toEqual([])
+  await anonCsp.check('login')
   // Retorno do link mágico: código inválido faz a troca no Supabase (connect-src) e mostra o erro, sem violação.
   await login.goto('/auth/callback?code=codigo-invalido-DEMONSTRATIVO')
   await expect(login.getByRole('alert')).toContainText('Link inválido ou expirado')
-  expect(await violations(login), 'retorno do link mágico').toEqual([])
-  expect(anonConsole, 'login (console)').toEqual([])
+  await anonCsp.check('retorno do link mágico')
   await anon.close()
 
   // Equipe de campo: EAP, foto do serviço (envio, miniatura do Storage e prévia local blob:) e RDO.
   const field = await browser.newContext({ baseURL })
-  const fieldConsole = await watchCsp(field)
+  const fieldCsp = await watchCsp(field, baseURL)
   await signIn(field, s)
   const page = await field.newPage()
   await page.goto(`/org/${s.orgId}/obras/${s.projectId}/eap`)
@@ -96,7 +95,7 @@ test('sem violação de CSP (sem unsafe-inline): login, EAP, foto do serviço, R
   // Miniatura do Storage carregada de fato (naturalWidth > 0), não só "terminou" (complete também vale para erro).
   await expect.poll(() => page.getByRole('region', { name: 'Fotos do serviço' }).locator('img').first()
     .evaluate((img: HTMLImageElement) => (img.complete ? img.naturalWidth : 0)), { timeout: 30_000 }).toBeGreaterThan(0)
-  expect(await violations(page), 'EAP e foto').toEqual([])
+  await fieldCsp.check('EAP e foto')
 
   await page.goto(`/org/${s.orgId}/obras/${s.projectId}/rdo`)
   await page.getByRole('button', { name: 'Adicionar função' }).click()
@@ -104,13 +103,12 @@ test('sem violação de CSP (sem unsafe-inline): login, EAP, foto do serviço, R
   await page.getByLabel('Pessoas', { exact: true }).fill('2')
   await page.getByRole('button', { name: 'Salvar rascunho' }).click()
   await expect(page.getByText('Rascunho salvo.', { exact: true })).toBeVisible()
-  expect(await violations(page), 'RDO').toEqual([])
-  expect(fieldConsole, 'campo (console)').toEqual([])
+  await fieldCsp.check('RDO')
   await field.close()
 
   // Portal do cliente: lista e resumo da obra.
   const portal = await browser.newContext({ baseURL })
-  const portalConsole = await watchCsp(portal)
+  const portalCsp = await watchCsp(portal, baseURL)
   await signIn(portal, client)
   const p = await portal.newPage()
   await p.goto('/portal/obras')
@@ -122,8 +120,7 @@ test('sem violação de CSP (sem unsafe-inline): login, EAP, foto do serviço, R
     await p.goto(`/portal/obras/${s.projectId}/${tab}`)
     await expect(p.getByRole('heading', { level: 1 })).toBeVisible()
   }
-  expect(await violations(p), 'portal').toEqual([])
-  expect(portalConsole, 'portal (console)').toEqual([])
+  await portalCsp.check('portal')
   await portal.close()
 })
 
@@ -142,7 +139,7 @@ test('sem violação de CSP em todas as rotas da equipe (admin), inclusive as qu
   const adminUser = { ...s, userId: data.user.id, email, password }
 
   const context = await browser.newContext({ baseURL })
-  const consoleViolations = await watchCsp(context)
+  const csp = await watchCsp(context, baseURL)
   await signIn(context, adminUser)
   const page = await context.newPage()
   await page.goto(`/org/${s.orgId}`)
@@ -159,15 +156,11 @@ test('sem violação de CSP em todas as rotas da equipe (admin), inclusive as qu
     .filter((p) => (p.match(/:[A-Za-z]+/g) ?? []).every((param) => [':orgId', ':projectId'].includes(param)))
     .map((p) => p.replace(':orgId', s.orgId).replace(':projectId', s.projectId))
   expect(visit.length).toBeGreaterThan(8)
-  const failures: string[] = []
   for (const path of [...new Set(visit)]) {
     await page.goto(path)
     await page.waitForLoadState('networkidle')
-    const found = await violations(page)
-    if (found.length) failures.push(`${path}: ${JSON.stringify(found)}`)
   }
   console.log(`CSP: ${visit.length} rotas visitadas como admin`)
-  expect(failures).toEqual([])
-  expect(consoleViolations).toEqual([])
+  await csp.check('rotas da equipe')
   await context.close()
 })
