@@ -7,7 +7,7 @@ import { addUser, admin, fieldScenario, signIn, type FieldScenario } from './sup
 
 async function expectNoSevereAxeViolations(page: Page, label: string) {
   const results = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
     .analyze()
   const severe = results.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical')
   const summary = severe.map((v) => `${v.id} (${v.impact}): ${v.help}\n${v.nodes.map((n) => `  ${n.target.join(' ')}`).join('\n')}`)
@@ -63,6 +63,8 @@ test('telas de campo da equipe: 0 violações WCAG serious/critical no celular',
 
   await page.goto(base)
   await expect(page.getByText(/Obra .* DEMONSTRATIVO/).first()).toBeVisible()
+  // O nome da obra aparece antes dos blocos da tela: espera a trilha de ciência carregar para analisar a tela cheia.
+  await expect(page.getByText('Nenhum aviso ou relatório publicado.')).toBeVisible()
   await expectNoSevereAxeViolations(page, 'obra')
 
   await page.goto(`${base}/eap`)
