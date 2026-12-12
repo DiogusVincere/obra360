@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { loginRedirect } from '@/features/auth/loginRedirect'
 import { useSessionStore } from '@/features/auth/session'
 import { isPlatformAdmin } from '@/features/platform/api'
 
@@ -8,6 +9,7 @@ export const router = createRouter({
     { path: '/entrar', component: () => import('@/features/auth/LoginView.vue'), meta: { public: true } },
     { path: '/auth/callback', component: () => import('@/features/auth/AuthCallbackView.vue'), meta: { public: true } },
     { path: '/convite/:token', component: () => import('@/features/organizations/AcceptInvitationView.vue'), props: true, meta: { public: true } },
+    { path: '/relatorio', component: () => import('@/features/reports/SharedReportView.vue'), meta: { public: true } },
     { path: '/', component: () => import('./HomeView.vue') },
     { path: '/criar-empresa', component: () => import('@/features/organizations/CreateOrganizationView.vue') },
     { path: '/perfil', component: () => import('@/features/organizations/ProfileView.vue') },
@@ -19,6 +21,7 @@ export const router = createRouter({
     { path: '/org/:orgId/obras/:projectId', component: () => import('@/features/projects/ProjectView.vue'), props: true },
     { path: '/org/:orgId/obras/:projectId/eap', component: () => import('@/features/wbs/WbsView.vue'), props: true },
     { path: '/org/:orgId/obras/:projectId/rdo', component: () => import('@/features/daily-reports/DailyReportView.vue'), props: true },
+    { path: '/org/:orgId/obras/:projectId/relatorios', component: () => import('@/features/reports/ReportsView.vue'), props: true },
     { path: '/org/:orgId/obras/:projectId/qualidade', component: () => import('@/features/quality/QualityView.vue'), props: true },
     { path: '/org/:orgId/modelos-fvs', component: () => import('@/features/quality/InspectionTemplatesView.vue'), props: true },
     { path: '/org/:orgId/obras/:projectId/avisos', component: () => import('@/features/project-updates/ProjectUpdatesView.vue'), props: true },
@@ -79,7 +82,7 @@ export const router = createRouter({
 router.beforeEach(async (to) => {
   const session = useSessionStore()
   if (!to.meta.public && !session.user) {
-    return { path: '/entrar', query: { next: to.fullPath } }
+    return loginRedirect(to.path)
   }
   if (to.meta.platform && !(await isPlatformAdmin())) return { path: '/' }
   return true

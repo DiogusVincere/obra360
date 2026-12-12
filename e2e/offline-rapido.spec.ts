@@ -177,7 +177,7 @@ test('Sair sem o Dexie disponível (chunk indisponível): pergunta mesmo sem con
   expect(await outboxCount(page)).toBe(1)
 })
 
-test('Sair em outra aba: a EAP aberta tira da tela os dados da conta que saiu, sem navegar', async ({ context }) => {
+test('Sair em outra aba: a EAP aberta sai da tela da conta que saiu (vai a /entrar)', async ({ context }) => {
   const s = await fieldScenario()
   await signIn(context, s)
   const eap = await context.newPage()
@@ -185,12 +185,14 @@ test('Sair em outra aba: a EAP aberta tira da tela os dados da conta que saiu, s
   const service = eap.getByRole('button', { name: 'Alvenaria DEMONSTRATIVO', exact: true })
   await expect(service).toBeVisible()
 
+  // A aba é recarregada em /entrar (#36). O signIn dos E2E grava o token de novo a cada carregamento, então a aba pode
+  // voltar logada logo depois: o que se confere é que ela saiu da tela antiga.
+  const left = eap.waitForURL(/\/entrar/, { waitUntil: 'commit', timeout: 15_000 })
   const other = await context.newPage()
   other.on('dialog', (d) => void d.accept())
   await other.goto(`/org/${s.orgId}`)
   await other.getByRole('button', { name: 'Sair' }).click()
   await expect(other).toHaveURL(/\/entrar/)
 
-  // A aba da EAP não navegou: o vigia da conta limpa a árvore e descarta as leituras da sessão anterior.
-  await expect(service).toBeHidden({ timeout: 10_000 })
+  await left
 })

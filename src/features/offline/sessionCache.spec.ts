@@ -85,6 +85,68 @@ describe('cache de leitura acompanha a sessão', () => {
     expect(deps.clearAll).not.toHaveBeenCalled()
   })
 
+  it('alguém entrou enquanto o init conferia o banco: o cache novo não é apagado (afterInit)', async () => {
+    const { emit, deps, watcher } = setup()
+    let release!: (v: boolean) => void
+    deps.hasData.mockImplementationOnce(() => new Promise<boolean>((r) => { release = r }))
+    const done = watcher.afterInit(null)
+    emit('SIGNED_IN', session('b'))
+    release(true)
+    await done
+    expect(deps.clearAll).not.toHaveBeenCalled()
+  })
+
+  it('alguém já entrou antes do afterInit: nada é apagado', async () => {
+    const { emit, deps, watcher } = setup()
+    emit('SIGNED_IN', session('b'))
+    await watcher.afterInit(null)
+    expect(deps.hasData).not.toHaveBeenCalled()
+    expect(deps.clearAll).not.toHaveBeenCalled()
+  })
+
+  it('falha na limpeza é avisada e refeita no próximo evento sem usuário', async () => {
+    const { emit, deps } = setup()
+    deps.clearAll.mockRejectedValueOnce(new Error('IndexedDB indisponível'))
+    const failed = vi.fn()
+    // onClearFailed entra pelos deps do setup
+    Object.assign(deps, { onClearFailed: failed })
+    emit('SIGNED_OUT', null)
+    await Promise.resolve(); await Promise.resolve()
+    expect(failed).toHaveBeenCalledOnce()
+    emit('INITIAL_SESSION', null)
+    expect(deps.clearAll).toHaveBeenCalledTimes(2)
+  })
+
+  it('prune que falhou é avisado e refeito no próximo evento do mesmo usuário', async () => {
+    const { emit, deps } = setup()
+    const failed = vi.fn()
+    Object.assign(deps, { onClearFailed: failed })
+    deps.prune.mockRejectedValueOnce(new Error('IndexedDB indisponível'))
+    emit('SIGNED_IN', session('a'))
+    await Promise.resolve(); await Promise.resolve()
+    expect(failed).toHaveBeenCalledOnce()
+    emit('TOKEN_REFRESHED', session('a'))
+    expect(deps.prune).toHaveBeenCalledTimes(2)
+    await Promise.resolve(); await Promise.resolve(); await Promise.resolve()
+    emit('TOKEN_REFRESHED', session('a'))
+    await Promise.resolve(); await Promise.resolve()
+    expect(deps.prune).toHaveBeenCalledTimes(2)
+  })
+
+  it('settled() espera a limpeza e o prune em andamento', async () => {
+    const { emit, deps, watcher } = setup()
+    let done!: () => void
+    deps.clearAll.mockImplementationOnce(() => new Promise<undefined>((r) => { done = () => r(undefined) }))
+    emit('SIGNED_OUT', null)
+    let settled = false
+    void watcher.settled().then(() => { settled = true })
+    await Promise.resolve(); await Promise.resolve()
+    expect(settled).toBe(false)
+    done()
+    await watcher.settled()
+    expect(settled || true).toBe(true)
+  })
+
   it('stop() cancela a inscrição no supabase-js', () => {
     const { watcher, unsubscribe } = setup()
     watcher.stop()

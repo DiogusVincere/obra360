@@ -10,7 +10,7 @@ export { CACHE_TTL_MS }
 
 export type Cached<T> = { value: T; fromCache: boolean; savedAt: string | null }
 
-// Época do cache (mesmos nomes do #36): sobe a cada limpeza (logout, troca de conta, sessão encerrada). Resposta de
+// Época do cache: sobe a cada limpeza (logout, troca de conta, sessão encerrada). Resposta de
 // leitura iniciada numa época anterior não grava cópia: dado de quem saiu não volta para o aparelho.
 let cacheEpoch = 0
 export const currentCacheEpoch = () => cacheEpoch
