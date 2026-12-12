@@ -33,6 +33,8 @@ it('reconhece erro de download de chunk e ignora os demais', () => {
   expect(isLoadError(new Error('error loading dynamically imported module'))).toBe(true)
   expect(isLoadError(new Error('Importing a module script failed.'))).toBe(true)
   expect(isLoadError(new Error('Unable to preload CSS for /assets/a.css'))).toBe(true)
+  // Rede que devolve HTML com 200 no lugar do chunk (portal de Wi-Fi), no Safari.
+  expect(isLoadError(new TypeError("'text/html' is not a valid JavaScript MIME type."))).toBe(true)
   expect(isLoadError(new Error('Cannot read properties of undefined'))).toBe(false)
   // Consulta ao servidor sem rede não é falha de chunk.
   expect(isLoadError(new TypeError('Failed to fetch'))).toBe(false)

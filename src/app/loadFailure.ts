@@ -12,10 +12,10 @@ export const RELOAD_KEY = 'obra360:recarga-automatica'
 /** Aviso de rota que não baixou, com a tela atual mantida. `id` muda a cada falha, para o aviso ser anunciado de novo. */
 export const loadNotice = ref<{ id: number; online: boolean } | null>(null)
 
-/** Erro de download de módulo/chunk (mensagens de Chrome, Firefox, Safari e do preload do Vite). */
+/** Erro de download de módulo/chunk (mensagens de Chrome, Firefox, Safari e do preload do Vite; HTML no lugar do chunk, no Safari). */
 export function isLoadError(reason: unknown): boolean {
   const text = reason instanceof Error ? reason.message : String(reason ?? '')
-  return /dynamically imported module|importing a module script failed|unable to preload|error loading dynamically/i.test(text)
+  return /dynamically imported module|importing a module script failed|unable to preload|error loading dynamically|not a valid javascript mime type/i.test(text)
 }
 
 type Deps = {
