@@ -2,7 +2,8 @@ import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db, OfflineDb } from './db'
 import { cachedRead } from './cache'
-import { discard, enqueue, flush, registerHandler, resetSyncForTests, resetSyncState, retry, setUserProvider, submit, syncState } from './sync'
+import { pinnedUser, setExpectedUser } from '@/services/pinnedUser'
+import { discard, enqueue, FLUSH_LOCK, flush, enqueueAs, freezeSubmissions, registerHandler, resetSyncForTests, resetSyncState, retry, setUserProvider, submit, syncState } from './sync'
 
 const offline = { code: '', message: 'TypeError: Failed to fetch' }
 const rejected = { code: '23514', message: 'Transição de status inválida' }
@@ -14,6 +15,7 @@ beforeEach(async () => {
   user = 'u1'
   setUserProvider(async () => user)
   await db.outbox.clear()
+  await db.files.clear()
   await db.cache.clear()
 })
 afterEach(() => vi.useRealTimers())
@@ -264,5 +266,167 @@ describe('troca de usuário e retenção', () => {
     const queued = await enqueue(op('a'), 'u1')
     await flush()
     expect((await db.outbox.get(queued.op_id))?.last_error).toBe('Você não tem permissão para esta ação.')
+  })
+
+  describe('aparelho compartilhado (troca de usuário e duas abas)', () => {
+    const photo = { display: { bytes: new ArrayBuffer(4), type: 'image/jpeg' }, thumb: { bytes: new ArrayBuffer(2), type: 'image/jpeg' } }
+
+    it('o envio fica preso ao dono da operação enquanto o handler roda', async () => {
+      let during: string | null = null
+      registerHandler('t', async () => { during = pinnedUser() })
+      await submit(op('a'))
+      expect(during).toBe('u1')
+      expect(pinnedUser()).toBeNull()
+    })
+
+    it('B entra em outra aba: a aba de A não fixa B nem envia a fila dele', async () => {
+      const seen = vi.fn()
+      registerHandler('t', async () => seen())
+      await enqueueAs(op('b'), 'u2')
+      setExpectedUser('u1')
+      user = 'u2'
+      await flush({ force: true })
+      expect(seen).not.toHaveBeenCalled()
+      expect(pinnedUser()).toBeNull()
+      expect(await db.outbox.count()).toBe(1)
+    })
+
+    it('B assume no meio do envio e o servidor recusa (403): a operação e as fotos de A ficam, sem marcar erro', async () => {
+      registerHandler('t', async () => { user = 'u2'; throw { status: 403, code: '42501', message: 'permission denied' } })
+      expect(await submit(op('a'), photo)).toBe('queued')
+      const [saved] = await db.outbox.toArray()
+      expect(saved).toMatchObject({ user_id: 'u1', status: 'pending', attempts: 0 })
+      expect(await db.files.get(saved!.op_id)).toBeTruthy()
+      expect(syncState.sentCount).toBe(0)
+      expect(pinnedUser()).toBeNull()
+    })
+
+    it('recusa com o mesmo usuário continua descartando só depois de subir o erro (comportamento anterior)', async () => {
+      registerHandler('t', async () => { throw rejected })
+      await expect(submit(op('a'), photo)).rejects.toEqual(rejected)
+      expect(await db.outbox.count()).toBe(0)
+      expect(await db.files.count()).toBe(0)
+    })
+
+    it('outra aba marcou erro enquanto este envio rodava: o item não é apagado como "enviado"', async () => {
+      registerHandler('t', async (_p, o) => { await db.outbox.update(o.op_id, { status: 'error', last_error: 'recusado na outra aba' }) })
+      const queued = await enqueue(op('a'), 'u1', Date.now(), photo)
+      await flush({ force: true })
+      expect(await db.outbox.get(queued.op_id)).toMatchObject({ status: 'error', last_error: 'recusado na outra aba' })
+      expect(await db.files.get(queued.op_id)).toBeTruthy()
+      expect(syncState.sentCount).toBe(0)
+    })
+
+    it('outra aba já enviou e removeu: este envio não conta como enviado nem falha', async () => {
+      registerHandler('t', async (_p, o) => { await db.outbox.delete(o.op_id) })
+      await enqueue(op('a'), 'u1')
+      await flush({ force: true })
+      expect(syncState.sentCount).toBe(0)
+      expect(await db.outbox.count()).toBe(0)
+    })
+
+    it('recusa marcada depois que a outra aba removeu o item não ressuscita erro', async () => {
+      registerHandler('t', async (_p, o) => { await db.outbox.delete(o.op_id); throw rejected })
+      await enqueue(op('a'), 'u1')
+      await flush({ force: true })
+      expect(await db.outbox.count()).toBe(0)
+    })
+
+    it('o ciclo de envio roda dentro da trava entre abas (Web Locks, ifAvailable)', async () => {
+      const events: string[] = []
+      const request = vi.fn(async (_n: string, _o: unknown, fn: (l: unknown) => Promise<unknown>) => { events.push('trava'); const r = await fn({}); events.push('solta'); return r })
+      Object.defineProperty(navigator, 'locks', { value: { request }, configurable: true })
+      try {
+        registerHandler('t', async () => { events.push('envia') })
+        await submit(op('a'))
+        expect(request).toHaveBeenCalledWith(FLUSH_LOCK, { ifAvailable: true }, expect.any(Function))
+        expect(events).toEqual(['trava', 'envia', 'solta'])
+      } finally {
+        Reflect.deleteProperty(navigator, 'locks')
+      }
+    })
+
+    it('outra aba já está enviando: esta sai sem esperar, e confere de novo depois', async () => {
+      const timers = vi.spyOn(globalThis, 'setTimeout')
+      const request = vi.fn(async (_n: string, _o: unknown, fn: (l: unknown) => Promise<unknown>) => fn(null))
+      Object.defineProperty(navigator, 'locks', { value: { request }, configurable: true })
+      try {
+        const handler = vi.fn(async () => undefined)
+        registerHandler('t', handler)
+        await enqueue(op('a'), 'u1')
+        await flush({ force: true })
+        expect(handler).not.toHaveBeenCalled()
+        expect(timers.mock.calls.some(([, ms]) => ms === 3000)).toBe(true)
+        Reflect.deleteProperty(navigator, 'locks')
+        await flush({ force: true })
+        expect(handler).toHaveBeenCalledOnce()
+      } finally {
+        timers.mockRestore()
+        Reflect.deleteProperty(navigator, 'locks')
+      }
+    })
+
+    it('handler que retorna sem lançar depois de a sessão mudar não tira a operação da fila', async () => {
+      registerHandler('t', async () => { user = 'u2' })
+      await enqueue(op('a'), 'u1', Date.now(), photo)
+      await flush({ force: true })
+      const [saved] = await db.outbox.toArray()
+      expect(saved).toMatchObject({ user_id: 'u1', status: 'pending' })
+      expect(await db.files.get(saved!.op_id)).toBeTruthy()
+      expect(syncState.sentCount).toBe(0)
+    })
+
+    it('tela de A (dono da aba) não grava item de B, mesmo antes do evento de troca', async () => {
+      setExpectedUser('u1')
+      user = 'u2' // outra aba já trocou a sessão guardada
+      const handler = vi.fn(async () => undefined)
+      registerHandler('t', handler)
+      await expect(submit(op('a'))).rejects.toThrow(/sessão mudou/i)
+      await expect(enqueue(op('a'), 'u2')).rejects.toThrow(/sessão mudou/i)
+      expect(await db.outbox.count()).toBe(0)
+      expect(handler).not.toHaveBeenCalled()
+    })
+
+    it('enqueueAs guarda sob o dono original mesmo congelado (rascunho da troca obrigatória)', async () => {
+      setExpectedUser('u1')
+      freezeSubmissions()
+      const saved = await enqueueAs(op('rascunho'), 'u1')
+      expect(saved.user_id).toBe('u1')
+    })
+
+    it('retry e discard conferem dono e status: item de outra pessoa não é alterado', async () => {
+      const mine = await enqueue(op('a'), 'u1')
+      const theirs = await enqueueAs(op('b'), 'u2')
+      await db.outbox.bulkUpdate([{ key: mine.op_id, changes: { status: 'error' } }, { key: theirs.op_id, changes: { status: 'error' } }])
+      registerHandler('t', async () => undefined)
+      setExpectedUser('u1')
+      await retry(theirs.op_id)
+      await discard(theirs.op_id)
+      expect((await db.outbox.get(theirs.op_id))?.status).toBe('error')
+      await discard(mine.op_id)
+      expect(await db.outbox.get(mine.op_id)).toBeUndefined()
+    })
+
+    it('retry de item pendente (não erro) não faz nada', async () => {
+      const pending = await enqueue(op('a'), 'u1')
+      await db.outbox.update(pending.op_id, { attempts: 3 })
+      await retry(pending.op_id)
+      expect((await db.outbox.get(pending.op_id))?.attempts).toBe(3)
+    })
+
+    it('durante a troca de identidade retry e discard ficam bloqueados', async () => {
+      const failed = await enqueue(op('a'), 'u1')
+      await db.outbox.update(failed.op_id, { status: 'error' })
+      freezeSubmissions()
+      await retry(failed.op_id)
+      await discard(failed.op_id)
+      expect((await db.outbox.get(failed.op_id))?.status).toBe('error')
+    })
+
+    it('identidade da aba mudou: nada novo entra na fila até recarregar', async () => {
+      freezeSubmissions()
+      await expect(submit(op('a'))).rejects.toThrow(/sessão mudou/i)
+      expect(await db.outbox.count()).toBe(0)
+    })
   })
 })

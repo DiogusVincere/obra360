@@ -1,9 +1,9 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { db } from '@/features/offline/db'
-import { discard, enqueue, flush, resetSyncForTests, setUserProvider } from '@/features/offline/sync'
+import { discard, enqueue, flush, freezeSubmissions, resetSyncForTests, setUserProvider } from '@/features/offline/sync'
 import { saveDraft, type DraftInput } from './api'
-import { confirmedDraft, pendingDraft, queueDraft, RDO_DRAFT_OP, registerRdoHandlers } from './offline'
+import { confirmedDraft, pendingDraft, persistDraftForOwner, queueDraft, RDO_DRAFT_OP, registerRdoHandlers } from './offline'
 
 vi.mock('./api', () => ({ saveDraft: vi.fn() }))
 
@@ -112,4 +112,13 @@ it('descartar o primeiro envio legado não autoriza uma revisão especulativa se
   await discard(first.op_id)
   expect(saveDraft).not.toHaveBeenCalled()
   expect(await db.outbox.get(second.op_id)).toMatchObject({ status: 'error', payload: speculative })
+})
+
+it('troca de conta obrigatória: a edição fora da fila é guardada sob o dono A, mesmo congelado, sem enviar', async () => {
+  setUserProvider(async () => 'outra-pessoa')
+  freezeSubmissions()
+  expect(await persistDraftForOwner('user', draft, false)).toBe(true)
+  expect(await stored()).toMatchObject({ id: 'rdo' })
+  expect(vi.mocked(saveDraft)).not.toHaveBeenCalled()
+  expect((await db.outbox.toArray()).every((o) => o.user_id === 'user')).toBe(true)
 })
