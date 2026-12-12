@@ -1,6 +1,6 @@
 # PWA-01 — App instalável que abre sem rede
 
-**Decisão:** ADR-0016 (Proposto, aguarda aceite). Não implementar antes do aceite.
+**Decisão:** ADR-0016 (Aceito em 12/12/2026).
 **Dependências:** de preferência depois do #36 e do #32. Se o #32 ainda estiver aberto, este módulo não depende dele, mas o E2E de chunk sob demanda só faz sentido com ele.
 **Escopo:** só frontend e build. Sem migração e sem tabela.
 

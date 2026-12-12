@@ -1,6 +1,6 @@
 # ADR-0016 — PWA: manifest, service worker e atualização de versão
 
-**Status:** Proposto · **Data:** 10/12/2026 · **Texto alinhado ao código do #39 em:** 12/12/2026
+**Status:** Aceito em 12/12/2026 · **Data:** 10/12/2026 · **Texto alinhado ao código do #39 em:** 12/12/2026
 
 ## Contexto
 
@@ -25,7 +25,7 @@
 
 ## Decisão
 
-Adotar **`vite-plugin-pwa` em modo `generateSW`** (Workbox), com `registerType: 'prompt'`. **[RECOMENDAÇÃO]**
+Adotar **`vite-plugin-pwa` em modo `generateSW`** (Workbox), com `registerType: 'prompt'`.
 
 1. **Precache do app shell, com o portal.** Entram `index.html` e os JS, CSS, fontes e imagens do build (rotas da equipe
    e do portal do cliente, Dexie, ícones). O portal não funciona offline, mas precisa estar no precache: sem isso, o
@@ -44,7 +44,10 @@ Adotar **`vite-plugin-pwa` em modo `generateSW`** (Workbox), com `registerType: 
    - avisa e pede confirmação se houver itens não enviados. A fila não se perde, mas uma troca no meio de um envio é evitada;
    - chama `updateSW(true)`, que faz `skipWaiting` e recarrega.
    Com a atualização pedida em uma aba, as outras também recarregam, exceto a que tem edição não salva registrada: ela mostra
-   um aviso e espera a pessoa salvar. Hoje só o RDO registra edição não salva.
+   um aviso e espera a pessoa salvar. Registram edição não salva: RDO (rascunho e adendo), FVS e não conformidades, modelos de
+   FVS, avisos ao cliente, EAP (item, lançamento e modelos), descrição da foto, cadastros (empresa, perfil, convite, cliente,
+   obra, documento, responsabilidade técnica) e painel da plataforma. Escolha solta, filtro e arquivo selecionado não contam.
+   Tela nova com texto digitado usa `trackUnsavedForm` ou `trackUnsavedEdits` (`src/shared/lib/unsavedEdits.ts`).
    O próprio service worker novo, em `activate`, remove as caches antigas (`cleanupOutdatedCaches`). A checagem de versão roda ao abrir e ao voltar ao app (`visibilitychange`), no mesmo gatilho do ADR-0003.
 5. **Registro adiado na primeira instalação.** Sem service worker no controle da página, o registro espera o evento `load`,
    mais 5 s e um momento ocioso (no máximo outros 5 s). O precache disputava a rede lenta com a primeira tela e atrasava o
@@ -85,13 +88,14 @@ Adotar **`vite-plugin-pwa` em modo `generateSW`** (Workbox), com `registerType: 
 
 - (−) **Versão antiga em uso por um tempo.** A equipe e o cliente ficam na versão antiga até tocar em "Atualizar", e o app não
   força a troca. Por isso, mudança de banco, RPC ou Edge Function precisa continuar compatível com a versão anterior do app
-  por um período: primeiro acrescentar o novo, e só depois, em outra entrega, remover o antigo. Quanto tempo esperar ainda
-  não está definido (ver Pendências).
+  por **30 dias** [FATO: decisão do usuário, 12/12/2026]: primeiro acrescentar o novo, e só depois desse prazo, em outra
+  entrega, remover o antigo. Os 30 dias contam da publicação da versão do app que deixa de usar o
+  antigo [RECOMENDAÇÃO: o marco inicial não fez parte da decisão]. Quem passar desse
+  prazo sem tocar em "Atualizar" pode ver erro nas telas afetadas até atualizar.
 
 ## Custo
-Zero de infraestrutura. Implementação estimada em 1 a 2 dias, com E2E (PR rascunho `feat/pwa-01`, que depende do aceite deste ADR). Uma dependência de build a mais (`vite-plugin-pwa`).
+Zero de infraestrutura. Implementação estimada em 1 a 2 dias, com E2E (PR #39). Uma dependência de build a mais (`vite-plugin-pwa`).
 
 ## Pendências
 - Ícones definitivos dependem da marca (`APP_NAME`).
 - **Decisão provisória (10/12/2026, planejamento):** com envio em andamento ou itens na fila, o "Atualizar" só avisa e pede confirmação, sem bloquear. A fila fica no IndexedDB e é retomada depois da recarga. Revisar após o piloto.
-- Definir por quanto tempo o banco e as funções mantêm compatibilidade com a versão anterior do app.

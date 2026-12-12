@@ -237,7 +237,7 @@ Heads e resultados do CI ficam só em cada PR, porque mudam a cada envio.
 2. **#23:** conflita com o #36 em `DailyReportView.spec.ts`. Receber a main depois que ele entrar.
 3. **Pilha de desempenho:** #25 → #32 → #33 → #34 → #38 → #44. O #32 segue o passo a passo abaixo. O #61 trouxe um vite
    novo: medir de novo o `bundle:check`.
-4. **#39** (PWA): depende do **aceite do ADR-0016** pelo usuário.
+4. **#39** (PWA): ADR-0016 aceito em 12/12/2026. Entra depois da pilha de desempenho e da conferência no navegador.
 5. **#52:** depois do #36, do #32 e do #44.
 6. **#48:** quem entrar por último, entre ele e o #39, unifica o tratamento de `vite:preloadError`.
 7. **#31:** nunca mergear; fechar quando a fila acima terminar.
@@ -348,7 +348,6 @@ para o 534cf35, siga os passos acima.
 | OFFLINE-02 (cópia do aparelho) | servidor inalcançável: EAP 30 ms, RDO 78 ms; sem rede: EAP 36 ms, RDO 31 ms |
 
 ## Decisões que o usuário precisa tomar
-- **ADR-0016 (PWA):** aceitar ou pedir mudanças. Isso libera o #39.
 - **ADR-0015 (e-mail transacional):** aceitar.
 - **Perguntas ao Renan e ao RT:** R18 a R30 em `perguntas-pendentes.md`. Nenhuma bloqueia merge.
 - **Perguntas ao advogado:** A1 a A19. Bloqueiam a abertura ao público, não o merge.
