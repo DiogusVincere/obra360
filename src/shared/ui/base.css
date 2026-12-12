@@ -196,6 +196,7 @@ button:disabled, button:disabled:hover {
 .button-secondary:hover, button.button-secondary:hover { color: var(--nanquim-forte); background: var(--nanquim-claro); }
 .link, button.link {
   min-height: 2.75rem;
+  min-width: 2.75rem;
   margin: 0;
   padding: 0 0.25rem;
   color: var(--nanquim);

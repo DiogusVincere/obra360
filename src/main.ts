@@ -5,13 +5,18 @@ import { router } from './app/router'
 import { useSessionStore } from './features/auth/session'
 import { config } from './shared/config'
 import { clearAllCacheLazy, hasOfflineDb, pruneCacheLazy, runPendingCacheCleanup, startOfflineQueue, whenOfflineStarted } from './features/offline/lazy'
+import { capturePreExchange } from './features/auth/callbackFailure'
+import { clearLegacyNext } from './features/auth/next'
 import { AUTH_STORAGE_KEY, supabase } from './services/supabase'
 import { watchSessionCache } from './features/offline/sessionCache'
+import { setCleanupBarrier } from './features/offline/cleanupBarrier'
 import './shared/ui/base.css'
 
+capturePreExchange(AUTH_STORAGE_KEY)
 document.title = config.appName
 // Limpeza de cache que ficou pendente (logout sem o chunk do Dexie e sem IndexedDB): antes de qualquer leitura.
 await runPendingCacheCleanup()
+clearLegacyNext()
 
 // Vigia do cache registrado antes de ler a sessão salva: um refresh inválido ao abrir o app emite SIGNED_OUT cedo.
 // Vale também no portal: o Dexie só é baixado se houver banco local a limpar.
@@ -21,8 +26,11 @@ const sessionCache = watchSessionCache(supabase.auth, {
   // Só limpa se o banco local já existir neste aparelho (sem baixar o Dexie nem criar o banco).
   hasData: hasOfflineDb,
   onSignedOut: () => whenOfflineStarted((m) => m.resetSyncState()),
-  onSignedIn: () => whenOfflineStarted((m) => m.flush({ force: true })),
+  // Fora do callback do supabase-js (que roda sob o lock de auth): flush lê a sessão e esperaria por esse mesmo lock.
+  onSignedIn: () => { setTimeout(() => whenOfflineStarted((m) => m.flush({ force: true })), 0) },
+  onClearFailed: (error) => console.warn('Limpeza do cache local falhou; será refeita.', error),
 }, () => !!localStorage.getItem(AUTH_STORAGE_KEY))
+setCleanupBarrier(() => sessionCache.settled())
 import.meta.hot?.dispose(() => sessionCache.stop())
 
 const app = createApp(App)
@@ -36,7 +44,8 @@ void sessionCache.afterInit(session.session)
 // Também as fontes Barlow: o portal fica com a fonte do sistema e não baixa webfont (PERF-02b).
 const stopGuard = router.beforeResolve(async (to) => {
   if (to.meta.portal === true) return
-  void import('./shared/ui/fonts.css')
+  // Sem rede a tela fica com a fonte do sistema; a próxima navegação tenta de novo.
+  void import('./shared/ui/fonts.css').catch(() => undefined)
   await startOfflineQueue().catch(() => undefined)
 })
 import.meta.hot?.dispose(() => stopGuard())

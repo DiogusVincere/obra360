@@ -91,7 +91,8 @@ select ok((select relrowsecurity and relforcerowsecurity from pg_class where oid
 select is_empty($$
   select c.relname::text from pg_class c join pg_namespace n on n.oid = c.relnamespace
   where n.nspname = 'public' and c.relkind = 'r'
-    and c.relname not in ('data_exports', 'legal_documents', 'platform_announcements')
+    -- shared_links: hash do token de acesso (credencial), não sai na exportação.
+    and c.relname not in ('data_exports', 'legal_documents', 'platform_announcements', 'shared_links')
   except select table_name from app.data_export_tables $$,
   'Toda tabela do schema public está na lista de exportação ou na exclusão explícita');
 select is_empty($$ select table_name from app.data_export_tables
