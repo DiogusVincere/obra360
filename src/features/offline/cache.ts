@@ -3,7 +3,10 @@ import { db } from './db'
 import { classifyFailure } from './errors'
 
 /** Cache de leitura vale 30 dias; depois disso a tela pede conexão (minimização de dados no aparelho). */
-export const CACHE_TTL_MS = 30 * 24 * 60 * 60_000
+import { CACHE_TTL_MS } from './names'
+import { cacheUntrusted } from './rawDb'
+
+export { CACHE_TTL_MS }
 
 export type Cached<T> = { value: T; fromCache: boolean; savedAt: string | null }
 
@@ -15,6 +18,8 @@ export async function cachedRead<T>(key: string, userId: string | null, fetcher:
     return { value, fromCache: false, savedAt: null }
   } catch (err) {
     if (!userId || classifyFailure(err) !== 'network') throw err
+    // Limpeza que falhou (logout que não conseguiu apagar o cache): a cópia não é confiável até ser limpa.
+    if (cacheUntrusted()) throw err
     const hit = await db.cache.get(`${userId}:${key}`)
     if (!hit || Date.now() - Date.parse(hit.saved_at) > CACHE_TTL_MS) throw err
     return { value: unpack(hit.value), fromCache: true, savedAt: hit.saved_at }
@@ -29,6 +34,11 @@ export async function clearUserCache(userId: string) {
 /** Sessão encerrada sem saber de quem (ex.: token vencido ao abrir o app): sai todo o cache. A fila fica. */
 export async function clearAllCache() {
   await db.cache.clear()
+}
+
+/** Há alguma leitura guardada no aparelho? */
+export async function hasCachedData() {
+  return (await db.cache.count()) > 0
 }
 
 /** No login: cache de outra pessoa e cache vencido saem do aparelho. */
