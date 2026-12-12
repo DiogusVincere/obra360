@@ -343,7 +343,7 @@ describe('código da fila que falha ou pendura', () => {
 describe('quando a fila liga (o cliente não baixa o Dexie nem passando pelo login)', () => {
   const ENTRY = ['/entrar', '/auth/callback', '/convite/abc', '/', '/perfil', '/org/o1']
   const start = vi.fn()
-  beforeEach(() => { start.mockClear(); vi.doMock('./boot', () => ({ start })) })
+  beforeEach(() => { vi.useRealTimers(); start.mockClear(); vi.doMock('./boot', () => ({ start })) })
   afterEach(() => { vi.doUnmock('./boot') })
   const visit = async (path: string, portal = false) => {
     const lazy = await import('./lazy')
