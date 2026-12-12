@@ -1,13 +1,35 @@
-import { expect, it, vi } from 'vitest'
-import { handleLoadFailure, installLoadFailureHandlers, isLoadError, RELOAD_KEY } from './loadFailure'
+import { mount } from '@vue/test-utils'
+import { beforeEach, expect, it, vi } from 'vitest'
+import LoadFailureNotice from './LoadFailureNotice.vue'
+import { installLoadFailureHandlers, isLoadError, loadNotice, RELOAD_KEY } from './loadFailure'
 
-const memory = () => {
+const CHUNK = new TypeError('Failed to fetch dynamically imported module: https://x/assets/a.js')
+const OPENING = { matched: [] }
+const SCREEN = { matched: [{}] }
+
+function setup({ online = true, blocked = false } = {}) {
   const data = new Map<string, string>()
-  return { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) }
+  const state = { online }
+  const reload = vi.fn()
+  const show = vi.fn()
+  let fail!: (error: unknown, to: typeof SCREEN, from: typeof SCREEN | typeof OPENING) => void
+  let after!: (to: typeof SCREEN, from: typeof SCREEN, failure?: unknown) => void
+  installLoadFailureHandlers({ onError: (h) => { fail = h }, afterEach: (h) => { after = h } }, show, {
+    storage: () => {
+      if (blocked) throw new Error('bloqueado')
+      return { getItem: (k) => data.get(k) ?? null, setItem: (k, v) => void data.set(k, v) }
+    },
+    online: () => state.online,
+    reload,
+  })
+  return { data, state, reload, show, fail: (from: typeof SCREEN | typeof OPENING, error: unknown = CHUNK) => fail(error, SCREEN, from),
+    arrive: (failure?: unknown) => after(SCREEN, SCREEN, failure) }
 }
 
+beforeEach(() => { loadNotice.value = null })
+
 it('reconhece erro de download de chunk e ignora os demais', () => {
-  expect(isLoadError(new TypeError('Failed to fetch dynamically imported module: https://x/assets/a.js'))).toBe(true)
+  expect(isLoadError(CHUNK)).toBe(true)
   expect(isLoadError(new Error('error loading dynamically imported module'))).toBe(true)
   expect(isLoadError(new Error('Importing a module script failed.'))).toBe(true)
   expect(isLoadError(new Error('Unable to preload CSS for /assets/a.css'))).toBe(true)
@@ -17,41 +39,67 @@ it('reconhece erro de download de chunk e ignora os demais', () => {
   expect(isLoadError(undefined)).toBe(false)
 })
 
-it('primeira falha recarrega sozinha e marca a sessão; a segunda mostra a tela de falha', () => {
-  const storage = memory()
-  const reload = vi.fn()
-  const show = vi.fn()
-  expect(handleLoadFailure({ storage, reload, show })).toBe(true)
-  expect(storage.getItem(RELOAD_KEY)).toBe('1')
-  expect(reload).toHaveBeenCalledTimes(1)
-  expect(show).not.toHaveBeenCalled()
-  expect(handleLoadFailure({ storage, reload, show })).toBe(false)
-  expect(reload).toHaveBeenCalledTimes(1)
-  expect(show).toHaveBeenCalledTimes(1)
+it.each([true, false])('com tela aberta (rede: %s): não recarrega nem desmonta; avisa a cada falha e some ao navegar', (online) => {
+  const t = setup({ online })
+  t.fail(SCREEN)
+  expect(loadNotice.value).toEqual({ id: 1, online })
+  t.fail(SCREEN)
+  expect(loadNotice.value).toEqual({ id: 2, online })
+  expect(t.reload).not.toHaveBeenCalled()
+  expect(t.show).not.toHaveBeenCalled()
+  t.arrive(new Error('navegação cancelada'))
+  expect(loadNotice.value).not.toBeNull()
+  t.arrive()
+  expect(loadNotice.value).toBeNull()
 })
 
-it('sem sessionStorage não recarrega (evita laço) e mostra a falha', () => {
-  const storage = { getItem: () => { throw new Error('bloqueado') }, setItem: () => undefined }
-  const reload = vi.fn()
-  const show = vi.fn()
-  expect(handleLoadFailure({ storage, reload, show })).toBe(false)
-  expect(reload).not.toHaveBeenCalled()
-  expect(show).toHaveBeenCalledTimes(1)
+it('primeira rota com rede: recarrega uma vez por sessão; se repetir, mostra a tela de falha', () => {
+  const t = setup()
+  t.fail(OPENING)
+  expect(t.data.get(RELOAD_KEY)).toBe('1')
+  expect(t.reload).toHaveBeenCalledTimes(1)
+  expect(t.show).not.toHaveBeenCalled()
+  t.fail(OPENING)
+  expect(t.reload).toHaveBeenCalledTimes(1)
+  expect(t.show).toHaveBeenCalledTimes(1)
+  expect(loadNotice.value).toBeNull()
 })
 
-it('só a falha de rota conta: chunk opcional que não baixa (fonte, fila) não recarrega nem troca a tela', () => {
-  let onError!: (error: unknown) => void
-  const show = vi.fn()
-  // Recarga automática já usada nesta sessão: qualquer falha tratada mostraria a tela.
-  window.sessionStorage.setItem(RELOAD_KEY, '1')
-  installLoadFailureHandlers({ onError: (handler) => { onError = handler } }, show)
+it('primeira rota sem rede: tela de falha direto, sem gastar a recarga da sessão', () => {
+  const t = setup({ online: false })
+  t.fail(OPENING)
+  expect(t.reload).not.toHaveBeenCalled()
+  expect(t.show).toHaveBeenCalledTimes(1)
+  expect(t.data.has(RELOAD_KEY)).toBe(false)
+})
 
+it('primeira rota sem sessionStorage: não recarrega (evita laço) e mostra a falha', () => {
+  const t = setup({ blocked: true })
+  t.fail(OPENING)
+  expect(t.reload).not.toHaveBeenCalled()
+  expect(t.show).toHaveBeenCalledTimes(1)
+})
+
+it('só a falha de rota conta: chunk opcional (fonte, fila) e erro comum não recarregam, não avisam nem trocam a tela', () => {
+  const t = setup()
   const event = new Event('vite:preloadError', { cancelable: true })
   window.dispatchEvent(event)
+  t.fail(OPENING, new Error('erro da tela'))
+  t.fail(SCREEN, new Error('erro da tela'))
   expect(event.defaultPrevented).toBe(false)
-  expect(show).not.toHaveBeenCalled()
+  expect(loadNotice.value).toBeNull()
+  expect(t.reload).not.toHaveBeenCalled()
+  expect(t.show).not.toHaveBeenCalled()
+})
 
-  onError(new Error('Unable to preload CSS for /assets/LoginView.css'))
-  expect(show).toHaveBeenCalledTimes(1)
-  window.sessionStorage.removeItem(RELOAD_KEY)
+it('aviso: anunciado como alerta; sem rede não oferece recarregar, com rede oferece', async () => {
+  loadNotice.value = { id: 1, online: false }
+  const view = mount(LoadFailureNotice)
+  expect(view.get('[role="alert"]').text()).toContain('Tente de novo quando a internet voltar')
+  expect(view.text()).not.toContain('Recarregar')
+  loadNotice.value = { id: 2, online: true }
+  await view.vm.$nextTick()
+  expect(view.text()).toContain('Recarregar a página')
+  await view.findAll('button')[1]!.trigger('click')
+  expect(view.find('[role="alert"]').exists()).toBe(false)
 })

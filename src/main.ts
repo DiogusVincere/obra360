@@ -51,7 +51,7 @@ await session.init()
 // Em segundo plano: a abertura não espera o banco local.
 void sessionCache.afterInit(session.session)
 app.use(router)
-// Chunk da rota que não baixa depois do mount: uma recarga automática por sessão e, se repetir, a tela de falha.
+// Código de uma rota que não baixa: com tela aberta, só avisa; na primeira rota da abertura, esta é a tela de falha.
 installLoadFailureHandlers(router, () => {
   app.unmount()
   ;(window as unknown as { __obra360BootFailure?: (reason?: string) => void }).__obra360BootFailure?.('download')

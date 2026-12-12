@@ -74,7 +74,7 @@
     title.focus()
   }
 
-  // O app (src/app/loadFailure.ts) chama isto quando o código de uma rota não baixa depois de o Vue montar, já com o
+  // O app (src/app/loadFailure.ts) chama isto quando o código da primeira rota não baixa depois de o Vue montar, já com o
   // Vue desmontado. Só troca a tela: a fila offline e os dados locais não são tocados.
   window.__obra360BootFailure = function (reason) { render(reason || 'download', true) }
 
