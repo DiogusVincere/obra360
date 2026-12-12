@@ -335,12 +335,11 @@ próprio, e `not_found_handling = "none"`.
 4. Conferir na URL publicada (no Windows PowerShell, usar `curl.exe`, porque `curl` é outro comando ali):
    - `curl -sI https://<domínio>/` traz `content-security-policy`, `strict-transport-security`,
      `x-content-type-options: nosniff`, `referrer-policy` e `permissions-policy`, e `cache-control: no-cache`;
-   - `curl -sI https://<domínio>/assets/<arquivo>.js` traz `cache-control: public, max-age=31536000, immutable`;
+   - `curl -sI https://<domínio>/assets/<arquivo>.js` traz `cache-control: public, max-age=86400`;
    - **[HIPÓTESE a confirmar no 1º deploy]** a documentação não garante estes dois pontos, e ainda não foram testados
      no Cloudflare:
      - `curl -sI https://<domínio>/org/x/obras/y/eap` dá 200 com HTML (a reescrita do `_redirects`);
-     - `curl -sI https://<domínio>/assets/nao-existe.js` dá **404**, sem `immutable`.
-     Se o 404 vier com `immutable`, registrar aqui e avaliar um Worker só para `/assets/*` (novo ADR).
+     - `curl -sI https://<domínio>/assets/nao-existe.js` dá **404**, sem `immutable` nem `max-age` de 1 ano.
    - **[PR #45, head 38c9e5f]** o 404 usa a página própria (`public/404.html`, `not_found_handling: "404-page"`).
      No primeiro deploy, conferir com `curl -sI https://<domínio>/nao-existe` e com o `/assets/nao-existe.js` se o
      `_headers` também vale na resposta 404: CSP, HSTS, `nosniff`, COOP e, em `/assets/*`, CORP.

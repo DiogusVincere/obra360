@@ -1,0 +1,16 @@
+// ADR-0007: frontend estático em Cloudflare Workers Static Assets (plano Free). Só assets, sem Worker próprio
+// (`main`), para todo request continuar gratuito. Deploy: `npm run build && npx wrangler deploy` (ver
+// docs/implantacao/roteiro.md). Os cabeçalhos vêm de dist/_headers, gerado no build.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "obra360-web",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    // Sem o fallback "single-page-application": ele devolveria index.html com 200 para QUALQUER arquivo ausente,
+    // inclusive um chunk antigo em /assets/* (que ainda levaria o cache imutável de 1 ano). As rotas do app vão para
+    // o index.html por public/_redirects (reescrita 200); o resto, inclusive asset ausente, recebe o 404.html próprio
+    // com status 404 (o alvo é Workers Static Assets, ADR-0007; não Pages).
+    "not_found_handling": "404-page"
+  }
+}

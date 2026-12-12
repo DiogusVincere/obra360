@@ -55,7 +55,7 @@
   - `src/features/client-portal/` é carregado via importação dinâmica (`() => import('@/features/client-portal/routes')`).
   - Nenhuma dependência do modo campo (Dexie, compressor de imagem, gerador de UUID/SHA-256 de câmera) ou do painel admin (gráficos, editores de EAP/FVS) pode ser importada no chunk do portal.
 - **Headers HTTP (Cloudflare Pages `_headers`, ADR-0007):**
-  - `/assets/*`: `Cache-Control: public, max-age=31536000, immutable` (revisitas quase instantâneas).
+  - `/assets/*`: `Cache-Control: public, max-age=86400` (revisitas quase instantâneas).
   - `/index.html` e `/sw.js`: `Cache-Control: no-cache, must-revalidate`.
   - Compressão Brotli automática na CDN Cloudflare (PoPs em SP/RJ/regiões do Brasil).
 - **Resiliência em celulares simples:**
