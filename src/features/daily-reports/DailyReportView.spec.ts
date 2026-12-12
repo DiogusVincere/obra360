@@ -59,7 +59,7 @@ function button(label: string) {
   return match
 }
 
-const OFFLINE_AFTER_WRITE = 'Gravação confirmada, mas sem internet para atualizar o RDO. A edição volta quando a conexão voltar.'
+const OFFLINE_AFTER_WRITE = 'Gravação confirmada, mas sem internet para atualizar o RDO. Quando ela voltar, a tela se atualiza; se não, toque em “Tentar carregar novamente”.'
 
 function setOnline(value: boolean) {
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(value)
@@ -103,6 +103,23 @@ it('sem internet na releitura, avisa e bloqueia; ao voltar a conexão, relê soz
   await vi.waitFor(() => expect(view.find('[role="alert"]').exists()).toBe(false))
   expect(view.text()).toContain('RDO fechado.')
   expect(view.findAll('button').some((item) => item.text() === 'Salvar rascunho')).toBe(false)
+})
+
+it('rascunho com edição salvo e releitura sem internet: ao voltar a conexão, relê sozinho e libera a edição', async () => {
+  vi.mocked(queueDraft).mockResolvedValue('sent')
+  await open(snapshot(draft))
+  await view.findAll('label').find((item) => item.text() === 'Sem atividade no dia')?.get('input').setValue(true)
+  vi.mocked(readReport).mockRejectedValueOnce(networkError)
+  await view.findAll('form').find((item) => item.text().includes('Salvar rascunho'))?.trigger('submit')
+  await vi.waitFor(() => expect(view.get('[role="alert"]').text()).toBe(OFFLINE_AFTER_WRITE))
+
+  setOnline(false)
+  await flushPromises()
+  vi.mocked(readReport).mockResolvedValue(snapshot({ ...draft, revision: 2 }))
+  setOnline(true)
+  await vi.waitFor(() => expect(view.text()).toContain('Rascunho salvo.'))
+  expect(view.find('[role="alert"]').exists()).toBe(false)
+  expect(button('Salvar rascunho').attributes('disabled')).toBeUndefined()
 })
 
 it('troca de conta com a releitura pendente: a gravação de quem saiu não é anunciada para quem entrou', async () => {
