@@ -39,7 +39,7 @@ describe('alertas da obra (ART/RRT/TRT e alvará)', () => {
   it('lembrete de baixa sozinho diz de qual documento é (ART/RRT/TRT), sem afirmar obrigação', () => {
     const alerts = projectAlerts({ ...none, closure_reminder: true })
     expect(alerts).toEqual([ALERT_TEXTS.closureReminder])
-    expect(alerts[0]).toContain('baixa dessa ART/RRT/TRT')
+    expect(alerts[0]).toContain('solicitar a baixa dessa ART/RRT/TRT')
     expect(alerts[0]).toContain('Confirme com o responsável técnico se é preciso')
     expect(alerts[0]).toContain('ou se basta atualizar este cadastro')
   })

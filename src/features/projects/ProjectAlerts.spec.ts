@@ -16,6 +16,13 @@ it('não mostra lista vazia quando não há alerta', () => {
   expect(mount(ProjectAlerts).find('ul').exists()).toBe(false)
 })
 
+it('mantém a região viva montada mesmo sem alertas e anuncia quando um alerta aparece', async () => {
+  const wrapper = mount(ProjectAlerts, { props: { indicators: null } })
+  expect(wrapper.find('[role="status"]').exists()).toBe(true)
+  await wrapper.setProps({ indicators: indicators({ permit_expiring: true }) })
+  expect(wrapper.find('[role="status"] li').text()).toBe(ALERT_TEXTS.permitExpiring)
+})
+
 it('mostra alvará vencido e falta de ART/RRT/TRT como itens da lista de aviso, com nome acessível', () => {
   const wrapper = mount(ProjectAlerts, {
     props: { indicators: indicators({ permit_expired: true, missing_execution_responsibility: true }) },
@@ -25,8 +32,9 @@ it('mostra alvará vencido e falta de ART/RRT/TRT como itens da lista de aviso, 
   expect(items[0]).toContain('ART/RRT/TRT')
   expect(items[1]).toBe(ALERT_TEXTS.permitExpired)
   const list = wrapper.find('ul.warning')
-  expect(list.attributes('role')).toBe('status')
+  expect(list.attributes('role')).toBeUndefined()
   expect(list.attributes('aria-label')).toBe('Alertas da obra')
+  expect(wrapper.find('[role="status"] > ul.warning').exists()).toBe(true)
 })
 
 it('alvará vencendo aparece sozinho', () => {

@@ -14,7 +14,7 @@ export const ALERT_TEXTS = {
   permitExpiring: `Validade do alvará informada no cadastro termina em até ${PERMIT_WARNING_DAYS} dias. `
     + 'Confira com o responsável técnico.',
   closureReminder: 'Obra concluída ou em garantia, mas com ART/RRT/TRT ainda ativa no cadastro. Confirme com o '
-    + 'responsável técnico se é preciso dar baixa dessa ART/RRT/TRT no conselho profissional ou se basta atualizar '
+    + 'responsável técnico se é preciso solicitar a baixa dessa ART/RRT/TRT no conselho profissional ou se basta atualizar '
     + 'este cadastro.',
 } as const
 

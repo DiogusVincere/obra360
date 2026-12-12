@@ -8,17 +8,22 @@ const alerts = computed(() => projectAlerts(props.indicators))
 </script>
 
 <template>
-  <ul
-    v-if="alerts.length"
-    class="warning"
+  <!-- Região viva sempre montada: leitores de tela só anunciam mudanças dentro de um contêiner que já existia. -->
+  <div
     role="status"
-    aria-label="Alertas da obra"
+    class="project-alerts"
   >
-    <li
-      v-for="alert in alerts"
-      :key="alert"
+    <ul
+      v-if="alerts.length"
+      class="warning"
+      aria-label="Alertas da obra"
     >
-      {{ alert }}
-    </li>
-  </ul>
+      <li
+        v-for="alert in alerts"
+        :key="alert"
+      >
+        {{ alert }}
+      </li>
+    </ul>
+  </div>
 </template>
