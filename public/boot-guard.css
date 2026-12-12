@@ -1,0 +1,36 @@
+/* Tela de falha na abertura (public/boot-guard.js). Carregado só quando ela aparece; não depende do base.css. */
+.boot-failure {
+  max-width: 28rem;
+  margin: 15vh auto 0;
+  padding: 24px 20px;
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+  color: #1f2933;
+  background: #ffffff;
+  border-radius: 12px;
+}
+.boot-failure__title {
+  margin: 0 0 8px;
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+.boot-failure__title:focus { outline: none; }
+.boot-failure__button {
+  min-height: 44px;
+  padding: 0 20px;
+  font: inherit;
+  font-weight: 600;
+  color: #ffffff;
+  background: #1b4332;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.boot-failure__button:focus-visible { outline: 3px solid #1b4332; outline-offset: 2px; }
+.boot-failure__button:disabled { cursor: progress; opacity: 0.8; }
+.boot-failure__code {
+  margin-top: 16px;
+  font-size: 0.875rem;
+  color: #3e4c59;
+  background: #ffffff;
+}

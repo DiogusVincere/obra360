@@ -1,57 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  afterFirstScreen, countPendingOps, handleNeedReload, handlePreloadError, initPwa, needRefresh, NO_SESSION_PENDING_MESSAGE,
-  performUpdate, REGISTER_DELAY_MS, pendingPrompt, reloadBlocked, resetPwaForTests, RELOAD_TTL_MS, UNKNOWN_PENDING_MESSAGE,
+  afterFirstScreen, countPendingOps, handleNeedReload, needRefresh, NO_SESSION_PENDING_MESSAGE,
+  performUpdate, REGISTER_DELAY_MS, pendingPrompt, reloadBlocked, resetPwaForTests, UNKNOWN_PENDING_MESSAGE,
   UNSAVED_EDITS_MESSAGE, type CountDeps,
 } from './pwa'
 import { isPortalPath } from '@/features/offline/db'
-
-function memoryStorage(): Storage {
-  const m = new Map<string, string>()
-  return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => void m.set(k, v) } as Storage
-}
-const ev = () => new Event('vite:preloadError', { cancelable: true })
-
-describe('handlePreloadError', () => {
-  it('recarrega uma vez e deixa o erro aparecer na repetição dentro do prazo', () => {
-    const storage = memoryStorage()
-    const reload = vi.fn()
-    const first = ev()
-    handlePreloadError(first, storage, reload, 1_000, true)
-    expect(reload).toHaveBeenCalledTimes(1)
-    expect(first.defaultPrevented).toBe(true)
-    const second = ev()
-    handlePreloadError(second, storage, reload, 1_000 + RELOAD_TTL_MS - 1, true)
-    expect(reload).toHaveBeenCalledTimes(1)
-    expect(second.defaultPrevented).toBe(false)
-  })
-
-  it('permite nova recarga depois do TTL', () => {
-    const storage = memoryStorage()
-    const reload = vi.fn()
-    handlePreloadError(ev(), storage, reload, 1_000, true)
-    handlePreloadError(ev(), storage, reload, 1_000 + RELOAD_TTL_MS, true)
-    expect(reload).toHaveBeenCalledTimes(2)
-  })
-
-  it('offline: não recarrega nem consome o prazo', () => {
-    const storage = memoryStorage()
-    const reload = vi.fn()
-    const e = ev()
-    handlePreloadError(e, storage, reload, 1_000, false)
-    expect(reload).not.toHaveBeenCalled()
-    expect(e.defaultPrevented).toBe(false)
-    handlePreloadError(ev(), storage, reload, 1_001, true)
-    expect(reload).toHaveBeenCalledTimes(1)
-  })
-
-  it('não recarrega se o sessionStorage falhar', () => {
-    const reload = vi.fn()
-    const broken = { getItem: () => { throw new Error('bloqueado') } } as unknown as Storage
-    handlePreloadError(new Event('vite:preloadError'), broken, reload, 1, true)
-    expect(reload).not.toHaveBeenCalled()
-  })
-})
 
 describe('handleNeedReload (versão nova assumiu o controle em todas as abas)', () => {
   afterEach(() => resetPwaForTests())
@@ -74,14 +27,6 @@ describe('handleNeedReload (versão nova assumiu o controle em todas as abas)', 
     handleNeedReload(reload, () => true)
     expect(reload).toHaveBeenCalledOnce()
   })
-})
-
-it('handlePreloadError não recarrega com edição aberta', () => {
-  const reload = vi.fn()
-  const event = ev()
-  handlePreloadError(event, memoryStorage(), reload, 1_000, true, () => true)
-  expect(reload).not.toHaveBeenCalled()
-  expect(event.defaultPrevented).toBe(false)
 })
 
 describe('pendingPrompt', () => {
@@ -133,16 +78,6 @@ describe('countPendingOps', () => {
   it('sem como saber se o banco existe: 0 no portal, conta fora dele', async () => {
     expect(await countPendingOps(make({ dbExists: async () => 'unknown', isPortal: () => true }))).toBe(0)
     expect(await countPendingOps(make({ dbExists: async () => 'unknown' }))).toBe(2)
-  })
-})
-
-describe('initPwa', () => {
-  afterEach(() => { resetPwaForTests(); vi.restoreAllMocks() })
-  it('é idempotente: chamar duas vezes registra um só listener', () => {
-    const add = vi.spyOn(window, 'addEventListener')
-    initPwa()
-    initPwa()
-    expect(add.mock.calls.filter(([t]) => t === 'vite:preloadError')).toHaveLength(1)
   })
 })
 

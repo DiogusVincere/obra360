@@ -239,7 +239,7 @@ Heads e resultados do CI ficam só em cada PR, porque mudam a cada envio.
    novo: medir de novo o `bundle:check`.
 4. **#39** (PWA): ADR-0016 aceito em 12/12/2026. Entra depois da pilha de desempenho e da conferência no navegador.
 5. **#52:** depois do #36, do #32 e do #44.
-6. **#48:** quem entrar por último, entre ele e o #39, unifica o tratamento de `vite:preloadError`.
+6. **#48:** na main desde 12/12/2026. Só ele trata código de tela que não baixa; o #39 retirou o tratador próprio.
 7. **#31:** nunca mergear; fechar quando a fila acima terminar.
 8. **#63** (vue-router 5): aberto até decisão do usuário. O #62 foi fechado com o OK do usuário.
 
@@ -256,14 +256,6 @@ inline.
 
 O do #17 e o do #26 já estão na main. Depois do #39, unificar no `ConfirmDialog` do #17, candidato a substituir os outros dois desde o head 26fcee6. É
 melhoria de manutenção e não bloqueia nenhum merge.
-
-**Dois tratadores de `vite:preloadError` (#39 e #48):**
-- O `initPwa` do #39 recarrega uma vez por janela de tempo, só com rede (`pwa:preload-reload`).
-- O `installLoadFailureHandlers` do #48 recarrega uma vez por sessão e depois mostra a tela de falha
-  (`obra360:recarga-automatica`). Ele também trata `router.onError`.
-- No ensaio os dois convivem, e no primeiro erro com rede os dois pedem a recarga.
-- Quem mergear o segundo unifica: uma só regra de recarga e a tela de falha do #48 no fim. Também decide o caso sem
-  rede, em que o #39 não recarrega e o #48 recarrega.
 
 **`main.ts` com o #48 sobre o #32:** o `installLoadFailureHandlers` vai depois de `app.use(router)` e antes de
 `await router.isReady()`. O aviso do `index.html` fica com o texto do #48, mais o `boot-guard.js` depois dos

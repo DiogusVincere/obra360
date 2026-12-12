@@ -57,8 +57,11 @@ Adotar **`vite-plugin-pwa` em modo `generateSW`** (Workbox), com `registerType: 
    consequência é que fechar o app antes desse prazo, no primeiro acesso, deixa a instalação para o acesso seguinte.
 6. **Chunk velho.** Enquanto a pessoa não atualiza, o service worker antigo serve o `index.html` e os chunks antigos
    de forma consistente, porque estão todos no precache. Para os casos residuais (aba aberta antes da instalação, navegador
-   sem service worker), um handler de `vite:preloadError` recarrega a página. Ele recarrega no máximo uma vez
-   a cada 5 minutos, com a marca em `sessionStorage`, e não recarrega sem rede nem com edição não salva registrada.
+   sem service worker), vale o tratamento de
+   `src/app/loadFailure.ts` (#48): com uma tela aberta, ela fica como está e um aviso oferece recarregar; na primeira tela
+   da abertura, há uma recarga por sessão e depois a tela de falha. O evento `vite:preloadError` não é usado, porque
+   dispara também em código opcional que já tem plano B. A tela de falha funciona sem rede: `boot-guard.js` e
+   `boot-guard.css` estão no precache.
 7. **Portal do cliente.** O service worker vale para a origem toda e guarda só código do app. O portal não registra dados em
    Cache Storage nem em IndexedDB: a fila offline só inicia na primeira rota da equipe. O E2E do portal confere que não há
    banco `obra360-offline` e que o Cache Storage não tem API, URL assinada nem foto.

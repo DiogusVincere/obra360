@@ -1,4 +1,4 @@
-// PWA (ADR-0016): registro do service worker, aviso de nova versão e recarga única para chunk velho.
+// PWA (ADR-0016): registro do service worker e aviso de nova versão. Código de tela que não baixa: loadFailure.ts.
 import { ref } from 'vue'
 import { hasUnsavedEdits } from '@/shared/lib/unsavedEdits'
 
@@ -9,9 +9,6 @@ export const reloadBlocked = ref(false)
 /** Esta aba pediu a atualização (a recarga dela é esperada). */
 let updateRequested = false
 
-const RELOAD_KEY = 'pwa:preload-reload'
-/** Nova recarga automática só depois deste prazo (evita laço, mas não bloqueia a sessão inteira). */
-export const RELOAD_TTL_MS = 5 * 60_000
 let applyUpdate: ((reload?: boolean) => Promise<void>) | null = null
 let initialized = false
 
@@ -103,38 +100,15 @@ export async function countPendingOps(deps: CountDeps = realCountDeps()): Promis
   return (await deps.countAll()) > 0 ? 'sem-sessao' : 0
 }
 
-/** Chunk que sumiu do servidor: recarrega uma vez por janela de TTL; offline ou repetido, deixa o erro aparecer. */
-export function handlePreloadError(
-  event: Event,
-  storage: Storage = sessionStorage,
-  reload: () => void = () => location.reload(),
-  now: number = Date.now(),
-  online: boolean = typeof navigator === 'undefined' || navigator.onLine !== false,
-  unsaved: () => boolean = hasUnsavedEdits,
-) {
-  // Sem rede ou com edição aberta: não recarrega (deixa o erro aparecer; a recarga apagaria o que foi digitado).
-  if (!online || unsaved()) return
-  try {
-    const last = Number(storage.getItem(RELOAD_KEY))
-    if (last && now - last < RELOAD_TTL_MS) return
-    storage.setItem(RELOAD_KEY, String(now))
-  } catch {
-    return
-  }
-  event.preventDefault()
-  reload()
-}
-
-/** Idempotente: chamar mais de uma vez não registra outro listener nem outro service worker. */
+/** Idempotente: chamar mais de uma vez não registra outro service worker. */
 export function initPwa() {
   if (initialized) return
   initialized = true
-  window.addEventListener('vite:preloadError', (e) => handlePreloadError(e))
   if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return
   // 1ª instalação (nenhum SW controla a página): o registro espera a 1ª tela, porque o precache (~1 MB) disputava o
   // 4G lento com os dados e os chunks da EAP e atrasava o botão de foto (7,21 s contra 5,62 s sem o SW, ensaio #31).
   // Com SW já instalado, o precache existe e o registro só confere a versão: imediato, para o aviso de versão nova
-  // aparecer logo. O listener acima continua ligado desde já.
+  // aparecer logo.
   const schedule = navigator.serviceWorker.controller ? (run: () => void) => run() : afterFirstScreen
   schedule(() => void import('virtual:pwa-register').then(({ registerSW }) => {
     let registration: ServiceWorkerRegistration | undefined

@@ -75,6 +75,8 @@ test('A4b: foto privada aberta por URL assinada não entra no Cache Storage (só
     await page.waitForLoadState('networkidle')
     const urls = await cacheUrls(page)
     expect(urls.length, round).toBeGreaterThan(0)
+    // A tela de falha na abertura precisa destes dois sem rede.
+    expect(urls.map((u) => new URL(u).pathname), round).toEqual(expect.arrayContaining(['/boot-guard.js', '/boot-guard.css']))
     for (const u of urls) {
       const url = new URL(u)
       expect(url.origin, `${round}: ${u}`).toBe(PWA_URL)
