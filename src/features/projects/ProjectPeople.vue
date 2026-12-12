@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { errorMessage } from '@/shared/lib/errors'
-import { listAvailableProjectClients, listAvailableProjectMembers, listProjectLinks, setProjectClient, setProjectMember } from './api'
+import {
+  listAvailableProjectClients, listAvailableProjectMembers, listProjectLinks, setProjectClient, setProjectMember,
+  setProjectMemberCanUpdate,
+} from './api'
 
 const props = defineProps<{ orgId: string; projectId: string; canEdit: boolean }>()
 const links = ref<Awaited<ReturnType<typeof listProjectLinks>>>({ clients: [], members: [] })
@@ -38,6 +41,11 @@ async function setMember(id: string, archive: boolean) {
     await setProjectMember(props.orgId, props.projectId, id, link?.id, archive)
     memberId.value = ''
   })
+}
+
+async function toggleProgress(linkId: string, event: Event) {
+  const value = (event.target as HTMLInputElement).checked
+  await change(() => setProjectMemberCanUpdate(props.orgId, props.projectId, linkId, value))
 }
 
 async function change(run: () => Promise<void>) {
@@ -119,6 +127,23 @@ watch([() => props.orgId, () => props.projectId, () => props.canEdit], load, { i
         :key="link.id"
       >
         <strong class="row-main">{{ members.find((member) => member.id === link.profile_id)?.name ?? 'Colaborador' }}</strong>
+        <label
+          v-if="canEdit"
+          class="check"
+        >
+          <input
+            type="checkbox"
+            :checked="link.can_update_services"
+            :disabled="busy"
+            :aria-label="`Pode lançar progresso e fotos: ${members.find((member) => member.id === link.profile_id)?.name ?? 'Colaborador'}`"
+            @change="toggleProgress(link.id, $event)"
+          >
+          Pode lançar progresso e fotos
+        </label>
+        <span
+          v-else-if="link.can_update_services"
+          class="tag tag-ok"
+        >Lança progresso e fotos</span>
         <button
           v-if="canEdit"
           class="button-secondary"
