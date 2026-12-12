@@ -1,6 +1,6 @@
 # Cobertura do backlog do MVP
 
-> Atualizado em 11/12/2026 com os PRs #26 a #44. A ordem de merge está em [ordem-de-merge.md](ordem-de-merge.md).
+> Atualizado em 11/12/2026 com os PRs #26 a #44; #17, #19 e #22 entraram na main em `c76fa99`. A ordem de merge está em [ordem-de-merge.md](ordem-de-merge.md).
 
 **Data:** 10/12/2026 · **Base:** `origin/main` em `5339279` · Backlog de referência: [05-backlog-mvp.md](05-backlog-mvp.md).
 
@@ -32,7 +32,7 @@ Resumo (33 histórias): 22 na main, 4 parciais, 5 em PR, 2 faltando. Nenhuma his
 | US | Status | Critério não atendido | Teste |
 |---|---|---|---|
 | US-06 | na main | — (custos ocultos por padrão em empreitada global, `c01`) | pgTAP 07, 08 |
-| US-07 | na main (+ teste em PR #30) | — (alertas em `ProjectAlerts.vue`) | pgTAP 07; `projects/rules.spec.ts` e `ProjectAlerts.spec.ts` (PR #30) |
+| US-07 | na main (+ teste em PR #30) | — (alertas em `ProjectAlerts.vue`, texto do conselho na tela) | pgTAP 07; `projects/rules.spec.ts` e `ProjectAlerts.spec.ts` (PR #30) |
 | US-08 | na main | — | pgTAP 07 (alerta de 30 dias só na tela, sem teste de UI) |
 
 ## E4. EAP e serviços
@@ -63,7 +63,7 @@ Resumo (33 histórias): 22 na main, 4 parciais, 5 em PR, 2 faltando. Nenhuma his
 
 | US | Status | Critério não atendido | Teste |
 |---|---|---|---|
-| US-18 | em PR #17 + #19 | Tela de avisos (#17), hora do servidor (#19), lembretes de foto e fotografia (I8, #17). E-mail "nova atualização" depende do ADR-0015 (proposto) | `ProjectUpdatesView.spec.ts`, pgTAP 18 (PR) |
+| US-18 | na main (#17 e #19 mergeados em `c76fa99`) | E-mail "nova atualização" depende do ADR-0015 (proposto) | `ProjectUpdatesView.spec.ts`; pgTAP 18, 20; E2E `avisos` |
 | US-19 | na main | — (o texto "capa/previsão" não foi conferido linha a linha [HIPÓTESE]) | E2E `portal-cliente` (isolamento A/B); pgTAP 16 |
 | US-20 | na main | — (filtro "Serviços ocultos" em `PortalStagesView`) | E2E `portal-cliente`; `client-portal/*.spec.ts` |
 | US-21 | em PR #28 | — (inclui respostas de FVS; textos livres nunca saem) | pgTAP 23 (PR #28); E2E `auditoria-obra` |
@@ -88,7 +88,7 @@ Resumo (33 histórias): 22 na main, 4 parciais, 5 em PR, 2 faltando. Nenhuma his
 
 | US | Status | Critério não atendido | Teste |
 |---|---|---|---|
-| US-28 | na main (+ sincronização em PR #42) | Reinspeção e FVS aprovada movem a NC (I5); regras abertas ao RT em R22–R27, R29, R30 | pgTAP 14, 27 (PR #42); E2E `qualidade` |
+| US-28 | na main (+ sincronização em PR #42) | Reinspeção e FVS aprovada movem a NC (I5); aviso de alta/crítica oculta sem teste; regras abertas ao RT em R22–R27, R29, R30 | pgTAP 14, 27 (PR #42); E2E `qualidade` |
 
 ## E11. Ciência e relatórios (tudo em PR)
 
@@ -102,7 +102,7 @@ Resumo (33 histórias): 22 na main, 4 parciais, 5 em PR, 2 faltando. Nenhuma his
 
 | US | Status | Critério não atendido | Teste |
 |---|---|---|---|
-| US-32 | em PR #22 | Só no PR; CI ainda não rodou o pgTAP 21; e-mail ao admin sem provedor (a tela mostra os links); falta medir 2.000 fotos reais | pgTAP 21, `data-export/*.spec.ts` (no PR) |
+| US-32 | na main (#22 mergeado em `c76fa99`) | E-mail ao admin sem provedor (a tela mostra os links); falta medir 2.000 fotos reais | pgTAP 21, `data-export/*.spec.ts` |
 | US-33 | faltando | Nenhum e-mail de contato LGPD exibido; texto da política não está no repositório [HIPÓTESE: busca por texto] | sem teste |
 
 ## PRs de correção e infraestrutura abertos depois do ensaio (11/12/2026)
