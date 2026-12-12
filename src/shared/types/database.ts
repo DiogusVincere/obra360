@@ -1294,6 +1294,11 @@ isOneToOne: false
               "email": string,"id": string,"name": string,"phone": string
             }[]
                            },
+"list_project_audit":
+{ Args: { "p_before"?: string,"p_before_id"?: number,"p_limit"?: number,"p_org": string,"p_project": string }; Returns: {
+              "action": string,"actor_name": string,"at": string,"changed_fields": (string)[],"id": number,"new_values": Json,"old_values": Json,"row_id": string,"table_name": string
+            }[]
+                           },
 "list_published_project_documents":
 { Args: { "p_org": string,"p_project": string }; Returns: {
               "attachment_id": string,"category": Database["public"]['Enums']["document_category"],"document_id": string,"published_at": string,"title": string,"version": number,"version_id": string
