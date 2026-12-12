@@ -1,4 +1,5 @@
 // Cache de leitura (ADR-0003): última versão vista de cada tela de campo, por usuário, para abrir sem rede.
+import { isTabCondemned } from '@/services/pinnedUser'
 import { db } from './db'
 import { classifyFailure } from './errors'
 
@@ -54,6 +55,9 @@ const offlineError = () => Object.assign(new Error('Sem conexão'), { status: 0 
 // Última leitura de cada cópia (latest-wins): resposta de uma leitura mais antiga não sobrescreve a de uma mais nova.
 let sequence = 0
 const latest = new Map<string, number>()
+// Última leitura que o servidor atendeu: recusa de uma leitura anterior a ela não vale mais. Recusa com a leitura nova
+// ainda sem resposta vale: a permissão pode ter sido revogada.
+const answered = new Map<string, number>()
 type Running = { controller: AbortController; userId: string | null; invalid: boolean }
 const running = new Map<number, Running>()
 
@@ -76,7 +80,9 @@ export async function cachedRead<T>(key: string, userId: string | null, fetcher:
   pack: (v: T) => unknown = (v) => v, unpack: (v: unknown) => T = (v) => v as T,
   { force = false, timeoutMs = CACHE_READ_TIMEOUT_MS, onLateRefusal, onLateValue, signal }: CachedReadOptions = {}): Promise<Cached<T>> {
   const fullKey = `${userId}:${key}`
-  const dropCopy = () => (userId ? db.cache.delete(fullKey).catch(() => undefined) : Promise.resolve())
+  const id = ++sequence
+  const outdated = () => (answered.get(fullKey) ?? 0) > id
+  const dropCopy = () => (userId && !outdated() ? db.cache.delete(fullKey).catch(() => undefined) : Promise.resolve())
   const fallback = async (err: unknown) => {
     if (!userId) throw err
     if (classifyFailure(err) !== 'network') {
@@ -91,7 +97,6 @@ export async function cachedRead<T>(key: string, userId: string | null, fetcher:
   if (!force && typeof navigator !== 'undefined' && navigator.onLine === false) return fallback(offlineError())
 
   const epoch = cacheEpoch
-  const id = ++sequence
   if (userId) latest.set(fullKey, id)
   const controller = new AbortController()
   const read: Running = { controller, userId, invalid: false }
@@ -100,9 +105,11 @@ export async function cachedRead<T>(key: string, userId: string | null, fetcher:
   signal?.addEventListener('abort', abort, { once: true })
   if (signal?.aborted) abort()
   const limit = setTimeout(abort, BACKGROUND_READ_LIMIT_MS)
-  const current = () => epoch === cacheEpoch && !read.invalid && (!userId || latest.get(fullKey) === id)
+  // Aba encerrada (saída ou troca de conta): a leitura que começa depois da limpeza não devolve a cópia ao aparelho.
+  const current = () => !isTabCondemned() && epoch === cacheEpoch && !read.invalid && (!userId || latest.get(fullKey) === id)
   // Pela fila de microtarefas: um erro síncrono do fetcher vira rejeição e passa pela mesma regra (rede x recusa).
   const live = Promise.resolve().then(() => fetcher(controller.signal)).then(async (value) => {
+    answered.set(fullKey, Math.max(id, answered.get(fullKey) ?? 0))
     if (userId && current()) await db.cache.put({ key: fullKey, user_id: userId, value: pack(value), saved_at: new Date().toISOString() })
     return { value, fromCache: false, savedAt: null } as Cached<T>
   })
@@ -126,7 +133,7 @@ export async function cachedRead<T>(key: string, userId: string | null, fetcher:
       // Próxima tarefa: quem chamou já recebeu a cópia.
       if (onLateValue) setTimeout(onLateValue, 0)
     }, async (err: unknown) => {
-      if (classifyFailure(err) === 'network' || epoch !== cacheEpoch) return
+      if (classifyFailure(err) === 'network' || epoch !== cacheEpoch || outdated()) return
       await dropCopy()
       onLateRefusal?.(err)
     })

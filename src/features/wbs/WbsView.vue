@@ -45,6 +45,7 @@ const clientPhotoNodes = ref<Set<string> | null>(null)
 // A consulta do lembrete roda em segundo plano: cada uma ganha um número, e só a mais recente escreve.
 const clientPhotoFailed = ref(false)
 const clientPhotoGuard = latestOnly()
+const snapshotGuard = latestOnly()
 const validatedWithoutPhotoCount = computed(() =>
   nodes.value.filter((n) => validatedWithoutClientPhoto(n, clientPhotoNodes.value)).length)
 const progress = ref<LiveProgress>({ project: { physical: null, validated: null, weightsDefaulted: false }, byNode: new Map() })
@@ -120,6 +121,9 @@ function clearState() {
 function lateRefusal(request: number) {
   return (err: unknown) => {
     if (request !== loadRequest) return
+    // Encerra a carga: a outra leitura dela, se chegar depois, não traz de volta a cópia recusada.
+    loadRequest++
+    loading.value = false
     clearState()
     error.value = errorMessage(err)
   }
@@ -226,9 +230,10 @@ async function refresh(request = loadRequest, pending = readTree(false, request)
   if (tree.fromCache) { clientPhotoGuard.invalidate(); clientPhotoNodes.value = null; clientPhotoFailed.value = false }
   else void checkClientPhotos(request)
   // Cópias de prancha não ficam no aparelho: sem rede, a lista some em vez de mostrar dado velho.
+  const latestShots = snapshotGuard.start()
   const shots = !tree.fromCache && (manage.value || canPublish.value)
     ? await listSnapshots(props.orgId, props.projectId) : []
-  if (request !== loadRequest) return
+  if (!latestShots() || request !== loadRequest) return
   snapshots.value = shots
 }
 /** Lembrete de foto ao cliente, em segundo plano. Resposta antiga (outra obra ou refresh mais novo) é descartada. */
@@ -624,7 +629,7 @@ onScopeDispose(() => {
       class="warning"
       role="status"
     >
-      Sem conexão. Mostrando a EAP salva no aparelho em {{ formatDateTime(cachedAt) }}; o progresso pode estar desatualizado.
+      O servidor ainda não respondeu. Mostrando a EAP salva no aparelho em {{ formatDateTime(cachedAt) }}; o progresso pode estar desatualizado.
       <button
         type="button"
         class="button-secondary"

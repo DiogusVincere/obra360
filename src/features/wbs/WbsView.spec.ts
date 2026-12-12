@@ -1,7 +1,9 @@
 import 'fake-indexeddb/auto'
-import { mount, type VueWrapper } from '@vue/test-utils'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { db } from '@/features/offline/db'
+import { syncState } from '@/features/offline/sync'
+import { listSnapshots } from './api'
 import WbsView from './WbsView.vue'
 
 const answers = vi.hoisted(() => ({ link: null as unknown, name: 'Alvenaria DEMONSTRATIVO', wait: null as Promise<void> | null }))
@@ -31,13 +33,17 @@ vi.mock('./api', async (original) => ({
       weight: 1, op_status: 'in_progress', active: true, quality_status: 'not_applicable' }]
   },
   getProgress: async () => ({ project: { physical: null, validated: null, weightsDefaulted: false }, byNode: new Map() }),
-  listSnapshots: async () => [],
+  listSnapshots: vi.fn(async () => []),
 }))
 
 const ALLOWED = { data: { can_update_services: true, can_publish: false }, error: null }
 let view: VueWrapper
 
-beforeEach(async () => { await db.cache.clear() })
+beforeEach(async () => {
+  answers.wait = null
+  answers.name = 'Alvenaria DEMONSTRATIVO'
+  await db.cache.clear()
+})
 afterEach(() => view?.unmount())
 
 async function open(link: unknown) {
@@ -63,16 +69,51 @@ it('erro do servidor no vínculo aparece na tela em vez de parecer falta de perm
   expect(await savedAccess()).toBeUndefined()
 })
 
-it('rede lenta: a árvore que chega depois da cópia aparece sozinha e tira o "Sem conexão"', async () => {
+it('rede lenta: a árvore que chega depois da cópia aparece sozinha e tira o aviso de cópia', async () => {
   await open(ALLOWED)
   await vi.waitFor(async () => expect(await db.cache.count()).toBe(2))
   let arrive!: () => void
   answers.wait = new Promise((resolve) => { arrive = resolve })
   answers.name = 'Alvenaria nova DEMONSTRATIVO'
   await open(ALLOWED)
-  await vi.waitFor(() => expect(view.text()).toContain('Sem conexão. Mostrando a EAP'), { timeout: 5_000 })
+  await vi.waitFor(() => expect(view.text()).toContain('O servidor ainda não respondeu. Mostrando a EAP'), { timeout: 5_000 })
   expect(view.text()).not.toContain('Alvenaria nova')
   arrive()
   await vi.waitFor(() => expect(view.text()).toContain('Alvenaria nova DEMONSTRATIVO'))
-  expect(view.text()).not.toContain('Sem conexão')
+  expect(view.text()).not.toContain('ainda não respondeu')
 }, 15_000)
+
+it('rede lenta: EAP recusada (403) não volta à tela quando as permissões chegam depois', async () => {
+  await open(ALLOWED)
+  await vi.waitFor(async () => expect(await db.cache.count()).toBe(2))
+  let refuse!: (err: unknown) => void
+  let grant!: (link: unknown) => void
+  answers.wait = new Promise((_resolve, reject) => { refuse = reject })
+  await open(new Promise((resolve) => { grant = resolve }))
+  await vi.waitFor(() => expect(view.text()).toContain('O servidor ainda não respondeu. Mostrando a EAP'), { timeout: 5_000 })
+  refuse(Object.assign(new Error('permission denied'), { code: '42501', status: 403 }))
+  await vi.waitFor(() => expect(view.find('[role="alert"]').exists()).toBe(true))
+  grant(ALLOWED)
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  expect(view.text()).not.toContain('Alvenaria')
+}, 15_000)
+
+it('lista de fotografias de progresso: a resposta antiga não cobre a mais nova', async () => {
+  const shot = (id: string, physical: number) => ({ id, kind: 'manual', taken_at: '2026-12-01T12:00:00Z', published: false,
+    physical_percent: physical, validated_percent: null })
+  await open({ data: { can_update_services: true, can_publish: true }, error: null })
+  await vi.waitFor(() => expect(listSnapshots).toHaveBeenCalled())
+  await flushPromises()
+  let old!: (list: unknown) => void
+  vi.mocked(listSnapshots).mockClear()
+    .mockReturnValueOnce(new Promise((resolve) => { old = resolve }) as never)
+    .mockResolvedValueOnce([shot('nova', 22)] as never)
+  syncState.lastSentAt++
+  await vi.waitFor(() => expect(listSnapshots).toHaveBeenCalledTimes(1))
+  syncState.lastSentAt++
+  await vi.waitFor(() => expect(view.text()).toContain('físico 22'))
+  old([shot('velha', 11)])
+  await flushPromises()
+  expect(view.text()).toContain('físico 22')
+  expect(view.text()).not.toContain('físico 11')
+})

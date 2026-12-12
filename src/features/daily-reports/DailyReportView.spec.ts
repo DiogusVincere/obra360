@@ -10,17 +10,21 @@ import DailyReportView from './DailyReportView.vue'
 import { queueDraft } from './offline'
 
 vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }) }))
+// Esperas que os testes controlam: leitura da obra e rascunho guardado no aparelho (uma por exibição).
+const waits = vi.hoisted(() => ({ project: null as Promise<void> | null, drafts: [] as Promise<void>[] }))
 const sessionMock = vi.hoisted(() => ({ current: null as unknown as { user: { id: string } | null } }))
 vi.mock('@/features/auth/session', () => ({ useSessionStore: () => sessionMock.current }))
 vi.mock('@/features/projects/access', () => ({ workspaceAccess: async () => ({ staff: true, edit: true }) }))
 // A exportação em PDF tem teste próprio; aqui fica fora da tela.
 vi.mock('./RdoPdfExport.vue', () => ({ default: { render: () => null } }))
-vi.mock('./offline', async (original) => ({
-  ...await original<typeof import('./offline')>(), queueDraft: vi.fn(),
-}))
+vi.mock('./offline', async (original) => {
+  const real = await original<typeof import('./offline')>()
+  return { ...real, queueDraft: vi.fn(),
+    pendingDraft: async (...args: Parameters<typeof real.pendingDraft>) => { await waits.drafts.shift(); return real.pendingDraft(...args) } }
+})
 vi.mock('./api', () => ({
   addAddendum: vi.fn(), closeReport: vi.fn(), readReport: vi.fn(),
-  readProject: async () => ({ name: 'Obra DEMONSTRATIVA', status: 'in_progress', archived_at: null }),
+  readProject: async () => { await waits.project; return { name: 'Obra DEMONSTRATIVA', status: 'in_progress', archived_at: null } },
   listReportDates: async () => [],
 }))
 
@@ -32,6 +36,8 @@ let view: VueWrapper
 
 beforeEach(async () => {
   vi.resetAllMocks()
+  waits.project = null
+  waits.drafts = []
   resetTransitionForTests()
   sessionMock.current = reactive({ user: { id: 'user' } as { id: string } | null })
   localStorage.clear()
@@ -59,7 +65,7 @@ function button(label: string) {
   return match
 }
 
-const OFFLINE_AFTER_WRITE = 'Gravação confirmada, mas sem internet para atualizar o RDO. Quando ela voltar, a tela se atualiza; se não, toque em “Tentar carregar novamente”.'
+const OFFLINE_AFTER_WRITE = 'Gravação confirmada. A tela ainda não foi atualizada: isso acontece quando o servidor responder; se não, toque em “Tentar carregar novamente”.'
 
 function setOnline(value: boolean) {
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(value)
@@ -323,16 +329,16 @@ async function openSlow() {
   let answer!: (value: ReturnType<typeof snapshot>) => void
   vi.mocked(readReport).mockReturnValue(new Promise((resolve) => { answer = resolve }))
   view = mount(DailyReportView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
-  await vi.waitFor(() => expect(view.text()).toContain('Sem conexão. Mostrando o RDO salvo'), { timeout: 5_000 })
+  await vi.waitFor(() => expect(view.text()).toContain('O servidor ainda não respondeu. Mostrando o RDO salvo'), { timeout: 5_000 })
   const note = () => view.findAll('label').find((item) => item.text().startsWith('Ocorrências'))!.get('textarea')
-  return { note, answer: (text: string) => answer(snapshot({ ...draft, occurrences_note: text } as Report)) }
+  return { note, answer: (text: string, revision = 1) => answer(snapshot({ ...draft, revision, occurrences_note: text } as Report)) }
 }
 
-it('rede lenta: a resposta que chega depois da cópia atualiza a tela e tira o "Sem conexão"', async () => {
+it('rede lenta: a resposta que chega depois da cópia atualiza a tela e tira o aviso de cópia', async () => {
   const { note, answer } = await openSlow()
   expect(note().element.value).toBe('antigo')
   answer('novo')
-  await vi.waitFor(() => expect(view.text()).not.toContain('Sem conexão'))
+  await vi.waitFor(() => expect(view.text()).not.toContain('ainda não respondeu'))
   expect(note().element.value).toBe('novo')
 }, 15_000)
 
@@ -340,7 +346,16 @@ it('rede lenta com edição aberta: a resposta tardia tira o aviso, mas não mex
   const { note, answer } = await openSlow()
   await note().setValue('digitado')
   answer('novo')
-  await vi.waitFor(() => expect(view.text()).not.toContain('Sem conexão'))
+  await vi.waitFor(() => expect(view.text()).not.toContain('ainda não respondeu'))
+  expect(note().element.value).toBe('digitado')
+  expect(view.text()).not.toContain('mudou no servidor')
+}, 15_000)
+
+it('rede lenta com edição aberta: revisão nova no servidor é avisada, sem tocar no texto digitado', async () => {
+  const { note, answer } = await openSlow()
+  await note().setValue('digitado')
+  answer('de outra pessoa', 2)
+  await vi.waitFor(() => expect(view.text()).toContain('mudou no servidor'))
   expect(note().element.value).toBe('digitado')
 }, 15_000)
 
@@ -380,3 +395,40 @@ it('com erro na tela, o aviso de que os dados são a cópia do aparelho continua
   await vi.waitFor(() => expect(view.find('[role="alert"]').exists()).toBe(true))
   expect(view.text()).toContain('Mostrando o RDO salvo')
 })
+
+it('rede lenta: RDO recusado (403) não volta à tela quando a leitura da obra chega depois', async () => {
+  await open(snapshot({ ...draft, occurrences_note: 'antigo' } as Report))
+  await vi.waitFor(async () => expect(await db.cache.count()).toBe(2))
+  view.unmount()
+  let arrive!: () => void
+  waits.project = new Promise((resolve) => { arrive = resolve })
+  let refuse!: (err: unknown) => void
+  vi.mocked(readReport).mockReturnValue(new Promise((_resolve, reject) => { refuse = reject }))
+  view = mount(DailyReportView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
+  await vi.waitFor(() => expect(view.text()).toContain('O servidor ainda não respondeu. Mostrando o RDO salvo'), { timeout: 5_000 })
+  refuse(Object.assign(new Error('permission denied'), { code: '42501', status: 403 }))
+  await vi.waitFor(() => expect(view.find('[role="alert"]').exists()).toBe(true))
+  arrive()
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  expect(view.text()).not.toContain('Obra DEMONSTRATIVA')
+  expect(view.findAll('textarea')).toHaveLength(0)
+}, 15_000)
+
+it('exibição da cópia que termina depois da resposta nova não cobre a resposta', async () => {
+  await open(snapshot({ ...draft, occurrences_note: 'antigo' } as Report))
+  await vi.waitFor(async () => expect(await db.cache.count()).toBe(2))
+  view.unmount()
+  let release!: () => void
+  waits.drafts = [new Promise((resolve) => { release = resolve })]
+  let answer!: (value: ReturnType<typeof snapshot>) => void
+  vi.mocked(readReport).mockReturnValue(new Promise((resolve) => { answer = resolve }))
+  view = mount(DailyReportView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
+  const note = () => view.findAll('label').find((item) => item.text().startsWith('Ocorrências'))?.get('textarea').element.value
+  // A cópia chega aos 2,5 s e a exibição dela fica presa na leitura do rascunho.
+  await vi.waitFor(() => expect(waits.drafts).toHaveLength(0), { timeout: 5_000 })
+  answer(snapshot({ ...draft, occurrences_note: 'novo' } as Report))
+  await vi.waitFor(() => expect(note()).toBe('novo'))
+  release()
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  expect(note()).toBe('novo')
+}, 15_000)
