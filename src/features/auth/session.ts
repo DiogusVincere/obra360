@@ -23,12 +23,11 @@ const AUTH_CHANNEL = 'obra360-auth'
 function safeStored(): string | null {
   try { return localStorage.getItem(AUTH_STORAGE_KEY) } catch { return null }
 }
-function storedExpired(): boolean {
-  // Vale o `exp` do próprio JWT (o `expires_at` guardado é editável); sem JWT legível conta como vencido.
+function storedToken(): string | null {
   try {
     const token = (JSON.parse(safeStored() ?? 'null') as { access_token?: unknown } | null)?.access_token
-    return typeof token === 'string' && !tokenIsFresh(token)
-  } catch { return false }
+    return typeof token === 'string' ? token : null
+  } catch { return null }
 }
 
 export const useSessionStore = defineStore('session', () => {
@@ -154,34 +153,48 @@ export const useSessionStore = defineStore('session', () => {
     // segue em segundo plano. O resultado decide: renovada, a aba recarrega; recusa (401/403) leva a /entrar; erro de
     // rede deixa a cópia só para leitura. Depois de um recarregamento de recuperação espera o resultado real (sem atalho
     // pelo relógio, que pode estar errado).
+    const openedAs = readStoredIdentity(safeStored())
+    const openedWith = storedToken()
+    // Vale o `exp` do próprio JWT (o `expires_at` guardado é editável); sem JWT legível conta como vencido.
+    const expired = !!openedWith && !tokenIsFresh(openedWith)
+    // A sessão guardada é relida a cada decisão: se o servidor a recusou, o supabase-js já a apagou.
+    const readOnlyFor = (sessionUid: string | null, networkDown: boolean) => resolveReadOnlyStartup({ sessionUid, networkDown,
+      stored: readStoredIdentity(safeStored()), cacheOwners: async () => ((await offlineDbExists()) ? cacheOwners() : []) })
     const pending = supabase.auth.getSession()
-    const slow = storedExpired() && !recentRecoveryReload()
+    const slow = expired && !recentRecoveryReload()
       ? await Promise.race([pending, new Promise<'slow'>((r) => setTimeout(() => r('slow'), SLOW_REFRESH_MS))]) : await pending
-    const { data, error } = slow === 'slow' ? { data: { session: null }, error: null } : slow
+    let frozen = slow === 'slow' ? await readOnlyFor(null, true) : null
+    // Sem cópia que possa ser mostrada, o atalho não serve: com rede, espera o resultado (senão a pessoa iria a /entrar
+    // com uma sessão que ainda pode ser renovada, e perderia o endereço aberto).
+    const answer = slow !== 'slow' ? slow : !frozen && navigator.onLine ? await pending : null
+    const { data, error } = answer ?? { data: { session: null }, error: null }
     session.value = data.session
     setExpectedUser(data.session?.user.id ?? null)
     // Sem rede e com o login vencido: mostra a cópia do aparelho só para leitura, se (e só se) ela for do mesmo dono.
-    const frozen = await resolveReadOnlyStartup({
-      sessionUid: data.session?.user.id ?? null,
-      stored: readStoredIdentity(safeStored()),
-      // Resposta definitiva de autenticação (401/403, token recusado) vence sempre: nunca vira só leitura.
-      networkDown: slow === 'slow' || (error ? isAuthRetryableFetchError(error) : !navigator.onLine),
-      cacheOwners: async () => ((await offlineDbExists()) ? cacheOwners() : []),
-    })
-    // Token vencido sem refresh confirmado pelo servidor: gravações bloqueadas até um token novo chegar.
-    if (data.session && !tokenIsFresh(data.session.access_token)) lockWrites()
+    // Resposta definitiva de autenticação (401/403, token recusado) vence sempre: nunca vira só leitura.
+    frozen ??= await readOnlyFor(data.session?.user.id ?? null, error ? isAuthRetryableFetchError(error) : !navigator.onLine)
+    // A cópia passou do prazo e não há sessão: sai do aparelho agora, sem esperar o próximo login. A fila fica.
+    if (!data.session && !frozen && openedAs && Date.now() - openedAs.expiresAtMs > READ_ONLY_MAX_AGE_MS && await offlineDbExists()) {
+      await within(clearAllCache(), 3000)
+    }
+    // Token vencido sem refresh confirmado pelo servidor: gravações bloqueadas até um token novo chegar. Token diferente do
+    // que estava guardado acabou de vir do servidor: vale, mesmo que o relógio adiantado do aparelho o dê por vencido.
+    if (data.session && data.session.access_token === openedWith && expired) lockWrites()
     if (frozen) {
       enterReadOnly(frozen)
       setExpectedUser(frozen.uid)
       scheduleExpiry(frozen)
       startRecoveryWatch()
-      if (slow === 'slow') {
+      if (!answer) {
         setReadOnlyChecking(navigator.onLine)
         void pending.then(() => undefined, () => undefined).then(() => { setReadOnlyChecking(false); return tryRecover() })
       }
     }
     // Uma inscrição só, mesmo com init repetido (HMR, testes).
     subscription?.unsubscribe()
+    // TOKEN_REFRESHED só vem de uma renovação aceita pelo servidor: solta a trava sem depender do relógio do aparelho.
+    const confirmed = (event: string, s: Session) =>
+      event === 'TOKEN_REFRESHED' || (event !== 'INITIAL_SESSION' && tokenIsFresh(s.access_token))
     subscription = supabase.auth.onAuthStateChange((event, s) => {
       // Aba condenada: nenhum evento muda mais nada (nem o dono, nem a sessão em memória, nem uma segunda transição).
       if (isTabCondemned()) return
@@ -189,7 +202,7 @@ export const useSessionStore = defineStore('session', () => {
       // Modo só leitura: o mesmo usuário com sessão renovada não é troca de conta; quem recarrega é a recuperação.
       if (frozenNow && s && s.user.id === frozenNow.uid) {
         session.value = s
-        if (tokenIsFresh(s.access_token) && event !== 'INITIAL_SESSION') unlockWrites()
+        if (confirmed(event, s)) unlockWrites()
         setTimeout(() => void tryRecover(), 0)
         return
       }
@@ -204,7 +217,7 @@ export const useSessionStore = defineStore('session', () => {
       if (change === 'none' && !previous && nextId && !onCallback) change = 'switched'
       if (change === 'none') {
         session.value = s
-        if (s && tokenIsFresh(s.access_token) && event !== 'INITIAL_SESSION') unlockWrites()
+        if (s && confirmed(event, s)) unlockWrites()
         if (!previous && s) setExpectedUser(s.user.id)
         return
       }
@@ -253,6 +266,8 @@ export const useSessionStore = defineStore('session', () => {
       }
       announceSignOut()
     } finally {
+      // Uma renovação que estava em curso pode ter gravado a sessão de novo durante a limpeza: sai outra vez, por último.
+      try { localStorage.removeItem(AUTH_STORAGE_KEY) } catch { /* armazenamento bloqueado */ }
       goTo('/entrar')
     }
   }

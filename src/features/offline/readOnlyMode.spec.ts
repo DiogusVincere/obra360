@@ -164,7 +164,9 @@ describe('guard do router em modo só leitura', () => {
     bindNextEmail('a@x.com')
     expect(consumeNext('a@x.com')).toBe('/org/1/obras/2/eap')
   })
-  it('rotas públicas sempre passam e a plataforma volta ao início', () => {
+  it('rotas públicas sempre passam; a plataforma e o portal voltam ao início', () => {
+    expect(authGuard(to('/portal/obras', { portal: true }), { id: A }, true)).toEqual({ path: '/' })
+    expect(authGuard(to('/portal/obras', { portal: true }), { id: A }, false)).toBe(true)
     expect(authGuard(to('/entrar', { public: true }), null, false)).toBe(true)
     expect(authGuard(to('/dev', { platform: true }), { id: A }, true)).toEqual({ path: '/' })
     expect(authGuard(to('/dev', { platform: true }), { id: A }, false)).toBe(true)

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { AuthApiError, AuthRetryableFetchError } from '@supabase/supabase-js'
 import { db } from '@/features/offline/db'
-import { leaveReadOnly, readOnlyChecking, readOnlyOffline, unlockWrites, writesBlocked } from '@/features/offline/readOnlyMode'
+import { leaveReadOnly, lockWrites, readOnlyChecking, readOnlyOffline, unlockWrites, writesBlocked } from '@/features/offline/readOnlyMode'
 
 const A = '11111111-1111-4111-8111-111111111111'
 const B = '22222222-2222-4222-8222-222222222222'
@@ -28,6 +28,8 @@ const jwt = (uid: string, exp: number) => `h.${btoa(JSON.stringify({ sub: uid, e
 const storeSession = (uid: string, expiresAt = Math.floor(Date.now() / 1000) - 60) => localStorage.setItem(KEY, JSON.stringify({ user: { id: uid, email: 'a@x.com' }, access_token: jwt(uid, expiresAt), refresh_token: 'r', expires_at: expiresAt }))
 
 beforeEach(async () => {
+  // As stores dos testes anteriores seguem vivas: sem isto, o aviso de "Sair" de um teste condenaria a aba do seguinte.
+  vi.stubGlobal('BroadcastChannel', undefined)
   resetTabForTests(); resetTransitionForTests()
   leaveReadOnly()
   unlockWrites()
@@ -106,7 +108,7 @@ describe('store de sessão: sem rede e login vencido', () => {
   it('sessão com JWT vencido devolvida sem refresh: gravações ficam bloqueadas', async () => {
     const exp = Math.floor(Date.now() / 1000) - 600
     const session = { user: { id: A, email: 'a@x.com' }, access_token: jwt(A, exp), refresh_token: 'r', expires_at: exp + 86400 }
-    storeSession(A)
+    localStorage.setItem(KEY, JSON.stringify(session))
     auth.getSession.mockResolvedValue({ data: { session }, error: null })
     const s = useSessionStore()
     await s.init()
@@ -126,6 +128,8 @@ describe('store de sessão: sem rede e login vencido', () => {
     const s = useSessionStore()
     await s.init()
     expect(readOnlyOffline.value).toBe(false)
+    // A cópia vencida sai do aparelho já nesta abertura.
+    expect(await db.cache.count()).toBe(0)
   })
 
   it('logout explícito no modo: apaga sessão guardada e cópia, nada fica visível', async () => {
@@ -141,6 +145,57 @@ describe('store de sessão: sem rede e login vencido', () => {
     expect(await db.cache.count()).toBe(0)
     // O modo só termina com o recarregamento em /entrar; até lá as gravações seguem bloqueadas.
     expect(readOnlyOffline.value).toBe(true)
+  })
+
+  it('rede lenta sem cópia utilizável: espera a renovação em vez de mandar a /entrar', async () => {
+    storeSession(A)
+    const fresh = Math.floor(Date.now() / 1000) + 3600
+    const session = { user: { id: A, email: 'a@x.com' }, access_token: jwt(A, fresh), refresh_token: 'r2', expires_at: fresh }
+    auth.getSession.mockReturnValue(new Promise((resolve) => setTimeout(() => resolve({ data: { session }, error: null }), 3500)))
+    const s = useSessionStore()
+    await s.init()
+    expect(s.user?.id).toBe(A)
+    expect(readOnlyOffline.value).toBe(false)
+    expect(writesBlocked.value).toBe(false)
+  }, 10_000)
+
+  it('sessão recusada e já apagada pelo supabase-js, com a rede caindo em seguida: não abre a cópia', async () => {
+    storeSession(A); await saveCache(A)
+    auth.getSession.mockImplementation(async () => { localStorage.removeItem(KEY); return { data: { session: null }, error: null } })
+    Object.defineProperty(navigator, 'onLine', { value: false, configurable: true })
+    const s = useSessionStore()
+    await s.init()
+    Object.defineProperty(navigator, 'onLine', { value: true, configurable: true })
+    expect(readOnlyOffline.value).toBe(false)
+  })
+
+  it('relógio adiantado: token que acabou de vir do servidor não trava as gravações', async () => {
+    storeSession(A, Math.floor(Date.now() / 1000) - 7200)
+    // Para o aparelho, o token novo também parece vencido.
+    const exp = Math.floor(Date.now() / 1000) - 60
+    const session = { user: { id: A, email: 'a@x.com' }, access_token: jwt(A, exp), refresh_token: 'r2', expires_at: exp }
+    auth.getSession.mockResolvedValue({ data: { session }, error: null })
+    const s = useSessionStore()
+    await s.init()
+    expect(writesBlocked.value).toBe(false)
+    // Trava ligada por outra abertura: a renovação confirmada solta; a sessão só lida do aparelho, não.
+    const emit = (auth.onAuthStateChange.mock.lastCall as unknown as [(event: string, s: unknown) => void])[0]
+    lockWrites()
+    emit('SIGNED_IN', session)
+    expect(writesBlocked.value).toBe(true)
+    emit('TOKEN_REFRESHED', session)
+    expect(writesBlocked.value).toBe(false)
+  })
+
+  it('Sair no modo com renovação em curso: a sessão regravada durante a limpeza não fica no aparelho', async () => {
+    storeSession(A); await saveCache(A); networkDown()
+    const s = useSessionStore()
+    await s.init()
+    const clearing = vi.spyOn(db.cache, 'clear').mockImplementation((() => { storeSession(A); return Promise.resolve() }) as never)
+    await s.signOut()
+    expect(clearing).toHaveBeenCalled()
+    clearing.mockRestore()
+    expect(localStorage.getItem(KEY)).toBeNull()
   })
 
   it('logout offline com sessão ativa: cai para o encerramento local', async () => {
