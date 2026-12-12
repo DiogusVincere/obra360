@@ -67,11 +67,14 @@ Não mudam a decisão; registram escolhas de detalhe.
   Botões de gravação (progresso, status, foto, RDO, FVS, NC) ficam desabilitados.
 - Rede de volta (evento `online`, volta ao primeiro plano ou sondagem a cada 10 s): renova a sessão. Mesmo usuário: sai do
   modo, recarrega a tela e a fila volta a ser enviada. Token recusado ou revogado (com rede): `/entrar` limpo
-  (`loginRedirect`, sem query nem token). Erros 401/403 com rede nunca caem na cópia. Portal do cliente fora do escopo.
+  (`loginRedirect`, sem query nem token). A resposta definitiva (401/403) sempre vence. Portal do cliente fora do escopo.
 - Implementação: `src/features/offline/readOnlyMode.ts` (flag `readOnlyOffline`, decisão e recuperação), guard em
   `src/features/auth/guard.ts`, faixa `ReadOnlyBanner.vue`. O `cachedRead` não muda.
 - Custo/limite: o supabase-js guarda a falha do refresh por 60 s; a saída do modo pode levar até esse tempo. Token vencido
   sem rede não trava a abertura: após 3 s o app segue como "sem rede" (o supabase-js tentaria ~25 s).
+- **[FATO]** Decidido pelo usuário (produto) em 12/12/2026: com rede lenta, a cópia só para leitura aparece aos 3 s, antes
+  da resposta do servidor, com a faixa "Verificando conexão…". Isso vale inclusive para quem teve o acesso revogado: a
+  cópia fica visível, sem poder gravar, até a recusa do servidor chegar; então o app vai para `/entrar`.
 - Endurecimento (revisão do #52): a cópia só abre até 7 dias depois do `expires_at` (`READ_ONLY_MAX_AGE_MS`); a sessão
   guardada precisa ter tokens, `expires_at` e `sub` do JWT igual ao `user.id`; registro de cache sem dono recusa o modo;
   resposta definitiva de autenticação (401/403, token recusado) vence sempre, mesmo com `navigator.onLine` falso.
