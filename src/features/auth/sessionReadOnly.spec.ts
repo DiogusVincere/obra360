@@ -20,9 +20,11 @@ vi.mock('./navigation', () => ({ goTo: vi.fn(), currentPath: () => '/org/1/obras
 
 import { resetTabForTests } from '@/services/pinnedUser'
 import { resetTransitionForTests } from './transition'
-import { useSessionStore } from './session'
+import { goTo } from './navigation'
+import { REFRESH_LIMIT_MS, useSessionStore } from './session'
 
 const saveCache = (uid: string) => db.cache.put({ key: `${uid}:k`, user_id: uid, value: 1, saved_at: new Date().toISOString() })
+const listener = () => (auth.onAuthStateChange.mock.lastCall as unknown as [(event: string, s: unknown) => void])[0]
 const networkDown = () => auth.getSession.mockResolvedValue({ data: { session: null }, error: new AuthRetryableFetchError('Failed to fetch', 0) })
 const jwt = (uid: string, exp: number) => `h.${btoa(JSON.stringify({ sub: uid, exp, iat: exp - 3600 }))}.s`
 const storeSession = (uid: string, expiresAt = Math.floor(Date.now() / 1000) - 60) => localStorage.setItem(KEY, JSON.stringify({ user: { id: uid, email: 'a@x.com' }, access_token: jwt(uid, expiresAt), refresh_token: 'r', expires_at: expiresAt }))
@@ -125,11 +127,15 @@ describe('store de sessão: sem rede e login vencido', () => {
 
   it('mais de 7 dias depois do vencimento: não abre a cópia', async () => {
     storeSession(A, Math.floor(Date.now() / 1000) - 8 * 24 * 3600); await saveCache(A); networkDown()
+    await saveCache(B)
+    await db.outbox.put({ op_id: 'envio', user_id: A, status: 'pending' } as never)
     const s = useSessionStore()
     await s.init()
     expect(readOnlyOffline.value).toBe(false)
-    // A cópia vencida sai do aparelho já nesta abertura.
-    expect(await db.cache.count()).toBe(0)
+    // A cópia vencida sai do aparelho já nesta abertura; a de outra conta e os envios pendentes ficam.
+    expect((await db.cache.toArray()).map((c) => c.user_id)).toEqual([B])
+    expect(await db.outbox.count()).toBe(1)
+    await db.outbox.clear()
   })
 
   it('logout explícito no modo: apaga sessão guardada e cópia, nada fica visível', async () => {
@@ -174,12 +180,12 @@ describe('store de sessão: sem rede e login vencido', () => {
     // Para o aparelho, o token novo também parece vencido.
     const exp = Math.floor(Date.now() / 1000) - 60
     const session = { user: { id: A, email: 'a@x.com' }, access_token: jwt(A, exp), refresh_token: 'r2', expires_at: exp }
-    auth.getSession.mockResolvedValue({ data: { session }, error: null })
+    auth.getSession.mockImplementation(async () => { listener()('TOKEN_REFRESHED', session); return { data: { session }, error: null } })
     const s = useSessionStore()
     await s.init()
     expect(writesBlocked.value).toBe(false)
     // Trava ligada por outra abertura: a renovação confirmada solta; a sessão só lida do aparelho, não.
-    const emit = (auth.onAuthStateChange.mock.lastCall as unknown as [(event: string, s: unknown) => void])[0]
+    const emit = listener()
     lockWrites()
     emit('SIGNED_IN', session)
     expect(writesBlocked.value).toBe(true)
@@ -196,6 +202,52 @@ describe('store de sessão: sem rede e login vencido', () => {
     expect(clearing).toHaveBeenCalled()
     clearing.mockRestore()
     expect(localStorage.getItem(KEY)).toBeNull()
+  })
+
+  it('sessão trocada por outra aba durante a abertura, com JWT vencido: gravações ficam bloqueadas', async () => {
+    storeSession(A, Math.floor(Date.now() / 1000) - 7200)
+    const exp = Math.floor(Date.now() / 1000) - 600
+    const session = { user: { id: A, email: 'a@x.com' }, access_token: jwt(A, exp), refresh_token: 'r2', expires_at: exp + 86400 }
+    auth.getSession.mockResolvedValue({ data: { session }, error: null })
+    const s = useSessionStore()
+    await s.init()
+    expect(writesBlocked.value).toBe(true)
+  })
+
+  it('Sair durante a sondagem de recuperação: a página não recarrega com a sessão ainda guardada', async () => {
+    storeSession(A); await saveCache(A); networkDown()
+    const s = useSessionStore()
+    await s.init()
+    let renew!: (value: unknown) => void
+    auth.getSession.mockReturnValue(new Promise((resolve) => { renew = resolve }))
+    sessionStorage.clear()
+    const probing = s.tryRecover()
+    const leaving = s.signOut()
+    renew({ data: { session: { user: { id: A } } }, error: null })
+    await probing
+    // Sem a marca de recuperação, a página não chegou a ser recarregada.
+    expect(sessionStorage.length).toBe(0)
+    await leaving
+    expect(localStorage.getItem(KEY)).toBeNull()
+  })
+
+  it('renovação que nunca responde e sem cópia: a abertura termina no limite; se responder depois, volta ao endereço', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      storeSession(A)
+      auth.getSession.mockReturnValue(new Promise(() => undefined))
+      const s = useSessionStore()
+      const opening = s.init()
+      await vi.advanceTimersByTimeAsync(REFRESH_LIMIT_MS - 1)
+      expect(s.ready).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      await opening
+      expect(s.user).toBeNull()
+      expect(readOnlyOffline.value).toBe(false)
+      listener()('TOKEN_REFRESHED', { user: { id: A, email: 'a@x.com' }, access_token: jwt(A, Math.floor(Date.now() / 1000) + 3600) })
+      await vi.advanceTimersByTimeAsync(2_000)
+      expect(goTo).toHaveBeenCalledWith('/org/1/obras/2/eap')
+    } finally { vi.useRealTimers() }
   })
 
   it('logout offline com sessão ativa: cai para o encerramento local', async () => {

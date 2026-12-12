@@ -88,6 +88,7 @@ Não mudam a decisão; registram escolhas de detalhe.
   ou relógio antes do `iat`, recusa o modo. Abertura sem confirmação do servidor com JWT vencido trava as gravações
   (`writesBlocked`) até chegar um token novo válido, também fora do modo. O prazo de 7 dias vale com a aba aberta (timer e
   `visibilitychange`). "Sair" avisa as outras abas por `BroadcastChannel`. Sem cópia utilizável, o refresh
-  lento é esperado quando há rede, para não mandar a `/entrar` quem ainda tem sessão. Token novo vindo do servidor solta a
+  lento é esperado quando há rede, para não mandar a `/entrar` quem ainda tem sessão,
+  por no máximo 15 s; se a renovação der certo depois disso, a pessoa volta ao endereço que abriu. Token novo vindo do servidor solta a
   trava mesmo com o relógio do aparelho adiantado. Passados os 7 dias, abrir o app sem sessão apaga a cópia.
   **Limite conhecido:** voltar a data do aparelho (sem passar do `iat` do JWT) reabre a cópia. "Tentar de novo" e "Descartar" ficam desabilitados e barrados.

@@ -19,6 +19,8 @@ const within = (promise: Promise<unknown>, ms: number) =>
 
 const RECOVERY_POLL_MS = 10_000
 const SLOW_REFRESH_MS = 3000
+/** Renovação que nunca responde, sem cópia para mostrar: depois disso a abertura segue sem sessão. */
+export const REFRESH_LIMIT_MS = 15_000
 const AUTH_CHANNEL = 'obra360-auth'
 function safeStored(): string | null {
   try { return localStorage.getItem(AUTH_STORAGE_KEY) } catch { return null }
@@ -44,6 +46,8 @@ export const useSessionStore = defineStore('session', () => {
   let recoveryTimer: ReturnType<typeof setInterval> | null = null
   let expiryTimer: ReturnType<typeof setTimeout> | null = null
   let channel: BroadcastChannel | null = null
+  // Abertura que desistiu de esperar a renovação: se ela ainda der certo, a mesma pessoa volta ao endereço que abriu.
+  let late: { uid: string; path: string } | null = null
 
   /** Entra em transição: tela oculta e inerte, fila congelada, dono da aba travado (só o reload libera). */
   function beginTransition() {
@@ -82,7 +86,8 @@ export const useSessionStore = defineStore('session', () => {
         // Só erro de rede conta como "ainda sem rede"; sessão nula sem erro ou erro definitivo é recusa do servidor.
         return { uid: data.session?.user.id ?? null, networkError: !!error && isAuthRetryableFetchError(error) }
       })
-      if (outcome === 'offline') return
+      // "Sair" começou durante a sondagem: recarregar agora manteria a sessão que ele ainda vai apagar.
+      if (outcome === 'offline' || isTabCondemned()) return
       // As gravações continuam bloqueadas (modo mantido) até a página recarregar ou a troca de identidade terminar.
       if (outcome === 'recovered') {
         // No máximo um recarregamento de recuperação por aba/janela: com rede lenta ou relógio errado não há laço.
@@ -160,13 +165,19 @@ export const useSessionStore = defineStore('session', () => {
     // A sessão guardada é relida a cada decisão: se o servidor a recusou, o supabase-js já a apagou.
     const readOnlyFor = (sessionUid: string | null, networkDown: boolean) => resolveReadOnlyStartup({ sessionUid, networkDown,
       stored: readStoredIdentity(safeStored()), cacheOwners: async () => ((await offlineDbExists()) ? cacheOwners() : []) })
+    // TOKEN_REFRESHED só vem de uma renovação aceita pelo servidor: é a prova de que o token em mãos é novo.
+    let renewed: string | undefined
+    const renewal = supabase.auth.onAuthStateChange((event, s) => { if (event === 'TOKEN_REFRESHED') renewed = s?.access_token }).data.subscription
     const pending = supabase.auth.getSession()
+    const giveUp = new Promise<null>((r) => { if (expired) setTimeout(() => r(null), REFRESH_LIMIT_MS) })
     const slow = expired && !recentRecoveryReload()
-      ? await Promise.race([pending, new Promise<'slow'>((r) => setTimeout(() => r('slow'), SLOW_REFRESH_MS))]) : await pending
+      ? await Promise.race([pending, new Promise<'slow'>((r) => setTimeout(() => r('slow'), SLOW_REFRESH_MS))]) : await Promise.race([pending, giveUp])
     let frozen = slow === 'slow' ? await readOnlyFor(null, true) : null
-    // Sem cópia que possa ser mostrada, o atalho não serve: com rede, espera o resultado (senão a pessoa iria a /entrar
-    // com uma sessão que ainda pode ser renovada, e perderia o endereço aberto).
-    const answer = slow !== 'slow' ? slow : !frozen && navigator.onLine ? await pending : null
+    // Sem cópia que possa ser mostrada, o atalho não serve: com rede, espera o resultado até o limite (senão a pessoa
+    // iria a /entrar com uma sessão que ainda pode ser renovada, e perderia o endereço aberto).
+    const answer = slow !== 'slow' ? slow : !frozen && navigator.onLine ? await Promise.race([pending, giveUp]) : null
+    renewal.unsubscribe()
+    late = !answer && !frozen && openedAs ? { uid: openedAs.uid, path: currentPath() } : null
     const { data, error } = answer ?? { data: { session: null }, error: null }
     session.value = data.session
     setExpectedUser(data.session?.user.id ?? null)
@@ -175,11 +186,12 @@ export const useSessionStore = defineStore('session', () => {
     frozen ??= await readOnlyFor(data.session?.user.id ?? null, error ? isAuthRetryableFetchError(error) : !navigator.onLine)
     // A cópia passou do prazo e não há sessão: sai do aparelho agora, sem esperar o próximo login. A fila fica.
     if (!data.session && !frozen && openedAs && Date.now() - openedAs.expiresAtMs > READ_ONLY_MAX_AGE_MS && await offlineDbExists()) {
-      await within(clearAllCache(), 3000)
+      await within(clearUserCache(openedAs.uid), 3000)
     }
-    // Token vencido sem refresh confirmado pelo servidor: gravações bloqueadas até um token novo chegar. Token diferente do
-    // que estava guardado acabou de vir do servidor: vale, mesmo que o relógio adiantado do aparelho o dê por vencido.
-    if (data.session && data.session.access_token === openedWith && expired) lockWrites()
+    // Token vencido sem refresh confirmado pelo servidor: gravações bloqueadas até um token novo chegar. O que acabou de
+    // vir do servidor vale, mesmo que o relógio adiantado do aparelho o dê por vencido. Sem sessão guardada ao abrir, ela
+    // veio do login (retorno do link).
+    if (openedWith && data.session && data.session.access_token !== renewed && !tokenIsFresh(data.session.access_token)) lockWrites()
     if (frozen) {
       enterReadOnly(frozen)
       setExpectedUser(frozen.uid)
@@ -192,7 +204,7 @@ export const useSessionStore = defineStore('session', () => {
     }
     // Uma inscrição só, mesmo com init repetido (HMR, testes).
     subscription?.unsubscribe()
-    // TOKEN_REFRESHED só vem de uma renovação aceita pelo servidor: solta a trava sem depender do relógio do aparelho.
+    // A renovação aceita pelo servidor solta a trava sem depender do relógio do aparelho.
     const confirmed = (event: string, s: Session) =>
       event === 'TOKEN_REFRESHED' || (event !== 'INITIAL_SESSION' && tokenIsFresh(s.access_token))
     subscription = supabase.auth.onAuthStateChange((event, s) => {
@@ -225,6 +237,7 @@ export const useSessionStore = defineStore('session', () => {
       void handleIdentityChange(change, {
         ...identityDeps({ email: s?.user.email, previousEmail, previous }),
         saveResume: (path) => { if (previousEmail) saveNext(path, undefined, undefined, previousEmail) },
+        ...(!previous && late?.uid === nextId ? { go: () => goTo(late?.path ?? '/') } : {}),
       }, { intentional: false })
     }).data.subscription
     ready.value = true
