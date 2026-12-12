@@ -37,6 +37,7 @@ it('cada botão da lista tem nome próprio, que começa pelo texto visível', as
   expect(names).toContain('Revogar link válido até 20/12/2026, 09:00: Relatório semanal de andamento, 01/12/2026 a 07/12/2026, '
     + 'gerado em 08/12/2026, 09:00')
   const inputs = view.findAll('article input[type="number"]').map((input) => input.attributes('aria-label'))
+  expect(inputs.every((name) => name?.startsWith('Validade em dias'))).toBe(true)
   expect(new Set(inputs).size).toBe(2)
   view.unmount()
 })

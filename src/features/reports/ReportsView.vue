@@ -25,7 +25,7 @@ const shared = ref<{ id: string; url: string } | null>(null)
 const whatsapp = computed(() => shared.value ? `https://wa.me/?text=${encodeURIComponent(shared.value.url)}` : '')
 // Nome para leitor de tela: a lista repete os botões, e a correção de um relatório tem o mesmo tipo e período.
 const describe = (report: InternalReport) => `${reportTitle(report.kind)}, ${formatReportDay(report.period_start)} a `
-  + `${formatReportDay(report.period_end)}, gerado em ${formatReportTime(report.generated_at)}`
+  + formatReportDay(report.period_end) + (report.generated_at ? `, gerado em ${formatReportTime(report.generated_at)}` : '')
 let request: { id: string; fingerprint: string } | undefined
 let scope = 0
 
