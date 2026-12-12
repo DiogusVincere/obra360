@@ -1,7 +1,6 @@
 # Roteiro do primeiro dia: construtora piloto
 
 > O piloto testa o uso do app. Não promete conformidade normativa.
-> Itens marcados **(em liberação)** só valem se já estiverem na sua versão do app.
 > Exemplos e modelos marcados **DEMONSTRATIVO** são só para treinar.
 > Guias por papel: [administrador](administrador.md), [engenheiro](engenheiro.md), [colaborador](colaborador.md), [cliente](cliente.md).
 
@@ -59,7 +58,7 @@
 - [ ] Aceitar o convite e entrar no portal.
 - [ ] Abrir "Minhas obras" e conferir o avanço publicado.
 - [ ] Ver Fotos e Documentos. Confirmar que só aparece o que foi publicado.
-- [ ] Registrar ciência, se o recurso estiver disponível **(em liberação)**.
+- [ ] Registrar ciência de um aviso publicado.
 
 ## Verificação no fim do dia
 - [ ] Nenhum celular mostra "itens salvos no aparelho" nem "envios com erro". Pendentes zerados.

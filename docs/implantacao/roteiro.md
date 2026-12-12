@@ -1,9 +1,8 @@
 # Roteiro de implantação (Supabase + frontend)
 
-Data: 11/12/2026 · Base: `origin/main` em `770a9bb`.
-- O #12 (RDO em PDF) já está na main: os itens **[PR #12]** valem.
-- Ainda abertos: #21 (relatórios, ciência e links), #22 (exportação dos dados), #34 (PERF-03, capas do portal), #39
-  (PWA) e #45 (DEPLOY-01, cabeçalhos e CSP).
+Data: 12/12/2026 · Base: `origin/main` em `d18c36f`.
+- RDO em PDF (#12), relatórios, ciência e links (#21), exportação dos dados (#22) e cabeçalhos com CSP (#45) já estão na main.
+- Ainda abertos: #34 (PERF-03, capas do portal) e #39 (PWA).
 - Itens marcados **[PR #N]** só valem depois do merge desse PR.
 
 Preços, limites e planos de fornecedor (Supabase, Cloudflare): **conferir na data**. Este roteiro lista só nomes de
@@ -79,9 +78,9 @@ validam o token e a origem por conta própria.
 |---|---|---|---|---|
 | `project-pdf` | main | true (padrão) | upload multipart, abrir/baixar (JSON), `?action=cleanup` | navegador (sessão); cron (service key) |
 | `project-photo` | main | true (padrão) | envio, abrir variante, `?action=cleanup` | navegador (sessão); cron (service key) |
-| `rdo-pdf` | **[PR #12]** | true (padrão) | preparar, renderizar e finalizar PDF de RDO | navegador (sessão) |
-| `report-pdf` | **[PR #21]** | true (padrão) | gerar/abrir relatório; `shared` (link compartilhado por token) | navegador (sessão); portal por link (chave anon) |
-| `data-export` | **[PR #22]** | true (padrão) | `request`, `links`, `continue`, `cleanup` | navegador (sessão admin); a própria função e o cron (service key) |
+| `rdo-pdf` | main | true (padrão) | preparar, renderizar e finalizar PDF de RDO | navegador (sessão) |
+| `report-pdf` | main | true (padrão) | gerar/abrir relatório; `shared` (link compartilhado por token) | navegador (sessão); portal por link (chave anon) |
+| `data-export` | main | true (padrão) | `request`, `links`, `continue`, `cleanup` | navegador (sessão admin); a própria função e o cron (service key) |
 
 [HIPÓTESE] Se o projeto usar as chaves novas (`sb_publishable_*` / `sb_secret_*`, que não são JWT), o gateway com
 `verify_jwt = true` recusa as chamadas feitas só com a chave: a continuação do `data-export`, os crons de limpeza e o
@@ -101,12 +100,12 @@ Publicação (uma por função):
 ```bash
 supabase functions deploy project-pdf
 supabase functions deploy project-photo
-supabase functions deploy rdo-pdf       # [PR #12]
-supabase functions deploy report-pdf    # [PR #21]
-supabase functions deploy data-export   # [PR #22]
+supabase functions deploy rdo-pdf
+supabase functions deploy report-pdf
+supabase functions deploy data-export
 ```
 
-**[FATO] PR #34 (PERF-03): publicar a Edge Function `project-photo` junto com o front.** O portal passa a pedir as
+**[PR #34] PERF-03: publicar a Edge Function `project-photo` junto com o front.** O portal passa a pedir as
 capas pelo modo `{ covers: true }` da função. Front novo com a função antiga não quebra a tela: o pedido de capas falha,
 e cada miniatura cai no pedido normal. Mas aí o ganho de LCP some. Publicar a função antes, ou no mesmo deploy do front.
 
@@ -119,9 +118,9 @@ e cada miniatura cai no pedido normal. Mas aí o ganho de LCP some. Publicar a f
 |---|---|
 | `project-pdf` | `PROJECT_PDF_ALLOWED_ORIGIN` |
 | `project-photo` | `PROJECT_PHOTO_ALLOWED_ORIGIN` |
-| `rdo-pdf` **[PR #12]** | `PROJECT_PDF_ALLOWED_ORIGIN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` |
-| `report-pdf` **[PR #21]** | `PROJECT_PDF_ALLOWED_ORIGIN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` |
-| `data-export` **[PR #22]** | `DATA_EXPORT_ALLOWED_ORIGIN` |
+| `rdo-pdf` | `PROJECT_PDF_ALLOWED_ORIGIN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` |
+| `report-pdf` | `PROJECT_PDF_ALLOWED_ORIGIN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` |
+| `data-export` | `DATA_EXPORT_ALLOWED_ORIGIN` |
 
 Exemplo (valores fictícios; cada comando grava no projeto ligado):
 
@@ -162,8 +161,8 @@ passa pelas funções (service role), depois da checagem de permissão no banco,
 
 | Bucket | Origem | Tipos | Tamanho máx. | Observações |
 |---|---|---|---|---|
-| `org-files` | main | `application/pdf`, `image/jpeg`, `image/webp` | 15 MB | Documentos, fotos (display, miniatura, original) e PDFs de RDO/relatório **[PR #12/#21]**. Trigger `protect_photo_objects` impede apagar ou trocar objeto de foto registrada (evidência, ADR-0004). |
-| `org-exports` | **[PR #22]** | `application/zip` | 100 MB | Partes do ZIP da exportação; links de 120 s (head c6af9af); arquivos removidos depois de 24 h pela limpeza agendada (seção 4). |
+| `org-files` | main | `application/pdf`, `image/jpeg`, `image/webp` | 15 MB | Documentos, fotos (display, miniatura, original) e PDFs de RDO/relatório. Trigger `protect_photo_objects` impede apagar ou trocar objeto de foto registrada (evidência, ADR-0004). |
+| `org-exports` | main | `application/zip` | 100 MB | Partes do ZIP da exportação; links de 120 s; arquivos removidos depois de 24 h pela limpeza agendada (seção 4). |
 
 Conferir depois das migrações: `select id, public, file_size_limit, allowed_mime_types from storage.buckets;` (todos
 com `public = false`). O limite global de upload do projeto precisa ser de pelo menos 100 MB para o `org-exports`
@@ -236,12 +235,11 @@ preciso. Se o gateway recusar com a chave nova, acrescentar
 --     body := '{}'::jsonb)
 -- $$);
 
--- [PR #22] ZIPs de exportação vencidos: agendador externo, não pg_cron (ver abaixo).
+-- ZIPs de exportação vencidos: agendador externo, não pg_cron (ver abaixo).
 ```
 
-**[PR #22] Limpeza dos ZIPs vencidos (obrigatória, agendador externo):**
-- **Por que não `pg_cron`:** desde o head c199c5c (mantido no c6af9af) a limpeza só acontece pela ação `cleanup`. Apagar objetos exige a API
-  do Storage, e a resposta precisa de retentativa (C-04-execucao.md).
+**Limpeza dos ZIPs vencidos (obrigatória, agendador externo):**
+- **Por que não `pg_cron`:** a limpeza só acontece pela ação `cleanup`. Apagar objetos exige a API do Storage, e a resposta precisa de retentativa (C-04-execucao.md).
 - **Quando:** uma vez por dia, por exemplo às 03:00 UTC, com o agendador fora do banco (por exemplo, um GitHub Actions
   agendado).
 - **Chamada:**
@@ -255,10 +253,10 @@ preciso. Se o gateway recusar com a chave nova, acrescentar
 - **Sem o agendamento:** um ZIP vencido de empresa que nunca mais gera links fica no bucket. Mesmo assim, nenhum link
   novo é assinado depois do vencimento.
 
-- **[PR #12]** RDO em PDF: as tentativas antigas (`app.daily_report_pdf_attempts`) são apagadas dentro de cada
+- RDO em PDF: as tentativas antigas (`app.daily_report_pdf_attempts`) são apagadas dentro de cada
   preparação; não há agendamento.
-- **[PR #21]** Relatórios: conferir no PR se há limpeza de reservas de PDF (`app.report_pdf_leases`) ou de links
-  vencidos que precise de agendamento; até lá, nenhum job.
+- Relatórios: nada a agendar. A reserva de geração (`app.report_pdf_leases`) é uma linha por relatório, vence em 2 minutos e sai
+  ao terminar ou falhar. O link vencido ou revogado continua registrado, mas não abre.
 - Desligar um job: `select cron.unschedule('<jobname>');`
 
 ## 5. Ordem de aplicação das migrações
@@ -274,14 +272,12 @@ de delegação do módulo.
 5. `20261208000100_m04a_fila_offline` → `20261209000100_m04b_fotos` → `20261209000200_m04b_permissao_fila`
 6. `20261210000100_c02_rdo` → `20261211000100_m07a_fvs_nc`
 7. `20261213000100_g02_portal_cliente` → `20261213000300_m07b_fvs_fotos` → `20261214000100_g02_linha_do_tempo_imutavel`
-   → `20261214000200_c02_rdo_pdf` **[PR #12]**
-8. `20261217000100_c04_exportacao` **[PR #22]**
-9. `20261223000100_c03_relatorios_ciencia` → `20261223000200_c03_exportacao` **[PR #21]** (a segunda inclui as
-   tabelas do C-03 na lista de exportação do C-04; o pgTAP 21 aponta as que faltarem)
-
-A migração do PDF de RDO (PR #12) ficava entre migrações já na main (`20261213000200`); resolvido com a renomeação
-para `20261214000200`, depois da última da main. O C-03 (PR #21) foi renomeado do mesmo jeito para `20261223…`,
-depois de `20261222000100_i5_sincronia_fvs_nc` (PR #42), que já usava `20261222000100`. Não é preciso `--include-all`.
+   → `20261214000200_c02_rdo_pdf`
+8. `20261216000100_g02_publicar_agora_servidor` → `20261217000100_c04_exportacao`
+9. `20261219000100_us21_auditoria_obra` → `20261220000100_us22_rdo_equipamentos` → `20261221000100_membros_permissoes`
+   → `20261222000100_i5_sincronia_fvs_nc`
+10. `20261223000100_c03_relatorios_ciencia` → `20261223000200_c03_exportacao` (a segunda inclui as tabelas do C-03 na lista de
+    exportação do C-04) → `20261224000100_trilha_ciencia_leitura`
 
 Antes de aplicar em produção:
 1. **Homologação primeiro:**
@@ -310,7 +306,7 @@ Depois de reverter uma migração à mão (seção 7), alinhar o histórico com
 ## 5b. Frontend estático e cabeçalhos de segurança **[DEPLOY-01]**
 
 Hospedagem: Cloudflare Workers Static Assets (ADR-0007), configurada em `wrangler.jsonc`: só assets, sem Worker
-próprio, e `not_found_handling = "none"`.
+próprio, e `not_found_handling = "404-page"` (página própria em `public/404.html`).
 - O fallback "single-page-application" ficou de fora porque devolveria `index.html` com 200 para qualquer arquivo
   ausente, inclusive um chunk antigo em `/assets/*`, que ainda levaria o cache imutável.
 - As rotas do app vão para o `index.html` por `public/_redirects` (reescrita 200). O teste `src/app/spaRoutes.spec.ts`
@@ -340,11 +336,10 @@ próprio, e `not_found_handling = "none"`.
      no Cloudflare:
      - `curl -sI https://<domínio>/org/x/obras/y/eap` dá 200 com HTML (a reescrita do `_redirects`);
      - `curl -sI https://<domínio>/assets/nao-existe.js` dá **404**, sem `immutable` nem `max-age` de 1 ano.
-   - **[PR #45, head 38c9e5f]** o 404 usa a página própria (`public/404.html`, `not_found_handling: "404-page"`).
-     No primeiro deploy, conferir com `curl -sI https://<domínio>/nao-existe` e com o `/assets/nao-existe.js` se o
+   - **Cabeçalhos do 404:** no primeiro deploy, conferir com `curl -sI https://<domínio>/nao-existe` e com o `/assets/nao-existe.js` se o
      `_headers` também vale na resposta 404: CSP, HSTS, `nosniff`, COOP e, em `/assets/*`, CORP.
    - no console do navegador, nenhuma violação de CSP (o E2E `playwright.headers.config.ts` cobre isso no CI).
-5. PWA (#39): `sw.js`, `registerSW.js` e `manifest.webmanifest` já saem com `no-cache, must-revalidate`, e a CSP já
+5. **[PR #39]** PWA: `sw.js`, `registerSW.js` e `manifest.webmanifest` já saem com `no-cache, must-revalidate`, e a CSP já
    tem `worker-src 'self'` e `manifest-src 'self'`.
 6. CSP sem `wss://`: o app não usa Realtime. Logotipo do portal só do Storage do projeto: URL de outro domínio cai
    no monograma, e a CSP não é afrouxada para ele.
@@ -380,12 +375,12 @@ Usar uma empresa e uma obra **DEMONSTRATIVO**, nunca dados de cliente real.
 - [ ] **Offline**: modo avião, registrar progresso e foto, voltar a conexão; o indicador de pendentes zera.
 - [ ] **RDO**: abrir, preencher, fechar; o fechado não aceita edição, só adendo.
 - [ ] **PDF de documento**: enviar PDF, abrir pela tela (link curto).
-- [ ] **PDF real de RDO** **[PR #12]**: exportar um período; o PDF abre, tem o aviso do ADR-0006 e o rodapé com a
+- [ ] **PDF real de RDO**: exportar um período; o PDF abre, tem o aviso do ADR-0006 e o rodapé com a
       exportação; o segundo pedido idêntico reaproveita o arquivo.
-- [ ] **Relatório e ciência** **[PR #21]**: gerar relatório, compartilhar link, abrir no celular sem login, registrar
-      ciência; revogar o link e conferir que ele deixa de abrir.
+- [ ] **Relatório e ciência**: gerar relatório, compartilhar link, abrir no celular sem login, registrar
+      ciência; revogar o link e conferir que ele deixa de abrir. Um PDF aberto logo antes da revogação ainda baixa por até 30 s.
 - [ ] **Portal**: entrar como cliente; vê só a própria obra, avisos publicados e fotos marcadas como visíveis.
-- [ ] **Exportação** **[PR #22]**: como admin, solicitar; acompanhar até "Pronta"; gerar links; baixar as partes; o
+- [ ] **Exportação**: como admin, solicitar; acompanhar até "Pronta"; gerar links; baixar as partes; o
       `manifest.json` confere (contagens e SHA-256); engenheiro não vê a tela.
 - [ ] **Agendamentos**:
   - `select * from cron.job_run_details order by start_time desc limit 10;` sem erro depois da primeira execução. Essa
@@ -416,7 +411,8 @@ Antes de qualquer comando abaixo, conferir o projeto ligado (seção 0).
 ## Pendências
 
 - Decidir `verify_jwt` por função se o projeto usar as chaves novas (seção 1).
-- Confirmar no PR #21 se há limpeza agendada de relatórios.
+- Revisão do aviso legal dos PDFs (RDO e relatórios) por advogado ou RT, antes do uso com cliente real.
+- Conferir por `curl` os cabeçalhos da resposta 404 no primeiro deploy (seção 5b, item 4).
 - Conferir na data:
   - `pg_cron` e `pg_net` no plano;
   - limite global de upload (o `org-exports` precisa de 100 MB e o plano gratuito pode ter menos);
@@ -426,11 +422,11 @@ Antes de qualquer comando abaixo, conferir o projeto ligado (seção 0).
   - tempo e memória das Edge Functions (ZIP de até 100 MB, PDFs);
   - egress e armazenamento;
   - limite de e-mails da autenticação.
-- **[PR #22]** Agendar a rotina externa `cleanup` da exportação (seção 4), obrigatória.
+- Agendar a rotina externa `cleanup` da exportação (seção 4), obrigatória.
 - Criar o `supabase/config.toml` com o `verify_jwt` de cada função, depois de decidir (seção 1).
 - Provedor de e-mail (avisos ao cliente e exportação pronta) ainda não existe: fora deste roteiro.
 
 ## Próximo passo
 
-Depois do merge de #12, #21 e #22, refazer este roteiro numa homologação: aplicar as migrações do zero, publicar as
+Com #12, #21 e #22 na main, refazer este roteiro numa homologação: aplicar as migrações do zero, publicar as
 funções, configurar segredos e agendamentos e rodar o checklist da seção 6, registrando o resultado aqui.
