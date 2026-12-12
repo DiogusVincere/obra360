@@ -15,7 +15,7 @@ import {
   type TemplateWithVersions,
 } from './api'
 import {
-  LGPD_FIELD_HINT, answerLabels, blockingFvsNcs, conclusionProblem, hasApprovedInspectionAfterNc,
+  LGPD_FIELD_HINT, answerLabels, blockingFvsNcs, blockingNcMessage, conclusionProblem, hasApprovedInspectionAfterNc,
   inspectionConfirmMessage, inspectionLabels, linkedFvsNcs, ncLabels, ncSteps, originLabels, photoProblem, qualityLabels,
   severityLabels,
   type AnswerDraft, type EvidenceLink, type FrozenInspectionAnswer, type NcSeverity, type NcStep,
@@ -268,7 +268,7 @@ async function conclude(result: 'approved' | 'rejected') {
   if (result === 'approved') {
     const blocker = blockingFvsNcs(ncs.value, ins.wbs_node_id)[0]
     if (blocker) {
-      error.value = `A NC "${blocker.title}" precisa estar Aguardando reinspeção para aprovar.`
+      error.value = blockingNcMessage(blocker)
       return
     }
   }
@@ -435,9 +435,19 @@ async function createNc() {
       title="Qualidade: FVS e não conformidades"
       :cells="project ? [{ label: 'Obra', value: project }] : []"
     />
+    <p
+      v-if="access.field && !access.manager && !access.canValidate"
+      class="hint"
+      role="note"
+    >
+      A ficha de verificação do serviço (FVS) é preenchida pelo profissional habilitado, como o engenheiro ou o responsável técnico.
+      Ao terminar a execução de um serviço que exige inspeção, use "Concluir" na EAP: ele fica como "Execução finalizada"
+      e aparece aqui como "Aguardando inspeção" até a inspeção ser aprovada.
+    </p>
     <p>
-      O sistema registra a ficha de verificação, o resultado, quem concluiu e quando, com hash de integridade.
-      A aprovação técnica do serviço continua com o profissional habilitado.
+      O sistema registra a ficha de verificação, o resultado, quem fez a inspeção e quando, com um código de integridade (hash).
+      A aprovação registrada aqui é uma assinatura eletrônica simples (Lei 14.063/2020): não é assinatura qualificada
+      e não substitui ART, RRT, TRT nem laudo. A decisão técnica continua com o profissional habilitado.
     </p>
     <p
       v-if="error"
@@ -513,6 +523,20 @@ async function createNc() {
                   class="tag"
                 >FVS em preenchimento por outra pessoa</span>
                 <template v-else>
+                  <p
+                    v-if="!published.length"
+                    class="hint"
+                  >
+                    Nenhum modelo de FVS publicado.
+                    <template v-if="access.manager">
+                      Publique um modelo em
+                      <RouterLink :to="`/org/${orgId}/modelos-fvs`">Modelos de FVS</RouterLink>
+                      para iniciar a inspeção.
+                    </template>
+                    <template v-else>
+                      Peça a quem administra a empresa ou a um profissional com permissão para publicar modelos de FVS que publique um modelo em "Modelos de FVS".
+                    </template>
+                  </p>
                   <label>Modelo
                     <select v-model="chosenTemplate[s.id]">
                       <option value="">Selecione</option>
@@ -605,7 +629,7 @@ async function createNc() {
               v-for="nc in activeBlockingNcs"
               :key="nc.id"
             >
-              A NC "{{ nc.title }}" precisa estar Aguardando reinspeção para aprovar.
+              {{ blockingNcMessage(nc) }}
             </p>
           </div>
           <fieldset
@@ -898,6 +922,7 @@ async function createNc() {
               <span
                 v-if="nc.description"
                 class="row-meta"
+                style="white-space: pre-line"
               >{{ nc.description }}</span>
               <span
                 v-if="nc.probable_cause"

@@ -5,6 +5,8 @@
 /auth/*         /  200
 /convite/*      /  200
 /criar-empresa  /  200
+/perfil         /  200
+/relatorio      /  200
 /org/*          /  200
 /portal         /  200
 /portal/*       /  200
