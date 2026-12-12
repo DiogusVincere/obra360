@@ -326,7 +326,7 @@ select lives_ok($$
   select public.accept_invitation((select token from c01_invite), array(
     select distinct on (kind) id from public.legal_documents
     where kind in ('terms', 'privacy') order by kind, published_at desc
-  ))
+  ), 'Cliente DEMONSTRATIVO')
 $$, 'Cliente novo aceita o convite da Fundação');
 select tests.login('admin_a');
 select is((select profile_id from public.clients where id = tests.c01_id(14)),
