@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { db } from '@/features/offline/db'
 import { syncState } from '@/features/offline/sync'
 import { addAddendum, closeReport, readReport, type Report } from './api'
+import { runTransitionHooks } from '@/features/auth/transition'
 import DailyReportView from './DailyReportView.vue'
 import { queueDraft } from './offline'
 
@@ -29,6 +30,7 @@ let view: VueWrapper
 
 beforeEach(async () => {
   vi.resetAllMocks()
+  localStorage.clear()
   await db.cache.clear()
   await db.outbox.clear()
 })
@@ -94,6 +96,15 @@ it('preserva o texto e a chave de idempotência do adendo após perda da respost
   expect(addAddendum).toHaveBeenCalledTimes(2)
   expect(vi.mocked(addAddendum).mock.calls[1]).toEqual(vi.mocked(addAddendum).mock.calls[0])
   expect(textarea.element.value).toBe('')
+})
+
+it('troca de conta ou saída: o adendo não enviado é guardado sob o dono e volta depois do reload', async () => {
+  await open(snapshot(closed))
+  await view.get('textarea[maxlength="4000"]').setValue('Adendo DEMONSTRATIVO')
+  await runTransitionHooks('user')
+  view.unmount()
+  await open(snapshot(closed))
+  await vi.waitFor(() => expect(view.get<HTMLTextAreaElement>('textarea[maxlength="4000"]').element.value).toBe('Adendo DEMONSTRATIVO'))
 })
 
 it('ignora a sugestão de efetivo de um RDO anterior à véspera', async () => {

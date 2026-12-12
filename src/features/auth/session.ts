@@ -83,11 +83,13 @@ export const useSessionStore = defineStore('session', () => {
     // Antes de qualquer espera: tela oculta, fila congelada, destino apagado. Nada depende da rede daqui em diante.
     beginTransition()
     try {
+      // Telas com edição ainda fora da fila guardam o rascunho sob o dono antes do reload.
+      await within(runTransitionHooks(uid ?? null), 3000)
       // O cache de leitura sai com o usuário; a fila pendente fica e volta a ser enviada no próximo login dele.
       if (uid) await within(clearUserCache(uid), 3000)
       await within(supabase.auth.signOut(), 4000)
       // Garante a saída local mesmo se a rede falhou ou demorou.
-      await supabase.auth.signOut({ scope: 'local' }).catch(() => undefined)
+      await within(supabase.auth.signOut({ scope: 'local' }), 3000)
     } finally {
       goTo('/entrar')
     }
