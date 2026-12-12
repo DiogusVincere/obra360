@@ -38,8 +38,8 @@ export async function lighthouseTable(baseURL: string, profile: string, targets:
         await exited
       }
       const lhr = JSON.parse(fs.readFileSync(`${OUT}/${name}-${run}.report.json`, 'utf8')) as Lhr
-      // Medir a tela de login não vale: a sessão precisa ter chegado à página.
-      expect(lhr.finalDisplayedUrl, `${name} caiu fora da página medida`).toContain(route.split('?')[0])
+      // Medir a tela de login (ou a lista no lugar da galeria, sem ?servico=) não vale: precisa ser a página pedida.
+      expect(lhr.finalDisplayedUrl, `${name} caiu fora da página medida`).toBe(`${baseURL}${route}`)
       runs.push(lhr)
     }
     // Mediana pela nota de performance (uma rodada isolada varia vários pontos); vira o relatório principal.
@@ -51,10 +51,13 @@ export async function lighthouseTable(baseURL: string, profile: string, targets:
     }
     const lhr = median.lhr
     const score = (v: number | null) => (v === null ? '—' : String(Math.round(v * 100)))
+    const lcp = (l: Lhr) => l.audits['largest-contentful-paint']?.numericValue
     const seconds = (l: Lhr) => {
-      const v = l.audits['largest-contentful-paint']?.numericValue
+      const v = lcp(l)
       return v === undefined ? '—' : `${(v / 1000).toFixed(2)} s`
     }
+    // Mediana do próprio LCP: a rodada de nota mediana pode não ser a de LCP mediano.
+    const byLcp = [...runs].sort((a, b) => (lcp(a) ?? Infinity) - (lcp(b) ?? Infinity))[Math.floor(runs.length / 2)] as Lhr
     const requests = lhr.audits['network-requests']?.details?.items ?? []
     const kb = (match: RegExp) => Math.round(requests.filter((r) => match.test(r.url))
       .reduce((sum, r) => sum + (r.transferSize ?? 0), 0) / 1024)
@@ -62,7 +65,7 @@ export async function lighthouseTable(baseURL: string, profile: string, targets:
     const shot = lhr.audits['final-screenshot']?.details?.data
     if (shot) fs.writeFileSync(`${OUT}/${name}.jpg`, Buffer.from(shot.split(',')[1] as string, 'base64'))
     rows.push(`| ${name} | ${score(lhr.categories.performance.score)} (${runs.map((r) => score(r.categories.performance.score)).join(' / ')}) | ${
-      score(lhr.categories.accessibility.score)} | ${seconds(lhr)} (${runs.map(seconds).join(' / ')}) | ${
+      score(lhr.categories.accessibility.score)} | ${seconds(byLcp)} (${runs.map(seconds).join(' / ')}) | ${
       kb(/\.(woff2?|ttf|otf)(\?|$)/)} KB | ${kb(/./)} KB |`)
   }
   return ['| Página | Performance (mediana; 3 rodadas) | Acessibilidade | LCP (mediana; 3 rodadas) | Fontes | Transferido |',

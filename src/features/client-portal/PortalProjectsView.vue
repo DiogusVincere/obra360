@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { listPortalProjects, type PortalProjectSummary } from './api'
-import { prefetchPortalCovers } from './storage'
+import { COVER_LIST, prefetchPortalCovers } from './storage'
 import PortalBadge from './components/PortalBadge.vue'
 import PortalFooter from './components/PortalFooter.vue'
 import PortalHeader from './components/PortalHeader.vue'
@@ -175,6 +175,7 @@ onMounted(() => {
                 :attachment-id="project.cover_photo_id"
                 :alt="`Foto recente da obra ${project.project_name}`"
                 :eager="true"
+                :cover-scope="COVER_LIST"
               />
               <div
                 v-else

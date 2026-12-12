@@ -148,10 +148,14 @@ Deno.serve(async (request) => {
       const ids = [...new Set(((rows ?? []) as { cover_photo_id: string | null }[])
         .map((row) => row.cover_photo_id).filter((id): id is string => !!id && uuid.test(id)))].slice(0, 12)
       const covers = (await Promise.all(ids.map(async (attachmentId) => {
-        const { data: key } = await caller.rpc('photo_object_key', { p_attachment: attachmentId, p_variant: 'thumb' })
+        const { data: key, error: keyError } = await caller.rpc('photo_object_key', { p_attachment: attachmentId, p_variant: 'thumb' })
+        if (keyError) console.error('capa sem chave', attachmentId, keyError.code)
         if (!key) return null
         const { data, error } = await bucket.createSignedUrl(key, 300)
-        if (error) return null
+        if (error) {
+          console.error('capa sem URL assinada', attachmentId, error.message)
+          return null
+        }
         const signed = new URL(data.signedUrl)
         return { attachmentId, path: signed.pathname + signed.search }
       }))).filter((cover) => cover !== null)
