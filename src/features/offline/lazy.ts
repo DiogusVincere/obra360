@@ -3,6 +3,7 @@
 // dados locais a limpar. A limpeza por usuário continua obrigatória (logout, troca de usuário, sessão encerrada).
 import { cacheCleanupPending, cacheUntrusted, clearCacheRaw, freshEntry, markCacheCleanupPending, markCacheUntrusted, offlineDbExists,
   offlineDbState, unmarkCacheCleanupPending } from './rawDb'
+import { isTabCondemned } from '@/services/pinnedUser'
 
 type Boot = typeof import('./boot')
 /** O que os eventos de sessão usam da fila (sync.ts). */
@@ -17,18 +18,22 @@ export function startOfflineQueue(): Promise<Boot> {
     // de falha conta: a de "pendente" também existe enquanto a limpeza do login está em andamento, e aí apagaria o
     // cache do usuário atual.
     if (cacheUntrusted()) await runPendingCacheCleanup()
-    m.start()
+    // Sessão encerrada ou trocada enquanto o código baixava: a fila não liga nesta aba; o recarregamento a liga.
+    if (!isTabCondemned()) m.start()
     return m
   }).catch((err: unknown) => { boot = null; gate = null; retryLater(); throw err })
   return boot
 }
 
 export const QUEUE_RETRY_MS = 30_000
+const QUEUE_RETRY_MAX_MS = 10 * 60_000
+let retryMs = QUEUE_RETRY_MS
 let retry: (() => void) | null = null
-/** O código da fila não baixou: tenta de novo quando a internet voltar ou após um intervalo, sem depender de navegar. */
+/** O código da fila não baixou: tenta de novo quando a internet voltar ou após um intervalo, que dobra a cada falha. */
 function retryLater() {
   if (retry) return
-  const timer = setTimeout(() => retry?.(), QUEUE_RETRY_MS)
+  const timer = setTimeout(() => retry?.(), retryMs)
+  retryMs = Math.min(retryMs * 2, QUEUE_RETRY_MAX_MS)
   retry = () => {
     clearTimeout(timer)
     window.removeEventListener('online', onOnline)

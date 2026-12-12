@@ -282,6 +282,32 @@ describe('código da fila que falha ou pendura', () => {
     expect(start).toHaveBeenCalledOnce()
   })
 
+  it('código que nunca baixa (404 depois de um deploy): o intervalo entre as tentativas dobra', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    vi.doMock('./boot', () => { throw new Error('404') })
+    const lazy = await import('./lazy')
+    const timers = vi.spyOn(globalThis, 'setTimeout')
+    const waits = () => timers.mock.calls.map(([, ms]) => ms).filter((ms) => ms! >= lazy.QUEUE_RETRY_MS)
+    await lazy.startOfflineQueue().catch(() => undefined)
+    expect(waits()).toEqual([30_000])
+    vi.advanceTimersByTime(30_000)
+    await vi.waitFor(() => expect(waits()).toEqual([30_000, 60_000]))
+  })
+
+  it('sessão encerrada enquanto o código da fila baixava: a fila não liga nesta aba', async () => {
+    const start = vi.fn()
+    let arrive!: () => void
+    const pending = new Promise<void>((resolve) => { arrive = resolve })
+    vi.doMock('./boot', async () => { await pending; return { start } })
+    const lazy = await import('./lazy')
+    const { condemnTab } = await import('@/services/pinnedUser')
+    const loading = lazy.startOfflineQueue()
+    condemnTab()
+    arrive()
+    await loading
+    expect(start).not.toHaveBeenCalled()
+  })
+
   it('código pendurado: a navegação segue no limite, a próxima tela não espera de novo e a fila liga quando chegar', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const start = vi.fn()
