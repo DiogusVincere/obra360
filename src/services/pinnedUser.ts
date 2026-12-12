@@ -73,17 +73,19 @@ function requestUrl(input: RequestInfo | URL): URL | null {
 
 /**
  * `fetch` do cliente Supabase: com dono (envio em curso ou aba), aborta se o token não for do dono da operação E do dono da aba.
- * `authOrigin`: origem do Supabase; só o endpoint de token dela (renovação) vai com a chave pública, sem `sub`.
+ * `authOrigin`: origem do Supabase; só os endpoints token, otp e verify dela (POST) vão com a chave pública, sem `sub`.
  */
 export function guardedFetch(inner: typeof fetch = (...args) => fetch(...args), authOrigin?: string): typeof fetch {
   return (input, init) => {
     const url = requestUrl(input)
-    // Renovação do token: só o endpoint de token da origem do Supabase (`authOrigin`); vai com a chave pública, sem `sub`.
-    const refresh = !!authOrigin && url?.origin === new URL(authOrigin).origin && url.pathname === '/auth/v1/token'
-    // Modo só leitura (sem rede e login vencido): barreira central. Só GET/HEAD e a renovação do token saem; qualquer
-    // outra escrita falha como falta de rede (nada chega ao servidor, a tela trata como offline).
+    const method = (init?.method ?? (typeof Request !== 'undefined' && input instanceof Request ? input.method : 'GET')).toUpperCase()
+    // Só POST ao Auth do Supabase (`authOrigin`): renovação, pedido de link (otp) e confirmação (verify) saem com a chave
+    // pública, sem `sub`.
+    const refresh = !!authOrigin && url?.origin === new URL(authOrigin).origin && method === 'POST'
+      && ['/auth/v1/token', '/auth/v1/otp', '/auth/v1/verify'].includes(url.pathname)
+    // Modo só leitura (sem rede e login vencido): barreira central. Só GET/HEAD e as chamadas de Auth acima saem;
+    // qualquer outra escrita falha como falta de rede (nada chega ao servidor, a tela trata como offline).
     if (writesBlocked.value) {
-      const method = (init?.method ?? (typeof Request !== 'undefined' && input instanceof Request ? input.method : 'GET')).toUpperCase()
       if (method !== 'GET' && method !== 'HEAD' && !refresh) {
         return Promise.reject(new TypeError('Failed to fetch'))
       }

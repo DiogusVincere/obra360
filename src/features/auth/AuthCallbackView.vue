@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { nextTick, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { supabase } from '@/services/supabase'
 import { useSessionStore } from './session'
@@ -12,6 +12,7 @@ const store = useSessionStore()
 const error = ref('')
 // O link falhou mas já havia uma sessão (outra pessoa conectada): nunca entra como ela com o destino do link.
 const stillSignedIn = ref('')
+const alertRef = ref<HTMLElement | null>(null)
 
 onMounted(async () => {
   // O cliente (detectSessionInUrl + PKCE) já troca o ?code= pela sessão na inicialização.
@@ -25,6 +26,8 @@ onMounted(async () => {
   }
   if (failed) {
     stillSignedIn.value = maskEmail(data.session.user.email)
+    await nextTick()
+    alertRef.value?.focus()
     return
   }
   const next = consumeNext(data.session.user.email)
@@ -43,17 +46,26 @@ onMounted(async () => {
         Pedir novo link
       </RouterLink>
     </p>
-    <div
-      v-else-if="stillSignedIn"
-      role="alert"
-    >
-      <p>Este link não funcionou. Você ainda está conectado como {{ stillSignedIn }}.</p>
+    <div v-else-if="stillSignedIn">
+      <p
+        ref="alertRef"
+        role="alert"
+        tabindex="-1"
+      >
+        Este link venceu ou já foi usado. A conta {{ stillSignedIn }} continua aberta neste aparelho.
+      </p>
+      <RouterLink
+        to="/"
+        class="link"
+      >
+        Continuar nesta conta
+      </RouterLink>
       <button
         type="button"
         class="link"
         @click="store.signOut()"
       >
-        Sair e pedir outro link
+        Sair desta conta e pedir outro link
       </button>
     </div>
     <p

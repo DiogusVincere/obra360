@@ -1,6 +1,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { CloudflarePdfRenderer, isPdf, MAX_PDF_BYTES } from '../_shared/pdf-renderer.ts'
-import { RdoPdfTooLargeError, renderRdoPdf, type RdoPdfSource } from './template-v1.ts'
+import type { RdoPdfSource } from './template-v1.ts'
+import { DEFAULT_APP_NAME, RdoPdfTooLargeError, renderRdoPdf } from './template-v2.ts'
 
 const configuredOrigin = Deno.env.get('PROJECT_PDF_ALLOWED_ORIGIN')?.trim()
 const allowedOrigin = configuredOrigin && /^https?:\/\//.test(configuredOrigin) && URL.canParse(configuredOrigin)
@@ -12,6 +13,9 @@ const headers = {
   'Cache-Control': 'private, no-store',
   Vary: 'Origin',
 }
+// Validade do link assinado; src/features/daily-reports/pdf.ts guarda o mesmo valor em ms (RDO_PDF_LINK_TTL_MS).
+const LINK_TTL_SECONDS = 300
+const appName = Deno.env.get('APP_NAME')?.trim() || DEFAULT_APP_NAME
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const isoDate = /^\d{4}-\d{2}-\d{2}$/
 const response = (data: object, status = 200) => Response.json(data, { headers, status })
@@ -96,7 +100,7 @@ Deno.serve(async (request) => {
         // Sem segredos não adianta tentar de novo: avisa que falta configuração.
         if (!/^[a-z0-9]+$/i.test(account) || !apiToken) return release(fail('A geração de PDF ainda não foi configurada neste ambiente. Avise o administrador da conta ou o suporte.', 503))
         const renderer = new CloudflarePdfRenderer(account, apiToken)
-        const bytes = await renderRdoPdf(renderer, reservation.source, reservation.id, reservation.createdAt)
+        const bytes = await renderRdoPdf(renderer, reservation.source, reservation.id, reservation.createdAt, { appName })
         const { error: uploadError } = await bucket.upload(key, bytes, { contentType: 'application/pdf', upsert: false })
         // Conflito de gravação é tratado abaixo: prevalecem os bytes já armazenados.
         if (uploadError && !/exist|duplicate/i.test(uploadError.message)) throw uploadError
@@ -121,7 +125,7 @@ Deno.serve(async (request) => {
     if (finalizeError) return release(databaseFailure(finalizeError))
   }
   // PDF já vinculado (pdfSha256 na reserva) só ganha um novo link: o vínculo e o ledger não são refeitos.
-  const { data: signed, error: signingError } = await bucket.createSignedUrl(key, 300, { download: `rdo-${input.from}-${input.to}.pdf` })
+  const { data: signed, error: signingError } = await bucket.createSignedUrl(key, LINK_TTL_SECONDS, { download: `rdo-${input.from}-${input.to}.pdf` })
   if (signingError || !signed) return fail('Não foi possível abrir o PDF', 502)
   const signedUrl = new URL(signed.signedUrl)
   return response({ id: reservation.id, sha256, path: signedUrl.pathname + signedUrl.search })

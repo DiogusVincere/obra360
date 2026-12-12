@@ -75,6 +75,9 @@ const busy = ref(false)
 const online = ref(navigator.onLine)
 const error = ref('')
 const notice = ref('')
+// Aviso de rascunho no aparelho: só vale enquanto o rascunho desta data ainda estiver na fila.
+const QUEUED_NOTICE = 'Rascunho salvo neste aparelho. Ele será enviado automaticamente quando houver conexão; você pode continuar trabalhando.'
+const queuedNotice = ref(false)
 const addendum = ref('')
 const addendumId = ref(uuidv7())
 const queuedHere = computed(() => pending.value.some((op) => matchesRdo(op, props.orgId, props.projectId, date.value)))
@@ -211,6 +214,7 @@ function openDay(value: string) {
   date.value = value
   dateInput.value = value
   notice.value = ''
+  queuedNotice.value = false
   return load()
 }
 
@@ -233,6 +237,7 @@ function addEquipment() {
 
 async function refreshAfterWrite(message: string) {
   notice.value = message
+  queuedNotice.value = false
   refreshRequired.value = true
   await load(true)
 }
@@ -242,6 +247,7 @@ async function act(action: () => Promise<void>, message: string, onConfirmed?: (
   busy.value = true
   error.value = ''
   notice.value = ''
+  queuedNotice.value = false
   try {
     const request = loadRequest
     await action()
@@ -284,19 +290,25 @@ function currentDraft(): DraftInput {
 
 // Troca de conta obrigatória: a edição ainda fora da fila é guardada sob o dono desta tela (nunca de quem entrou),
 // e o aviso do navegador não pode cancelar o reload.
-const ownerId = session.user?.id ?? null
+// Fixa o dono no primeiro usuário disponível (a tela pode montar antes da hidratação), nunca durante a troca.
+let ownerId: string | null = null
+watch(() => session.user?.id, (uid) => { if (!ownerId && uid && !switching.value) ownerId = uid }, { immediate: true })
+const completeEntry = (entry: { role_name: string; quantity: number }) => !!entry.role_name.trim() && Number.isInteger(entry.quantity) && entry.quantity >= 0
 const stopTransitionHook = onIdentityTransition(async () => {
   if (ownerId && report.value) keepAddendum(ownerId, report.value.id, addendum.value)
   if (!ownerId || !dirty.value || !project.value || !writable.value || closed.value || failedHere.value || refreshRequired.value) return
-  if (form.value.workforce.some((entry) => !entry.role_name.trim() || !Number.isInteger(entry.quantity) || entry.quantity < 0)) return
-  if (form.value.equipment.some((entry) => !entry.role_name.trim() || !Number.isInteger(entry.quantity) || entry.quantity < 0)) return
-  await persistDraftForOwner(ownerId, currentDraft(), onlyNewEntries())
+  // Linhas incompletas ficam de fora; o resto do rascunho é preservado.
+  const draft = currentDraft()
+  draft.workforce = draft.workforce.filter(completeEntry)
+  draft.equipment = draft.equipment?.filter(completeEntry)
+  await persistDraftForOwner(ownerId, draft, onlyNewEntries())
 })
 
 async function saveToQueue() {
   busy.value = true
   error.value = ''
   notice.value = ''
+  queuedNotice.value = false
   const request = loadRequest
   try {
     const outcome = await queueDraft(currentDraft(), onlyNewEntries())
@@ -305,7 +317,7 @@ async function saveToQueue() {
       await refreshAfterWrite('Rascunho salvo.')
     } else {
       saved.value = JSON.stringify(form.value)
-      notice.value = 'Rascunho salvo neste aparelho. A fila envia quando houver conexão.'
+      queuedNotice.value = true
     }
   } catch (err) { if (request === loadRequest) error.value = errorMessage(err) }
   finally { busy.value = false }
@@ -395,6 +407,14 @@ watch([online, () => syncState.sentCount, failedHere], () => {
       role="status"
     >
       {{ notice }}
+    </p>
+    <p
+      role="status"
+      aria-live="polite"
+    >
+      <template v-if="queuedNotice && queuedHere">
+        {{ QUEUED_NOTICE }}
+      </template>
     </p>
     <p
       v-if="loading"
