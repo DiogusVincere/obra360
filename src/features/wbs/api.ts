@@ -1,4 +1,5 @@
 // Acesso a dados da EAP (módulo 3). Progresso, status e peso só por RPC: o banco grava os históricos.
+import { NO_ABORT } from '@/shared/lib/abort'
 import { supabase } from '@/services/supabase'
 import type { Database } from '@/shared/types/database'
 
@@ -17,15 +18,18 @@ export type LiveProgress = {
 
 const num = (v: number | string | null) => (v === null ? null : Number(v))
 
-export async function listWbs(orgId: string, projectId: string): Promise<WbsRow[]> {
+export async function listWbs(orgId: string, projectId: string, signal: AbortSignal = NO_ABORT): Promise<WbsRow[]> {
   const { data, error } = await supabase.from('wbs_nodes').select('*')
     .eq('organization_id', orgId).eq('project_id', projectId).order('position').order('created_at')
+    // Lida com o cache do aparelho como plano B: sem rede, falha na hora em vez das novas tentativas automáticas
+    // do postgrest-js em GET (ADR-0003, OFFLINE-02).
+    .retry(false).abortSignal(signal)
   if (error) throw error
   return data
 }
 
-export async function getProgress(orgId: string, projectId: string): Promise<LiveProgress> {
-  const { data, error } = await supabase.rpc('get_project_progress', { p_org: orgId, p_project: projectId })
+export async function getProgress(orgId: string, projectId: string, signal: AbortSignal = NO_ABORT): Promise<LiveProgress> {
+  const { data, error } = await supabase.rpc('get_project_progress', { p_org: orgId, p_project: projectId }).abortSignal(signal)
   if (error) throw error
   const result: LiveProgress = { project: { physical: null, validated: null, weightsDefaulted: false }, byNode: new Map() }
   // O total da obra vem com node_id nulo e o progresso é nulo quando nada conta; o tipo gerado não diz isso.

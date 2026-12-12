@@ -205,6 +205,20 @@ describe('cache de leitura', () => {
     const r = await cachedRead('k', 'u1', async () => { throw offline })
     expect(r).toMatchObject({ value: { v: 1 }, fromCache: true })
   })
+  it('aparelho sem rede (navigator.onLine falso) vai direto à cópia local, sem chamar o servidor', async () => {
+    await cachedRead('k', 'u1', async () => ({ v: 1 }))
+    const fetcher = vi.fn(async () => ({ v: 2 }))
+    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    try {
+      const r = await cachedRead('k', 'u1', fetcher)
+      expect(r).toMatchObject({ value: { v: 1 }, fromCache: true })
+      expect(fetcher).not.toHaveBeenCalled()
+      // Sem cópia local: o erro de rede chega à tela.
+      await expect(cachedRead('nada', 'u1', fetcher)).rejects.toMatchObject({ status: 0 })
+    } finally {
+      onLine.mockRestore()
+    }
+  })
   it('erro de regra não usa cache', async () => {
     await cachedRead('k', 'u1', async () => 1)
     await expect(cachedRead('k', 'u1', async () => { throw rejected })).rejects.toEqual(rejected)
@@ -212,6 +226,141 @@ describe('cache de leitura', () => {
   it('cache é por usuário', async () => {
     await cachedRead('k', 'u1', async () => 1)
     await expect(cachedRead('k', 'u2', async () => { throw offline })).rejects.toEqual(offline)
+  })
+  it('cada usuário vê só a própria cópia (u1 e u2 com a mesma tela)', async () => {
+    await cachedRead('rdo:org1:p1', 'u1', async () => 'de u1')
+    await cachedRead('rdo:org1:p1', 'u2', async () => 'de u2')
+    await expect(cachedRead('rdo:org1:p1', 'u1', async () => { throw offline })).resolves.toMatchObject({ value: 'de u1' })
+    await expect(cachedRead('rdo:org1:p1', 'u2', async () => { throw offline })).resolves.toMatchObject({ value: 'de u2' })
+    // A empresa faz parte da chave da tela: org2 não enxerga a cópia de org1.
+    await expect(cachedRead('rdo:org2:p1', 'u1', async () => { throw offline })).rejects.toEqual(offline)
+  })
+  it('sem usuário (sessão ausente) e sem rede: erro, nunca cópia', async () => {
+    await cachedRead('k', 'u1', async () => 1)
+    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    try {
+      await expect(cachedRead('k', null, async () => 2)).rejects.toMatchObject({ status: 0 })
+    } finally {
+      onLine.mockRestore()
+    }
+  })
+  it('"Tentar de novo" (force) vai ao servidor mesmo com navigator.onLine falso', async () => {
+    await cachedRead('k', 'u1', async () => 1)
+    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    try {
+      await expect(cachedRead('k', 'u1', async () => 2, undefined, undefined, { force: true }))
+        .resolves.toMatchObject({ value: 2, fromCache: false })
+    } finally {
+      onLine.mockRestore()
+    }
+  })
+  it('conexão pendurada com cópia: devolve a cópia no tempo-limite e a resposta tardia atualiza a cópia', async () => {
+    await cachedRead('k', 'u1', async () => 1)
+    let answer: (v: number) => void = () => undefined
+    const late = new Promise<number>((resolve) => { answer = resolve })
+    const r = await cachedRead('k', 'u1', () => late, undefined, undefined, { timeoutMs: 20 })
+    expect(r).toMatchObject({ value: 1, fromCache: true })
+    answer(3)
+    await vi.waitFor(async () => expect((await db.cache.get('u1:k'))?.value).toBe(3))
+  })
+  it('leitura lenta sem cópia: espera a rede (4G lento ainda responde)', async () => {
+    const slow = new Promise<number>((resolve) => setTimeout(() => resolve(7), 60))
+    await expect(cachedRead('novo', 'u1', () => slow, undefined, undefined, { timeoutMs: 10 }))
+      .resolves.toMatchObject({ value: 7, fromCache: false })
+  })
+  it('gateway de rede (portal cativo 511, 503) cai na cópia', async () => {
+    await cachedRead('k', 'u1', async () => 1)
+    for (const status of [511, 503]) {
+      await expect(cachedRead('k', 'u1', async () => { throw { status, message: 'Network Authentication Required' } }))
+        .resolves.toMatchObject({ value: 1, fromCache: true })
+    }
+  })
+  it('401/403 do servidor não caem na cópia e a apagam (permissão revogada não vale offline)', async () => {
+    for (const err of [{ status: 403, code: '42501', message: 'permission denied' }, { status: 401, message: 'JWT expired' }]) {
+      await cachedRead('k', 'u1', async () => 1)
+      await expect(cachedRead('k', 'u1', async () => { throw err })).rejects.toEqual(err)
+      expect(await db.cache.get('u1:k')).toBeUndefined()
+      await expect(cachedRead('k', 'u1', async () => { throw offline })).rejects.toEqual(offline)
+    }
+  })
+  it('recusa (403) que chega depois do tempo-limite vence: apaga a cópia e avisa a tela', async () => {
+    await cachedRead('k', 'u1', async () => 1)
+    const refused = { status: 403, code: '42501', message: 'permission denied' }
+    let fail: (e: unknown) => void = () => undefined
+    const late = new Promise<number>((_, reject) => { fail = reject })
+    const onLateRefusal = vi.fn()
+    const r = await cachedRead('k', 'u1', () => late, undefined, undefined, { timeoutMs: 20, onLateRefusal })
+    expect(r).toMatchObject({ value: 1, fromCache: true })
+    fail(refused)
+    await vi.waitFor(() => expect(onLateRefusal).toHaveBeenCalledWith(refused))
+    expect(await db.cache.get('u1:k')).toBeUndefined()
+  })
+  it('falha de rede tardia não avisa nem apaga a cópia', async () => {
+    await cachedRead('k', 'u1', async () => 1)
+    let fail: (e: unknown) => void = () => undefined
+    const late = new Promise<number>((_, reject) => { fail = reject })
+    const onLateRefusal = vi.fn()
+    await cachedRead('k', 'u1', () => late, undefined, undefined, { timeoutMs: 20, onLateRefusal })
+    fail(offline)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(onLateRefusal).not.toHaveBeenCalled()
+    expect((await db.cache.get('u1:k'))?.value).toBe(1)
+  })
+  it('"Tentar de novo" com navigator.onLine falso e 401 real: recusa, nunca a cópia', async () => {
+    await cachedRead('k', 'u1', async () => 1)
+    const spy = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    try {
+      const err = { status: 401, code: 'PGRST301', message: 'JWT inválido' }
+      await expect(cachedRead('k', 'u1', async () => { throw err }, undefined, undefined, { force: true })).rejects.toEqual(err)
+      expect(await db.cache.get('u1:k')).toBeUndefined()
+    } finally { spy.mockRestore() }
+  })
+  it('resposta que chega depois do logout não grava cópia e a leitura é cancelada', async () => {
+    const { clearUserCache } = await import('./cache')
+    let answer: (v: number) => void = () => undefined
+    let signal: AbortSignal | undefined
+    const read = cachedRead('k', 'u1', (s) => { signal = s; return new Promise<number>((resolve) => { answer = resolve }) })
+    await vi.waitFor(() => expect(signal).toBeDefined())
+    await clearUserCache('u1')
+    expect(signal?.aborted).toBe(true)
+    answer(9)
+    await read
+    expect(await db.cache.get('u1:k')).toBeUndefined()
+  })
+  it('limpeza do login (prune) não cancela a leitura da 1ª tela do usuário atual, só a de outra pessoa', async () => {
+    const { pruneCache } = await import('./cache')
+    const answers: Record<string, (v: number) => void> = {}
+    const signals: Record<string, AbortSignal> = {}
+    const mine = cachedRead('k', 'u1', (s) => { signals.u1 = s; return new Promise<number>((resolve) => { answers.u1 = resolve }) })
+    const other = cachedRead('k', 'u2', (s) => { signals.u2 = s; return new Promise<number>((resolve) => { answers.u2 = resolve }) })
+    await vi.waitFor(() => expect(signals.u1 && signals.u2).toBeTruthy())
+    await pruneCache('u1')
+    expect(signals.u1?.aborted).toBe(false)
+    expect(signals.u2?.aborted).toBe(true)
+    answers.u1?.(1)
+    answers.u2?.(2)
+    await expect(mine).resolves.toMatchObject({ value: 1, fromCache: false })
+    await other.catch(() => undefined)
+    expect((await db.cache.get('u1:k'))?.value).toBe(1)
+    expect(await db.cache.get('u2:k')).toBeUndefined()
+  })
+  it('respostas fora de ordem: a leitura mais antiga não sobrescreve a cópia da mais nova', async () => {
+    let oldAnswer: (v: string) => void = () => undefined
+    const older = cachedRead('k', 'u1', () => new Promise<string>((resolve) => { oldAnswer = resolve }))
+    await cachedRead('k', 'u1', async () => 'novo')
+    oldAnswer('velho')
+    await expect(older).resolves.toMatchObject({ value: 'velho', fromCache: false })
+    expect((await db.cache.get('u1:k'))?.value).toBe('novo')
+  })
+  it('cancelamento por quem chama (tela fechada) aborta a leitura', async () => {
+    const controller = new AbortController()
+    let signal: AbortSignal | undefined
+    const read = cachedRead('k', 'u1', (s) => { signal = s; return new Promise<number>(() => undefined) }, undefined, undefined,
+      { signal: controller.signal, timeoutMs: 10 })
+    await vi.waitFor(() => expect(signal).toBeDefined())
+    controller.abort()
+    expect(signal?.aborted).toBe(true)
+    void read.catch(() => undefined)
   })
 })
 

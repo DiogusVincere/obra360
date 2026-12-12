@@ -54,3 +54,27 @@ Não mudam a decisão; registram escolhas de detalhe.
   ou quando a sessão termina; a fila pendente fica até ser enviada (é dado de trabalho ainda não entregue) e sair com
   pendências pede confirmação. IndexedDB não é cifrado: risco aceito no MVP, mitigado por prazo e limpeza.
 - `navigator.storage.persist()` é pedido na abertura do app; se negado, a tela avisa quando houver pendências.
+
+## Notas de implementação (OFFLINE-02, 10/12/2026)
+Não mudam a decisão; registram um detalhe de leitura sem rede.
+- **[FATO]** O postgrest-js 2.120 refaz sozinho as leituras `GET` com erro de rede ou status 503/520: 3 novas
+  tentativas, com esperas de 1 s, 2 s e 4 s. RPC (`POST`), escritas e Edge Functions não são refeitas.
+- **Leituras com plano B no cache do aparelho** (`cachedRead`: EAP e RDO) usam `.retry(false)`. Sem resposta do
+  servidor, falham na hora e a tela mostra a cópia do aparelho, em vez de esperar ~7 s. Com o aparelho sabidamente
+  sem rede (`navigator.onLine` falso), o `cachedRead` nem chama o servidor. Fotos do serviço, qualidade e portal
+  não têm cópia no aparelho e mantêm o comportamento padrão.
+- **A fila não muda.** Os envios são RPC e Edge Function, que não são refeitos pelo postgrest-js, e o ritmo das
+  tentativas continua sendo o backoff da própria fila (1 s, 2 s, 4 s… até 5 min). Isso evita duas camadas de
+  tentativa sobre o mesmo envio.
+- Leitura nova com cópia no aparelho deve seguir a mesma regra: `.retry(false)` em cada consulta `GET` do fetcher
+  do `cachedRead`. O E2E `e2e/offline-rapido.spec.ts` exige a cópia na tela em menos de 2 s.
+- **Conexão pendurada** (Wi-Fi sem internet, rede que descarta pacotes): com cópia no aparelho, o `cachedRead` usa
+  a cópia depois de `CACHE_READ_TIMEOUT_MS` (2,5 s). A leitura segue em segundo plano e, se responder, atualiza a
+  cópia. Sem cópia, a tela continua esperando a rede, porque no 4G lento a resposta ainda pode chegar.
+- **Portal cativo:**
+  - com HTTPS, o redirecionamento para a página do portal falha como erro de rede e cai na cópia;
+  - 511 e outros 5xx do gateway também caem na cópia.
+- **Resposta do servidor que não é falha de rede** (401, 403, recusa da RLS): nunca cai na cópia, e a cópia daquela
+  tela é apagada. Permissão revogada não continua valendo offline.
+- **`navigator.onLine` falso por engano** (VPN, WebView): o aviso de cópia na EAP e no RDO tem "Tentar de novo",
+  que vai ao servidor ignorando o `navigator.onLine`.
