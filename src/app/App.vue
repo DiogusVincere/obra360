@@ -1,17 +1,21 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { isPlatformAdmin } from '@/features/platform/api'
 import AnnouncementsBar from '@/shared/ui/AnnouncementsBar.vue'
 import { useSessionStore } from '@/features/auth/session'
 import { config } from '@/shared/config'
 import { pendingOpsCount } from '@/features/offline/lazy'
+import { switching } from '@/features/auth/transition'
 
 const session = useSessionStore()
 const route = useRoute()
 const router = useRouter()
 const isPortal = computed(() => route.meta.portal === true)
 const platform = ref(false)
+const overlayRef = ref<HTMLElement | null>(null)
+// O resto da tela fica inerte: o foco vai para a sobreposição, senão cai no body.
+watch(switching, async (on) => { if (on) { await nextTick(); overlayRef.value?.focus() } })
 // O portal do cliente não consulta permissão de plataforma; antes de a rota resolver, também não. Resposta de uma
 // consulta antiga (outro usuário, rota já trocada) é descartada.
 let platformRequest = 0
@@ -46,47 +50,86 @@ async function signOut() {
 </script>
 
 <template>
-  <header
-    v-if="!isPortal"
-    class="topbar"
+  <div
+    :inert="switching || undefined"
+    :aria-hidden="switching || undefined"
+    :class="{ 'app-switching': switching }"
   >
-    <RouterLink
-      to="/"
-      class="brand"
-    >
-      {{ config.appName }}
-    </RouterLink>
-    <div
-      v-if="session.user"
-      class="topbar-user"
+    <header
+      v-if="!isPortal"
+      class="topbar"
     >
       <RouterLink
-        v-if="platform"
-        to="/dev"
-        class="topbar-link"
+        to="/"
+        class="brand"
       >
-        Plataforma
+        {{ config.appName }}
       </RouterLink>
-      <RouterLink
-        to="/perfil"
-        class="topbar-link"
+      <div
+        v-if="session.user"
+        class="topbar-user"
       >
-        Meu perfil
-      </RouterLink>
-      <span class="email">{{ session.user.email }}</span>
-      <button
-        type="button"
-        class="link"
-        :disabled="signingOut"
-        :aria-busy="signingOut"
-        @click="signOut"
-      >
-        Sair
-      </button>
-    </div>
-  </header>
-  <!-- route.matched: com a rota ainda vazia não se sabe se é portal; nada da equipe monta antes disso (PERF-02a). -->
-  <SyncIndicator v-if="route.matched.length && !isPortal" />
-  <AnnouncementsBar v-if="route.matched.length && !isPortal" />
-  <RouterView />
+        <RouterLink
+          v-if="platform"
+          to="/dev"
+          class="topbar-link"
+        >
+          Plataforma
+        </RouterLink>
+        <RouterLink
+          to="/perfil"
+          class="topbar-link"
+        >
+          Meu perfil
+        </RouterLink>
+        <span class="email">{{ session.user.email }}</span>
+        <button
+          type="button"
+          class="link"
+          :disabled="signingOut"
+          :aria-busy="signingOut"
+          @click="signOut"
+        >
+          Sair
+        </button>
+      </div>
+    </header>
+    <!-- route.matched: com a rota ainda vazia não se sabe se é portal; nada da equipe monta antes disso (PERF-02a). -->
+    <SyncIndicator v-if="route.matched.length && !isPortal" />
+    <AnnouncementsBar v-if="route.matched.length && !isPortal" />
+    <RouterView />
+  </div>
+  <div
+    class="sr-only"
+    role="status"
+    aria-live="assertive"
+    aria-atomic="true"
+  >
+    {{ switching ? 'Trocando de conta…' : '' }}
+  </div>
+  <div
+    v-if="switching"
+    ref="overlayRef"
+    class="switching-overlay"
+    tabindex="-1"
+    aria-busy="true"
+  >
+    Trocando de conta…
+  </div>
 </template>
+
+<style scoped>
+.app-switching { visibility: hidden; }
+.switching-overlay {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--fundo, #fff);
+  color: var(--nanquim, #111);
+  font-size: 1.125rem;
+  z-index: 2147483647;
+  pointer-events: all;
+  outline: none;
+}
+</style>

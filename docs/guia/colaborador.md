@@ -25,7 +25,7 @@
 1. Na obra, toque em "EAP e progresso" (a lista de serviços da obra).
 2. Toque no serviço.
 3. Toque em "Iniciar" quando começar.
-4. Quando terminar, toque em "Concluir". Em serviço que exige inspeção, o botão será "Concluir e enviar para inspeção" **(em liberação)**.
+4. Quando terminar, toque em "Concluir". Em serviço que exige inspeção, o botão é "Finalizar execução e enviar para inspeção". O app pergunta antes ("Finalizar e enviar"); depois disso só o engenheiro reabre. O serviço passa a "Aguardando inspeção" e só conta como validado quando o engenheiro RT aprovar a FVS.
 5. Você não suspende, cancela nem reabre serviço. Peça ao engenheiro.
 
 ### 4. Lançar o progresso
@@ -48,7 +48,7 @@ Antes de tirar: **não enquadre pessoas, documentos, telas ou placas com dados.*
 3. Preencha clima e condição de trabalho (Manhã e Tarde). Se não deu para trabalhar, escreva o motivo.
 4. Em "Efetivo", informe a função, se é equipe própria ou terceirizada e quantas pessoas. Dia parado: marque "Sem atividade no dia".
 5. Toque em "Salvar rascunho". O botão "Fechar RDO" aparece só para administrador e engenheiro.
-6. Equipamentos e "Outras anotações" **(em liberação)**.
+6. "Equipamentos": toque em "Adicionar equipamento" e informe "Equipamento", "Origem" ("Próprio" ou "Locado ou de terceiro") e "Quantidade (unidades)"; "Remover equipamento" tira a linha. Pode deixar em branco. Se houver RDO anterior, o app pode copiar a lista dele: confira o que está hoje na obra. "Outras anotações" (opcionais): "Materiais recebidos", "Visitas", "Ocorrências", "Pendências" e "Plano do dia seguinte". Não escreva nomes de trabalhadores, CPF nem dados de saúde ou de acidentes.
 
 ## Sem internet (modo offline)
 - Funciona sem sinal: iniciar e concluir serviço, progresso, fotos e rascunho do RDO. A tela da EAP mostra a última cópia salva e avisa que pode estar desatualizada.

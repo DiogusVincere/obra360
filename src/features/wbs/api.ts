@@ -24,6 +24,20 @@ export async function listWbs(orgId: string, projectId: string): Promise<WbsRow[
   return data
 }
 
+/**
+ * Serviços (ids) que já têm ao menos uma foto concluída marcada como "visível ao cliente".
+ * Leitura direta com RLS (equipe interna); sem SQL novo.
+ */
+export async function listNodesWithClientPhoto(orgId: string, projectId: string): Promise<Set<string>> {
+  const { data, error } = await supabase.from('attachment_links')
+    .select('target_id, attachments!inner(kind, upload_status, visible_to_client)')
+    .eq('organization_id', orgId).eq('project_id', projectId).eq('target_type', 'wbs_node')
+    .eq('attachments.kind', 'photo').eq('attachments.upload_status', 'complete')
+    .eq('attachments.visible_to_client', true)
+  if (error) throw error
+  return new Set(data.map((row) => row.target_id))
+}
+
 export async function getProgress(orgId: string, projectId: string): Promise<LiveProgress> {
   const { data, error } = await supabase.rpc('get_project_progress', { p_org: orgId, p_project: projectId })
   if (error) throw error

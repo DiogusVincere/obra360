@@ -25,8 +25,9 @@ const port = Number(process.env.E2E_PORT ?? 5183)
 
 export default defineConfig({
   testDir: 'e2e',
-  // Lighthouse (PERF-01) roda à parte, contra o build de produção: playwright.lighthouse.config.ts.
-  testIgnore: '**/perf/**',
+  // Rodam à parte, contra o build: Lighthouse (PERF-01, playwright.lighthouse.config.ts) e cabeçalhos de segurança
+  // (DEPLOY-01, playwright.headers.config.ts).
+  testIgnore: ['**/perf/**', '**/headers/**'],
   fullyParallel: false,
   workers: 1,
   // Sem nova tentativa: o CI aquece as Edge Functions antes; teste instável deve falhar, não ser mascarado.
