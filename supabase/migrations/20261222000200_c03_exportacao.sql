@@ -1,4 +1,4 @@
--- Inclui as tabelas do C-03 na exportação de dados da empresa (C-04). Depende de 20261215000100_c03_relatorios_ciencia.sql
+-- Inclui as tabelas do C-03 na exportação de dados da empresa (C-04). Depende de 20261222000100_c03_relatorios_ciencia.sql
 -- e de 20261217000100_c04_exportacao.sql.
 -- report_snapshots e customer_acknowledgments são registros da empresa e da obra (portabilidade).
 -- shared_links fica de fora: guarda o hash do token de acesso, que é credencial (exclusão explícita no pgTAP 21).

@@ -275,12 +275,13 @@ de delegação do módulo.
 6. `20261210000100_c02_rdo` → `20261211000100_m07a_fvs_nc`
 7. `20261213000100_g02_portal_cliente` → `20261213000300_m07b_fvs_fotos` → `20261214000100_g02_linha_do_tempo_imutavel`
    → `20261214000200_c02_rdo_pdf` **[PR #12]**
-8. `20261215000100_c03_relatorios_ciencia` **[PR #21]** (o #21 parte do #12: mergear o #12 antes)
-9. `20261217000100_c04_exportacao` **[PR #22]** (a lista de tabelas exportadas precisa incluir as tabelas `public`
-   do #21; o pgTAP 21 aponta as que faltarem)
+8. `20261217000100_c04_exportacao` **[PR #22]**
+9. `20261222000100_c03_relatorios_ciencia` → `20261222000200_c03_exportacao` **[PR #21]** (a segunda inclui as
+   tabelas do C-03 na lista de exportação do C-04; o pgTAP 21 aponta as que faltarem)
 
 A migração do PDF de RDO (PR #12) ficava entre migrações já na main (`20261213000200`); resolvido com a renomeação
-para `20261214000200`, depois da última da main. Não é preciso `--include-all`.
+para `20261214000200`, depois da última da main. O C-03 (PR #21) foi renomeado do mesmo jeito para `20261222…`,
+depois de `20261221000100_membros_permissoes`. Não é preciso `--include-all`.
 
 Antes de aplicar em produção:
 1. **Homologação primeiro:**
