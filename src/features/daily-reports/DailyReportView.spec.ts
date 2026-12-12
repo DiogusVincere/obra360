@@ -118,7 +118,9 @@ it('troca de conta com a releitura pendente: a gravação de quem saiu não é a
   sessionMock.current.user = { id: 'outra' }
   await vi.waitFor(() => expect(view.text()).toContain('hash-demonstrativo'))
   finishReread(snapshot(closed))
-  await flushPromises()
+  // Campo do adendo livre = a ação antiga terminou (a releitura dela ainda grava no IndexedDB antes).
+  await vi.waitFor(() => expect(view.get<HTMLTextAreaElement>('textarea[maxlength="4000"]').element.disabled).toBe(false))
+  expect(view.text()).not.toContain('RDO fechado.')
   // Nem a releitura antiga nem uma nova releitura anunciam a gravação da conta anterior.
   syncState.sentCount++
   await vi.waitFor(() => expect(readReport).toHaveBeenCalledTimes(4))
