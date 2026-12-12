@@ -8,6 +8,7 @@ import { useSessionStore } from '@/features/auth/session'
 import { config } from '@/shared/config'
 import { useOutbox } from '@/features/offline/useOutbox'
 import { switching } from '@/features/auth/transition'
+import LoadFailureNotice from './LoadFailureNotice.vue'
 
 const session = useSessionStore()
 const route = useRoute()
@@ -37,6 +38,7 @@ async function signOut() {
     :aria-hidden="switching || undefined"
     :class="{ 'app-switching': switching }"
   >
+    <LoadFailureNotice />
     <header
       v-if="!isPortal"
       class="topbar"

@@ -2,6 +2,7 @@ import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import App from './app/App.vue'
 import { router } from './app/router'
+import { installLoadFailureHandlers, showBootFailure } from './app/loadFailure'
 import { useSessionStore } from './features/auth/session'
 import { config } from './shared/config'
 import { capturePreExchange } from './features/auth/callbackFailure'
@@ -50,4 +51,6 @@ await session.init()
 // Em segundo plano: a abertura não espera o banco local.
 void sessionCache.afterInit(session.session)
 app.use(router)
+// Código de uma rota que não baixa: com tela aberta, só avisa; na primeira rota da abertura, esta é a tela de falha.
+installLoadFailureHandlers(router, (reason) => showBootFailure(() => app.unmount(), reason))
 app.mount('#app')
