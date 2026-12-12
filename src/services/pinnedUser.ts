@@ -57,14 +57,16 @@ function requestUrl(input: RequestInfo | URL): URL | null {
 
 /**
  * `fetch` do cliente Supabase: com dono (envio em curso ou aba), aborta se o token não for do dono da operação E do dono da aba.
- * `authOrigin`: origem do Supabase; só o endpoint de token dela (renovação) vai com a chave pública, sem `sub`.
+ * `authOrigin`: origem do Supabase; só os endpoints token, otp e verify dela (POST) vão com a chave pública, sem `sub`.
  */
 export function guardedFetch(inner: typeof fetch = (...args) => fetch(...args), authOrigin?: string): typeof fetch {
   return (input, init) => {
     const token = bearer(input, init)
     if (token && (pinned || expected)) {
       const url = requestUrl(input)
-      const refresh = !!authOrigin && url?.origin === new URL(authOrigin).origin && url.pathname === '/auth/v1/token'
+      // Só POST ao Auth do Supabase: renovação, pedido de link (otp) e confirmação (verify) saem com a chave pública, sem `sub`.
+      const refresh = !!authOrigin && url?.origin === new URL(authOrigin).origin && (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase() === 'POST'
+        && ['/auth/v1/token', '/auth/v1/otp', '/auth/v1/verify'].includes(url.pathname)
       if (!refresh && [pinned, expected].some((owner) => owner && jwtSub(token) !== owner)) {
         return Promise.reject(Object.assign(new Error('Sessão alterada durante o envio.'), { name: SESSION_CHANGED, status: 401 }))
       }

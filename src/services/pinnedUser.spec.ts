@@ -94,6 +94,21 @@ describe('guardedFetch', () => {
     expect(inner).toHaveBeenCalledOnce()
   })
 
+  it('pedido de link (otp) e verify: só POST na origem do Supabase; logout e outros endpoints seguem travados', async () => {
+    const inner = vi.fn(async () => new Response('ok'))
+    const g = guardedFetch(inner, 'https://p.supabase.co')
+    setExpectedUser('u1')
+    const anon = { headers: { Authorization: `Bearer ${jwt()}`, apikey: 'k' } }
+    await g('https://p.supabase.co/auth/v1/otp', { ...anon, method: 'POST' })
+    await g('https://p.supabase.co/auth/v1/verify', { ...anon, method: 'POST' })
+    expect(inner).toHaveBeenCalledTimes(2)
+    for (const [url, method] of [['https://p.supabase.co/auth/v1/otp', 'GET'], ['https://evil.test/auth/v1/otp', 'POST'],
+      ['https://p.supabase.co/auth/v1/logout', 'POST'], ['https://p.supabase.co/auth/v1/user', 'POST']] as const) {
+      await expect(g(url, { ...anon, method })).rejects.toMatchObject({ name: SESSION_CHANGED })
+    }
+    expect(inner).toHaveBeenCalledTimes(2)
+  })
+
   it('aba condenada: o dono não é re-fixado (A -> sem sessão -> B)', async () => {
     setExpectedUser('u1')
     condemnTab()
