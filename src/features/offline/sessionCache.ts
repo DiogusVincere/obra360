@@ -9,6 +9,8 @@ type Deps = {
   hasData: () => Promise<boolean>
   onSignedOut?: () => void
   onSignedIn?: () => void
+  /** A limpeza falhou (ex.: IndexedDB indisponível): o dado pode ter ficado no aparelho; nova tentativa na próxima chance. */
+  onClearFailed?: (error: unknown) => void
 }
 
 type AuthLike = {
@@ -25,11 +27,19 @@ export function watchSessionCache(auth: AuthLike, deps: Deps, hasStoredSession: 
   let lastUserId: string | null = null
   // Resultado da última limpeza (true = limpou). Só conta como feita se deu certo: falha volta a ser tentada.
   let lastClear: Promise<boolean> | null = null
+  let clearFailed = false
+  // Prune que falhou (uid) e prunes em andamento.
+  let pruneFailedFor: string | null = null
+  const pruning = new Set<Promise<unknown>>()
   const clearAll = () => {
     // Sem await: o callback do supabase-js precisa ser síncrono. Corrida conhecida e aceita: SIGNED_OUT seguido de
     // novo login muito rápido (outra aba) pode apagar o cache recém-gravado do próximo usuário. Custa só uma nova
     // leitura pela rede, nunca deixa dado de outra pessoa.
-    lastClear = deps.clearAll().then(() => true, () => false)
+    lastClear = deps.clearAll().then(() => { clearFailed = false; return true }, (error: unknown) => {
+      clearFailed = true
+      deps.onClearFailed?.(error)
+      return false
+    })
     deps.onSignedOut?.()
   }
   const storedSession = () => {
@@ -38,8 +48,16 @@ export function watchSessionCache(auth: AuthLike, deps: Deps, hasStoredSession: 
   }
   const { data } = auth.onAuthStateChange((event, session) => {
     const uid = session?.user.id ?? null
-    if (event === 'SIGNED_OUT') clearAll()
-    if (uid && uid !== lastUserId) void deps.prune(uid).catch(() => undefined)
+    // Limpeza que falhou antes é refeita no próximo evento sem usuário; com usuário, o prune do login remove o que sobrou.
+    if (event === 'SIGNED_OUT' || (clearFailed && !uid)) clearAll()
+    if (uid && (uid !== lastUserId || pruneFailedFor === uid)) {
+      const run = deps.prune(uid).then(() => { if (pruneFailedFor === uid) pruneFailedFor = null }, (error: unknown) => {
+        pruneFailedFor = uid
+        deps.onClearFailed?.(error)
+      })
+      pruning.add(run)
+      void run.finally(() => pruning.delete(run))
+    }
     lastUserId = uid
     if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') deps.onSignedIn?.()
   })
@@ -49,10 +67,15 @@ export function watchSessionCache(auth: AuthLike, deps: Deps, hasStoredSession: 
       if (session) return
       if (lastClear && await lastClear) return
       if (storedSession()) return
+      // Alguém entrou depois da abertura: o cache gravado agora é dessa pessoa, não pode ser apagado por esta limpeza.
+      if (lastUserId) return
       if (!(await deps.hasData().catch(() => true))) return
+      if (lastUserId) return
       clearAll()
       await lastClear
     },
+    /** Limpezas em andamento (para esperar antes de recarregar a aba). */
+    async settled() { await Promise.allSettled([lastClear, ...pruning]) },
     stop() { data.subscription.unsubscribe() },
   }
 }

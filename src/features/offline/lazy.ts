@@ -6,7 +6,7 @@ import { cacheCleanupPending, cacheUntrusted, clearCacheRaw, freshEntry, markCac
 
 type Boot = typeof import('./boot')
 /** O que os eventos de sessão usam da fila (sync.ts). */
-export type SyncControls = Pick<Boot, 'flush' | 'resetSyncState'>
+export type SyncControls = Pick<Boot, 'flush' | 'freezeSubmissions' | 'resetSyncState'>
 let boot: Promise<Boot> | null = null
 let syncLoaded: SyncControls | null = null
 
@@ -37,6 +37,15 @@ export function whenOfflineStarted(action: (m: SyncControls) => unknown) {
   const run = (m: SyncControls) => { try { return action(m) } catch { return undefined } }
   if (boot) void boot.then(run, () => (syncLoaded ? run(syncLoaded) : undefined)).catch(() => undefined)
   else if (syncLoaded) void Promise.resolve(syncLoaded).then(run).catch(() => undefined)
+}
+
+/**
+ * Sair ou trocar de conta: congela a fila na hora se ela já está nesta aba (nenhum envio sai depois da tela bloqueada).
+ * Se ainda está carregando, congela assim que ligar; no portal do cliente não há fila nem se baixa o Dexie.
+ */
+export function freezeQueue() {
+  if (syncLoaded) syncLoaded.freezeSubmissions()
+  else whenOfflineStarted((m) => m.freezeSubmissions())
 }
 
 /** Há banco offline neste aparelho? Sem a API `indexedDB.databases()`, presume que sim: a limpeza nunca é pulada. */
