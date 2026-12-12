@@ -27,9 +27,11 @@
 
 Adotar **`vite-plugin-pwa` em modo `generateSW`** (Workbox), com `registerType: 'prompt'`. **[RECOMENDAÇÃO]**
 
-1. **Precache do app shell, sem o portal.** Entram `index.html` e os JS, CSS, fontes e imagens do build (rotas da equipe,
-   Dexie, ícones). Ficam fora os chunks do portal do cliente (`globIgnores: ['**/assets/Portal*']`), porque o portal não
-   funciona offline e o precache fica menor. O manifesto de precache é gerado no build com hash de conteúdo. Tamanho máximo
+1. **Precache do app shell, com o portal.** Entram `index.html` e os JS, CSS, fontes e imagens do build (rotas da equipe
+   e do portal do cliente, Dexie, ícones). O portal não funciona offline, mas precisa estar no precache: sem isso, o
+   `index.html` antigo pede chunks do portal que o servidor novo não tem, e o portal quebra depois de cada deploy até a
+   pessoa tocar em "Atualizar" [FATO: E2E com dois builds, 12/12/2026]. O custo é de 53,7 KB (21,6 KB com gzip), cerca de
+   5% do precache. O manifesto de precache é gerado no build com hash de conteúdo. Tamanho máximo
    por arquivo: o padrão do Workbox, com teto revisto se algum chunk passar dele.
 2. **Navegação.** `navigateFallback: 'index.html'` para rotas da SPA: o app da equipe abre sem rede depois do primeiro
    acesso. Vão sempre à rede, por `navigateFallbackDenylist`:
@@ -48,9 +50,9 @@ Adotar **`vite-plugin-pwa` em modo `generateSW`** (Workbox), com `registerType: 
    mais 5 s e um momento ocioso (no máximo outros 5 s). O precache disputava a rede lenta com a primeira tela e atrasava o
    botão de foto. Com o service worker já instalado, o registro é imediato, para o aviso de versão nova aparecer logo. A
    consequência é que fechar o app antes desse prazo, no primeiro acesso, deixa a instalação para o acesso seguinte.
-6. **Chunk velho.** Enquanto a pessoa não atualiza, o service worker antigo serve o `index.html` e os chunks antigos da equipe
+6. **Chunk velho.** Enquanto a pessoa não atualiza, o service worker antigo serve o `index.html` e os chunks antigos
    de forma consistente, porque estão todos no precache. Para os casos residuais (aba aberta antes da instalação, navegador
-   sem service worker, chunk do portal), um handler de `vite:preloadError` recarrega a página. Ele recarrega no máximo uma vez
+   sem service worker), um handler de `vite:preloadError` recarrega a página. Ele recarrega no máximo uma vez
    a cada 5 minutos, com a marca em `sessionStorage`, e não recarrega sem rede nem com edição não salva registrada.
 7. **Portal do cliente.** O service worker vale para a origem toda e guarda só código do app. O portal não registra dados em
    Cache Storage nem em IndexedDB: a fila offline só inicia na primeira rota da equipe. O E2E do portal confere que não há
@@ -69,6 +71,7 @@ Adotar **`vite-plugin-pwa` em modo `generateSW`** (Workbox), com `registerType: 
 | **vite-plugin-pwa `generateSW` (escolhida)** | Configuração declarativa; manifesto de precache, limpeza e `registerSW` prontos; versão 2.0.0 aceita Vite 8 [FATO: `npm view`, 10/12/2026, conferir na data]. | Menos controle fino; mais uma dependência de build. |
 | vite-plugin-pwa `injectManifest` | Service worker próprio em TS com o precache injetado; permite lógica extra (ex.: mensagem de pendências ao service worker). | Mais código e testes. Hoje não há lógica extra a pôr no service worker, porque a sincronização roda na página (sem Background Sync, R12). Migração simples se surgir a necessidade. |
 | Service worker manual, sem plugin | Zero dependência. | É preciso gerar a lista de precache com hash, versionar, limpar caches antigas e tratar a atualização à mão, com o maior risco de servir chunk velho ou `index.html` misturado. Inviável para dev solo. |
+| Portal fora do precache, com `/portal` sempre à rede | Precache cerca de 5% menor; o cliente que abre `/portal` direto já recebe a versão nova. | Entrar pela raiz (como abre o app instalado) ou trocar de tela com o portal aberto ainda falha depois de um deploy [FATO: mesmo E2E]. Exigiria também mudar a navegação interna. |
 | Continuar sem service worker | Nada a manter. | Viola o prompt mestre e o plano de testes 06 §4.1, porque o app não abre sem sinal. Deixa aberto o bloqueante do #32 e não é instalável, o que agrava R11. |
 | `registerType: 'autoUpdate'` | Atualiza sozinho. | Troca o código no meio do uso em campo (formulário aberto, envio em andamento) e aumenta o risco de chunk 404 na aba aberta. |
 
@@ -80,13 +83,15 @@ Adotar **`vite-plugin-pwa` em modo `generateSW`** (Workbox), com `registerType: 
 - (−) Depurar com service worker ativo exige cuidado (desativado em `vite dev`, ativo em `vite preview` e no E2E).
 - (−) iOS: o Safari pode descartar o service worker e o armazenamento de um site não instalado após dias sem uso [HIPÓTESE, conferir na data]. A orientação do piloto (guia #37) é instalar na tela inicial.
 
+- (−) **Versão antiga em uso por um tempo.** A equipe e o cliente ficam na versão antiga até tocar em "Atualizar", e o app não
+  força a troca. Por isso, mudança de banco, RPC ou Edge Function precisa continuar compatível com a versão anterior do app
+  por um período: primeiro acrescentar o novo, e só depois, em outra entrega, remover o antigo. Quanto tempo esperar ainda
+  não está definido (ver Pendências).
+
 ## Custo
 Zero de infraestrutura. Implementação estimada em 1 a 2 dias, com E2E (PR rascunho `feat/pwa-01`, que depende do aceite deste ADR). Uma dependência de build a mais (`vite-plugin-pwa`).
 
 ## Pendências
 - Ícones definitivos dependem da marca (`APP_NAME`).
 - **Decisão provisória (10/12/2026, planejamento):** com envio em andamento ou itens na fila, o "Atualizar" só avisa e pede confirmação, sem bloquear. A fila fica no IndexedDB e é retomada depois da recarga. Revisar após o piloto.
-- **Portal depois de um deploy [HIPÓTESE: leitura do código, sem teste].** O `index.html` antigo do precache aponta para os
-  chunks antigos do portal, que não estão no precache nem no servidor novo. Até tocar em "Atualizar", o cliente com o service
-  worker instalado pode ver o portal sem conteúdo, só com a faixa de nova versão. **[RECOMENDAÇÃO]** Antes de publicar,
-  testar com dois builds e, se confirmar, devolver os chunks do portal ao precache (tirar o `globIgnores`).
+- Definir por quanto tempo o banco e as funções mantêm compatibilidade com a versão anterior do app.

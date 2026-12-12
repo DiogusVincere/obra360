@@ -38,8 +38,7 @@ export default defineConfig(({ mode }) => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
-          // O portal do cliente não funciona offline (ADR-0016): os chunks dele ficam fora do precache, que fica menor.
-          globIgnores: ['**/assets/Portal*'],
+          // Inclui o portal, que não funciona offline: sem os chunks dele aqui, ele quebra depois de um deploy (ADR-0016).
           navigateFallback: 'index.html',
           // /convite/:token vai sempre à rede: o token do convite não passa pelo fallback do service worker.
           navigateFallbackDenylist: [/^\/auth\/callback/, /^\/convite\//, /^\/storage\//, /^\/functions\//, /^\/rest\//, /^\/auth\/v1\//],
