@@ -55,13 +55,16 @@ Combine com o RT o que pode ser publicado. O app não confere o conteúdo.
 1. Na EAP, em "Fotografias do progresso", toque em "Registrar fotografia agora". Essa é uma "fotografia" do percentual de avanço da obra, não uma foto de câmera. O app também registra uma por semana (domingo, 23h).
 2. Toque em "Publicar ao cliente". O cliente só vê a última fotografia publicada.
 3. Marque "Visível ao cliente" só nos itens e fotos que podem aparecer.
-4. Avisos por escrito: "Avisos ao cliente" na obra **(em liberação)**. Opções: "Guardar como rascunho", "Publicar agora" ou "Agendar". Use linguagem simples e não prometa conformidade.
+4. Avisos por escrito: na obra, toque em "Avisos ao cliente" (administrador e engenheiro). Preencha "Tipo", "Título" e "Texto ao cliente" e, em "Quando publicar", escolha "Guardar como rascunho", "Publicar agora" ou "Agendar" (informe "Publicar em"). Rascunho e aviso agendado podem ser editados com "Editar". Depois de publicado, o aviso não se edita: use "Arquivar" e publique um aviso de correção. O app alerta se o texto parece ter CPF, CNPJ, e-mail ou telefone: revise antes de publicar. Use linguagem simples e não prometa conformidade; o aviso não substitui laudo, ART/RRT/TRT nem aceite formal.
 
-### 8. Recursos em liberação
+### 8. Exportar e consultar
+- "Exportar dados" no painel, só administrador: "Solicitar exportação". Você recebe um arquivo ZIP, disponível por 24 horas em "Histórico de exportações". Cada link de download vale 2 minutos e o app não envia e-mail. Dá para pedir até 3 exportações a cada 24 horas, uma por vez. O arquivo contém dados pessoais e os originais de serviço oculto com localização, e não tem senha. Guarde em local com acesso restrito, não envie por WhatsApp nem por e-mail comum, não repasse a terceiros e apague a cópia quando não precisar mais.
+- "Histórico interno" (botão na obra): linha do tempo de auditoria da obra, visível só para administrador e engenheiro. Textos livres, como observações e justificativas, não aparecem nela.
+- "Exportar RDOs em PDF" (só administrador e engenheiro): na tela do "Diário de obra (RDO)", escolha "Data inicial" e "Data final" (até 31 dias; só entram RDOs fechados), toque em "Gerar PDF" e depois em "Baixar PDF". Precisa de internet. O link de download vale poucos minutos; se vencer, o app gera outro ao tocar de novo. O app mostra o código de integridade (SHA-256) do arquivo.
+
+### 9. Recursos em liberação
 - "Relatórios PDF". "Criar link" pede "Validade em dias" (de 1 a 30; começa em 7). **Prefira o menor prazo possível e envie direto à pessoa.** O link não exige login: qualquer pessoa com ele abre o relatório até vencer ou ser revogado com "Revogar". "Retirar do portal" tira o relatório do cliente e dos links.
-- "Exportar dados" no painel, só administrador: "Solicitar exportação". O arquivo contém dados pessoais e os originais de serviço oculto com localização. Guarde em local com acesso restrito, não envie por WhatsApp nem por e-mail comum, não repasse a terceiros e apague a cópia quando não precisar mais.
-- "Histórico interno" da obra.
-- "Exportar RDOs em PDF".
+- "Relatórios PDF". "Criar link" pede "Validade em dias" (de 1 a 30; começa em 7). **Prefira o menor prazo possível e envie direto à pessoa.** O link não exige login: qualquer pessoa com ele abre o relatório até vencer ou ser revogado com "Revogar". "Retirar do portal" tira o relatório do cliente e dos links.
 
 ## Sem internet (modo offline)
 - Funciona sem sinal: iniciar e concluir serviço, progresso, fotos e rascunho do RDO.
