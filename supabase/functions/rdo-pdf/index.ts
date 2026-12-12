@@ -21,6 +21,7 @@ type Reservation = { id: string; createdAt: string; source: RdoPdfSource | null;
 function databaseFailure(error: { code: string; message: string }) {
   if (error.code === '42501') return fail('Exportação indisponível para este usuário', 403)
   if (error.code === '23514') return fail(error.message, 409)
+  if (error.code === 'P0429') return fail(error.message, 429)
   if (error.code === '22008' || error.code === '22007') return fail('Período inválido', 400)
   return fail('Não foi possível preparar a exportação', 502)
 }
@@ -44,7 +45,7 @@ async function readInput(request: Request) {
 }
 
 Deno.serve(async (request) => {
-  if (!allowedOrigin) return fail('Origem do serviço de PDF não configurada', 503)
+  if (!allowedOrigin) return fail('A geração de PDF ainda não foi configurada neste ambiente. Avise o administrador da conta ou o suporte.', 503)
   const origin = request.headers.get('Origin')
   if (origin && origin !== allowedOrigin) return fail('Origem não autorizada', 403)
   if (request.method === 'OPTIONS') return new Response(null, { headers, status: 204 })
@@ -82,15 +83,19 @@ Deno.serve(async (request) => {
   }
 
   let sha256 = reservation.pdfSha256
-  let size = 0
   if (!sha256) {
+    // Sem a reserva vigente ninguém sela o hash: outro pedido está gerando ou finalizando este PDF.
+    if (!reservation.canRender || !reservation.leaseToken) return fail('Este PDF está sendo preparado. Tente novamente em instantes.', 503)
     const { data: stored, error: listError } = await bucket.list(prefix, { search: 'display' })
     if (listError) return release(fail('Arquivo indisponível no armazenamento', 502))
     if (!stored.some((object) => object.name === 'display')) {
-      if (!reservation.canRender) return fail('Este PDF está sendo preparado. Tente novamente em instantes.', 503)
       try {
         if (reservation.source?.version !== 1) return release(fail('Versão do RDO indisponível para exportação', 409))
-        const renderer = new CloudflarePdfRenderer(Deno.env.get('CLOUDFLARE_ACCOUNT_ID') ?? '', Deno.env.get('CLOUDFLARE_API_TOKEN') ?? '')
+        const account = Deno.env.get('CLOUDFLARE_ACCOUNT_ID') ?? ''
+        const apiToken = Deno.env.get('CLOUDFLARE_API_TOKEN') ?? ''
+        // Sem segredos não adianta tentar de novo: avisa que falta configuração.
+        if (!/^[a-z0-9]+$/i.test(account) || !apiToken) return release(fail('A geração de PDF ainda não foi configurada neste ambiente. Avise o administrador da conta ou o suporte.', 503))
+        const renderer = new CloudflarePdfRenderer(account, apiToken)
         const bytes = await renderRdoPdf(renderer, reservation.source, reservation.id, reservation.createdAt)
         const { error: uploadError } = await bucket.upload(key, bytes, { contentType: 'application/pdf', upsert: false })
         // Conflito de gravação é tratado abaixo: prevalecem os bytes já armazenados.
@@ -102,16 +107,20 @@ Deno.serve(async (request) => {
     }
     // Se outro pedido gravou primeiro, ou se a confirmação se perdeu, prevalecem os bytes já armazenados.
     const { data: file, error: downloadError } = await bucket.download(key)
-    if (downloadError || !file || file.size > MAX_PDF_BYTES) return release(fail('Não foi possível guardar o PDF. Tente novamente.', 502))
-    const bytes = new Uint8Array(await file.arrayBuffer())
-    if (!isPdf(bytes)) return release(fail('O PDF armazenado está inválido', 502))
-    size = bytes.length
+    if (downloadError || !file) return release(fail('Não foi possível guardar o PDF. Tente novamente.', 502))
+    const bytes = file.size > MAX_PDF_BYTES ? new Uint8Array(0) : new Uint8Array(await file.arrayBuffer())
+    if (!isPdf(bytes)) {
+      // Objeto inválido e ainda sem vínculo: remove para a próxima tentativa regenerar (o banco só permite antes da finalização).
+      await bucket.remove([key]).then(() => undefined, () => undefined)
+      return release(fail('O PDF armazenado está inválido', 502))
+    }
+    const size = bytes.length
     const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
     sha256 = Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('')
+    const { error: finalizeError } = await server.rpc('finalize_rdo_pdf', { ...access, p_export: reservation.id, p_size: size, p_sha256: sha256, p_lease: reservation.leaseToken })
+    if (finalizeError) return release(databaseFailure(finalizeError))
   }
-
-  const { error: finalizeError } = await server.rpc('finalize_rdo_pdf', { ...access, p_export: reservation.id, p_size: size, p_sha256: sha256 })
-  if (finalizeError) return release(databaseFailure(finalizeError))
+  // PDF já vinculado (pdfSha256 na reserva) só ganha um novo link: o vínculo e o ledger não são refeitos.
   const { data: signed, error: signingError } = await bucket.createSignedUrl(key, 300, { download: `rdo-${input.from}-${input.to}.pdf` })
   if (signingError || !signed) return fail('Não foi possível abrir o PDF', 502)
   const signedUrl = new URL(signed.signedUrl)

@@ -9,6 +9,10 @@ begin
   select p.name, p.code into new.project_name, new.project_code
   from public.daily_reports r join public.projects p on p.organization_id = r.organization_id and p.id = r.project_id
   where r.id = new.daily_report_id;
+  -- Sem obra, o PDF cairia em silêncio no ID da obra: o fechamento falha com erro claro.
+  if not found then
+    raise exception 'RDO ou obra não encontrados ao registrar a identificação do fechamento' using errcode = '23503';
+  end if;
   return new;
 end;
 $$;
@@ -75,6 +79,9 @@ create trigger guard_export before update or delete on app.daily_report_exports
   for each row execute function app.guard_daily_report_export();
 create trigger immutable_truncate before truncate on app.daily_report_exports
   for each statement execute function app.prevent_change();
+-- Sustentam a cota de exportações novas por pessoa e por empresa.
+create index daily_report_exports_actor_idx on app.daily_report_exports (organization_id, created_by, created_at);
+create index daily_report_exports_org_idx on app.daily_report_exports (organization_id, created_at);
 create trigger set_updated_at before update on app.daily_report_exports
   for each row execute function app.set_updated_at();
 
@@ -87,6 +94,22 @@ create table app.daily_report_pdf_leases (
 alter table app.daily_report_pdf_leases enable row level security;
 alter table app.daily_report_pdf_leases force row level security;
 revoke all on app.daily_report_pdf_leases from public, anon, authenticated, service_role;
+
+-- Uma linha por preparação concluída: limita o custo de montar a fonte e de renderizar, inclusive quando uma fonte
+-- já exportada é reaberta ou quando a reserva é liberada e pedida de novo.
+create table app.daily_report_pdf_attempts (
+  id uuid primary key default app.uuid_v7(),
+  organization_id uuid not null references public.organizations(id),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  created_by uuid not null references auth.users(id),
+  rendered boolean not null
+);
+alter table app.daily_report_pdf_attempts enable row level security;
+alter table app.daily_report_pdf_attempts force row level security;
+revoke all on app.daily_report_pdf_attempts from public, anon, authenticated, service_role;
+create index daily_report_pdf_attempts_actor_idx on app.daily_report_pdf_attempts (organization_id, created_by, created_at);
+create index daily_report_pdf_attempts_org_idx on app.daily_report_pdf_attempts (organization_id, created_at);
 
 -- Protege o objeto desde o primeiro upload, inclusive quando a confirmação da RPC se perde.
 -- O trigger de fotos 4b continua verificando os arquivos de fotos.
@@ -102,6 +125,13 @@ begin
   if export_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
     if exists (select 1 from app.daily_report_exports e where e.id = export_id::uuid
         and old.name = 'org/' || e.organization_id || '/project/' || e.project_id || '/rdo/' || e.id || '/display') then
+      -- Sem vínculo (pdf_sha256 nulo) a função de servidor pode remover o objeto: o finalize recalcula o hash do que
+      -- estiver armazenado, e um upload truncado ou corrompido não pode prender a fonte para sempre. Depois da
+      -- finalização o objeto volta a ser imutável.
+      if tg_op = 'DELETE' and current_setting('role', true) = 'service_role'
+        and exists (select 1 from app.daily_report_exports e where e.id = export_id::uuid and e.pdf_sha256 is null) then
+        return old;
+      end if;
       raise exception 'PDF de RDO registrado é evidência: não pode ser apagado nem substituído' using errcode = '42501';
     end if;
   end if;
@@ -117,6 +147,16 @@ create trigger protect_rdo_pdf_objects before update or delete on storage.object
 create function app.rdo_pdf_max_source_bytes()
 returns integer language sql immutable set search_path = '' as $$ select 2097152 $$;
 revoke execute on function app.rdo_pdf_max_source_bytes() from public, anon, authenticated, service_role;
+
+-- Cota de preparações (última hora): por pessoa dentro da empresa e por empresa.
+create function app.rdo_pdf_prepare_quota_exceeded(p_org uuid, p_actor uuid)
+returns boolean language sql stable set search_path = '' as $$
+  select (select count(*) from app.daily_report_pdf_attempts
+          where organization_id = p_org and created_by = p_actor and created_at > now() - interval '1 hour') >= 120
+      or (select count(*) from app.daily_report_pdf_attempts
+          where organization_id = p_org and created_at > now() - interval '1 hour') >= 600
+$$;
+revoke execute on function app.rdo_pdf_prepare_quota_exceeded(uuid, uuid) from public, anon, authenticated, service_role;
 
 create function public.prepare_rdo_pdf(p_actor uuid, p_org uuid, p_project uuid, p_from date, p_to date)
 returns jsonb language plpgsql security definer set search_path = '' as $$
@@ -134,6 +174,13 @@ begin
     or p_to - p_from > 30 then
     raise exception 'Selecione um período de até 31 dias' using errcode = '23514';
   end if;
+  -- Cotas por hora, por pessoa DENTRO da empresa (quem atua em duas empresas não é bloqueado numa pela outra) e por
+  -- empresa: 120 preparações por pessoa e 600 por empresa, 30 renderizações por pessoa e 120 por empresa, 20
+  -- exportações novas por pessoa e 60 por empresa. Leitura sem lock antes de montar a fonte (barata e aproximada);
+  -- a contagem definitiva é refeita sob os locks, depois da montagem, junto com o registro da tentativa.
+  if app.rdo_pdf_prepare_quota_exceeded(p_org, p_actor) then
+    raise exception 'Limite de exportações atingido. Tente mais tarde.' using errcode = 'P0429';
+  end if;
   -- Pré-checagem barata: evita montar a fonte quando os adendos do período já passam do teto.
   if (select count(*) > 200 or coalesce(sum(length(a.text)), 0) > 100000
       from public.daily_report_addenda a join public.daily_reports r
@@ -144,9 +191,18 @@ begin
       using errcode = '23514';
   end if;
 
-  -- Uma consulta congela os RDOs fechados e seus adendos. A identificação vem da prova do RDO de data mais recente no período.
-  select jsonb_build_object('version', 1, 'project_name', coalesce(identity.project_name, 'Obra identificada pelo código abaixo'),
-    'project_code', coalesce(identity.project_code, p_project::text), 'from', p_from, 'to', p_to, 'reports', (
+  -- Uma consulta (um único retrato do banco) congela os RDOs fechados, seus adendos e a identificação da obra. A
+  -- identificação vem da prova do RDO de data mais recente no período que tenha nome e código capturados (desempate por
+  -- id); período todo legado, ou RDO sem prova, cai no ID da obra.
+  with ident as (
+    select identity.project_name, identity.project_code
+    from public.daily_reports latest left join app.daily_report_closure_proofs identity on identity.daily_report_id = latest.id
+    where latest.organization_id = p_org and latest.project_id = p_project and latest.status = 'closed'
+      and latest.report_date between p_from and p_to
+    order by identity.project_name is null, latest.report_date desc, latest.id desc limit 1)
+  select jsonb_build_object('version', 1,
+    'project_name', coalesce((select project_name from ident), 'Obra identificada pelo código abaixo'),
+    'project_code', coalesce((select project_code from ident), p_project::text), 'from', p_from, 'to', p_to, 'reports', (
       select jsonb_agg(app.rdo_close_payload(r, r.closed_at, r.closed_by) || jsonb_build_object(
         'content_hash', r.content_hash, 'addenda', coalesce((
           select jsonb_agg(jsonb_build_object('text', a.text, 'author_name', a.author_name, 'author_id', a.created_by,
@@ -157,12 +213,8 @@ begin
         ), '[]'::jsonb)) order by r.report_date, r.id)
       from public.daily_reports r where r.organization_id = p_org and r.project_id = p_project
         and r.status = 'closed' and r.report_date between p_from and p_to
-    )) into snapshot
-  from public.daily_reports latest join app.daily_report_closure_proofs identity on identity.daily_report_id = latest.id
-  where latest.organization_id = p_org and latest.project_id = p_project and latest.status = 'closed'
-    and latest.report_date between p_from and p_to
-  order by latest.report_date desc limit 1;
-  if snapshot is null or snapshot->'reports' = 'null'::jsonb then
+    )) into snapshot;
+  if snapshot->'reports' = 'null'::jsonb then
     raise exception 'Nenhum RDO fechado nesse período' using errcode = '23514';
   end if;
   -- O teto vale sobre a fonte congelada: um adendo gravado depois da pré-checagem não o fura.
@@ -176,6 +228,23 @@ begin
   end if;
 
   source_digest := app.sha256_jsonb(snapshot);
+  -- Lock só agora: a montagem pesada da fonte não segura a empresa inteira. O lock da empresa já serializa todas as
+  -- contagens, inclusive as da pessoa (um lock por pessoa seria redundante). Empresas diferentes nunca se encadeiam.
+  -- Recusa por cota de geração ou de exportação nova desfaz a transação e não grava tentativa: só preparações
+  -- concluídas consomem a cota de preparação. O custo de uma recusa repetida fica limitado pelo teto de 2 MiB da
+  -- fonte, pela autenticação da função e pelo corpo de até 1 KiB.
+  perform pg_advisory_xact_lock(hashtextextended('rdo-pdf:org:' || p_org, 0));
+  if app.rdo_pdf_prepare_quota_exceeded(p_org, p_actor) then
+    raise exception 'Limite de exportações atingido. Tente mais tarde.' using errcode = 'P0429';
+  end if;
+  -- Cada fonte nova vira um PDF imutável guardado por anos. Reabrir uma fonte já exportada não conta aqui.
+  if not exists (select 1 from app.daily_report_exports
+      where organization_id = p_org and project_id = p_project and source_hash = source_digest)
+    and ((select count(*) from app.daily_report_exports where organization_id = p_org and created_by = p_actor
+          and created_at > now() - interval '1 hour') >= 20
+      or (select count(*) from app.daily_report_exports where organization_id = p_org and created_at > now() - interval '1 hour') >= 60) then
+    raise exception 'Limite de exportações atingido. Tente mais tarde.' using errcode = 'P0429';
+  end if;
   insert into app.daily_report_exports (organization_id, project_id, created_by, source, source_hash)
   values (p_org, p_project, p_actor, snapshot, source_digest) on conflict (organization_id, project_id, source_hash) do nothing;
   select * into strict export from app.daily_report_exports
@@ -188,6 +257,18 @@ begin
     returning lease_token into lease;
     can_render := found;
   end if;
+  if can_render and ((select count(*) from app.daily_report_pdf_attempts
+        where organization_id = p_org and created_by = p_actor and rendered and created_at > now() - interval '1 hour') >= 30
+      or (select count(*) from app.daily_report_pdf_attempts
+        where organization_id = p_org and rendered and created_at > now() - interval '1 hour') >= 120) then
+    raise exception 'Limite de gerações de PDF atingido. Tente mais tarde.' using errcode = 'P0429';
+  end if;
+  -- Limpeza só no caminho de sucesso (recusas fazem rollback e não gastariam escrita à toa). As cotas olham a última
+  -- hora; linhas com mais de 2 h não servem mais. Até 500 por chamada, pelo índice (organization_id, created_at).
+  delete from app.daily_report_pdf_attempts where id in (
+    select id from app.daily_report_pdf_attempts
+    where organization_id = p_org and created_at < now() - interval '2 hours' limit 500);
+  insert into app.daily_report_pdf_attempts (organization_id, created_by, rendered) values (p_org, p_actor, can_render);
   perform app.assert_rdo_project(p_org, p_project, true);
   return jsonb_build_object('id', export.id, 'createdAt', export.created_at, 'source',
     case when can_render then export.source end, 'canRender', can_render, 'leaseToken', lease,
@@ -195,7 +276,7 @@ begin
 end;
 $$;
 
-create function public.finalize_rdo_pdf(p_actor uuid, p_org uuid, p_project uuid, p_export uuid, p_size bigint, p_sha256 text)
+create function public.finalize_rdo_pdf(p_actor uuid, p_org uuid, p_project uuid, p_export uuid, p_size bigint, p_sha256 text, p_lease uuid)
 returns text language plpgsql security definer set search_path = '' as $$
 declare
   export app.daily_report_exports;
@@ -213,6 +294,11 @@ begin
       raise exception 'O PDF armazenado diverge da exportação registrada' using errcode = '23514';
     end if;
     return export.pdf_sha256;
+  end if;
+  -- Só o pedido dono da reserva vigente sela o hash: reserva vencida ou retomada por outro pedido não finaliza.
+  if p_lease is null or not exists (select 1 from app.daily_report_pdf_leases
+      where export_id = p_export and lease_token = p_lease and expires_at > clock_timestamp()) then
+    raise exception 'Reserva de geração do PDF vencida ou de outro pedido' using errcode = '23514';
   end if;
   if p_size is null or p_size not between 5 and 15728640 or p_sha256 is null or p_sha256 !~ '^[0-9a-f]{64}$'
     or not exists (select 1 from storage.objects where bucket_id = 'org-files' and name = object_path
@@ -252,8 +338,8 @@ end;
 $$;
 
 revoke execute on function public.prepare_rdo_pdf(uuid, uuid, uuid, date, date),
-  public.finalize_rdo_pdf(uuid, uuid, uuid, uuid, bigint, text),
+  public.finalize_rdo_pdf(uuid, uuid, uuid, uuid, bigint, text, uuid),
   public.release_rdo_pdf(uuid, uuid, uuid, uuid, uuid) from public, anon, authenticated;
 grant execute on function public.prepare_rdo_pdf(uuid, uuid, uuid, date, date),
-  public.finalize_rdo_pdf(uuid, uuid, uuid, uuid, bigint, text),
+  public.finalize_rdo_pdf(uuid, uuid, uuid, uuid, bigint, text, uuid),
   public.release_rdo_pdf(uuid, uuid, uuid, uuid, uuid) to service_role;

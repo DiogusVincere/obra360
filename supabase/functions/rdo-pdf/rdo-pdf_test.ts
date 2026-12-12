@@ -1,6 +1,6 @@
 import { test } from 'vitest'
 import { CloudflarePdfRenderer, type PdfRenderer } from '../_shared/pdf-renderer.ts'
-import { MAX_RDO_HTML_BYTES, RdoPdfTooLargeError, renderRdoPdf, type RdoPdfSource } from './template-v1.ts'
+import { MAX_RDO_HTML_BYTES, RDO_PDF_NOTICE, RdoPdfTooLargeError, renderRdoPdf, type RdoPdfSource } from './template-v1.ts'
 
 function assert(value: unknown, message: string): asserts value {
   if (!value) throw new Error(message)
@@ -23,7 +23,19 @@ test('Template por período usa renderer falso, escapa conteúdo e imprime ident
       assert(html.includes('&lt;Obra &amp; equipe DEMONSTRATIVA&gt;'), 'Nome da obra deve vir escapado')
       assert(html.includes('&lt;script&gt;DEMONSTRATIVO&lt;/script&gt;'), 'O adendo deve vir escapado')
       assert(html.includes('1.200'), 'O efetivo deve usar formato pt-BR')
-      assert(footer.includes('rdo-demonstrativo') && footer.includes('01/11/2026')
+      assert(html.includes(RDO_PDF_NOTICE) && RDO_PDF_NOTICE.includes('ICP-Brasil') && RDO_PDF_NOTICE.includes('RFC 3161')
+        && RDO_PDF_NOTICE.includes('laudo') && RDO_PDF_NOTICE.includes('ART/RRT/TRT')
+        && RDO_PDF_NOTICE.includes('assinatura eletrônica simples') && RDO_PDF_NOTICE.includes('responsável técnico'),
+        'Aviso completo do ADR-0006 deve vir impresso')
+      assert(html.includes('Fechado no sistema por') && html.includes('Código de integridade do RDO (SHA-256)') && html.includes('o código não se refere ao arquivo deste PDF'),
+        'Fechamento e hash devem vir rotulados')
+      assert(html.includes('RDOs ainda abertos não constam') && html.includes('<th>Vínculo</th>')
+        && html.includes('Clima: Ensolarado · Condição de trabalho: Praticável')
+        && html.includes('Clima: Chuva · Condição de trabalho: Impraticável')
+        && html.includes('Complementam o RDO sem alterá-lo'), 'Textos revisados pelo RT devem vir impressos')
+      assert(html.includes('Autor sem nome cadastrado') && !html.includes('autor-demonstrativo'),
+        'Autor sem nome não pode expor o identificador interno')
+      assert(footer.includes('Exportação rdo-demonstrativo') && footer.includes('gerada em 01/11/2026')
         && footer.includes('pageNumber') && footer.includes('totalPages'), 'Rodapé deve identificar o PDF e o horário de Brasília')
       return new TextEncoder().encode('%PDF-1.7\nDEMONSTRATIVO')
     },
@@ -83,4 +95,30 @@ test('PdfRenderer chama /pdf com HTML e rodapé e rejeita resposta que não é P
   } finally {
     globalThis.fetch = originalFetch
   }
+})
+
+test('Equipamentos e anotações (US-22) aparecem só quando preenchidos', async () => {
+  const base = {
+    report_date: '2026-11-01', closed_at: '2026-11-02T02:00:00Z', closed_by_name: 'Responsável DEMONSTRATIVO',
+    content_hash: 'a'.repeat(64), closed_by: 'autor-demonstrativo', weather_morning: 'sun', weather_afternoon: 'sun',
+    workable_morning: true, workable_afternoon: true, morning_note: null, afternoon_note: null, no_activity: false,
+    workforce: [{ role_name: 'Pedreiro DEMONSTRATIVO', own_or_third: 'own', quantity: 2 }], addenda: [],
+  } as const
+  const source: RdoPdfSource = {
+    version: 1, project_name: 'Obra DEMONSTRATIVA', project_code: 'RDO-TESTE', from: '2026-11-01', to: '2026-11-02',
+    reports: [
+      { ...base, equipment: [{ role_name: 'Betoneira <400 L>', own_or_third: 'third', quantity: 1 }],
+        occurrences_note: 'Falta de <energia> DEMONSTRATIVA', next_day_plan: 'Concretar laje DEMONSTRATIVA' },
+      { ...base, report_date: '2026-11-02' },
+    ],
+  }
+  let html = ''
+  await renderRdoPdf({ async render(value) { html = value; return new Uint8Array() } }, source, 'rdo-demonstrativo',
+    '2026-11-02T02:30:00Z')
+  assert(html.includes('<h3>Equipamentos</h3>') && html.includes('Betoneira &lt;400 L&gt;') && html.includes('Locado ou de terceiro'),
+    'Equipamentos devem vir em tabela, escapados')
+  assert(html.includes('<h3>Ocorrências</h3>') && html.includes('Falta de &lt;energia&gt; DEMONSTRATIVA')
+    && html.includes('<h3>Plano do dia seguinte</h3>'), 'Anotações preenchidas devem vir rotuladas')
+  assert(html.split('<h3>Equipamentos</h3>').length === 2 && !html.includes('<h3>Visitas</h3>'),
+    'RDO sem equipamentos ou anotação não imprime seção vazia')
 })

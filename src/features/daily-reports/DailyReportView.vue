@@ -14,7 +14,7 @@ import PageStamp from '@/shared/ui/PageStamp.vue'
 import RdoPdfExport from './RdoPdfExport.vue'
 import { addAddendum, closeReport, listReportDates, readProject, readReport } from './api'
 import { confirmedDraft, matchesRdo, pendingDraft, queueDraft } from './offline'
-import type { Addendum, DraftInput, Report, Weather, Workforce } from './api'
+import type { Addendum, DraftInput, Equipment, Report, Weather, Workforce } from './api'
 
 const props = defineProps<{ orgId: string; projectId: string }>()
 const session = useSessionStore()
@@ -47,10 +47,20 @@ const report = ref<Report | null>(null)
 const reportDates = ref<Awaited<ReturnType<typeof listReportDates>>>([])
 const addenda = ref<Addendum[]>([])
 const suggestedFrom = ref<string | null>(null)
+const suggestedWorkforce = ref(false)
+const suggestedEquipment = ref(false)
+const extraNotes = [
+  { label: 'Materiais recebidos', key: 'materialsNote', hint: 'Ex.: 40 sacos de cimento, NF 1234, 14h' },
+  { label: 'Visitas', key: 'visitsNote', hint: 'Ex.: fiscalização, projetista, cliente (função e horário)' },
+  { label: 'Ocorrências', key: 'occurrencesNote', hint: 'Ex.: chuva parou a concretagem às 15h' },
+  { label: 'Pendências', key: 'pendingNote', hint: 'Ex.: aguardando liberação do projeto de elétrica' },
+  { label: 'Plano do dia seguinte', key: 'nextDayPlan', hint: 'Ex.: iniciar alvenaria do 2º pavimento' },
+] as const
 const form = ref({
   id: uuidv7(), revision: 0, morning: null as Weather | null, afternoon: null as Weather | null,
   workableMorning: null as boolean | null, workableAfternoon: null as boolean | null, workforce: [] as Workforce[],
   morningNote: '', afternoonNote: '', noActivity: false,
+  equipment: [] as Equipment[], materialsNote: '', visitsNote: '', occurrencesNote: '', pendingNote: '', nextDayPlan: '',
 })
 const saved = ref('')
 const dirty = computed(() => JSON.stringify(form.value) !== saved.value)
@@ -91,8 +101,15 @@ function applyDraft(input: DraftInput, base: Pick<DraftInput, 'id' | 'revision'>
     workableMorning: input.workableMorning, workableAfternoon: input.workableAfternoon,
     morningNote: input.morningNote, afternoonNote: input.afternoonNote, noActivity: input.noActivity,
     workforce: input.workforce.map((entry) => ({ ...entry })),
+    // Envios antigos da fila não têm os campos novos: mantém o que veio do servidor.
+    equipment: input.equipment ? input.equipment.map((entry) => ({ ...entry })) : form.value.equipment,
+    materialsNote: input.materialsNote ?? form.value.materialsNote, visitsNote: input.visitsNote ?? form.value.visitsNote,
+    occurrencesNote: input.occurrencesNote ?? form.value.occurrencesNote, pendingNote: input.pendingNote ?? form.value.pendingNote,
+    nextDayPlan: input.nextDayPlan ?? form.value.nextDayPlan,
   }
   suggestedFrom.value = null
+  suggestedWorkforce.value = false
+  suggestedEquipment.value = false
 }
 
 function resetAddendum() {
@@ -118,7 +135,7 @@ async function load(requireFresh = false) {
       cachedRead(`rdo:${orgId}:${projectId}:${selected}`, userId, () => readOverNetwork(() =>
         readReport(orgId, projectId, selected))).catch((err: unknown) => {
         if (requireFresh || classifyFailure(err) !== 'network') throw err
-        return { fromCache: true, value: { report: null, workforce: [], addenda: [], suggestedFrom: null } }
+        return { fromCache: true, value: { report: null, workforce: [], equipment: [], addenda: [], suggestedFrom: null } }
       }),
     ])
     if (requireFresh && (workspace.fromCache || day.fromCache)) throw new Error('Conexão indisponível.')
@@ -138,12 +155,19 @@ async function load(requireFresh = false) {
     suggestedFrom.value = source && Date.parse(selected) - Date.parse(source) === 86_400_000 ? source : null
     const row = data.report
     const workforce = row || suggestedFrom.value ? data.workforce : []
+    // Dados em cache de antes dos equipamentos não trazem a lista.
+    const equipment = row || suggestedFrom.value ? data.equipment ?? [] : []
+    suggestedWorkforce.value = !row && !!suggestedFrom.value && workforce.length > 0
+    suggestedEquipment.value = !row && !!suggestedFrom.value && equipment.length > 0
     form.value = {
       id: row?.id ?? uuidv7(), revision: row?.revision ?? 0,
       morning: row?.weather_morning ?? null, afternoon: row?.weather_afternoon ?? null,
       workableMorning: row?.workable_morning ?? null, workableAfternoon: row?.workable_afternoon ?? null,
       morningNote: row?.morning_note ?? '', afternoonNote: row?.afternoon_note ?? '', noActivity: row?.no_activity ?? false,
       workforce: workforce.map((entry) => ({ ...entry, id: row ? entry.id : uuidv7() })),
+      equipment: equipment.map((entry) => ({ ...entry, id: row ? entry.id : uuidv7() })),
+      materialsNote: row?.materials_note ?? '', visitsNote: row?.visits_note ?? '',
+      occurrencesNote: row?.occurrences_note ?? '', pendingNote: row?.pending_note ?? '', nextDayPlan: row?.next_day_plan ?? '',
     }
     if (day.fromCache && confirmed && (!row || (row.id === confirmed.id && row.revision < confirmed.revision))) applyDraft(confirmed)
     if (queued && (!confirmed || confirmed.id !== queued.id || confirmed.revision <= queued.revision)) applyDraft(queued)
@@ -189,6 +213,11 @@ function addWorker() {
   form.value.workforce.push({ id: uuidv7(), role_name: '', own_or_third: 'own', quantity: 1 })
 }
 
+function addEquipment() {
+  if (form.value.equipment.length >= 200) return
+  form.value.equipment.push({ id: uuidv7(), role_name: '', own_or_third: 'own', quantity: 1 })
+}
+
 async function refreshAfterWrite(message: string) {
   notice.value = message
   refreshRequired.value = true
@@ -216,6 +245,10 @@ function save() {
     error.value = 'Informe a função e uma quantidade inteira não negativa em cada linha do efetivo.'
     return
   }
+  if (form.value.equipment.some((entry) => !entry.role_name.trim() || !Number.isInteger(entry.quantity) || entry.quantity < 0)) {
+    error.value = 'Em cada equipamento, preencha o nome e a quantidade (número inteiro, a partir de 0).'
+    return
+  }
   return saveToQueue()
 }
 
@@ -233,6 +266,7 @@ async function saveToQueue() {
       morningNote: form.value.workableMorning === false ? form.value.morningNote : '',
       afternoonNote: form.value.workableAfternoon === false ? form.value.afternoonNote : '',
       workforce: values.workforce.map((entry) => ({ ...entry })),
+      equipment: values.equipment.map((entry) => ({ ...entry })),
     }, newEntries)
     if (request !== loadRequest) return
     if (outcome === 'sent') {
@@ -431,6 +465,20 @@ watch([online, () => syncState.sentCount, failedHere], () => {
           >
             {{ entry.role_name }} · {{ entry.own_or_third === 'own' ? 'Própria' : 'Terceirizada' }} · {{ entry.quantity }} pessoa(s)
           </li>
+          <li
+            v-for="entry in rejectedDraft.equipment ?? []"
+            :key="entry.id"
+          >
+            Equipamento: {{ entry.role_name }} · {{ entry.own_or_third === 'own' ? 'Próprio' : 'Locado ou de terceiro' }} · {{ entry.quantity }} un.
+          </li>
+          <template
+            v-for="note in extraNotes"
+            :key="note.key"
+          >
+            <li v-if="rejectedDraft[note.key]">
+              {{ note.label }}: {{ rejectedDraft[note.key] }}
+            </li>
+          </template>
         </ul>
         <button
           v-if="!closed && writable && !queuedHere"
@@ -499,7 +547,7 @@ watch([online, () => syncState.sentCount, failedHere], () => {
           <p v-if="!closed && writable">
             Informe as funções e quantidades da equipe, sem nomes de trabalhadores.
           </p>
-          <p v-if="suggestedFrom">
+          <p v-if="suggestedWorkforce && suggestedFrom">
             Revise o efetivo copiado do RDO de {{ displayDay(suggestedFrom) }}.
           </p>
           <div
@@ -551,6 +599,82 @@ watch([online, () => syncState.sentCount, failedHere], () => {
           >
             Adicionar função
           </button>
+        </fieldset>
+
+        <fieldset :disabled="!writable || closed || busy || loading || refreshRequired">
+          <legend>Equipamentos</legend>
+          <p v-if="!closed && writable">
+            Informe os equipamentos que estiveram na obra neste dia (próprios, locados ou de terceiros). Pode deixar em branco.
+          </p>
+          <p v-if="suggestedEquipment && suggestedFrom">
+            Equipamentos copiados do RDO de {{ displayDay(suggestedFrom) }}. Confira o que está hoje na obra: remova o que saiu e ajuste as quantidades.
+          </p>
+          <div
+            v-for="(entry, index) in form.equipment"
+            :key="entry.id"
+          >
+            <label>Equipamento <input
+              v-model="entry.role_name"
+              maxlength="120"
+              list="rdo-equipment-names"
+              required
+            ></label>
+            <label>Origem
+              <select v-model="entry.own_or_third">
+                <option value="own">Próprio</option>
+                <option value="third">Locado ou de terceiro</option>
+              </select>
+            </label>
+            <label>Quantidade (unidades) <input
+              v-model.number="entry.quantity"
+              type="number"
+              min="0"
+              step="1"
+              required
+            ></label>
+            <button
+              v-if="!closed && writable"
+              type="button"
+              class="button-secondary"
+              @click="form.equipment.splice(index, 1)"
+            >
+              Remover equipamento
+            </button>
+          </div>
+          <datalist id="rdo-equipment-names">
+            <option value="Betoneira" />
+            <option value="Retroescavadeira" />
+            <option value="Andaime" />
+            <option value="Caminhão" />
+            <option value="Compactador" />
+            <option value="Gerador" />
+          </datalist>
+          <button
+            v-if="!closed && writable"
+            type="button"
+            class="button-secondary"
+            :disabled="form.equipment.length >= 200"
+            @click="addEquipment"
+          >
+            Adicionar equipamento
+          </button>
+        </fieldset>
+
+        <fieldset :disabled="!writable || closed || busy || loading || refreshRequired">
+          <legend>Outras anotações</legend>
+          <p v-if="!closed && writable">
+            Campos opcionais. Não escreva nomes de trabalhadores, CPF nem dados de saúde ou de acidentes.
+          </p>
+          <label
+            v-for="note in extraNotes"
+            :key="note.key"
+          >{{ note.label }}
+            <textarea
+              v-model="form[note.key]"
+              :placeholder="note.hint"
+              maxlength="2000"
+            />
+          </label>
         </fieldset>
 
         <div
