@@ -1,13 +1,19 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { expect, it, vi } from 'vitest'
+import { beforeEach, expect, it, vi } from 'vitest'
 import { reportStorage } from '@/features/reports/api'
 import PortalAcknowledgment from './PortalAcknowledgment.vue'
 
 const report = { id: 'relatorio', kind: 'photo', period_start: '2026-12-01', period_end: '2026-12-07',
   content_hash: 'hash', content_version: '1', can_acknowledge: true, acknowledged_at: null }
-vi.mock('@/services/supabase', () => ({ supabase: { rpc: async () => ({ data: [report], error: null }) } }))
+const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }))
+vi.mock('@/services/supabase', () => ({ supabase: { rpc } }))
 vi.mock('@/shared/config', () => ({ config: { supabaseUrl: 'http://127.0.0.1:54321' } }))
 vi.mock('@/features/auth/session', () => ({ useSessionStore: () => ({ user: { id: 'cliente' } }) }))
+
+beforeEach(() => {
+  vi.restoreAllMocks()
+  rpc.mockReset().mockResolvedValue({ data: [report], error: null })
+})
 
 it('"Carregar PDF" mantém o foco e ignora novo clique enquanto carrega', async () => {
   let fail!: (error: Error) => void
@@ -28,5 +34,38 @@ it('"Carregar PDF" mantém o foco e ignora novo clique enquanto carrega', async 
   await flushPromises()
   expect(button.attributes('aria-disabled')).toBe('false')
   expect(view.get('[role="alert"]').text()).toBe('Não foi possível abrir o relatório.')
+  view.unmount()
+})
+
+it('"Registrar ciência" que falha: o foco fica no botão, o erro é anunciado e dá para tentar de novo', async () => {
+  vi.spyOn(reportStorage, 'signedUrl').mockResolvedValue('http://127.0.0.1:54321/pdf')
+  vi.spyOn(reportStorage, 'download').mockResolvedValue(new Blob(['PDF DEMONSTRATIVO']))
+  URL.createObjectURL = vi.fn(() => 'blob:demonstrativo')
+  URL.revokeObjectURL = vi.fn()
+  const view = mount(PortalAcknowledgment, { props: { projectId: 'obra' }, attachTo: document.body })
+  await flushPromises()
+  await view.get('button').trigger('click')
+  await flushPromises()
+  const link = view.get('a')
+  link.element.addEventListener('click', (event) => event.preventDefault())
+  await link.trigger('click')
+
+  let finish!: (value: unknown) => void
+  rpc.mockReset().mockReturnValue(new Promise((resolve) => { finish = resolve }))
+  const button = view.get('button[aria-label^="Registrar ciência"]')
+  ;(button.element as HTMLButtonElement).focus()
+  await button.trigger('click')
+  expect(button.attributes('aria-disabled')).toBe('true')
+  expect(button.attributes('disabled')).toBeUndefined()
+  await button.trigger('click')
+  expect(rpc).toHaveBeenCalledOnce()
+
+  finish({ data: null, error: { message: 'falha DEMONSTRATIVA' } })
+  await flushPromises()
+  expect(view.get('[role="alert"]').text()).toBe('Não foi possível registrar ciência.')
+  expect(document.activeElement).toBe(button.element)
+  expect(button.attributes('aria-disabled')).toBe('false')
+  await button.trigger('click')
+  expect(rpc).toHaveBeenCalledTimes(2)
   view.unmount()
 })
