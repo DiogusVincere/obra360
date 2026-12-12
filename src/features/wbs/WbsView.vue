@@ -134,6 +134,8 @@ async function fetchAccess() {
       .is('archived_at', null).maybeSingle() : null,
   ])
   if (project.error) throw project.error
+  // Falha só no vínculo não vira "sem permissão" (nem substitui a cópia do aparelho): vale como falha da leitura.
+  if (link?.error) throw link.error
   const open = !!project.data && !project.data.archived_at && !['archived', 'cancelled'].includes(project.data.status)
   let update = access.edit
   let publish = access.edit
