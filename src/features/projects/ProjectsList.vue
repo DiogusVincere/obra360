@@ -78,6 +78,7 @@ watch([() => props.orgId, page, query, archived], async () => {
         :to="`/org/${orgId}/obras/nova`"
       >Nova obra</RouterLink>
       <RouterLink
+        v-if="canEdit"
         class="button button-secondary"
         :to="`/org/${orgId}/clientes`"
       >Clientes</RouterLink>
