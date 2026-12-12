@@ -1,0 +1,28 @@
+# Mantém atualizadas as actions (fixadas por SHA no ci.yml) e as dependências npm. Semanal, minor e patch agrupados,
+# no máximo 3 PRs abertos por ecossistema. Major vem em PR próprio, para revisão.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: America/Sao_Paulo
+    open-pull-requests-limit: 3
+    groups:
+      actions-minor-patch:
+        update-types: [minor, patch]
+    commit-message:
+      prefix: "CI"
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: America/Sao_Paulo
+    open-pull-requests-limit: 3
+    groups:
+      npm-minor-patch:
+        update-types: [minor, patch]
+    commit-message:
+      prefix: "Dependências"
