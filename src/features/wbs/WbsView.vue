@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onScopeDispose, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { supabase } from '@/services/supabase'
 import { errorMessage } from '@/shared/lib/errors'
 import { formatDate, formatDateTime } from '@/shared/lib/format'
@@ -24,6 +25,7 @@ import {
 } from './api'
 
 const props = defineProps<{ orgId: string; projectId: string }>()
+const route = useRoute()
 
 const qualityLabels: Record<string, string> = {
   not_applicable: '', awaiting_inspection: 'Aguardando inspeção', approved: 'Inspeção aprovada', rejected: 'Reprovado',
@@ -98,6 +100,10 @@ async function load() {
   manage.value = canUpdate.value = canPublish.value = false
   try {
     const userId = session.user?.id ?? null
+    // PERF-04: a árvore é pedida junto com as permissões, não depois (uma volta de rede a menos no 4G da obra).
+    // Sem permissão, a RLS devolve a árvore vazia e ela é descartada.
+    const tree = readTree()
+    tree.catch(() => undefined)
     const cached = await cachedRead(`wbs-access:${props.orgId}:${props.projectId}`, userId, fetchAccess)
     if (request !== loadRequest) return
     const a = cached.value
@@ -108,38 +114,46 @@ async function load() {
     canUpdate.value = a.update && a.open
     canPublish.value = a.publish && a.open
     projectName.value = a.name
-    if (projectName.value) await refresh(request)
+    if (projectName.value) await refresh(request, tree)
+    // Link direto para o serviço (?servico=<id>): abre o item já selecionado, com as fotos dele.
+    const linked = nodes.value.find((n) => n.id === route.query.servico)
+    if (request === loadRequest && linked && selectedId.value !== linked.id) select(linked)
   } catch (err) { if (request === loadRequest) error.value = errorMessage(err) }
   finally { if (request === loadRequest) loading.value = false }
 }
 async function fetchAccess() {
-  const [access, project, user] = await Promise.all([
+  // Tudo numa volta só (PERF-04): o vínculo com a obra vai junto, mesmo que só conte para o colaborador. O id vem da
+  // sessão do aparelho; a RLS decide o que cada consulta devolve.
+  const userId = session.user?.id ?? null
+  const [access, project, link] = await Promise.all([
     workspaceAccess(props.orgId),
     supabase.from('projects').select('name, status, archived_at').eq('organization_id', props.orgId)
       .eq('id', props.projectId).maybeSingle(),
-    supabase.auth.getUser().then((r) => { if (r.error) throw r.error; return r }),
+    userId ? supabase.from('project_members').select('can_update_services, can_publish')
+      .eq('organization_id', props.orgId).eq('project_id', props.projectId).eq('profile_id', userId)
+      .is('archived_at', null).maybeSingle() : null,
   ])
   if (project.error) throw project.error
   const open = !!project.data && !project.data.archived_at && !['archived', 'cancelled'].includes(project.data.status)
   let update = access.edit
   let publish = access.edit
-  if (!access.edit && access.staff && user.data.user) {
-    const link = await supabase.from('project_members').select('can_update_services, can_publish')
-      .eq('organization_id', props.orgId).eq('project_id', props.projectId).eq('profile_id', user.data.user.id)
-      .is('archived_at', null).maybeSingle()
-    update = !!link.data?.can_update_services
-    publish = !!link.data?.can_publish
+  if (!access.edit && access.staff) {
+    update = !!link?.data?.can_update_services
+    publish = !!link?.data?.can_publish
   }
   return { found: !!project.data, open, edit: access.edit, update, publish, name: project.data?.name ?? '' }
 }
-async function refresh(request = loadRequest) {
-  const tree = await cachedRead(`wbs-tree:${props.orgId}:${props.projectId}`, session.user?.id ?? null,
+function readTree() {
+  return cachedRead(`wbs-tree:${props.orgId}:${props.projectId}`, session.user?.id ?? null,
     () => Promise.all([listWbs(props.orgId, props.projectId), getProgress(props.orgId, props.projectId)]),
     ([list, live]) => ({ list, project: live.project, byNode: [...live.byNode] }),
     (v) => {
       const c = v as { list: WbsRow[]; project: LiveProgress['project']; byNode: [string, LiveProgress['project']][] }
       return [c.list, { project: c.project, byNode: new Map(c.byNode) }] as [WbsRow[], LiveProgress]
     })
+}
+async function refresh(request = loadRequest, pending = readTree()) {
+  const tree = await pending
   if (request !== loadRequest) return
   const [list, live] = tree.value
   cachedAt.value = tree.fromCache ? tree.savedAt : null
