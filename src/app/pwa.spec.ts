@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   afterFirstScreen, countPendingOps, handleNeedReload, needRefresh, NO_SESSION_PENDING_MESSAGE,
   performUpdate, REGISTER_DELAY_MS, pendingPrompt, reloadBlocked, resetPwaForTests, UNKNOWN_PENDING_MESSAGE,
-  UNSAVED_EDITS_MESSAGE, type CountDeps,
+  UNSAVED_EDITS_MESSAGE, watchVersionSwitch, type CountDeps,
 } from './pwa'
 import { isPortalPath } from '@/features/offline/db'
 
@@ -23,10 +23,32 @@ describe('handleNeedReload (versão nova assumiu o controle em todas as abas)', 
   })
   it('a aba que pediu a atualização recarrega mesmo com edição (a pessoa confirmou)', async () => {
     const reload = vi.fn()
-    await performUpdate()
+    await performUpdate(true)
     handleNeedReload(reload, () => true)
     expect(reload).toHaveBeenCalledOnce()
   })
+})
+
+it('texto digitado depois de confirmar, sem aceitar o descarte: não recarrega', async () => {
+  const reload = vi.fn()
+  await performUpdate()
+  handleNeedReload(reload, () => true)
+  expect(reload).not.toHaveBeenCalled()
+  expect(reloadBlocked.value).toBe(true)
+  resetPwaForTests()
+})
+
+it('troca de versão feita por outra aba é ouvida mesmo sem o aviso "waiting"; na 1ª instalação, não', () => {
+  const container = (controller: object | null) => Object.assign(new EventTarget(), { controller }) as unknown as ServiceWorkerContainer
+  const onSwitch = vi.fn()
+  const first = container(null)
+  watchVersionSwitch(first, onSwitch)
+  first.dispatchEvent(new Event('controllerchange'))
+  expect(onSwitch).not.toHaveBeenCalled()
+  const controlled = container({})
+  watchVersionSwitch(controlled, onSwitch)
+  controlled.dispatchEvent(new Event('controllerchange'))
+  expect(onSwitch).toHaveBeenCalledOnce()
 })
 
 describe('pendingPrompt', () => {

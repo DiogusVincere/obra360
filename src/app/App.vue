@@ -83,7 +83,8 @@ async function signOut() {
     <!-- Só depois de a rota resolver: antes dela, a rota inicial "/" faria o portal abrir o banco offline. -->
     <SyncIndicator v-if="route.matched.length && !isPortal" />
     <AnnouncementsBar v-if="!isPortal" />
-    <RouterView />
+    <!-- Outra empresa ou obra é outra tela: sem a chave, o texto digitado em uma passaria para a outra. -->
+    <RouterView :key="`${route.params.orgId}/${route.params.projectId}`" />
   </div>
   <div
     class="sr-only"

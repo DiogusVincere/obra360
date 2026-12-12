@@ -1,0 +1,50 @@
+// Trocar de empresa ou obra na mesma tela: o texto digitado em uma não pode aparecer na outra.
+import { mount } from '@vue/test-utils'
+import { expect, it, vi } from 'vitest'
+import { h, ref } from 'vue'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { hasUnsavedEdits, trackUnsavedEdits } from '@/shared/lib/unsavedEdits'
+import App from './App.vue'
+
+vi.mock('@/shared/config', () => ({ config: { appName: 'App DEMONSTRATIVO' } }))
+vi.mock('@/features/auth/session', () => ({ useSessionStore: () => ({ user: { id: 'user' } }) }))
+vi.mock('@/features/platform/api', () => ({ isPlatformAdmin: async () => false }))
+vi.mock('@/features/offline/useOutbox', async () => {
+  const { ref } = await import('vue')
+  return { useOutbox: () => ({ ops: ref([]) }) }
+})
+vi.mock('@/features/offline/SyncIndicator.vue', () => ({ default: { render: () => null } }))
+vi.mock('@/shared/ui/AnnouncementsBar.vue', () => ({ default: { render: () => null } }))
+
+it('outra obra ou empresa abre a tela limpa; mudança de query mantém o texto', async () => {
+  const Form = {
+    setup() {
+      const text = ref('')
+      trackUnsavedEdits(() => !!text.value)
+      return () => h('input', { value: text.value, onInput: (e: Event) => { text.value = (e.target as HTMLInputElement).value } })
+    },
+  }
+  const router = createRouter({ history: createMemoryHistory(), routes: [
+    { path: '/org/:orgId/membros', component: Form }, { path: '/org/:orgId/obras/:projectId/qualidade', component: Form },
+    { path: '/', component: { render: () => null } }, { path: '/perfil', component: { render: () => null } },
+  ] })
+  await router.push('/org/a/obras/1/qualidade')
+  const view = mount(App, { global: { plugins: [router] } })
+  const type = () => view.get('input').setValue('Texto DEMONSTRATIVO')
+  const value = () => view.get('input').element.value
+
+  await type()
+  await router.push('/org/a/obras/1/qualidade?x=1')
+  expect(value()).toBe('Texto DEMONSTRATIVO')
+  expect(hasUnsavedEdits()).toBe(true)
+  await router.push('/org/a/obras/2/qualidade')
+  expect(value()).toBe('')
+  expect(hasUnsavedEdits()).toBe(false)
+
+  await router.push('/org/a/membros')
+  await type()
+  await router.push('/org/b/membros')
+  expect(value()).toBe('')
+  expect(hasUnsavedEdits()).toBe(false)
+  view.unmount()
+})

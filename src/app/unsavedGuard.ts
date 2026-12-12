@@ -11,3 +11,10 @@ export const LEAVE_MESSAGE = 'Sair desta tela e descartar o que não foi salvo?'
 export function confirmLeave(to: Pick<RouteLocationNormalized, 'path'>, from: Pick<RouteLocationNormalized, 'path'>) {
   return to.path === from.path || switching.value || !hasUnsavedEdits() || window.confirm(LEAVE_MESSAGE)
 }
+
+/** Recarregar, fechar a aba ou ir a outro site: quem pergunta é o navegador. Um só para todas as telas (main.ts). */
+export function warnBeforeUnload(event: BeforeUnloadEvent) {
+  if (switching.value || !hasUnsavedEdits()) return
+  event.preventDefault()
+  event.returnValue = ''
+}

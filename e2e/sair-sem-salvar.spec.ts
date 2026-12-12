@@ -26,7 +26,12 @@ test('RDO com texto não salvo: link e botão Voltar perguntam; Sair não pergun
   await expect(page).toHaveURL(`${project}/rdo`)
   await expect(role).toHaveValue('Equipe DEMONSTRATIVA')
 
+  // Fechar ou recarregar: quem pergunta é o navegador.
+  await page.close({ runBeforeUnload: true })
+  await expect.poll(() => questions.length).toBe(3)
+  await expect(role).toHaveValue('Equipe DEMONSTRATIVA')
+
   await page.getByRole('button', { name: 'Sair' }).click()
   await expect(page).toHaveURL(/\/entrar$/)
-  expect(questions).toHaveLength(2)
+  expect(questions).toHaveLength(3)
 })

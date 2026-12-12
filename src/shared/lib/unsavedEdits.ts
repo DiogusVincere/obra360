@@ -1,5 +1,5 @@
 // Telas com edição ainda não salva (RDO, FVS, avisos, cadastros). A atualização do app (pwa.ts) não recarrega uma aba com
-// edição aberta, nem a recarga automática de chunk velho.
+// edição aberta, e sair da tela ou fechar a página pergunta antes (unsavedGuard.ts).
 import { onScopeDispose } from 'vue'
 
 const sources = new Set<() => boolean>()
@@ -24,7 +24,7 @@ export function hasUnsavedEdits(): boolean {
   return false
 }
 
-/** Somente para testes. */
-export function resetUnsavedEditsForTests() {
+/** A pessoa já confirmou o descarte e a página vai recarregar: nada mais pergunta. */
+export function discardUnsavedEdits() {
   sources.clear()
 }

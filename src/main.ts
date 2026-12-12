@@ -18,6 +18,7 @@ import { setCleanupBarrier } from './features/offline/cleanupBarrier'
 import { offlineDbExists } from './features/offline/rawDb'
 import { isPortalPath } from './features/offline/db'
 import { initPwa } from './app/pwa'
+import { warnBeforeUnload } from './app/unsavedGuard'
 import './shared/ui/base.css'
 
 capturePreExchange(AUTH_STORAGE_KEY)
@@ -25,6 +26,7 @@ document.title = config.appName
 clearLegacyNext()
 
 initPwa()
+window.addEventListener('beforeunload', warnBeforeUnload)
 
 // Fila offline (ADR-0003): a sessão local basta para saber de quem são as pendências, mesmo sem rede.
 // Ligada antes do vigia abaixo, que pode pedir envio (flush) já no SIGNED_IN da recuperação da sessão.

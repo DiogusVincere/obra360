@@ -1,13 +1,13 @@
 // PWA (ADR-0016): registro do service worker e aviso de nova versão. Código de tela que não baixa: loadFailure.ts.
 import { ref } from 'vue'
-import { hasUnsavedEdits } from '@/shared/lib/unsavedEdits'
+import { discardUnsavedEdits, hasUnsavedEdits } from '@/shared/lib/unsavedEdits'
 
 /** Há versão nova instalada e esperando a pessoa tocar em "Atualizar". */
 export const needRefresh = ref(false)
 /** Outra aba ativou a versão nova, mas esta tem edição não salva: espera a pessoa salvar e tocar em "Recarregar". */
 export const reloadBlocked = ref(false)
-/** Esta aba pediu a atualização (a recarga dela é esperada). */
-let updateRequested = false
+/** A pessoa confirmou, nesta aba, atualizar e perder o que não foi salvo. */
+let discardConfirmed = false
 
 let applyUpdate: ((reload?: boolean) => Promise<void>) | null = null
 let initialized = false
@@ -43,24 +43,25 @@ export async function pendingPrompt(deps: PendingDeps = { countPending: countPen
   }
 }
 
-/** Ativa a versão nova e recarrega. */
-export async function performUpdate(): Promise<void> {
-  updateRequested = true
+/** Ativa a versão nova; a recarga vem com a troca de controle (handleNeedReload). */
+export async function performUpdate(discardEdits = false): Promise<void> {
+  discardConfirmed = discardEdits
   try {
     await applyUpdate?.(true)
   } catch (err) {
-    updateRequested = false
+    discardConfirmed = false
     throw err
   }
 }
 
 /**
- * A versão nova assumiu o controle (evento "controlling", em TODAS as abas abertas). Recarrega a aba que pediu a
- * atualização e as abas sem edição aberta (o precache antigo foi apagado: ficar na versão velha quebraria a próxima
+ * A versão nova assumiu o controle (em TODAS as abas abertas). Recarrega a aba em que a pessoa confirmou o
+ * descarte e as abas sem edição aberta (o precache antigo foi apagado: ficar na versão velha quebraria a próxima
  * tela). Aba com edição não salva não recarrega: mostra o aviso e espera a pessoa salvar.
  */
 export function handleNeedReload(reload: () => void = () => location.reload(), unsaved: () => boolean = hasUnsavedEdits) {
-  if (updateRequested || !unsaved()) {
+  if (discardConfirmed || !unsaved()) {
+    if (discardConfirmed) discardUnsavedEdits()
     reload()
     return
   }
@@ -100,11 +101,21 @@ export async function countPendingOps(deps: CountDeps = realCountDeps()): Promis
   return (await deps.countAll()) > 0 ? 'sem-sessao' : 0
 }
 
+/**
+ * A troca de versão é ouvida no navegador, e não no onNeedReload do plugin: ele só passa a ouvir depois do evento "waiting",
+ * que não chega à aba em segundo plano (temporizador atrasado) se outra aba ativar a versão nova antes.
+ * Sem controle ao abrir (1ª instalação), a página veio inteira da rede e não precisa recarregar.
+ */
+export function watchVersionSwitch(sw: ServiceWorkerContainer, onSwitch: () => void = () => handleNeedReload()) {
+  if (sw.controller) sw.addEventListener('controllerchange', () => onSwitch())
+}
+
 /** Idempotente: chamar mais de uma vez não registra outro service worker. */
 export function initPwa() {
   if (initialized) return
   initialized = true
   if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return
+  watchVersionSwitch(navigator.serviceWorker)
   // 1ª instalação (nenhum SW controla a página): o registro espera a 1ª tela, porque o precache (~1 MB) disputava o
   // 4G lento com os dados e os chunks da EAP e atrasava o botão de foto (7,21 s contra 5,62 s sem o SW, ensaio #31).
   // Com SW já instalado, o precache existe e o registro só confere a versão: imediato, para o aviso de versão nova
@@ -115,7 +126,8 @@ export function initPwa() {
     const check = () => { void registration?.update().catch(() => undefined) }
     applyUpdate = registerSW({
       onNeedRefresh() { needRefresh.value = true },
-      onNeedReload() { handleNeedReload() },
+      // Vazio de propósito: sem ele, o plugin recarregaria sozinho. Quem recarrega é watchVersionSwitch.
+      onNeedReload() {},
       onRegisteredSW(_url, r) { registration = r; check() },
       // Na 1ª instalação a espera pelo "load" já aconteceu em afterFirstScreen; com SW instalado, não precisa.
       immediate: true,
@@ -145,5 +157,5 @@ export function resetPwaForTests() {
   applyUpdate = null
   needRefresh.value = false
   reloadBlocked.value = false
-  updateRequested = false
+  discardConfirmed = false
 }

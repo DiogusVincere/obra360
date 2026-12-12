@@ -5,7 +5,7 @@ import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-
 import { resetTransitionForTests, switching } from '@/features/auth/transition'
 import ClientsView from '@/features/clients/ClientsView.vue'
 import DailyReportView from '@/features/daily-reports/DailyReportView.vue'
-import { confirmLeave, LEAVE_MESSAGE } from './unsavedGuard'
+import { confirmLeave, LEAVE_MESSAGE, warnBeforeUnload } from './unsavedGuard'
 
 vi.mock('@/features/auth/session', () => ({ useSessionStore: () => ({ user: { id: 'user' } }) }))
 vi.mock('@/features/projects/access', () => ({ workspaceAccess: async () => ({ staff: true, edit: true, manageUsers: true }) }))
@@ -122,4 +122,20 @@ it('Clientes: cadastro digitado pergunta; depois de cancelar o cadastro, não', 
   await router.push('/outra')
   expect(confirm).toHaveBeenCalledOnce()
   expect(router.currentRoute.value.path).toBe('/outra')
+})
+
+it('Clientes: recarregar ou fechar com cadastro digitado faz o navegador perguntar; na troca de identidade, não', async () => {
+  const asks = () => {
+    const event = new Event('beforeunload', { cancelable: true })
+    warnBeforeUnload(event as BeforeUnloadEvent)
+    return event.defaultPrevented
+  }
+  await open('/clientes')
+  await vi.waitFor(() => expect(button('Novo cliente')?.exists()).toBe(true))
+  await button('Novo cliente').trigger('click')
+  expect(asks()).toBe(false)
+  await view.get('form input').setValue('Cliente DEMONSTRATIVO')
+  expect(asks()).toBe(true)
+  switching.value = true
+  expect(asks()).toBe(false)
 })

@@ -6,7 +6,7 @@ import QualityView from './QualityView.vue'
 const api = vi.hoisted(() => ({
   qualityAccess: vi.fn(async () => ({ userId: 'eng', manager: true, field: false, canValidate: true })),
   listServices: vi.fn(), listInspections: vi.fn(), listTemplates: vi.fn(),
-  listNonconformities: vi.fn(async () => []), listNcPhotos: vi.fn(async () => []), listInspectionPhotos: vi.fn(async () => []),
+  listNonconformities: vi.fn(async (): Promise<unknown[]> => []), listNcPhotos: vi.fn(async () => []), listInspectionPhotos: vi.fn(async () => []),
   listResponsibles: vi.fn(async () => []), saveAnswers: vi.fn(), changeQualityStatus: vi.fn(),
 }))
 vi.mock('./api', async (original) => ({ ...await original<typeof import('./api')>(), ...api }))
@@ -71,5 +71,21 @@ it('observação da correção conta até mudar a situação do serviço', async
   await button('Iniciar correção').trigger('click')
   await flushPromises()
   expect(api.changeQualityStatus).toHaveBeenCalledWith('b', 'in_correction', 'Motivo DEMONSTRATIVO')
+  expect(hasUnsavedEdits()).toBe(false)
+})
+
+it('ação corretiva digitada deixa de contar se outra pessoa encerrar a NC (o campo sai da tela)', async () => {
+  const nc = (status: string) => ({ id: 'nc', title: 'NC DEMONSTRATIVA', status, severity: 'medium', origin: 'inspection_visit',
+    wbs_node_id: null, responsible_id: null, corrective_action: null, created_at: '2026-12-01T10:00:00Z' })
+  api.listNonconformities.mockResolvedValueOnce([nc('open')])
+  view.unmount()
+  view = mount(QualityView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  const action = view.findAll('label').find((l) => l.text().startsWith('Ação corretiva'))!
+  await action.get('input').setValue('Refazer DEMONSTRATIVO')
+  expect(hasUnsavedEdits()).toBe(true)
+  api.listNonconformities.mockResolvedValueOnce([nc('closed')])
+  await button('Iniciar correção').trigger('click')
+  await flushPromises()
   expect(hasUnsavedEdits()).toBe(false)
 })

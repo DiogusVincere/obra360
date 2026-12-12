@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, ref } from 'vue'
-import { pendingPrompt, performUpdate, reloadBlocked } from './pwa'
+import { hasUnsavedEdits } from '@/shared/lib/unsavedEdits'
+import { pendingPrompt, performUpdate, reloadBlocked, UNSAVED_EDITS_MESSAGE } from './pwa'
 
 type Mode = 'idle' | 'checking' | 'confirm' | 'updating'
 const mode = ref<Mode>('idle')
@@ -8,10 +9,20 @@ const question = ref('')
 const updateButton = ref<HTMLButtonElement | null>(null)
 const confirmButton = ref<HTMLButtonElement | null>(null)
 
+async function ask(message: string) {
+  question.value = message
+  mode.value = 'confirm'
+  await nextTick()
+  confirmButton.value?.focus()
+}
+
 async function apply() {
+  const discard = question.value === UNSAVED_EDITS_MESSAGE
+  // Texto digitado durante a contagem ou com a pergunta dos itens pendentes aberta: ainda não foi confirmado.
+  if (!discard && hasUnsavedEdits()) return ask(UNSAVED_EDITS_MESSAGE)
   mode.value = 'updating'
   try {
-    await performUpdate()
+    await performUpdate(discard)
   } catch {
     mode.value = 'idle'
   }
@@ -20,12 +31,9 @@ async function apply() {
 async function onUpdate() {
   if (mode.value !== 'idle') return
   mode.value = 'checking'
+  question.value = ''
   const message = await pendingPrompt()
-  if (message === null) return apply()
-  question.value = message
-  mode.value = 'confirm'
-  await nextTick()
-  confirmButton.value?.focus()
+  return message === null ? apply() : ask(message)
 }
 
 function reload() {
@@ -66,7 +74,7 @@ async function cancel() {
       </button>
     </template>
     <template v-else-if="reloadBlocked">
-      <span>O app foi atualizado em outra aba. Salve o que está editando e toque em Recarregar.</span>
+      <span>O app foi atualizado. Salve o que está editando e toque em Recarregar.</span>
       <button
         type="button"
         @click="reload"

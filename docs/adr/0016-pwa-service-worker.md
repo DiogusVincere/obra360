@@ -45,10 +45,12 @@ Adotar **`vite-plugin-pwa` em modo `generateSW`** (Workbox), com `registerType: 
    - chama `updateSW(true)`, que faz `skipWaiting` e recarrega.
    Com a atualização pedida em uma aba, as outras também recarregam, exceto a que tem edição não salva registrada: ela mostra
    um aviso e espera a pessoa salvar. Registram edição não salva: RDO (rascunho e adendo), FVS e não conformidades, modelos de
-   FVS, avisos ao cliente, EAP (item, lançamento e modelos), descrição da foto, cadastros (empresa, perfil, convite, cliente,
+   FVS, avisos ao cliente, EAP (item, lançamento e modelos), local e descrição da foto, cadastros (empresa, perfil, convite, cliente,
    obra, documento, responsabilidade técnica) e painel da plataforma. Escolha solta, filtro e arquivo selecionado não contam.
-   O mesmo registro faz o app perguntar antes de trocar de tela (`src/app/unsavedGuard.ts`), exceto no Sair, na troca de
-   conta e na sessão vencida, em que o RDO guarda o rascunho.
+   O mesmo registro faz o app perguntar antes de trocar de tela, e o navegador antes de recarregar ou fechar a página
+   (`src/app/unsavedGuard.ts`), exceto no Sair, na troca de conta e na sessão vencida, em que o RDO guarda o rascunho.
+   **Esquema do IndexedDB:** uma versão que mude o esquema precisa tratar duas abas abertas, porque o Dexie fecha a conexão
+   da aba antiga quando a nova abre o banco. Nada foi implementado para isso.
    Tela nova com texto digitado usa `trackUnsavedForm` ou `trackUnsavedEdits` (`src/shared/lib/unsavedEdits.ts`).
    O próprio service worker novo, em `activate`, remove as caches antigas (`cleanupOutdatedCaches`). A checagem de versão roda ao abrir e ao voltar ao app (`visibilitychange`), no mesmo gatilho do ADR-0003.
 5. **Registro adiado na primeira instalação.** Sem service worker no controle da página, o registro espera o evento `load`,

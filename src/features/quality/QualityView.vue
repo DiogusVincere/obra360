@@ -80,11 +80,15 @@ const showNcForm = ref(false)
 // answerOf() cria respostas vazias ao desenhar a ficha: só as preenchidas contam.
 const markAnswersSaved = trackUnsavedForm(
   () => [notes.value, Object.entries(answers.value).filter(([, a]) => a.answer || a.justification)], () => !!activeId.value)
-const markNcEditSaved = trackUnsavedForm(() => ncEdit.value, () => !!editingNcId.value)
+const ncEditable = (nc: NcRow) => !['closed', 'cancelled'].includes(nc.status)
+const markNcEditSaved = trackUnsavedForm(() => ncEdit.value,
+  () => ncs.value.some((nc) => nc.id === editingNcId.value && ncEditable(nc)))
 const markNcFormSaved = trackUnsavedForm(() => ncForm.value)
 trackUnsavedEdits(() => (!!activeId.value && !!reason.value.trim())
-  || [...Object.values(qualityReason.value), ...Object.values(ncReason.value)].some((text) => !!text.trim())
-  || Object.entries(ncAction.value).some(([id, text]) => text !== (ncs.value.find((n) => n.id === id)?.corrective_action ?? '')))
+  // Só campos que ainda estão na tela: outra pessoa pode ter mudado o serviço ou encerrado a NC depois da digitação.
+  || services.value.some((s) => ['rejected', 'in_correction'].includes(s.quality_status ?? '') && !!qualityReason.value[s.id]?.trim())
+  || ncs.value.some((nc) => (!!ncReason.value[nc.id]?.trim() && stepsForNc(nc).length > 0)
+    || (ncEditable(nc) && (ncAction.value[nc.id] ?? nc.corrective_action ?? '') !== (nc.corrective_action ?? ''))))
 
 const published = computed(() => templates.value.filter((t) => !t.archived_at && versionsOf(t).published))
 const nodeName = (id: string | null) => services.value.find((s) => s.id === id)?.name ?? '—'

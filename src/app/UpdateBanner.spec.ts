@@ -1,5 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { effectScope } from 'vue'
+import { trackUnsavedEdits } from '@/shared/lib/unsavedEdits'
 
 const pendingPrompt = vi.hoisted(() => vi.fn())
 const performUpdate = vi.hoisted(() => vi.fn())
@@ -8,7 +10,7 @@ vi.mock('./pwa', async () => {
   const { ref } = await import('vue')
   const blocked = ref(false)
   Object.defineProperty(reloadBlocked, 'value', { get: () => blocked.value, set: (v: boolean) => { blocked.value = v } })
-  return { pendingPrompt, performUpdate, reloadBlocked: blocked }
+  return { pendingPrompt, performUpdate, reloadBlocked: blocked, UNSAVED_EDITS_MESSAGE: 'Há alterações não salvas. Atualizar agora?' }
 })
 
 import UpdateBanner from './UpdateBanner.vue'
@@ -48,6 +50,29 @@ describe('UpdateBanner', () => {
     expect(document.activeElement).toBe(buttonByText(w, 'Atualizar agora').element)
     await buttonByText(w, 'Atualizar agora').trigger('click')
     expect(performUpdate).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['durante a contagem', null],
+    ['com a pergunta dos itens pendentes aberta', 'Há 2 itens ...'],
+  ])('texto digitado %s: pergunta do descarte antes de atualizar', async (_, message) => {
+    let dirty = false
+    const scope = effectScope()
+    scope.run(() => trackUnsavedEdits(() => dirty))
+    pendingPrompt.mockImplementation(async () => { if (!message) dirty = true; return message })
+    const w = mountIt()
+    await buttonByText(w, 'Atualizar').trigger('click')
+    await flushPromises()
+    if (message) {
+      dirty = true
+      await buttonByText(w, 'Atualizar agora').trigger('click')
+      await flushPromises()
+    }
+    expect(performUpdate).not.toHaveBeenCalled()
+    expect(w.text()).toContain('Há alterações não salvas')
+    await buttonByText(w, 'Atualizar agora').trigger('click')
+    expect(performUpdate).toHaveBeenCalledExactlyOnceWith(true)
+    scope.stop()
   })
 
   it('Cancelar e Esc voltam ao aviso sem atualizar e devolvem o foco', async () => {
