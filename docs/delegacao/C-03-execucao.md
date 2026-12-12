@@ -2,7 +2,7 @@
 
 ## Implantação
 
-1. Aplique a migração `20261222000100_c03_relatorios_ciencia.sql` e depois `20261222000200_c03_exportacao.sql`, após a base do RDO, do portal e da exportação (C-04).
+1. Aplique a migração `20261223000100_c03_relatorios_ciencia.sql` e depois `20261223000200_c03_exportacao.sql`, após a base do RDO, do portal e da exportação (C-04).
 2. Configure `PROJECT_PDF_ALLOWED_ORIGIN`, `CLOUDFLARE_ACCOUNT_ID` e `CLOUDFLARE_API_TOKEN` como no C-02.
 3. Publique com `npx supabase functions deploy report-pdf --no-verify-jwt`. O acesso por link é público. A função valida o JWT no Auth para os comandos de geração e abertura autenticada.
 4. Sirva `/relatorio` pela SPA. O token viaja no fragmento da URL e segue no corpo do pedido à função. A URL assinada do arquivo expira em até 30 segundos no compartilhamento e em 60 segundos no acesso autenticado.
