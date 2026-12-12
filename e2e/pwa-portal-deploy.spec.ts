@@ -12,10 +12,12 @@ const NEXT = 'dist-e2e-portal-b'
 test.beforeAll(() => {
   test.setTimeout(300_000)
   buildNextVersion(NEXT, 'Obra360 N+1')
-  // Se os chunks do portal tivessem o mesmo nome nos dois builds, o teste não simularia um deploy.
-  const portal = readdirSync('dist/assets').filter((f) => /^Portal.*\.js$/.test(f))
-  expect(portal.length).toBeGreaterThan(0)
-  expect(portal.filter((f) => existsSync(`${NEXT}/assets/${f}`))).toEqual([])
+  // As telas abertas abaixo precisam ter outro nome no build B; senão o teste não simularia um deploy.
+  for (const view of ['PortalProjectsView', 'PortalGalleryView']) {
+    const file = readdirSync('dist/assets').find((f) => f.startsWith(view) && f.endsWith('.js'))
+    expect(file, view).toBeTruthy()
+    expect(existsSync(`${NEXT}/assets/${file}`), view).toBe(false)
+  }
 })
 
 for (const entry of ['direto', 'pela raiz', 'aba aberta'] as const) {
