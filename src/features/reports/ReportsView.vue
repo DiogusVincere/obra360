@@ -106,7 +106,7 @@ function share(id: string) {
 }
 
 function withdraw(id: string) {
-  if (!window.confirm('Retirar este relatório do portal? O cliente e os links deixam de ver o PDF. O registro e as ciências já dadas ficam guardados. Não é possível desfazer.')) return
+  if (!window.confirm('Retirar este relatório do portal? O cliente e quem tiver links compartilhados deixarão de acessar o PDF. O registro e as ciências já registradas continuam guardados. Não é possível desfazer.')) return
   return perform(async (current) => {
     await withdrawReport(id)
     if (current !== scope) return
@@ -256,7 +256,7 @@ function revoke(id: string) {
             v-for="link in links.filter(item => item.report_snapshot_id === report.id)"
             :key="link.id"
           >
-            {{ link.revoked_at ? 'Revogado' : `Válido até ${formatReportTime(link.expires_at)}` }} · {{ link.access_count }} acessos
+            {{ link.revoked_at ? 'Revogado' : `Válido até ${formatReportTime(link.expires_at)}` }} · {{ link.access_count === 1 ? '1 acesso' : `${link.access_count} acessos` }}
             <button
               v-if="!link.revoked_at"
               type="button"

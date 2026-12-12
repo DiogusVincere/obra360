@@ -1,0 +1,12 @@
+# Rotas da SPA → index.html (reescrita 200, a URL continua a mesma). DEPLOY-01 / ADR-0007.
+# Só as rotas do app: arquivo ausente (ex.: chunk antigo em /assets/*) dá 404 em vez de HTML com 200.
+# Rota nova no src/app/router.ts precisa de linha aqui; o teste src/app/spaRoutes.spec.ts confere.
+/entrar         /  200
+/auth/*         /  200
+/convite/*      /  200
+/criar-empresa  /  200
+/perfil         /  200
+/org/*          /  200
+/portal         /  200
+/portal/*       /  200
+/dev            /  200

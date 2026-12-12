@@ -145,6 +145,10 @@ select is((select public.portal_acknowledge(tests.report_id(1), 'project_update'
     'Conteúdo DEMONSTRATIVO', 'progress', now()) s), now(), 'Ciência de atualização publicada');
 select is((select count(*) from public.portal_update_ack_state(tests.report_id(1), tests.report_id(5),
   'Versão antiga', 'Conteúdo DEMONSTRATIVO', 'progress', now())), 0::bigint, 'Conteúdo diferente não fornece prova');
+select is((select count(*) from public.portal_update_ack_state(tests.report_id(2), tests.report_id(5),
+  'Atualização DEMONSTRATIVA', 'Conteúdo DEMONSTRATIVO', 'progress', now())), 0::bigint, 'Atualização de outra obra não fornece prova');
+select throws_ok($$select public.portal_acknowledge(tests.report_id(2), 'project_update', tests.report_id(5),
+  repeat('b',64), '1')$$, '42501', null, 'Cliente não registra ciência de atualização de outra obra');
 select is((select count(id) from public.customer_acknowledgments), 0::bigint, 'Cliente não enumera registros pela tabela');
 select tests.logout();
 
@@ -158,6 +162,10 @@ select throws_ok($$update public.customer_acknowledgments set content_version='3
 select throws_ok($$delete from public.customer_acknowledgments$$, '42501', null, 'Ciência imutável por DELETE');
 select tests.login('admin_b');
 select is((select count(id) from public.customer_acknowledgments), 0::bigint, 'Outra empresa não vê ciências');
+select is((select count(*) from public.portal_update_ack_state(tests.report_id(1), tests.report_id(5),
+  'Atualização DEMONSTRATIVA', 'Conteúdo DEMONSTRATIVO', 'progress', now())), 0::bigint, 'Outra empresa não obtém prova da atualização');
+select throws_ok($$select public.portal_acknowledge(tests.report_id(1), 'project_update', tests.report_id(5),
+  repeat('b',64), '1')$$, '42501', null, 'Outra empresa não registra ciência de atualização');
 select tests.login('admin_a');
 select is((select count(id) from public.customer_acknowledgments), 2::bigint, 'Admin lê a trilha da empresa');
 

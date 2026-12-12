@@ -71,20 +71,26 @@ async function open() {
       type="button"
       class="button"
       :disabled="busy"
+      :aria-busy="busy"
       @click="open"
     >
-      {{ url ? 'Renovar acesso' : 'Acessar relatório' }}
+      {{ busy ? 'Carregando relatório…' : (url ? 'Renovar acesso' : 'Acessar relatório') }}
     </button>
+    <p role="status">
+      <template v-if="busy">
+        Carregando PDF…
+      </template>
+      <template v-else-if="url">
+        PDF pronto. Use o link abaixo para abrir.
+      </template>
+    </p>
     <a
       v-if="url"
       :href="url"
       target="_blank"
       rel="noopener noreferrer"
-    >Abrir PDF</a>
-    <p
-      v-if="error"
-      role="alert"
-    >
+    >Abrir PDF (abre em nova aba)</a>
+    <p role="alert">
       {{ error }}
     </p>
   </main>

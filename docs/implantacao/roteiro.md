@@ -276,12 +276,12 @@ de delegação do módulo.
 7. `20261213000100_g02_portal_cliente` → `20261213000300_m07b_fvs_fotos` → `20261214000100_g02_linha_do_tempo_imutavel`
    → `20261214000200_c02_rdo_pdf` **[PR #12]**
 8. `20261217000100_c04_exportacao` **[PR #22]**
-9. `20261222000100_c03_relatorios_ciencia` → `20261222000200_c03_exportacao` **[PR #21]** (a segunda inclui as
+9. `20261223000100_c03_relatorios_ciencia` → `20261223000200_c03_exportacao` **[PR #21]** (a segunda inclui as
    tabelas do C-03 na lista de exportação do C-04; o pgTAP 21 aponta as que faltarem)
 
 A migração do PDF de RDO (PR #12) ficava entre migrações já na main (`20261213000200`); resolvido com a renomeação
-para `20261214000200`, depois da última da main. O C-03 (PR #21) foi renomeado do mesmo jeito para `20261222…`,
-depois de `20261221000100_membros_permissoes`. Não é preciso `--include-all`.
+para `20261214000200`, depois da última da main. O C-03 (PR #21) foi renomeado do mesmo jeito para `20261223…`,
+depois de `20261222000100_i5_sincronia_fvs_nc` (PR #42), que já usava `20261222000100`. Não é preciso `--include-all`.
 
 Antes de aplicar em produção:
 1. **Homologação primeiro:**
@@ -335,12 +335,11 @@ próprio, e `not_found_handling = "none"`.
 4. Conferir na URL publicada (no Windows PowerShell, usar `curl.exe`, porque `curl` é outro comando ali):
    - `curl -sI https://<domínio>/` traz `content-security-policy`, `strict-transport-security`,
      `x-content-type-options: nosniff`, `referrer-policy` e `permissions-policy`, e `cache-control: no-cache`;
-   - `curl -sI https://<domínio>/assets/<arquivo>.js` traz `cache-control: public, max-age=31536000, immutable`;
+   - `curl -sI https://<domínio>/assets/<arquivo>.js` traz `cache-control: public, max-age=86400`;
    - **[HIPÓTESE a confirmar no 1º deploy]** a documentação não garante estes dois pontos, e ainda não foram testados
      no Cloudflare:
      - `curl -sI https://<domínio>/org/x/obras/y/eap` dá 200 com HTML (a reescrita do `_redirects`);
-     - `curl -sI https://<domínio>/assets/nao-existe.js` dá **404**, sem `immutable`.
-     Se o 404 vier com `immutable`, registrar aqui e avaliar um Worker só para `/assets/*` (novo ADR).
+     - `curl -sI https://<domínio>/assets/nao-existe.js` dá **404**, sem `immutable` nem `max-age` de 1 ano.
    - **[PR #45, head 38c9e5f]** o 404 usa a página própria (`public/404.html`, `not_found_handling: "404-page"`).
      No primeiro deploy, conferir com `curl -sI https://<domínio>/nao-existe` e com o `/assets/nao-existe.js` se o
      `_headers` também vale na resposta 404: CSP, HSTS, `nosniff`, COOP e, em `/assets/*`, CORP.

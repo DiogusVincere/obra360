@@ -123,6 +123,7 @@ Deno.serve(async (request) => {
     if (data?.rateLimited) return fail('Muitos acessos. Tente novamente em instantes.', 429)
     const secondsLeft = data ? Math.floor((Date.parse(data.expiresAt) - Date.now()) / 1000) : 0
     if (!data || secondsLeft < 1) return fail('Link indisponível', 404)
+    // shortcut: resolve_report_link e a assinatura da URL são chamadas separadas; uma revogação entre as duas deixa a URL valer até 30 s. Aceito: janela curta e PDF já final. Fechar só se a revogação virar exigência imediata (assinar dentro da transação não é possível via Storage API).
     return sign(data.key, Math.min(secondsLeft, 30))
   }
 
