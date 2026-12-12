@@ -93,13 +93,18 @@ export function orgInitials(name: string | null | undefined): string {
   return `${(words[0] ?? '').charAt(0)}${(words[1] ?? '').charAt(0)}`.toUpperCase()
 }
 
-/** Aceita somente URL HTTPS pública para logotipo; chaves internas ou protocolos inseguros caem no monograma. */
-export function safeLogoUrl(logoPath: string | null | undefined): string | null {
+/**
+ * Aceita só URL HTTPS pública do Storage do próprio projeto (mesma origem do Supabase), que a CSP já libera em
+ * img-src (DEPLOY-01). Logotipo em outro domínio, chave interna ou protocolo inseguro cai no monograma: a CSP não é
+ * afrouxada para hosts de terceiros. Em ambiente local (http://127.0.0.1) a origem do Supabase também vale.
+ */
+export function safeLogoUrl(logoPath: string | null | undefined, storageOrigin: string): string | null {
   const raw = logoPath?.trim() ?? ''
   if (!raw) return null
   try {
     const parsed = new URL(raw)
-    return parsed.protocol === 'https:' ? parsed.href : null
+    if (parsed.origin !== new URL(storageOrigin).origin) return null
+    return parsed.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(parsed.hostname) ? parsed.href : null
   } catch {
     return null
   }

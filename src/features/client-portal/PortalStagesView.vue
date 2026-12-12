@@ -143,7 +143,13 @@ function toggleGroup(groupId: string) {
               </span>
               <span class="portal-meta">
                 {{ item.completedCount }} de {{ item.serviceCount }}
-                {{ item.serviceCount === 1 ? 'serviço concluído ou validado' : 'serviços concluídos ou validados' }}
+                {{ item.serviceCount === 1 ? 'serviço concluído' : 'serviços concluídos' }}
+              </span>
+              <span
+                v-if="item.includesUnpublished"
+                class="portal-meta"
+              >
+                O percentual desta etapa considera também serviços que ainda não aparecem aqui.
               </span>
             </button>
 
