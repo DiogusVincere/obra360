@@ -96,6 +96,64 @@ select is((select count(*) from public.list_project_acknowledgments(tests.org('A
 select throws_ok($$delete from public.customer_acknowledgments$$, '42501', null, 'Colaborador não apaga ciência');
 select throws_ok($$select ip, user_agent from public.customer_acknowledgments$$,
   '42501', null, 'IP e user-agent seguem restritos');
+
+-- Engenheiro de outra empresa
+select tests.logout();
+insert into public.organization_members (organization_id, profile_id, role, created_by)
+values (tests.org('B'), tests.uid('outsider'), 'engineer', tests.uid('admin_b'));
+select tests.login('outsider');
+select is((select role::text from public.organization_members where profile_id = tests.uid('outsider')), 'engineer',
+  'Controle: o usuário é engenheiro da empresa B');
+select is((select count(*) from public.list_project_acknowledgments(tests.org('A'), tests.trail_id(1))),
+  0::bigint, 'Engenheiro de outra empresa não lê');
+select is((select count(*) from public.list_project_acknowledgments(tests.org('B'), tests.trail_id(1))),
+  0::bigint, 'Engenheiro de outra empresa não lê trocando o argumento da empresa');
+
+-- Colaborador sem vínculo ativo com a obra
+select tests.logout();
+update public.project_members set archived_at = now()
+where project_id = tests.trail_id(1) and profile_id = tests.uid('col_a');
+select tests.login('col_a');
+select is((select count(*) from public.projects where id = tests.trail_id(1)), 0::bigint,
+  'Controle: o colaborador não está mais vinculado à obra');
+select is((select count(*) from public.list_project_acknowledgments(tests.org('A'), tests.trail_id(1))),
+  0::bigint, 'Colaborador não vinculado não lê a trilha');
+
+-- Membro desativado (suspenso ou removido): a tabela de membros não tem arquivamento, só status
+select tests.logout();
+update public.organization_members set status = 'suspended'
+where organization_id = tests.org('A') and profile_id = tests.uid('eng_a');
+select tests.login('eng_a');
+select is((select count(*) from public.list_project_acknowledgments(tests.org('A'), tests.trail_id(1))),
+  0::bigint, 'Engenheiro suspenso não lê');
+select tests.logout();
+update public.organization_members set status = 'revoked'
+where organization_id = tests.org('A') and profile_id = tests.uid('eng_a');
+select tests.login('eng_a');
+select is((select count(*) from public.list_project_acknowledgments(tests.org('A'), tests.trail_id(1))),
+  0::bigint, 'Engenheiro removido não lê');
+select tests.logout();
+update public.organization_members set status = 'active'
+where organization_id = tests.org('A') and profile_id = tests.uid('eng_a');
+select tests.login('eng_a');
+select is((select count(*) from public.list_project_acknowledgments(tests.org('A'), tests.trail_id(1))),
+  2::bigint, 'Controle: engenheiro reativado volta a ler');
+
+-- Empresa suspensa
+select tests.logout();
+update public.organizations set suspended_at = now() where id = tests.org('A');
+select tests.login('admin_a');
+select is((select count(*) from public.list_project_acknowledgments(tests.org('A'), tests.trail_id(1))),
+  0::bigint, 'Admin de empresa suspensa não lê');
+select tests.login('eng_a');
+select is((select count(*) from public.list_project_acknowledgments(tests.org('A'), tests.trail_id(1))),
+  0::bigint, 'Engenheiro de empresa suspensa não lê');
+select tests.logout();
+update public.organizations set suspended_at = null where id = tests.org('A');
+select tests.login('admin_a');
+select is((select count(*) from public.list_project_acknowledgments(tests.org('A'), tests.trail_id(1))),
+  2::bigint, 'Controle: com a empresa reativada, o admin volta a ler');
+
 select tests.login_anon();
 select throws_ok($$select * from public.list_project_acknowledgments(null, null)$$,
   '42501', null, 'Anônimo não pode executar a RPC');

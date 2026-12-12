@@ -8,10 +8,11 @@ import { flush, freezeSubmissions, resetSyncState, setUserProvider, startSync } 
 export { flush, freezeSubmissions, resetSyncState }
 
 export function start() {
-  // A sessão local basta para saber de quem são as pendências, mesmo sem rede.
-  setUserProvider(async () => (await supabase.auth.getSession()).data.session?.user.id ?? null)
   registerWbsHandlers()
   registerRdoHandlers()
   registerPhotoHandlers()
+  // Depois dos handlers: com usuário e sem handler, o envio marcaria os itens como não reconhecidos.
+  // A sessão local basta para saber de quem são as pendências, mesmo sem rede.
+  setUserProvider(async () => (await supabase.auth.getSession()).data.session?.user.id ?? null)
   startSync()
 }
