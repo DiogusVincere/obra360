@@ -2,7 +2,7 @@ import { db, type OutboxOp } from '@/features/offline/db'
 import { CACHE_TTL_MS } from '@/features/offline/cache'
 import { cacheUntrusted } from '@/features/offline/rawDb'
 import { enqueue, registerHandler, submit, type Handler, type NewOp } from '@/features/offline/sync'
-import { saveDraft, type DraftInput } from './api'
+import { saveDraft, type DraftInput, type Workforce } from './api'
 
 export const RDO_DRAFT_OP = 'daily_report.upsert_draft'
 export const RDO_ENTRY_OP = 'daily_report_entry.create'
@@ -51,9 +51,16 @@ export function registerRdoHandlers() {
       await db.transaction('rw', db.cache, async () => {
         const previous = await db.cache.get(key)
         if (previous && (previous.value as DraftInput).revision >= revision) return
-        const value = { ...payload, revision, workforce: payload.workforce.map((entry) =>
-          ({ ...entry, role_name: entry.role_name.replace(/^ +| +$/g, '') })),
-        morningNote: payload.morningNote.trim(), afternoonNote: payload.afternoonNote.trim() }
+        const clean = (entries: Workforce[]) => entries.map((entry) =>
+          ({ ...entry, role_name: entry.role_name.replace(/^ +| +$/g, '') }))
+        const value: DraftInput = { ...payload, revision, workforce: clean(payload.workforce),
+          morningNote: payload.morningNote.trim(), afternoonNote: payload.afternoonNote.trim() }
+        // Campos novos só existem em envios novos; os antigos seguem sem eles.
+        if (payload.equipment) value.equipment = clean(payload.equipment)
+        for (const key of ['materialsNote', 'visitsNote', 'occurrencesNote', 'pendingNote', 'nextDayPlan'] as const) {
+          const text = payload[key]
+          if (text !== undefined) value[key] = text.trim()
+        }
         await db.cache.put({ key, user_id: op.user_id, value, saved_at: new Date().toISOString() })
       })
     } catch (error) {
