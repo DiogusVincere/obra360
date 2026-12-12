@@ -47,14 +47,22 @@ export async function fieldScenario(): Promise<FieldScenario> {
   return { orgId, projectId, nodeId, userId, email, password }
 }
 
-/** Entra com a senha de teste e grava a sessão no armazenamento do app antes de abrir a página. */
-export async function signIn(context: BrowserContext, s: FieldScenario) {
+/** Chave da sessão do Supabase no localStorage do app. */
+export const authStorageKey = () => `sb-${new URL(url()).hostname.split('.')[0]}-auth-token`
+
+/** Sessão (JSON do supabase-js) de um usuário de teste, entrando com a senha de teste. */
+export async function loginSession(s: FieldScenario) {
   const client = createClient(url(), process.env.E2E_ANON_KEY as string, { auth: { persistSession: false } })
   const { data, error } = await client.auth.signInWithPassword({ email: s.email, password: s.password })
   if (error) throw error
-  const key = `sb-${new URL(url()).hostname.split('.')[0]}-auth-token`
+  return JSON.stringify(data.session)
+}
+
+/** Entra com a senha de teste e grava a sessão no armazenamento do app antes de abrir a página. */
+export async function signIn(context: BrowserContext, s: FieldScenario) {
+  const value = await loginSession(s)
   await context.addInitScript(([k, v]) => { if (!localStorage.getItem(k)) localStorage.setItem(k, v) },
-    [key, JSON.stringify(data.session)] as const)
+    [authStorageKey(), value] as const)
 }
 
 /** Outro usuário DEMONSTRATIVO na empresa do cenário (engenheiro ou cliente vinculado à obra). */

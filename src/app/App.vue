@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { isPlatformAdmin } from '@/features/platform/api'
 import AnnouncementsBar from '@/shared/ui/AnnouncementsBar.vue'
@@ -7,12 +7,16 @@ import SyncIndicator from '@/features/offline/SyncIndicator.vue'
 import { useSessionStore } from '@/features/auth/session'
 import { config } from '@/shared/config'
 import { useOutbox } from '@/features/offline/useOutbox'
+import { switching } from '@/features/auth/transition'
 
 const session = useSessionStore()
 const route = useRoute()
 const router = useRouter()
 const isPortal = computed(() => route.meta.portal === true)
 const platform = ref(false)
+const overlayRef = ref<HTMLElement | null>(null)
+// O resto da tela fica inerte: o foco vai para a sobreposição, senão cai no body.
+watch(switching, async (on) => { if (on) { await nextTick(); overlayRef.value?.focus() } })
 watch(() => session.user?.id, async (uid) => {
   platform.value = uid ? await isPlatformAdmin() : false
 }, { immediate: true })
@@ -28,44 +32,83 @@ async function signOut() {
 </script>
 
 <template>
-  <header
-    v-if="!isPortal"
-    class="topbar"
+  <div
+    :inert="switching || undefined"
+    :aria-hidden="switching || undefined"
+    :class="{ 'app-switching': switching }"
   >
-    <RouterLink
-      to="/"
-      class="brand"
-    >
-      {{ config.appName }}
-    </RouterLink>
-    <div
-      v-if="session.user"
-      class="topbar-user"
+    <header
+      v-if="!isPortal"
+      class="topbar"
     >
       <RouterLink
-        v-if="platform"
-        to="/dev"
-        class="topbar-link"
+        to="/"
+        class="brand"
       >
-        Plataforma
+        {{ config.appName }}
       </RouterLink>
-      <RouterLink
-        to="/perfil"
-        class="topbar-link"
+      <div
+        v-if="session.user"
+        class="topbar-user"
       >
-        Meu perfil
-      </RouterLink>
-      <span class="email">{{ session.user.email }}</span>
-      <button
-        type="button"
-        class="link"
-        @click="signOut"
-      >
-        Sair
-      </button>
-    </div>
-  </header>
-  <SyncIndicator v-if="!isPortal" />
-  <AnnouncementsBar v-if="!isPortal" />
-  <RouterView />
+        <RouterLink
+          v-if="platform"
+          to="/dev"
+          class="topbar-link"
+        >
+          Plataforma
+        </RouterLink>
+        <RouterLink
+          to="/perfil"
+          class="topbar-link"
+        >
+          Meu perfil
+        </RouterLink>
+        <span class="email">{{ session.user.email }}</span>
+        <button
+          type="button"
+          class="link"
+          @click="signOut"
+        >
+          Sair
+        </button>
+      </div>
+    </header>
+    <SyncIndicator v-if="!isPortal" />
+    <AnnouncementsBar v-if="!isPortal" />
+    <RouterView />
+  </div>
+  <div
+    class="sr-only"
+    role="status"
+    aria-live="assertive"
+    aria-atomic="true"
+  >
+    {{ switching ? 'Trocando de conta…' : '' }}
+  </div>
+  <div
+    v-if="switching"
+    ref="overlayRef"
+    class="switching-overlay"
+    tabindex="-1"
+    aria-busy="true"
+  >
+    Trocando de conta…
+  </div>
 </template>
+
+<style scoped>
+.app-switching { visibility: hidden; }
+.switching-overlay {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--fundo, #fff);
+  color: var(--nanquim, #111);
+  font-size: 1.125rem;
+  z-index: 2147483647;
+  pointer-events: all;
+  outline: none;
+}
+</style>
