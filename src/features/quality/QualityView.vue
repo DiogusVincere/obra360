@@ -15,7 +15,7 @@ import {
   type TemplateWithVersions,
 } from './api'
 import {
-  LGPD_FIELD_HINT, answerLabels, blockingFvsNcs, conclusionProblem, hasApprovedInspectionAfterNc,
+  LGPD_FIELD_HINT, answerLabels, blockingFvsNcs, blockingNcMessage, conclusionProblem, hasApprovedInspectionAfterNc,
   inspectionConfirmMessage, inspectionLabels, linkedFvsNcs, ncLabels, ncSteps, originLabels, photoProblem, qualityLabels,
   severityLabels,
   type AnswerDraft, type EvidenceLink, type FrozenInspectionAnswer, type NcSeverity, type NcStep,
@@ -268,7 +268,7 @@ async function conclude(result: 'approved' | 'rejected') {
   if (result === 'approved') {
     const blocker = blockingFvsNcs(ncs.value, ins.wbs_node_id)[0]
     if (blocker) {
-      error.value = `A NC "${blocker.title}" precisa estar Aguardando reinspeção para aprovar.`
+      error.value = blockingNcMessage(blocker)
       return
     }
   }
@@ -605,7 +605,7 @@ async function createNc() {
               v-for="nc in activeBlockingNcs"
               :key="nc.id"
             >
-              A NC "{{ nc.title }}" precisa estar Aguardando reinspeção para aprovar.
+              {{ blockingNcMessage(nc) }}
             </p>
           </div>
           <fieldset
