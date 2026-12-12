@@ -54,6 +54,17 @@ describe('saveNext / consumeNext', () => {
     bindNextEmail('a@x.com')
   })
 
+  describe('destino do convite com dica do destinatário', () => {
+    it('outro e-mail que não bate com a dica não herda o destino; o destinatário sim', () => {
+      saveNext('/convite/abc', sessionStorage, Date.now(), undefined, 'jo***@x.com')
+      bindNextEmail('maria@x.com')
+      expect(consumeNext('maria@x.com')).toBe('/')
+      saveNext('/convite/abc', sessionStorage, Date.now(), undefined, 'jo***@x.com')
+      bindNextEmail('joao@x.com')
+      expect(consumeNext('joao@x.com')).toBe('/convite/abc')
+    })
+  })
+
   describe('destino sem dono', () => {
     it('parado além da janela: não é ligado a quem pede o link depois, é descartado', () => {
       saveNext('/org/1/eap', sessionStorage, 0)

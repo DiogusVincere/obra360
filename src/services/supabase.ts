@@ -14,5 +14,5 @@ export const supabase = createClient<Database>(config.supabaseUrl, config.supaba
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce',
     storageKey: AUTH_STORAGE_KEY },
   // Envio da fila preso ao dono da operação (ver pinnedUser.ts).
-  global: { fetch: guardedFetch() },
+  global: { fetch: guardedFetch(undefined, config.supabaseUrl) },
 })

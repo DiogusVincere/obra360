@@ -171,7 +171,9 @@ async function drain(force: boolean) {
     if (!force && op.next_attempt_at > Date.now()) { schedule(op.next_attempt_at - Date.now()); return }
     // Troca de usuário no meio do envio: nada sai com a sessão de outra pessoa.
     const version = sessionVersion
+    // O dono da aba também precisa ser o dono do envio: B entrando em outra aba não vira o dono desta.
     const isCurrent = async () => (await currentUser()) === op.user_id && sessionVersion === version
+      && (!expectedUser() || expectedUser() === op.user_id)
     if (!await isCurrent()) return
     const handler = handlers.get(op.type)
     if (!handler) {

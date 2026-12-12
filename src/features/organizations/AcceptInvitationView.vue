@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { nextTick, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import LegalAcceptance from './LegalAcceptance.vue'
-import { acceptInvitation, getInvitation } from './api'
+import { acceptInvitation, getInvitation, getMyProfile } from './api'
+import { validateFullName } from './rules'
 import { useSessionStore } from '@/features/auth/session'
 import { errorMessage } from '@/shared/lib/errors'
 import { saveNext } from '@/features/auth/next'
@@ -14,8 +15,17 @@ const router = useRouter()
 const session = useSessionStore()
 const info = ref<Awaited<ReturnType<typeof getInvitation>>>(null)
 const documentIds = ref<string[] | null>(null)
+const fullName = ref('')
 const error = ref('')
 const loading = ref(true)
+const submitting = ref(false)
+const errorEl = ref<HTMLElement | null>(null)
+
+async function fail(message: string) {
+  error.value = message
+  await nextTick()
+  errorEl.value?.focus()
+}
 
 const STATUS: Record<string, string> = {
   used: 'Este convite já foi utilizado.',
@@ -27,6 +37,8 @@ const STATUS: Record<string, string> = {
 onMounted(async () => {
   try {
     info.value = await getInvitation(props.token)
+    // Se a pessoa já tem nome no perfil, ele vem preenchido.
+    if (session.user) fullName.value = (await getMyProfile(session.user.id).catch(() => null))?.full_name ?? ''
   } catch (e) {
     error.value = errorMessage(e)
   } finally {
@@ -35,13 +47,21 @@ onMounted(async () => {
 })
 
 async function accept() {
-  if (!documentIds.value) return
+  if (!documentIds.value || submitting.value) return
   error.value = ''
+  const name = validateFullName(fullName.value)
+  if (!name.ok) {
+    await fail(name.message)
+    return
+  }
+  submitting.value = true
   try {
-    const orgId = await acceptInvitation(props.token, documentIds.value)
+    const orgId = await acceptInvitation(props.token, documentIds.value, name.value)
     await router.replace(`/org/${orgId}`)
   } catch (e) {
-    error.value = errorMessage(e)
+    await fail(errorMessage(e))
+  } finally {
+    submitting.value = false
   }
 }
 </script>
@@ -83,29 +103,40 @@ async function accept() {
           :to="{ path: '/entrar' }"
           replace
           class="button"
-          @click="saveNext(`/convite/${token}`)"
+          @click="saveNext(`/convite/${token}`, undefined, undefined, undefined, info.email_hint)"
         >
           Entrar para aceitar
         </RouterLink>
       </template>
       <template v-else>
+        <label for="accept-full-name">Nome completo</label>
+        <input
+          id="accept-full-name"
+          v-model="fullName"
+          autocomplete="name"
+          required
+          minlength="2"
+          maxlength="120"
+        >
         <LegalAcceptance
           :kinds="['terms', 'privacy']"
           @change="documentIds = $event"
         />
         <button
           type="button"
-          :disabled="!documentIds"
+          :disabled="!documentIds || fullName.trim().length < 2 || submitting"
+          :aria-busy="submitting"
           @click="accept"
         >
-          Aceitar convite
+          {{ submitting ? 'Enviando…' : 'Aceitar convite' }}
         </button>
       </template>
     </template>
     <p
-      v-if="error"
+      ref="errorEl"
       role="alert"
       class="error"
+      tabindex="-1"
     >
       {{ error }}
     </p>

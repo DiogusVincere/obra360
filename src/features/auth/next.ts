@@ -28,7 +28,7 @@ export function safeNext(value: unknown): string {
   }
 }
 
-type Stored = { path?: unknown; email?: unknown; exp?: unknown; at?: unknown }
+type Stored = { path?: unknown; email?: unknown; hint?: unknown; exp?: unknown; at?: unknown }
 
 export const normalizeEmail = (email: string | null | undefined) => (email ?? '').trim().toLowerCase()
 
@@ -40,10 +40,10 @@ function read(storage: Storage): Stored | null {
  * Guarda o destino. O destino é ligado a um e-mail (quando se sabe qual) e só vale para quem entrar com ele:
  * outra pessoa que use a aba depois não herda o destino de quem pediu o link e não o usou.
  */
-export function saveNext(path: unknown, storage: Storage = sessionStorage, now = Date.now(), email?: string): void {
+export function saveNext(path: unknown, storage: Storage = sessionStorage, now = Date.now(), email?: string, hint?: string): void {
   const bound = normalizeEmail(email)
   // Armazenamento bloqueado ou cheio: sem destino guardado, a pessoa cai no início (nunca trava a navegação).
-  try { storage.setItem(KEY, JSON.stringify({ path: safeNext(path), ...(bound ? { email: bound } : {}), at: now, exp: now + NEXT_TTL_MS })) } catch { /* sem destino */ }
+  try { storage.setItem(KEY, JSON.stringify({ path: safeNext(path), ...(bound ? { email: bound } : {}), ...(hint ? { hint } : {}), at: now, exp: now + NEXT_TTL_MS })) } catch { /* sem destino */ }
 }
 
 /**
@@ -58,10 +58,18 @@ export function bindNextEmail(email: string, storage: Storage = sessionStorage, 
   } catch { /* armazenamento bloqueado */ }
 }
 
+/** `hint` do convite ("ab***@dominio"): o e-mail precisa começar igual e ter o mesmo domínio. */
+function matchesHint(email: string, hint: string) {
+  const [prefix = '', domain = ''] = hint.split('***@')
+  return !!domain && email.startsWith(prefix) && email.endsWith(`@${domain}`)
+}
+
 function bindStored(stored: Stored, bound: string, storage: Storage, now: number) {
   if (!bound) { storage.removeItem(KEY); return }
   if (typeof stored.email === 'string' && stored.email !== bound) { storage.removeItem(KEY); return }
   if (typeof stored.email !== 'string') {
+    // Convite aberto por A e abandonado: outro e-mail que não bate com o do convite não herda o destino.
+    if (typeof stored.hint === 'string' && !matchesHint(bound, stored.hint)) { storage.removeItem(KEY); return }
     // Destino sem dono que ficou parado: descarta em vez de ligar a quem pediu o link agora.
     if (typeof stored.at !== 'number' || now - stored.at > BIND_WINDOW_MS) { storage.removeItem(KEY); return }
     storage.setItem(KEY, JSON.stringify({ ...stored, email: bound }))

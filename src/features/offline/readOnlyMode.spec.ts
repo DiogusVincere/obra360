@@ -195,19 +195,21 @@ describe('interface em modo só leitura', () => {
 describe('barreiras de gravação em modo só leitura', () => {
   it('guardedFetch só deixa passar GET/HEAD e a renovação do token', async () => {
     const calls: string[] = []
-    const f = guardedFetch((async (input: RequestInfo | URL, init?: RequestInit) => { calls.push(`${init?.method ?? 'GET'} ${String(input)}`); return new Response('{}') }) as typeof fetch)
+    const f = guardedFetch((async (input: RequestInfo | URL, init?: RequestInit) => { calls.push(`${init?.method ?? 'GET'} ${String(input)}`); return new Response('{}') }) as typeof fetch, 'http://x')
     enterReadOnly(stored())
     await expect(f('http://x/rest/v1/t', { method: 'POST' })).rejects.toThrow('Failed to fetch')
     await expect(f('http://x/rest/v1/t', { method: 'PATCH' })).rejects.toThrow()
     await f('http://x/rest/v1/t'); await f('http://x/rest/v1/t', { method: 'HEAD' })
     await f('http://x/auth/v1/token?grant_type=refresh_token', { method: 'POST' })
+    // Endpoint de token de outra origem não conta como renovação: continua bloqueado.
+    await expect(f('http://outro/auth/v1/token', { method: 'POST' })).rejects.toThrow('Failed to fetch')
     expect(calls).toHaveLength(3)
     leaveReadOnly()
     await f('http://x/rest/v1/t', { method: 'POST' })
     expect(calls).toHaveLength(4)
   })
   it('a renovação do token passa pelo guard mesmo com dono esperado (o Authorization é a chave pública)', async () => {
-    const f = guardedFetch((async () => new Response('{}')) as typeof fetch)
+    const f = guardedFetch((async () => new Response('{}')) as typeof fetch, 'http://x')
     setExpectedUser(A)
     const anon = `h.${btoa(JSON.stringify({ role: 'anon' }))}.s`
     await f('http://x/auth/v1/token?grant_type=refresh_token', { method: 'POST', headers: { Authorization: `Bearer ${anon}` } })

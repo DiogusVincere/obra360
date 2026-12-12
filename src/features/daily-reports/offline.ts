@@ -25,6 +25,20 @@ export async function confirmedDraft(userId: string, orgId: string, projectId: s
   if (hit && Date.now() - Date.parse(hit.saved_at) <= CACHE_TTL_MS) return hit.value as DraftInput
 }
 
+const addendumKey = (ownerId: string, reportId: string) => `obra360.rdoAddendum:${ownerId}:${reportId}`
+
+/** Texto de adendo ainda não enviado, guardado sob o dono (troca de conta/saída recarrega a página). Vazio apaga. */
+export function keepAddendum(ownerId: string, reportId: string, text: string) {
+  try {
+    if (text.trim()) localStorage.setItem(addendumKey(ownerId, reportId), text)
+    else localStorage.removeItem(addendumKey(ownerId, reportId))
+  } catch { /* armazenamento bloqueado: o aviso do navegador continua valendo fora da transição */ }
+}
+
+export function keptAddendum(ownerId: string, reportId: string) {
+  try { return localStorage.getItem(addendumKey(ownerId, reportId)) ?? '' } catch { return '' }
+}
+
 export function registerRdoHandlers() {
   const save: Handler = async (_payload, op, isCurrent) => {
     if (typeof navigator !== 'undefined' && !navigator.onLine) {

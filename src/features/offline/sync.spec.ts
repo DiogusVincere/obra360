@@ -279,6 +279,18 @@ describe('troca de usuário e retenção', () => {
       expect(pinnedUser()).toBeNull()
     })
 
+    it('B entra em outra aba: a aba de A não fixa B nem envia a fila dele', async () => {
+      const seen = vi.fn()
+      registerHandler('t', async () => seen())
+      await enqueueAs(op('b'), 'u2')
+      setExpectedUser('u1')
+      user = 'u2'
+      await flush({ force: true })
+      expect(seen).not.toHaveBeenCalled()
+      expect(pinnedUser()).toBeNull()
+      expect(await db.outbox.count()).toBe(1)
+    })
+
     it('B assume no meio do envio e o servidor recusa (403): a operação e as fotos de A ficam, sem marcar erro', async () => {
       registerHandler('t', async () => { user = 'u2'; throw { status: 403, code: '42501', message: 'permission denied' } })
       expect(await submit(op('a'), photo)).toBe('queued')

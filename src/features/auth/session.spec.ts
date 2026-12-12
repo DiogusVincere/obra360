@@ -22,7 +22,7 @@ vi.mock('./navigation', () => ({ goTo: h.goTo, currentPath: () => h.path, onCall
 import { expectedUser, resetTabForTests } from '@/services/pinnedUser'
 import { freezeSubmissions } from '@/features/offline/sync'
 import { useSessionStore } from './session'
-import { resetTransitionForTests, switching } from './transition'
+import { onIdentityTransition, resetTransitionForTests, switching } from './transition'
 
 const sess = (id: string, email = `${id}@x.com`) => ({ user: { id, email } }) as unknown as Session
 
@@ -92,6 +92,19 @@ describe('transição de identidade no store de sessão', () => {
     await vi.advanceTimersByTimeAsync(8000)
     await done
     expect(h.signOut).toHaveBeenCalledWith({ scope: 'local' })
+    expect(h.goTo).toHaveBeenCalledWith('/entrar')
+  })
+
+  it('signOut: guarda o trabalho das telas sob o dono antes de sair e não trava se o signOut local pendurar', async () => {
+    vi.useFakeTimers()
+    const hook = vi.fn()
+    onIdentityTransition(hook)
+    h.signOut.mockImplementation(() => new Promise(() => undefined)) // as duas chamadas penduram
+    const store = await started()
+    const done = store.signOut()
+    await vi.advanceTimersByTimeAsync(11000)
+    await done
+    expect(hook).toHaveBeenCalledWith('a')
     expect(h.goTo).toHaveBeenCalledWith('/entrar')
   })
 

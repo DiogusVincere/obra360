@@ -234,6 +234,8 @@ export const useSessionStore = defineStore('session', () => {
     beginTransition()
     stopRecoveryWatch()
     try {
+      // Telas com edição ainda fora da fila guardam o rascunho sob o dono antes do reload (só local, também sem rede).
+      await within(runTransitionHooks(uid ?? null), 3000)
       if (wasReadOnly) {
         // Modo só leitura: sai na hora, só local (o supabase-js seguraria o "sair" por ~25 s com a renovação sem rede).
         // A revogação no servidor é descartada: o refresh token vale até expirar.
@@ -243,8 +245,8 @@ export const useSessionStore = defineStore('session', () => {
         // O cache de leitura sai com o usuário; a fila pendente fica e volta a ser enviada no próximo login dele.
         if (uid) await within(clearUserCache(uid), 3000)
         await within(supabase.auth.signOut(), 4000)
-        // Garante a saída local mesmo se a rede falhou ou demorou.
-        await supabase.auth.signOut({ scope: 'local' }).catch(() => undefined)
+        // Garante a saída local mesmo se a rede falhou ou demorou (com teto: não pode prender a saída).
+        await within(supabase.auth.signOut({ scope: 'local' }), 3000)
         // Em qualquer modo: sessão guardada e cópia saem do aparelho.
         try { localStorage.removeItem(AUTH_STORAGE_KEY) } catch { /* armazenamento bloqueado */ }
         await within(clearAllCache(), 3000)

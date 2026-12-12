@@ -65,25 +65,32 @@ function bearer(input: RequestInfo | URL, init?: RequestInit): string | null {
   return value?.match(/^Bearer\s+(.+)$/i)?.[1] ?? null
 }
 
-/** `fetch` do cliente Supabase: com envio em curso, aborta se o token não for do dono da operação. */
-export function guardedFetch(inner: typeof fetch = (...args) => fetch(...args)): typeof fetch {
+function requestUrl(input: RequestInfo | URL): URL | null {
+  try {
+    return new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
+  } catch { return null }
+}
+
+/**
+ * `fetch` do cliente Supabase: com dono (envio em curso ou aba), aborta se o token não for do dono da operação E do dono da aba.
+ * `authOrigin`: origem do Supabase; só o endpoint de token dela (renovação) vai com a chave pública, sem `sub`.
+ */
+export function guardedFetch(inner: typeof fetch = (...args) => fetch(...args), authOrigin?: string): typeof fetch {
   return (input, init) => {
+    const url = requestUrl(input)
+    // Renovação do token: só o endpoint de token da origem do Supabase (`authOrigin`); vai com a chave pública, sem `sub`.
+    const refresh = !!authOrigin && url?.origin === new URL(authOrigin).origin && url.pathname === '/auth/v1/token'
     // Modo só leitura (sem rede e login vencido): barreira central. Só GET/HEAD e a renovação do token saem; qualquer
     // outra escrita falha como falta de rede (nada chega ao servidor, a tela trata como offline).
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
-    // Renovação do token: leva só o refresh token (o `Authorization` é a chave pública), não há dono a conferir.
-    const isTokenCall = /\/auth\/v1\/token(\?|$)/.test(url)
     if (writesBlocked.value) {
       const method = (init?.method ?? (typeof Request !== 'undefined' && input instanceof Request ? input.method : 'GET')).toUpperCase()
-      if (method !== 'GET' && method !== 'HEAD' && !isTokenCall) {
+      if (method !== 'GET' && method !== 'HEAD' && !refresh) {
         return Promise.reject(new TypeError('Failed to fetch'))
       }
     }
-    const owner = pinned ?? expected
-    if (owner && !isTokenCall) {
-      const token = bearer(input, init)
-      // Sem Authorization (ex.: renovação do token no endpoint de auth) não há identidade a conferir.
-      if (token && jwtSub(token) !== owner) {
+    const token = bearer(input, init)
+    if (token && (pinned || expected)) {
+      if (!refresh && [pinned, expected].some((owner) => owner && jwtSub(token) !== owner)) {
         return Promise.reject(Object.assign(new Error('Sessão alterada durante o envio.'), { name: SESSION_CHANGED, status: 401 }))
       }
     }
