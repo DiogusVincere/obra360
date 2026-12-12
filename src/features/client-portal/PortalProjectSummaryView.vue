@@ -19,7 +19,7 @@ import {
   projectStatusDisplay,
   updateTypeDisplay,
 } from './labels'
-import { summarizeSnapshotServices, topLevelGroups } from './snapshot'
+import { buildPortalWbsTree, summarizeSnapshotServices, topLevelGroups, unpublishedByGroup } from './snapshot'
 
 const ctx = inject(PORTAL_PROJECT_KEY)
 if (!ctx) throw new Error('PortalProjectSummaryView exige PortalProjectLayout')
@@ -38,6 +38,7 @@ const statusInfo = computed(() =>
 )
 const serviceSummary = computed(() => summarizeSnapshotServices(snapshot.value?.nodes ?? []))
 const rootGroups = computed(() => topLevelGroups(snapshot.value?.nodes ?? []).slice(0, 4))
+const unpublished = computed(() => unpublishedByGroup(buildPortalWbsTree(snapshot.value?.nodes ?? [])))
 
 async function loadHighlights(projectId: string) {
   const req = ++loadSeq
@@ -282,10 +283,18 @@ function openPhoto(index: number) {
         >
           <div class="portal-progress-row">
             <strong>{{ group.name }}</strong>
-            <span style="font-weight: 700; color: var(--brand-ink)">
+            <span
+              style="font-weight: 700; color: var(--brand-ink)"
+            >
               {{ formatPercent(group.physical) }}
             </span>
           </div>
+          <span
+            v-if="unpublished.get(group.id)"
+            class="portal-meta"
+          >
+            O percentual considera também serviços que ainda não aparecem aqui.
+          </span>
           <div
             class="portal-progress-track"
             aria-hidden="true"
