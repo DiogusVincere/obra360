@@ -36,7 +36,8 @@ void sessionCache.afterInit(session.session)
 // Também as fontes Barlow: o portal fica com a fonte do sistema e não baixa webfont (PERF-02b).
 const stopGuard = router.beforeResolve(async (to) => {
   if (to.meta.portal === true) return
-  void import('./shared/ui/fonts.css')
+  // Sem rede a tela fica com a fonte do sistema; a próxima navegação tenta de novo.
+  void import('./shared/ui/fonts.css').catch(() => undefined)
   await startOfflineQueue().catch(() => undefined)
 })
 import.meta.hot?.dispose(() => stopGuard())
