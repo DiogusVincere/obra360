@@ -3,6 +3,7 @@ import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { myMemberships } from '@/features/organizations/api'
 import { useSessionStore } from '@/features/auth/session'
+import { startOfflineQueue } from '@/features/offline/lazy'
 import { ROLE_LABELS } from '@/shared/lib/format'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 
@@ -19,6 +20,7 @@ onMounted(async () => {
     await router.replace('/portal/obras')
     return
   }
+  if (orgs.value.length > 0) void startOfflineQueue().catch(() => undefined)
   const only = orgs.value[0]
   if (orgs.value.length === 1 && only) await router.replace(`/org/${only.organization_id}`)
 })

@@ -1,6 +1,7 @@
 // Fila offline e cache de leitura (Dexie, ADR-0003) carregados sob demanda (PERF-02a): o Portal do Cliente não
 // baixa o Dexie. Este módulo não importa o Dexie; só o puxa quando a equipe entra numa rota interna ou quando há
 // dados locais a limpar. A limpeza por usuário continua obrigatória (logout, troca de usuário, sessão encerrada).
+import { shallowRef } from 'vue'
 import { cacheCleanupPending, cacheUntrusted, clearCacheRaw, freshEntry, markCacheCleanupPending, markCacheUntrusted, offlineDbExists,
   offlineDbState, unmarkCacheCleanupPending } from './rawDb'
 import { isTabCondemned } from '@/services/pinnedUser'
@@ -11,8 +12,12 @@ export type SyncControls = Pick<Boot, 'flush' | 'freezeSubmissions' | 'resetSync
 let boot: Promise<Boot> | null = null
 let syncLoaded: SyncControls | null = null
 
-/** Liga a fila offline (handlers, sincronização). Idempotente; chamado na primeira rota da equipe. */
+/** A fila foi pedida nesta aba: o App só mostra (e só baixa) o indicador de envios a partir daqui. */
+export const queueRequested = shallowRef(false)
+
+/** Liga a fila offline (handlers, sincronização). Idempotente; chamado quando se sabe que a pessoa é da equipe. */
 export function startOfflineQueue(): Promise<Boot> {
+  queueRequested.value = true
   boot ??= import('./boot').then(async (m) => {
     // Limpeza que FALHOU no boot do app: nova tentativa antes de a fila (e o cache) voltar a ser usada. Só a marca
     // de falha conta: a de "pendente" também existe enquanto a limpeza do login está em andamento, e aí apagaria o
@@ -52,6 +57,17 @@ let gate: Promise<void> | null = null
 export function waitOfflineQueue(): Promise<void> {
   const started = startOfflineQueue().then(() => undefined, () => undefined)
   return gate ??= Promise.race([started, new Promise<void>((resolve) => setTimeout(resolve, QUEUE_WAIT_MS))])
+}
+
+/**
+ * Antes de abrir uma rota. Telas da obra e dos cadastros: só da equipe, esperam a fila. Entrada (login, convite, "/",
+ * início da empresa): ainda não se sabe se a pessoa é cliente. Ali a fila só liga, sem segurar a tela, se este aparelho
+ * já tem banco local, onde pode haver envio pendente; senão, quem liga é a tela, ao saber que a pessoa é da equipe.
+ */
+export async function queueForRoute(to: { path: string; meta: { portal?: unknown } }): Promise<void> {
+  if (to.meta.portal === true) return
+  if (/^\/org\/[^/]+\/./.test(to.path)) return waitOfflineQueue()
+  void offlineDbState().then((state) => { if (state === 'sim') return startOfflineQueue() }).catch(() => undefined)
 }
 
 /** sync.ts avisa que foi carregado (por qualquer caminho, não só pelo boot): os eventos de sessão chegam a ele. */

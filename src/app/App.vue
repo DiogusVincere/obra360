@@ -5,7 +5,7 @@ import { isPlatformAdmin } from '@/features/platform/api'
 import AnnouncementsBar from '@/shared/ui/AnnouncementsBar.vue'
 import { useSessionStore } from '@/features/auth/session'
 import { config } from '@/shared/config'
-import { pendingOpsCount } from '@/features/offline/lazy'
+import { pendingOpsCount, queueRequested } from '@/features/offline/lazy'
 import { switching } from '@/features/auth/transition'
 import LoadFailureNotice from './LoadFailureNotice.vue'
 
@@ -27,7 +27,7 @@ watch([() => session.user?.id, isPortal, () => route.matched.length > 0], async 
   if (request === platformRequest) platform.value = admin
 }, { immediate: true })
 
-// Indicador da fila só nas telas da equipe; o portal do cliente não baixa o Dexie (PERF-02a).
+// Indicador da fila só depois de ela ser ligada (lazy.ts) e fora do portal: o cliente não baixa o Dexie (PERF-02a).
 const SyncIndicator = defineAsyncComponent(() => import('@/features/offline/SyncIndicator.vue'))
 const signingOut = ref(false)
 async function signOut() {
@@ -97,7 +97,7 @@ async function signOut() {
       </div>
     </header>
     <!-- route.matched: com a rota ainda vazia não se sabe se é portal; nada da equipe monta antes disso (PERF-02a). -->
-    <SyncIndicator v-if="route.matched.length && !isPortal" />
+    <SyncIndicator v-if="queueRequested && route.matched.length && !isPortal" />
     <AnnouncementsBar v-if="route.matched.length && !isPortal" />
     <RouterView />
   </div>

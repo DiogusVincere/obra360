@@ -339,3 +339,35 @@ describe('código da fila que falha ou pendura', () => {
     expect(raw.cacheUntrusted()).toBe(false)
   })
 })
+
+describe('quando a fila liga (o cliente não baixa o Dexie nem passando pelo login)', () => {
+  const ENTRY = ['/entrar', '/auth/callback', '/convite/abc', '/', '/perfil', '/org/o1']
+  const start = vi.fn()
+  beforeEach(() => { start.mockClear(); vi.doMock('./boot', () => ({ start })) })
+  afterEach(() => { vi.doUnmock('./boot') })
+  const visit = async (path: string, portal = false) => {
+    const lazy = await import('./lazy')
+    await lazy.queueForRoute({ path, meta: portal ? { portal } : {} })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    return lazy.queueRequested.value
+  }
+
+  it.each(ENTRY)('%s em aparelho sem banco: não liga a fila nem cria o banco', async (path) => {
+    expect(await visit(path)).toBe(false)
+    expect(start).not.toHaveBeenCalled()
+    expect(await exists()).toBe(false)
+  })
+
+  it.each(ENTRY)('%s em aparelho que já tem banco: liga a fila, para enviar o que ficou guardado', async (path) => {
+    const { db } = await import('./db')
+    await db.open()
+    expect(await visit(path)).toBe(true)
+    await vi.waitFor(() => expect(start).toHaveBeenCalledOnce())
+  })
+
+  it('tela da obra liga a fila antes de abrir; portal nunca liga', async () => {
+    expect(await visit('/portal/obras', true)).toBe(false)
+    expect(await visit('/org/o1/obras/p1/eap')).toBe(true)
+    expect(start).toHaveBeenCalledOnce()
+  })
+})
