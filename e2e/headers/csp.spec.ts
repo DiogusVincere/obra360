@@ -56,9 +56,13 @@ test('cabeçalhos de segurança e cache vêm do _headers gerado no build', async
   expect(h['cross-origin-opener-policy']).toBe('same-origin')
   const asset = await page.evaluate(() => (document.querySelector('script[type=module]') as HTMLScriptElement).src)
   const res = await page.request.get(asset)
-  expect(res.headers()['cache-control']).toBe('public, max-age=31536000, immutable')
+  expect(res.headers()['cache-control']).toBe('public, max-age=86400')
   expect(res.headers()['cross-origin-resource-policy']).toBe('same-origin')
 
+  // Arquivos de configuração do deploy não são servidos, nem por caminho equivalente (/./_headers, /%5Fredirects).
+  for (const path of ['/_headers', '/./_headers', '/a/../_redirects', '/%5Fheaders']) {
+    expect((await page.request.get(path)).status(), path).toBe(404)
+  }
   // Rota do app aberta direto (link, F5): HTML com 200 pela reescrita do _redirects.
   const deep = await page.request.get('/org/x/obras/y/eap')
   expect(deep.status()).toBe(200)
@@ -71,7 +75,7 @@ test('cabeçalhos de segurança e cache vêm do _headers gerado no build', async
     expect(await missing.text()).toContain('Página não encontrada')
     expect(await missing.text()).not.toContain('id="app"')
     const m = missing.headers()
-    expect(m['cache-control'] ?? '', path).not.toContain('immutable')
+    expect(m['cache-control'] ?? '', path).not.toMatch(/immutable|31536000/)
     expect(m['content-security-policy'], path).toContain("default-src 'self'")
     expect(m['strict-transport-security'], path).toContain('max-age=31536000')
     expect(m['x-content-type-options'], path).toBe('nosniff')

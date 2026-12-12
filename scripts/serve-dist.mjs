@@ -1,8 +1,7 @@
 // DEPLOY-01: servidor estático só para o E2E de cabeçalhos. Serve dist/ como o Cloudflare com o wrangler.jsonc do
 // projeto: aplica dist/_headers (regras somadas na ordem, "*" como curinga, "! Nome" desfaz), reescreve as rotas de
 // dist/_redirects (200) e devolve o dist/404.html com status 404 para o resto (not_found_handling = "404-page").
-// No 404 aplica as regras do _headers pela URL pedida, sem o cache de asset: [HIPÓTESE] do comportamento do Cloudflare,
-// conferida com curl no 1º deploy (docs/implantacao/roteiro.md). Escuta só em 127.0.0.1.
+// No 404 aplica as regras do _headers pela URL pedida, inclusive o Cache-Control, como o Cloudflare (attachCustomHeaders). Escuta só em 127.0.0.1.
 // Uso: node scripts/serve-dist.mjs <porta>
 import fs from 'node:fs'
 import http from 'node:http'
@@ -68,8 +67,6 @@ function inside(file) {
 function notFound(res, pathname) {
   res.statusCode = 404
   for (const [name, value] of headersFor(pathname)) res.setHeader(name, value)
-  // Cache de asset nunca vai no 404: um chunk ausente não pode ficar guardado como "não existe" por 1 ano.
-  res.setHeader('cache-control', 'no-store')
   const page = inside(path.join(root, '404.html'))
   res.setHeader('content-type', page ? types['.html'] : 'text/plain; charset=utf-8')
   if (page) fs.createReadStream(page).pipe(res)
@@ -80,8 +77,8 @@ http.createServer((req, res) => {
   let pathname
   try { pathname = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname) } catch { return notFound(res, '/') }
   const target = rewrite(pathname) ?? pathname
-  const hidden = ['/_headers', '/_redirects'].includes(pathname)
-  const file = hidden ? null : inside(path.join(root, target === '/' ? 'index.html' : target))
+  const file = inside(path.join(root, target === '/' ? 'index.html' : target))
+  if (file && ['_headers', '_redirects'].includes(path.relative(root, file))) return notFound(res, pathname)
   if (!file) return notFound(res, pathname)
   // Os cabeçalhos casam com o caminho pedido (como no Cloudflare).
   for (const [name, value] of headersFor(pathname)) res.setHeader(name, value)
