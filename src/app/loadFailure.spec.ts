@@ -1,7 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { beforeEach, expect, it, vi } from 'vitest'
 import LoadFailureNotice from './LoadFailureNotice.vue'
-import { installLoadFailureHandlers, isLoadError, loadNotice, RELOAD_KEY } from './loadFailure'
+import { installLoadFailureHandlers, isLoadError, loadNotice, RELOAD_KEY, showBootFailure } from './loadFailure'
 
 const CHUNK = new TypeError('Failed to fetch dynamically imported module: https://x/assets/a.js')
 const OPENING = { matched: [] }
@@ -63,7 +63,7 @@ it('primeira rota com rede: recarrega uma vez por sessão; se repetir, mostra a 
   expect(t.show).not.toHaveBeenCalled()
   t.fail(OPENING)
   expect(t.reload).toHaveBeenCalledTimes(1)
-  expect(t.show).toHaveBeenCalledTimes(1)
+  expect(t.show).toHaveBeenCalledExactlyOnceWith('download')
   expect(loadNotice.value).toBeNull()
 })
 
@@ -82,11 +82,46 @@ it('primeira rota sem sessionStorage: não recarrega (evita laço) e mostra a fa
   expect(t.show).toHaveBeenCalledTimes(1)
 })
 
+it('primeira rota com outro erro (exceção no módulo da tela): tela de falha, sem recarga automática', () => {
+  const t = setup()
+  const error = new Error('erro da tela')
+  t.fail(OPENING, error)
+  expect(t.show).toHaveBeenCalledExactlyOnceWith(error)
+  expect(t.reload).not.toHaveBeenCalled()
+  expect(t.data.has(RELOAD_KEY)).toBe(false)
+})
+
+it('o aviso acompanha a rede: volta ou cai sem novo toque', () => {
+  const t = setup({ online: false })
+  window.dispatchEvent(new Event('online'))
+  expect(loadNotice.value).toBeNull()
+  t.fail(SCREEN)
+  t.state.online = true
+  window.dispatchEvent(new Event('online'))
+  expect(loadNotice.value).toEqual({ id: 1, online: true })
+  t.state.online = false
+  window.dispatchEvent(new Event('offline'))
+  expect(loadNotice.value).toEqual({ id: 1, online: false })
+})
+
+it('tela de falha: usa a do boot-guard; sem ele, mostra um texto em vez da página vazia', () => {
+  const host = window as unknown as { __obra360BootFailure?: (reason: unknown) => void }
+  const root = document.createElement('div')
+  const unmount = vi.fn()
+  host.__obra360BootFailure = vi.fn()
+  showBootFailure(unmount, 'download', root)
+  expect(host.__obra360BootFailure).toHaveBeenCalledExactlyOnceWith('download')
+  expect(root.textContent).toBe('')
+  delete host.__obra360BootFailure
+  showBootFailure(unmount, 'download', root)
+  expect(root.textContent).toContain('Não foi possível abrir o app')
+  expect(unmount).toHaveBeenCalledTimes(2)
+})
+
 it('só a falha de rota conta: chunk opcional (fonte, fila) e erro comum não recarregam, não avisam nem trocam a tela', () => {
   const t = setup()
   const event = new Event('vite:preloadError', { cancelable: true })
   window.dispatchEvent(event)
-  t.fail(OPENING, new Error('erro da tela'))
   t.fail(SCREEN, new Error('erro da tela'))
   expect(event.defaultPrevented).toBe(false)
   expect(loadNotice.value).toBeNull()

@@ -2,7 +2,7 @@ import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import App from './app/App.vue'
 import { router } from './app/router'
-import { installLoadFailureHandlers } from './app/loadFailure'
+import { installLoadFailureHandlers, showBootFailure } from './app/loadFailure'
 import { useSessionStore } from './features/auth/session'
 import { config } from './shared/config'
 import { capturePreExchange } from './features/auth/callbackFailure'
@@ -52,8 +52,5 @@ await session.init()
 void sessionCache.afterInit(session.session)
 app.use(router)
 // Código de uma rota que não baixa: com tela aberta, só avisa; na primeira rota da abertura, esta é a tela de falha.
-installLoadFailureHandlers(router, () => {
-  app.unmount()
-  ;(window as unknown as { __obra360BootFailure?: (reason?: string) => void }).__obra360BootFailure?.('download')
-})
+installLoadFailureHandlers(router, (reason) => showBootFailure(() => app.unmount(), reason))
 app.mount('#app')

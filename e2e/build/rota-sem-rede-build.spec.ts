@@ -24,7 +24,10 @@ test('build: rota que não baixa sem rede mantém o RDO e o texto digitado, com 
   await expect(page).toHaveURL(new RegExp(`${rdo}$`))
   expect(loads).toBe(0)
 
+  // A rede volta: o aviso muda sozinho, e o mesmo toque abre a tela sem recarregar.
   await context.setOffline(false)
+  await expect(page.getByRole('button', { name: 'Recarregar a página' })).toBeVisible()
+  await expect(note).toHaveValue('Chuva parou a concretagem (DEMONSTRATIVO)')
   await profile.click()
   await expect(page).toHaveURL(/\/perfil$/)
   await expect(page.getByText('abrir a outra tela')).toHaveCount(0)
