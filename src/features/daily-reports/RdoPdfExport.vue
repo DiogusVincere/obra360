@@ -125,7 +125,7 @@ async function download(event: MouseEvent) {
         >Baixar PDF</a>
       </p>
       <p>
-        Código de verificação do arquivo PDF (SHA-256). Ele confirma que este arquivo não foi alterado; é diferente do código de cada RDO impresso no documento.
+        Código de integridade do arquivo PDF (SHA-256). Permite conferir posteriormente se o arquivo PDF não foi alterado após a geração; é diferente do código de integridade de cada RDO impresso no documento.
       </p>
       <p><code style="overflow-wrap: anywhere">{{ result.sha256 }}</code></p>
     </template>

@@ -33,7 +33,7 @@ it('gera o PDF do período, anuncia em role="status" e avisa a validade de 5 min
   expect(view.get('[role="status"]').text()).toContain('vale 5 minutos')
   expect(view.get('a').attributes('href')).toBe(pdf(1).url)
   expect(view.text()).toContain(sha256)
-  expect(view.text()).toContain('Código de verificação do arquivo PDF (SHA-256). Ele confirma que este arquivo não foi alterado; é diferente do código de cada RDO impresso no documento.')
+  expect(view.text()).toContain('Código de integridade do arquivo PDF (SHA-256). Permite conferir posteriormente se o arquivo PDF não foi alterado após a geração; é diferente do código de integridade de cada RDO impresso no documento.')
   expect(view.get('a').attributes('target')).toBe('_blank')
   expect(view.get('a').attributes('rel')).toBe('noopener noreferrer')
 })
