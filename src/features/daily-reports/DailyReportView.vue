@@ -173,8 +173,18 @@ async function load(requireFresh = false, force = false, keepEdits = false) {
   }
   loading.value = true
   error.value = ''
+  let show: ((keep: boolean) => Promise<boolean>) | null = null
   try {
-    const options = { force, signal, onLateRefusal: lateRefusal(request) }
+    // Resposta que chega depois de a tela usar a cópia: mostra o valor novo sem mexer no que a pessoa está digitando. Com
+    // releitura obrigatória pendente a edição está travada, e é esta resposta que a libera.
+    const onLateValue = () => {
+      if (request !== loadRequest || !show) return
+      const keep = !refreshRequired.value
+      show(keep).then((shown) => { if (shown && requireFresh) error.value = '' }, (err: unknown) => {
+        if (!requireFresh) lateRefusal(request)(err)
+      })
+    }
+    const options = { force, signal, onLateRefusal: lateRefusal(request), onLateValue }
     // Recusa de uma leitura vence a falha de rede de outra (permissão revogada não cai na cópia).
     const [workspace, day] = await allPreferRefusal([
       cachedRead(`rdo:${orgId}:${projectId}`, userId, (s) => readOverNetwork(() => allPreferRefusal([
@@ -186,58 +196,61 @@ async function load(requireFresh = false, force = false, keepEdits = false) {
         return { fromCache: true, savedAt: null, value: { report: null, workforce: [], equipment: [], addenda: [], suggestedFrom: null } }
       }),
     ])
-    if (requireFresh && (workspace.fromCache || day.fromCache)) {
-      throw Object.assign(new Error('Conexão indisponível.'), { status: 0 })
-    }
-    const [projectRow, access, dates] = workspace.value
-    const data = day.value
-    if (!projectRow || !access.staff) throw new Error('Obra indisponível.')
-    const [queued, confirmed] = data.report?.status !== 'closed' ? await Promise.all([
-      pendingDraft(userId, orgId, projectId, selected), confirmedDraft(userId, orgId, projectId, selected),
-    ]) : []
-    if (request !== loadRequest) return false
-    if (requireFresh && awaitedWrite && !awaitedWrite.landed(data)) throw new Error('A releitura ainda não mostra a gravação.')
-    project.value = projectRow
-    fromCache.value = workspace.fromCache || day.fromCache
-    cacheSource.value = day.fromCache ? (day.savedAt ? 'dia' : 'dia-ausente') : workspace.fromCache ? 'obra' : null
-    cachedAt.value = cacheSource.value === 'obra' ? workspace.savedAt : day.savedAt
-    canManage.value = access.edit
-    report.value = data.report
-    reportDates.value = dates
-    addenda.value = data.addenda
-    if (data.report && !addendum.value) addendum.value = keptAddendum(userId, data.report.id)
-    const source = data.suggestedFrom
-    suggestedFrom.value = source && Date.parse(selected) - Date.parse(source) === 86_400_000 ? source : null
-    const row = data.report
-    // "Tentar de novo" com edição aberta ou gravação em curso: atualiza o resto da tela e deixa o formulário como está.
-    if (keepEdits && (dirty.value || busy.value)) {
-      if (requireFresh) refreshRequired.value = false
+    show = async (keep) => {
+      if (requireFresh && (workspace.fromCache || day.fromCache)) {
+        throw Object.assign(new Error('Conexão indisponível.'), { status: 0 })
+      }
+      const [projectRow, access, dates] = workspace.value
+      const data = day.value
+      if (!projectRow || !access.staff) throw new Error('Obra indisponível.')
+      const [queued, confirmed] = data.report?.status !== 'closed' ? await Promise.all([
+        pendingDraft(userId, orgId, projectId, selected), confirmedDraft(userId, orgId, projectId, selected),
+      ]) : []
+      if (request !== loadRequest) return false
+      if (requireFresh && awaitedWrite && !awaitedWrite.landed(data)) throw new Error('A releitura ainda não mostra a gravação.')
+      project.value = projectRow
+      fromCache.value = workspace.fromCache || day.fromCache
+      cacheSource.value = day.fromCache ? (day.savedAt ? 'dia' : 'dia-ausente') : workspace.fromCache ? 'obra' : null
+      cachedAt.value = cacheSource.value === 'obra' ? workspace.savedAt : day.savedAt
+      canManage.value = access.edit
+      report.value = data.report
+      reportDates.value = dates
+      addenda.value = data.addenda
+      if (data.report && !addendum.value) addendum.value = keptAddendum(userId, data.report.id)
+      const source = data.suggestedFrom
+      suggestedFrom.value = source && Date.parse(selected) - Date.parse(source) === 86_400_000 ? source : null
+      const row = data.report
+      // "Tentar de novo" com edição aberta ou gravação em curso: atualiza o resto da tela e deixa o formulário como está.
+      if (keep && (dirty.value || busy.value)) {
+        if (requireFresh) refreshRequired.value = false
+        return true
+      }
+      const workforce = row || suggestedFrom.value ? data.workforce : []
+      // Dados em cache de antes dos equipamentos não trazem a lista.
+      const equipment = row || suggestedFrom.value ? data.equipment ?? [] : []
+      suggestedWorkforce.value = !row && !!suggestedFrom.value && workforce.length > 0
+      suggestedEquipment.value = !row && !!suggestedFrom.value && equipment.length > 0
+      form.value = {
+        id: row?.id ?? uuidv7(), revision: row?.revision ?? 0,
+        morning: row?.weather_morning ?? null, afternoon: row?.weather_afternoon ?? null,
+        workableMorning: row?.workable_morning ?? null, workableAfternoon: row?.workable_afternoon ?? null,
+        morningNote: row?.morning_note ?? '', afternoonNote: row?.afternoon_note ?? '', noActivity: row?.no_activity ?? false,
+        workforce: workforce.map((entry) => ({ ...entry, id: row ? entry.id : uuidv7() })),
+        equipment: equipment.map((entry) => ({ ...entry, id: row ? entry.id : uuidv7() })),
+        materialsNote: row?.materials_note ?? '', visitsNote: row?.visits_note ?? '',
+        occurrencesNote: row?.occurrences_note ?? '', pendingNote: row?.pending_note ?? '', nextDayPlan: row?.next_day_plan ?? '',
+      }
+      if (day.fromCache && confirmed && (!row || (row.id === confirmed.id && row.revision < confirmed.revision))) applyDraft(confirmed)
+      if (queued && (!confirmed || confirmed.id !== queued.id || confirmed.revision <= queued.revision)) applyDraft(queued)
+      saved.value = JSON.stringify(form.value)
+      if (requireFresh) {
+        refreshRequired.value = false
+        if (awaitedWrite) notice.value = awaitedWrite.message
+        awaitedWrite = null
+      }
       return true
     }
-    const workforce = row || suggestedFrom.value ? data.workforce : []
-    // Dados em cache de antes dos equipamentos não trazem a lista.
-    const equipment = row || suggestedFrom.value ? data.equipment ?? [] : []
-    suggestedWorkforce.value = !row && !!suggestedFrom.value && workforce.length > 0
-    suggestedEquipment.value = !row && !!suggestedFrom.value && equipment.length > 0
-    form.value = {
-      id: row?.id ?? uuidv7(), revision: row?.revision ?? 0,
-      morning: row?.weather_morning ?? null, afternoon: row?.weather_afternoon ?? null,
-      workableMorning: row?.workable_morning ?? null, workableAfternoon: row?.workable_afternoon ?? null,
-      morningNote: row?.morning_note ?? '', afternoonNote: row?.afternoon_note ?? '', noActivity: row?.no_activity ?? false,
-      workforce: workforce.map((entry) => ({ ...entry, id: row ? entry.id : uuidv7() })),
-      equipment: equipment.map((entry) => ({ ...entry, id: row ? entry.id : uuidv7() })),
-      materialsNote: row?.materials_note ?? '', visitsNote: row?.visits_note ?? '',
-      occurrencesNote: row?.occurrences_note ?? '', pendingNote: row?.pending_note ?? '', nextDayPlan: row?.next_day_plan ?? '',
-    }
-    if (day.fromCache && confirmed && (!row || (row.id === confirmed.id && row.revision < confirmed.revision))) applyDraft(confirmed)
-    if (queued && (!confirmed || confirmed.id !== queued.id || confirmed.revision <= queued.revision)) applyDraft(queued)
-    saved.value = JSON.stringify(form.value)
-    if (requireFresh) {
-      refreshRequired.value = false
-      if (awaitedWrite) notice.value = awaitedWrite.message
-      awaitedWrite = null
-    }
-    return true
+    return await show(keepEdits)
   } catch (err) {
     if (request === loadRequest) {
       if (refreshRequired.value) {
@@ -456,7 +469,7 @@ watch([online, () => syncState.sentCount, failedHere], () => {
       {{ error }}
     </p>
     <p
-      v-if="fromCache && !error"
+      v-if="fromCache && project"
       class="warning"
       role="status"
     >
@@ -484,7 +497,7 @@ watch([online, () => syncState.sentCount, failedHere], () => {
       v-if="error && !loading && (!project || refreshRequired)"
       type="button"
       class="button-secondary"
-      @click="load(refreshRequired)"
+      @click="load(refreshRequired, true)"
     >
       Tentar carregar novamente
     </button>

@@ -4,6 +4,7 @@ import { classifyFailure } from './errors'
 
 /** Cache de leitura vale 30 dias; depois disso a tela pede conexão (minimização de dados no aparelho). */
 import { CACHE_TTL_MS } from './names'
+import { noteCacheLoaded } from './lazy'
 import { cacheUntrusted } from './rawDb'
 
 export { CACHE_TTL_MS }
@@ -39,6 +40,11 @@ export type CachedReadOptions = {
    * sai do aparelho e a tela é avisada para sair do dado guardado e seguir a regra de sessão/permissão.
    */
   onLateRefusal?: (err: unknown) => void
+  /**
+   * A tela já recebeu a cópia e a resposta do servidor chegou depois: o próprio resultado devolvido passa a ter o valor
+   * novo (`fromCache: false`) e a tela é avisada para mostrá-lo. Vale mesmo se ela ainda esperava outra leitura.
+   */
+  onLateValue?: () => void
   /** Cancelamento por quem chama (tela desmontada, leitura substituída). */
   signal?: AbortSignal
 }
@@ -68,7 +74,7 @@ async function readCopy<T>(userId: string, key: string, unpack: (v: unknown) => 
  */
 export async function cachedRead<T>(key: string, userId: string | null, fetcher: (signal: AbortSignal) => Promise<T>,
   pack: (v: T) => unknown = (v) => v, unpack: (v: unknown) => T = (v) => v as T,
-  { force = false, timeoutMs = CACHE_READ_TIMEOUT_MS, onLateRefusal, signal }: CachedReadOptions = {}): Promise<Cached<T>> {
+  { force = false, timeoutMs = CACHE_READ_TIMEOUT_MS, onLateRefusal, onLateValue, signal }: CachedReadOptions = {}): Promise<Cached<T>> {
   const fullKey = `${userId}:${key}`
   const dropCopy = () => (userId ? db.cache.delete(fullKey).catch(() => undefined) : Promise.resolve())
   const fallback = async (err: unknown) => {
@@ -114,7 +120,12 @@ export async function cachedRead<T>(key: string, userId: string | null, fetcher:
     const copy = userId ? await readCopy(userId, key, unpack) : null
     if (!copy) return await live
     // A tela segue com a cópia; se o servidor recusar depois, a recusa vence: cópia apagada e tela avisada.
-    live.catch(async (err: unknown) => {
+    live.then((fresh) => {
+      if (!current()) return
+      Object.assign(copy, fresh)
+      // Próxima tarefa: quem chamou já recebeu a cópia.
+      if (onLateValue) setTimeout(onLateValue, 0)
+    }, async (err: unknown) => {
       if (classifyFailure(err) === 'network' || epoch !== cacheEpoch) return
       await dropCopy()
       onLateRefusal?.(err)
@@ -161,3 +172,6 @@ export async function pruneCache(currentUserId: string, now = Date.now()) {
 export async function foreignPendingCount(currentUserId: string): Promise<number> {
   return db.outbox.filter((o) => o.user_id !== currentUserId).count()
 }
+
+// Limpezas de sessão (lazy.ts) passam por aqui quando este módulo já está na aba: só ele cancela as leituras em curso.
+noteCacheLoaded()

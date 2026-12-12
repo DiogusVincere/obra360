@@ -253,3 +253,22 @@ describe('correções da revisão (portal, limpeza pendente, eventos de sessão)
     expect(await db.cache.count()).toBe(0)
   })
 })
+
+it('navegador sem indexedDB.databases(), fila desligada e cache já na aba: a limpeza cancela a leitura da conta que saiu', async () => {
+  const original = indexedDB.databases
+  Object.defineProperty(indexedDB, 'databases', { value: undefined, configurable: true })
+  try {
+    const lazy = await import('./lazy')
+    const { cachedRead } = await import('./cache')
+    const { db } = await import('./db')
+    let answer!: (value: string) => void
+    const read = cachedRead('rdo', 'sai', () => new Promise<string>((resolve) => { answer = resolve }))
+    await Promise.resolve()
+    await lazy.clearUserCacheLazy('sai')
+    answer('dado de quem saiu')
+    await read
+    expect(await db.cache.count()).toBe(0)
+  } finally {
+    Object.defineProperty(indexedDB, 'databases', { value: original, configurable: true })
+  }
+})

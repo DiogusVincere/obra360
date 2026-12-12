@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { db } from '@/features/offline/db'
 import WbsView from './WbsView.vue'
 
-const answers = vi.hoisted(() => ({ link: null as unknown }))
+const answers = vi.hoisted(() => ({ link: null as unknown, name: 'Alvenaria DEMONSTRATIVO', wait: null as Promise<void> | null }))
 vi.mock('@/services/supabase', () => {
   const query = (answer: () => unknown) => {
     const chain: Record<string, unknown> = {}
@@ -25,8 +25,11 @@ vi.mock('@/features/auth/session', () => ({ useSessionStore: () => ({ user: { id
 vi.mock('@/features/projects/access', () => ({ workspaceAccess: async () => ({ staff: true, edit: false, manageUsers: false }) }))
 vi.mock('./api', async (original) => ({
   ...await original<typeof import('./api')>(),
-  listWbs: async () => [{ id: 'servico', parent_id: null, kind: 'service', name: 'Alvenaria DEMONSTRATIVO', position: 1,
-    weight: 1, op_status: 'in_progress', active: true, quality_status: 'not_applicable' }],
+  listWbs: async () => {
+    await answers.wait
+    return [{ id: 'servico', parent_id: null, kind: 'service', name: answers.name, position: 1,
+      weight: 1, op_status: 'in_progress', active: true, quality_status: 'not_applicable' }]
+  },
   getProgress: async () => ({ project: { physical: null, validated: null, weightsDefaulted: false }, byNode: new Map() }),
   listSnapshots: async () => [],
 }))
@@ -59,3 +62,17 @@ it('erro do servidor no vínculo aparece na tela em vez de parecer falta de perm
   await vi.waitFor(() => expect(view.find('[role="alert"]').exists()).toBe(true))
   expect(await savedAccess()).toBeUndefined()
 })
+
+it('rede lenta: a árvore que chega depois da cópia aparece sozinha e tira o "Sem conexão"', async () => {
+  await open(ALLOWED)
+  await vi.waitFor(async () => expect(await db.cache.count()).toBe(2))
+  let arrive!: () => void
+  answers.wait = new Promise((resolve) => { arrive = resolve })
+  answers.name = 'Alvenaria nova DEMONSTRATIVO'
+  await open(ALLOWED)
+  await vi.waitFor(() => expect(view.text()).toContain('Sem conexão. Mostrando a EAP'), { timeout: 5_000 })
+  expect(view.text()).not.toContain('Alvenaria nova')
+  arrive()
+  await vi.waitFor(() => expect(view.text()).toContain('Alvenaria nova DEMONSTRATIVO'))
+  expect(view.text()).not.toContain('Sem conexão')
+}, 15_000)

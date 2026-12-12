@@ -8,7 +8,7 @@ import { workspaceAccess } from '@/features/projects/access'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 import WbsTemplates from './WbsTemplates.vue'
 import { useSessionStore } from '@/features/auth/session'
-import { cachedRead } from '@/features/offline/cache'
+import { cachedRead, type Cached } from '@/features/offline/cache'
 import { allPreferRefusal, classifyFailure } from '@/features/offline/errors'
 import { submit, syncState, type SubmitResult } from '@/features/offline/sync'
 import { useOutbox } from '@/features/offline/useOutbox'
@@ -142,17 +142,15 @@ async function load(force = false, keep = force) {
     // Sem permissão, a RLS devolve a árvore vazia e ela é descartada.
     const tree = readTree(force, request)
     tree.catch(() => undefined)
-    const cached = await cachedRead(`wbs-access:${props.orgId}:${props.projectId}`, userId, fetchAccess, undefined, undefined,
-      { force, signal: reads.signal, onLateRefusal: lateRefusal(request) })
+    const access = await cachedRead(`wbs-access:${props.orgId}:${props.projectId}`, userId, fetchAccess, undefined, undefined,
+      { force, signal: reads.signal, onLateRefusal: lateRefusal(request), onLateValue: () => {
+        if (request !== loadRequest) return
+        applyAccess(access)
+        if (projectName.value) showLate(request, tree)
+        else clearState()
+      } })
     if (request !== loadRequest) return
-    const a = cached.value
-    accessCachedAt.value = cached.fromCache ? cached.savedAt : null
-    // Obra arquivada ou cancelada: só leitura (o banco recusa qualquer escrita).
-    projectClosed.value = a.found && !a.open
-    manage.value = a.edit && a.open
-    canUpdate.value = a.update && a.open
-    canPublish.value = a.publish && a.open
-    projectName.value = a.name
+    applyAccess(access)
     if (projectName.value) await refresh(request, tree)
     else nodes.value = []
     // Link direto para o serviço (?servico=<id>): abre o item já selecionado, com as fotos dele.
@@ -166,6 +164,20 @@ async function load(force = false, keep = force) {
     error.value = errorMessage(err)
   }
   finally { if (request === loadRequest) loading.value = false }
+}
+function applyAccess({ value: a, fromCache, savedAt }: Cached<Awaited<ReturnType<typeof fetchAccess>>>) {
+  accessCachedAt.value = fromCache ? savedAt : null
+  // Obra arquivada ou cancelada: só leitura (o banco recusa qualquer escrita).
+  projectClosed.value = a.found && !a.open
+  manage.value = a.edit && a.open
+  canUpdate.value = a.update && a.open
+  canPublish.value = a.publish && a.open
+  projectName.value = a.name
+}
+/** Resposta que chegou depois de a tela usar a cópia: mostra o valor novo e tira o aviso de "sem conexão". */
+function showLate(request: number, tree: ReturnType<typeof readTree>) {
+  if (request !== loadRequest || !projectName.value) return
+  refresh(request, tree).catch((err: unknown) => { if (classifyFailure(err) !== 'network') lateRefusal(request)(err) })
 }
 async function fetchAccess(signal: AbortSignal) {
   // Tudo numa volta só (PERF-04): o vínculo com a obra vai junto, mesmo que só conte para o colaborador. O id vem da
@@ -191,14 +203,15 @@ async function fetchAccess(signal: AbortSignal) {
   }
   return { found: !!project.data, open, edit: access.edit, update, publish, name: project.data?.name ?? '' }
 }
-function readTree(force = false, request = loadRequest) {
-  return cachedRead(`wbs-tree:${props.orgId}:${props.projectId}`, session.user?.id ?? null,
+function readTree(force = false, request = loadRequest): Promise<Cached<[WbsRow[], LiveProgress]>> {
+  const tree = cachedRead(`wbs-tree:${props.orgId}:${props.projectId}`, session.user?.id ?? null,
     (signal) => allPreferRefusal([listWbs(props.orgId, props.projectId, signal), getProgress(props.orgId, props.projectId, signal)]),
     ([list, live]) => ({ list, project: live.project, byNode: [...live.byNode] }),
     (v) => {
       const c = v as { list: WbsRow[]; project: LiveProgress['project']; byNode: [string, LiveProgress['project']][] }
       return [c.list, { project: c.project, byNode: new Map(c.byNode) }] as [WbsRow[], LiveProgress]
-    }, { force, signal: reads.signal, onLateRefusal: lateRefusal(request) })
+    }, { force, signal: reads.signal, onLateRefusal: lateRefusal(request), onLateValue: () => showLate(request, tree) })
+  return tree
 }
 async function refresh(request = loadRequest, pending = readTree(false, request)) {
   const tree = await pending

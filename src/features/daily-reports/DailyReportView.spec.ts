@@ -314,3 +314,69 @@ it('troca de conta: dono fixado no primeiro usuário, mesmo se a tela montou ant
   await runTransitionHooks('primeiro')
   expect(await db.outbox.where('user_id').equals('primeiro').count()).toBe(1)
 })
+
+// Rede lenta (onLine verdadeiro): a cópia aparece no tempo-limite de cachedRead (2,5 s) e a resposta chega depois.
+async function openSlow() {
+  await open(snapshot({ ...draft, occurrences_note: 'antigo' } as Report))
+  await vi.waitFor(async () => expect(await db.cache.count()).toBe(2))
+  view.unmount()
+  let answer!: (value: ReturnType<typeof snapshot>) => void
+  vi.mocked(readReport).mockReturnValue(new Promise((resolve) => { answer = resolve }))
+  view = mount(DailyReportView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
+  await vi.waitFor(() => expect(view.text()).toContain('Sem conexão. Mostrando o RDO salvo'), { timeout: 5_000 })
+  const note = () => view.findAll('label').find((item) => item.text().startsWith('Ocorrências'))!.get('textarea')
+  return { note, answer: (text: string) => answer(snapshot({ ...draft, occurrences_note: text } as Report)) }
+}
+
+it('rede lenta: a resposta que chega depois da cópia atualiza a tela e tira o "Sem conexão"', async () => {
+  const { note, answer } = await openSlow()
+  expect(note().element.value).toBe('antigo')
+  answer('novo')
+  await vi.waitFor(() => expect(view.text()).not.toContain('Sem conexão'))
+  expect(note().element.value).toBe('novo')
+}, 15_000)
+
+it('rede lenta com edição aberta: a resposta tardia tira o aviso, mas não mexe no que foi digitado', async () => {
+  const { note, answer } = await openSlow()
+  await note().setValue('digitado')
+  answer('novo')
+  await vi.waitFor(() => expect(view.text()).not.toContain('Sem conexão'))
+  expect(note().element.value).toBe('digitado')
+}, 15_000)
+
+it('releitura lenta depois de gravar: a resposta tardia libera a tela e anuncia a gravação', async () => {
+  await open(snapshot(draft))
+  await vi.waitFor(async () => expect(await db.cache.count()).toBe(2))
+  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  vi.mocked(closeReport).mockResolvedValue()
+  let answer!: (value: ReturnType<typeof snapshot>) => void
+  vi.mocked(readReport).mockReturnValue(new Promise((resolve) => { answer = resolve }))
+  await button('Fechar RDO').trigger('click')
+  await vi.waitFor(() => expect(view.get('[role="alert"]').text()).toBe(OFFLINE_AFTER_WRITE), { timeout: 5_000 })
+  answer(snapshot(closed))
+  await vi.waitFor(() => expect(view.text()).toContain('RDO fechado.'))
+  expect(view.find('[role="alert"]').exists()).toBe(false)
+}, 15_000)
+
+it('navegador diz "sem rede" por engano e não há cópia: "Tentar carregar novamente" vai ao servidor', async () => {
+  setOnline(false)
+  vi.mocked(readReport).mockResolvedValue(snapshot(draft))
+  view = mount(DailyReportView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
+  await vi.waitFor(() => expect(button('Tentar carregar novamente')).toBeTruthy())
+  expect(readReport).not.toHaveBeenCalled()
+  await button('Tentar carregar novamente').trigger('click')
+  await vi.waitFor(() => expect(view.text()).toContain('Obra DEMONSTRATIVA'))
+})
+
+it('com erro na tela, o aviso de que os dados são a cópia do aparelho continua', async () => {
+  await open(snapshot(draft))
+  await vi.waitFor(async () => expect(await db.cache.count()).toBe(2))
+  view.unmount()
+  setOnline(false)
+  view = mount(DailyReportView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
+  await vi.waitFor(() => expect(view.text()).toContain('Mostrando o RDO salvo'))
+  vi.mocked(queueDraft).mockRejectedValue(new Error('recusado'))
+  await view.findAll('form').find((item) => item.text().includes('Salvar rascunho'))?.trigger('submit')
+  await vi.waitFor(() => expect(view.find('[role="alert"]').exists()).toBe(true))
+  expect(view.text()).toContain('Mostrando o RDO salvo')
+})

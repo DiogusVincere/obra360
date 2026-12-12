@@ -48,6 +48,10 @@ export function freezeQueue() {
   else whenOfflineStarted((m) => m.freezeSubmissions())
 }
 
+let cacheLoaded = false
+/** cache.ts avisa que foi carregado: a limpeza usa o Dexie que já está na aba e invalida as leituras em curso. */
+export const noteCacheLoaded = () => { cacheLoaded = true }
+
 /** Há banco offline neste aparelho? Sem a API `indexedDB.databases()`, presume que sim: a limpeza nunca é pulada. */
 export async function hasOfflineDb(): Promise<boolean> {
   if (boot) return true
@@ -61,7 +65,7 @@ export async function hasOfflineDb(): Promise<boolean> {
  */
 async function withCache(action: (cache: typeof import('./cache')) => Promise<unknown>,
   keepRaw: Parameters<typeof clearCacheRaw>[0]): Promise<void> {
-  const state = boot ? 'sim' : await offlineDbState()
+  const state = boot || cacheLoaded ? 'sim' : await offlineDbState()
   if (state === 'nao') return
   markCacheCleanupPending()
   // Sem saber se há banco (navegador sem indexedDB.databases()) e sem a fila ligada (portal do cliente): só o plano
