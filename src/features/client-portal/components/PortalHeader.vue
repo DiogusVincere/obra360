@@ -23,7 +23,7 @@ watch(() => props.logoPath, () => {
 
 const displayOrgName = computed(() => props.orgName?.trim() || config.appName)
 const initials = computed(() => orgInitials(displayOrgName.value))
-const logoSrc = computed(() => (logoFailed.value ? null : safeLogoUrl(props.logoPath)))
+const logoSrc = computed(() => (logoFailed.value ? null : safeLogoUrl(props.logoPath, config.supabaseUrl)))
 
 async function handleSignOut() {
   clearPortalMediaCache()

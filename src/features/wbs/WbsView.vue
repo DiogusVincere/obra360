@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onScopeDispose, ref, watch } from 'vue'
+import { computed, nextTick, onScopeDispose, ref, watch } from 'vue'
 import { supabase } from '@/services/supabase'
 import { errorMessage } from '@/shared/lib/errors'
 import { formatDate, formatDateTime } from '@/shared/lib/format'
@@ -16,9 +16,13 @@ import ServicePhotos from '@/features/photos/ServicePhotos.vue'
 import type { CaptureStatus } from '@/features/photos/useCapture'
 import { formatProgress, validateProgressChange } from './progress'
 import { buildTree, flatten, inactiveChain, orderedSiblings, subtreeIds } from './tree'
-import { parseDecimal, serviceStatus, transitionLabel } from './labels'
+import { latestOnly } from './latest'
 import {
-  convertToGroup, createNode, duplicateSubtree, getProgress, listSnapshots, listWbs, publishSnapshot,
+  finishConfirmation, finishLabel, parseDecimal, QUEUED_MESSAGE, queueLabel, serviceStatus, statusMessage,
+  validatedWithoutClientPhoto,
+} from './labels'
+import {
+  convertToGroup, createNode, duplicateSubtree, getProgress, listNodesWithClientPhoto, listSnapshots, listWbs, publishSnapshot,
   setPlannedQuantity, setRequiresInspection, setWeight, takeSnapshot, updateNode,
   type LiveProgress, type OpStatus, type ProgressUpdate, type WbsRow,
 } from './api'
@@ -33,6 +37,12 @@ const methodLabels = { percent: 'Percentual', quantity: 'Quantidade', milestones
 
 const projectName = ref('')
 const nodes = ref<WbsRow[]>([])
+const clientPhotoNodes = ref<Set<string> | null>(null)
+// A consulta do lembrete roda em segundo plano: cada uma ganha um número, e só a mais recente escreve.
+const clientPhotoFailed = ref(false)
+const clientPhotoGuard = latestOnly()
+const validatedWithoutPhotoCount = computed(() =>
+  nodes.value.filter((n) => validatedWithoutClientPhoto(n, clientPhotoNodes.value)).length)
 const progress = ref<LiveProgress>({ project: { physical: null, validated: null, weightsDefaulted: false }, byNode: new Map() })
 const snapshots = ref<Awaited<ReturnType<typeof listSnapshots>>>([])
 const manage = ref(false)
@@ -93,6 +103,7 @@ async function load() {
   projectName.value = ''
   nodes.value = []
   snapshots.value = []
+  clientPhotoNodes.value = null
   selectedId.value = null
   cachedAt.value = null
   manage.value = canUpdate.value = canPublish.value = false
@@ -143,13 +154,32 @@ async function refresh(request = loadRequest) {
   if (request !== loadRequest) return
   const [list, live] = tree.value
   cachedAt.value = tree.fromCache ? tree.savedAt : null
+  // A árvore (e o botão Foto) aparece já, sem esperar o lembrete de foto ao cliente (PERF-04: mais uma volta de rede
+  // no 4G lento). O lembrete chega depois, em segundo plano; quem chama refresh não espera por ele.
+  nodes.value = list
+  progress.value = live
+  // Lembrete é só informativo: sem rede ou com falha na consulta, simplesmente não aparece.
+  if (tree.fromCache) { clientPhotoGuard.invalidate(); clientPhotoNodes.value = null; clientPhotoFailed.value = false }
+  else void checkClientPhotos(request)
   // Cópias de prancha não ficam no aparelho: sem rede, a lista some em vez de mostrar dado velho.
   const shots = !tree.fromCache && (manage.value || canPublish.value)
     ? await listSnapshots(props.orgId, props.projectId) : []
   if (request !== loadRequest) return
-  nodes.value = list
-  progress.value = live
   snapshots.value = shots
+}
+/** Lembrete de foto ao cliente, em segundo plano. Resposta antiga (outra obra ou refresh mais novo) é descartada. */
+async function checkClientPhotos(request = loadRequest) {
+  const isCurrent = clientPhotoGuard.start()
+  clientPhotoFailed.value = false
+  try {
+    const withPhoto = await listNodesWithClientPhoto(props.orgId, props.projectId)
+    if (!isCurrent() || request !== loadRequest) return
+    clientPhotoNodes.value = withPhoto
+  } catch {
+    if (!isCurrent() || request !== loadRequest) return
+    clientPhotoNodes.value = null
+    clientPhotoFailed.value = true
+  }
 }
 /** Ação que só o servidor executa: sem rede, avisa em vez de tentar (o botão já fica desabilitado). */
 async function runOnline(action: () => Promise<unknown>, done = '', fields: Partial<typeof synced> = {}) {
@@ -157,7 +187,7 @@ async function runOnline(action: () => Promise<unknown>, done = '', fields: Part
   return run(action, done, fields)
 }
 // fields: campos que esta ação grava; depois do sucesso a recarga põe neles o valor do servidor.
-async function run(action: () => Promise<unknown>, done = '', fields: Partial<typeof synced> = {}) {
+async function run(action: () => Promise<unknown>, done: string | ((result: unknown) => string) = '', fields: Partial<typeof synced> = {}) {
   busy.value = true
   error.value = ''
   notice.value = ''
@@ -171,16 +201,17 @@ async function run(action: () => Promise<unknown>, done = '', fields: Partial<ty
   }
   Object.assign(synced, fields)
   // A ação já foi gravada (no servidor ou no aparelho): falha ao recarregar não pode sugerir repetir a ação.
-  const saved = result === ('queued' satisfies SubmitResult)
-    ? 'Salvo no aparelho. Será enviado quando a internet voltar (com o app aberto).' : done
+  const queued = result === ('queued' satisfies SubmitResult)
+  const saved = queued && typeof done !== 'function' ? QUEUED_MESSAGE : ''
   try {
     await refresh()
     // O servidor pode ter mudado o item (ex.: concluir leva a 100%): os campos voltam ao valor gravado.
     if (selected.value) syncValues(selected.value)
     // Só avisa depois de recarregar: quem digita após o aviso não tem o campo sobrescrito pelo valor antigo.
-    notice.value = saved
+    notice.value = saved || (typeof done === 'function' ? done(result) : done)
   } catch (err) {
-    error.value = `${saved} Não foi possível atualizar a tela: ${errorMessage(err)} Recarregue a página antes de repetir.`
+    const recorded = saved || (typeof done === 'function' ? (queued ? done(result) : 'A ação foi gravada.') : done) || 'A ação foi gravada.'
+    error.value = `${recorded} Não foi possível atualizar a tela: ${errorMessage(err)} Recarregue a página antes de repetir.`
     notice.value = ''
   } finally { busy.value = false }
   return true
@@ -222,6 +253,7 @@ function select(node: WbsRow) {
   selectedId.value = selectedId.value === node.id ? null : node.id
   progressForm.value.justification = ''
   statusReason.value = ''
+  confirming.value = null
   weightForm.value.reason = ''
   planForm.value.reason = ''
   syncValues(node, true)
@@ -290,7 +322,7 @@ const transitions = computed<Transition[]>(() => {
   if (!n || n.kind !== 'service' || selectedInactive.value) return []
   const all: Record<OpStatus, Transition[]> = {
     not_started: [{ to: 'in_progress', label: 'Iniciar', manager: false, reason: false }],
-    in_progress: [{ to: 'finished', label: 'Concluir', manager: false, reason: false }],
+    in_progress: [{ to: 'finished', label: finishLabel(n.requires_inspection), manager: false, reason: false }],
     suspended: [{ to: 'in_progress', label: 'Retomar', manager: true, reason: false }],
     finished: [{ to: 'in_progress', label: 'Reabrir', manager: true, reason: true }],
     cancelled: [],
@@ -309,18 +341,45 @@ const transitions = computed<Transition[]>(() => {
   return list.filter((t) => (t.manager ? manage.value : canUpdate.value))
 })
 
-async function applyStatus(t: Transition) {
+// Finalizar não pode ser desfeito por quem toca (só o engenheiro reabre): pede confirmação antes.
+const confirming = ref<Transition | null>(null)
+const cancelButton = ref<HTMLButtonElement | null>(null)
+const noticeEl = ref<HTMLElement | null>(null)
+
+async function askFinish(t: Transition) {
+  confirming.value = t
+  await nextTick()
+  cancelButton.value?.focus()
+}
+
+async function cancelFinish() {
+  confirming.value = null
+  await nextTick()
+  document.querySelector<HTMLElement>('[data-transition="finished"]')?.focus()
+}
+
+async function applyStatus(t: Transition, confirmed = false) {
   const n = selected.value
   if (!n || blockedByError(n)) return
+  if (t.to === 'finished' && !manage.value && !confirmed) { await askFinish(t); return }
+  confirming.value = null
   if (t.reason && !statusReason.value.trim()) { error.value = 'Escreva a justificativa desta mudança de status.'; return }
   const payload: StatusPayload = { nodeId: n.id, to: t.to, reason: statusReason.value.trim() || null }
   const sent = () => submit({
     type: STATUS_OP, payload, org_id: props.orgId, project_id: props.projectId, target_id: n.id,
-    label: `Status: ${n.name} → ${transitionLabel(t.to)}`,
+    label: queueLabel(n.name, t.to, n.requires_inspection),
   })
-  if (await run(sent, `Status: ${transitionLabel(t.to)}.`)) {
-    statusReason.value = ''
+  const confirmation = (result: unknown) => {
+    // Estado já relido do servidor (run recarrega antes do aviso); fila offline não afirma o destino.
+    const fresh = nodes.value.find((x) => x.id === n.id)
+    return statusMessage(t.to, result === 'queued' || cachedAt.value || !fresh ? null : fresh, n.requires_inspection)
   }
+  const ok = await run(sent, confirmation)
+  if (ok) statusReason.value = ''
+  // Se o botão acionado sumiu, o foco iria para o <body>: leva à mensagem de status.
+  await nextTick()
+  const active = document.activeElement
+  if (!active || active === document.body) (noticeEl.value ?? document.querySelector<HTMLElement>('[data-service-title]'))?.focus()
 }
 
 async function saveWeight() {
@@ -428,6 +487,7 @@ const onOffline = () => { online.value = false }
 window.addEventListener('online', onOnline)
 window.addEventListener('offline', onOffline)
 onScopeDispose(() => {
+  clientPhotoGuard.invalidate()
   window.removeEventListener('online', onOnline)
   window.removeEventListener('offline', onOffline)
 })
@@ -481,10 +541,35 @@ onScopeDispose(() => {
     </p>
     <p
       v-if="notice"
+      ref="noticeEl"
       class="success"
       role="status"
+      tabindex="-1"
     >
       {{ notice }}
+    </p>
+    <p
+      class="sr-only"
+      role="status"
+      aria-live="polite"
+    >
+      <template v-if="clientPhotoNodes && validatedWithoutPhotoCount">
+        {{ validatedWithoutPhotoCount === 1 ? '1 serviço validado está sem foto visível ao cliente.'
+          : `${validatedWithoutPhotoCount} serviços validados estão sem foto visível ao cliente.` }}
+      </template>
+    </p>
+    <p
+      v-if="clientPhotoFailed && !cachedAt"
+      class="warning"
+      role="alert"
+    >
+      Não foi possível conferir quais serviços validados têm foto visível ao cliente.
+      <button
+        type="button"
+        @click="checkClientPhotos()"
+      >
+        Tentar de novo
+      </button>
     </p>
     <p
       v-if="loading"
@@ -563,6 +648,11 @@ onScopeDispose(() => {
               :class="{ 'tag-ok': item.node.quality_status === 'approved', 'tag-alerta': item.node.quality_status !== 'approved' }"
             >{{ qualityLabels[item.node.quality_status] }}</span>
             <span
+              v-if="validatedWithoutClientPhoto(item.node, clientPhotoNodes)"
+              class="tag tag-alerta"
+              title="Este serviço foi validado, mas nenhuma foto dele está marcada como visível ao cliente."
+            >Validado sem foto visível ao cliente</span>
+            <span
               v-if="byTarget.get(item.node.id)"
               class="tag tag-alerta"
               :title="byTarget.get(item.node.id)?.map((o) => o.label).join('\n')"
@@ -578,7 +668,12 @@ onScopeDispose(() => {
         class="card-narrow"
         aria-label="Item selecionado"
       >
-        <h2>{{ selected.name }}</h2>
+        <h2
+          data-service-title
+          tabindex="-1"
+        >
+          {{ selected.name }}
+        </h2>
         <p
           v-if="selectedInactive"
           class="hint"
@@ -645,10 +740,40 @@ onScopeDispose(() => {
             :key="t.to"
             :class="{ 'button-secondary': t.to !== 'finished' && t.to !== 'in_progress' }"
             type="button"
+            :data-transition="t.to"
             :disabled="busy"
             @click="applyStatus(t)"
           >
             {{ t.label }}
+          </button>
+        </div>
+        <div
+          v-if="confirming"
+          role="alertdialog"
+          aria-labelledby="finish-question"
+          class="actions"
+          @keydown.esc="cancelFinish"
+        >
+          <p
+            id="finish-question"
+            class="warning"
+          >
+            {{ finishConfirmation(selected.name, selected.requires_inspection).question }}
+          </p>
+          <button
+            type="button"
+            :disabled="busy"
+            @click="applyStatus(confirming, true)"
+          >
+            {{ finishConfirmation(selected.name, selected.requires_inspection).confirm }}
+          </button>
+          <button
+            ref="cancelButton"
+            type="button"
+            class="button-secondary"
+            @click="cancelFinish"
+          >
+            {{ finishConfirmation(selected.name, selected.requires_inspection).cancel }}
           </button>
         </div>
 

@@ -4,7 +4,7 @@ export async function listProjectLinks(orgId: string, projectId: string) {
   const [clients, members] = await Promise.all([
     supabase.from('project_clients').select('id, client_id, archived_at, clients(name)')
       .eq('organization_id', orgId).eq('project_id', projectId),
-    supabase.from('project_members').select('id, profile_id, archived_at')
+    supabase.from('project_members').select('id, profile_id, can_update_services, archived_at')
       .eq('organization_id', orgId).eq('project_id', projectId),
   ])
   if (clients.error) throw clients.error
@@ -50,6 +50,13 @@ export async function setProjectMember(orgId: string, projectId: string, profile
   const { error } = linkId
     ? await supabase.from('project_members').update({ archived_at: archive ? new Date().toISOString() : null })
       .eq('organization_id', orgId).eq('project_id', projectId).eq('id', linkId).select('id').single()
-    : await supabase.from('project_members').insert({ organization_id: orgId, project_id: projectId, profile_id: profileId })
+    : await supabase.from('project_members').insert({ organization_id: orgId, project_id: projectId, profile_id: profileId, can_update_services: true })
+  if (error) throw error
+}
+
+/** Liga/desliga "Pode lançar progresso e fotos". Quem pode alterar é decidido pela RLS (admin/engenheiro da empresa). */
+export async function setProjectMemberCanUpdate(orgId: string, projectId: string, linkId: string, value: boolean) {
+  const { error } = await supabase.from('project_members').update({ can_update_services: value })
+    .eq('organization_id', orgId).eq('project_id', projectId).eq('id', linkId).select('id').single()
   if (error) throw error
 }

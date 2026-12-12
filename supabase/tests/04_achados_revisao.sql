@@ -23,7 +23,7 @@ grant select on inv_out to authenticated;
 -- JWT do outsider sem claim email: o vínculo vem de auth.users, não do token
 select set_config('request.jwt.claims', json_build_object('sub', tests.uid('outsider'), 'role', 'authenticated')::text, true);
 select set_config('role', 'authenticated', true);
-select lives_ok($$ select public.accept_invitation((select token from inv_out), (select tp from docs)) $$, 'Sem claim email, o e-mail confirmado de auth.users é usado');
+select lives_ok($$ select public.accept_invitation((select token from inv_out), (select tp from docs), 'Nome DEMONSTRATIVO') $$, 'Sem claim email, o e-mail confirmado de auth.users é usado');
 select tests.logout();
 select set_config('request.jwt.claims', json_build_object('sub', tests.uid('outsider'), 'role', 'authenticated', 'is_anonymous', true)::text, true);
 select set_config('role', 'authenticated', true);
@@ -38,7 +38,7 @@ select tests.logout();
 grant select on inv_eng to authenticated;
 update public.organization_members set can_manage_users = false where profile_id = tests.uid('eng_a');
 select tests.login('admin_b');
-select throws_ok($$ select public.accept_invitation((select token from inv_eng), (select tp from docs)) $$, '23514', null, 'Convite cujo criador perdeu a permissão é inválido');
+select throws_ok($$ select public.accept_invitation((select token from inv_eng), (select tp from docs), 'Nome DEMONSTRATIVO') $$, '23514', null, 'Convite cujo criador perdeu a permissão é inválido');
 
 -- ---------------------------------------------------------------- I6: suspenso não volta por convite
 select tests.logout();
@@ -48,7 +48,7 @@ create temp table inv_susp as select * from public.create_invitation(tests.org('
 select tests.logout();
 grant select on inv_susp to authenticated;
 select tests.login('col_a');
-select throws_ok($$ select public.accept_invitation((select token from inv_susp), (select tp from docs)) $$, '42501', null, 'Membro suspenso não se reativa por convite');
+select throws_ok($$ select public.accept_invitation((select token from inv_susp), (select tp from docs), 'Nome DEMONSTRATIVO') $$, '42501', null, 'Membro suspenso não se reativa por convite');
 
 -- ---------------------------------------------------------------- I5: GUC antigo não abre bypass
 select tests.logout();
