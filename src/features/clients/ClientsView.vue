@@ -20,6 +20,7 @@ const count = ref(0)
 const canEdit = ref(false)
 const canInvite = ref(false)
 const loading = ref(false)
+const loadFailed = ref(false)
 const saving = ref(false)
 const invitingId = ref('')
 const error = ref('')
@@ -57,6 +58,8 @@ let loadRequest = 0
 async function load() {
   const request = ++loadRequest
   loading.value = true
+  if (loadFailed.value) error.value = ''
+  loadFailed.value = false
   try {
     const access = await workspaceAccess(props.orgId)
     const first = page.value * pageSize
@@ -84,7 +87,7 @@ async function load() {
     canEdit.value = access.edit
     canInvite.value = access.manageUsers
   } catch (err) {
-    if (request === loadRequest) error.value = errorMessage(err)
+    if (request === loadRequest) { error.value = errorMessage(err); loadFailed.value = true }
   } finally {
     if (request === loadRequest) loading.value = false
   }
@@ -306,7 +309,7 @@ watch([() => props.orgId, page, query, archived], load, { immediate: true })
     >
       Carregando clientes…
     </p>
-    <p v-else-if="!rows.length && !contacts.length">
+    <p v-else-if="!rows.length && !contacts.length && !loadFailed">
       Nenhum cliente encontrado.
     </p>
     <ul
