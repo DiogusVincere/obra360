@@ -92,7 +92,8 @@ select throws_ok($$ select tests.g02c_insert(19, now() - interval '2 hours') $$,
 reset role;
 
 -- 4. TRUNCATE bloqueado (nem a carga administrativa apaga a linha do tempo de uma vez)
-select throws_ok($$ truncate public.project_updates $$, '42501', null, 'TRUNCATE da linha do tempo é bloqueado');
+-- cascade: a FK de customer_acknowledgments (C-03) não pode mascarar a falta de privilégio, que é o que o teste prova.
+select throws_ok($$ truncate public.project_updates cascade $$, '42501', null, 'TRUNCATE da linha do tempo é bloqueado');
 
 select * from finish();
 rollback;

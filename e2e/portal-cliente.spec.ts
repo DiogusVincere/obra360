@@ -579,3 +579,29 @@ test('navegação por teclado: acordeão, diálogo de serviço oculto e lightbox
   await expect(lightbox).toHaveCount(0)
   await expect(firstTile).toBeFocused()
 })
+
+test('ciência: só cliente com permissão vê o botão e registra a ciência da atualização', async ({ context, page }) => {
+  const s = await createPortalScenario(page)
+  await signIn(context, s.clientA1)
+
+  // Sem can_acknowledge (padrão): a atualização aparece, mas sem botão de ciência.
+  await page.goto(`/portal/obras/${s.projectA1Id}/atualizacoes`)
+  await expect(page.getByText('Estacas conferidas pelo engenheiro DEMONSTRATIVO')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Registrar ciência' })).toHaveCount(0)
+
+  // A construtora libera a ciência para o cliente da obra A1.
+  const { error } = await admin().from('project_clients').update({ can_acknowledge: true })
+    .eq('organization_id', s.orgId).eq('project_id', s.projectA1Id)
+  if (error) throw error
+
+  await page.reload()
+  await expect(page.getByText(/assinatura eletrônica simples/).first()).toBeVisible()
+  await page.getByRole('button', { name: 'Registrar ciência' }).first().click()
+  await expect(page.getByRole('status').filter({ hasText: 'Ciência registrada em' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Registrar ciência' })).toHaveCount(0)
+
+  // Persistida no servidor: depois de recarregar, a ciência continua registrada e o botão não volta.
+  await page.reload()
+  await expect(page.getByRole('status').filter({ hasText: 'Ciência registrada em' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Registrar ciência' })).toHaveCount(0)
+})

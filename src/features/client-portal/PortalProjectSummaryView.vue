@@ -7,6 +7,7 @@ import {
   type PortalUpdateItem,
 } from './api'
 import PhotoLightbox from './components/PhotoLightbox.vue'
+import PortalAcknowledgment from './components/PortalAcknowledgment.vue'
 import PortalBadge from './components/PortalBadge.vue'
 import PortalPhotoThumb from './components/PortalPhotoThumb.vue'
 import { PORTAL_PROJECT_KEY } from './context'
@@ -401,6 +402,8 @@ function openPhoto(index: number) {
         </button>
       </div>
     </section>
+
+    <PortalAcknowledgment :project-id="project.project_id" />
 
     <PhotoLightbox
       v-model:index="lightboxIndex"

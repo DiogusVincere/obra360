@@ -7,6 +7,7 @@ import type { Tables, TablesInsert } from '@/shared/types/database'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 import { workspaceAccess } from './access'
 import { contractModes, projectStatuses, projectTypes } from './labels'
+import ProjectAcknowledgments from './ProjectAcknowledgments.vue'
 import ProjectAlerts from './ProjectAlerts.vue'
 import ProjectDocuments from './ProjectDocuments.vue'
 import ProjectPeople from './ProjectPeople.vue'
@@ -201,6 +202,11 @@ async function save(archive?: boolean) {
         <RouterLink
           v-if="staff"
           class="button button-secondary"
+          :to="`/org/${orgId}/obras/${project.id}/relatorios`"
+        >Relatórios PDF</RouterLink>
+        <RouterLink
+          v-if="staff"
+          class="button button-secondary"
           :to="`/org/${orgId}/obras/${project.id}/qualidade`"
         >Qualidade (FVS e NC)</RouterLink>
         <RouterLink
@@ -353,6 +359,12 @@ async function save(archive?: boolean) {
           :org-id="orgId"
           :project-id="project.id"
           :can-edit="edit && !isArchived"
+        />
+        <ProjectAcknowledgments
+          v-if="staff"
+          :key="`trilha:${orgId}:${project.id}`"
+          :org-id="orgId"
+          :project-id="project.id"
         />
         <ProjectDocuments
           :key="project.id"
