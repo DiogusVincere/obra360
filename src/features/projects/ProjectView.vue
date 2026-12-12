@@ -212,6 +212,11 @@ async function save(archive?: boolean) {
           class="button button-secondary"
           :to="`/org/${orgId}/obras/${project.id}/responsabilidade-tecnica`"
         >ART, RRT e TRT</RouterLink>
+        <RouterLink
+          v-if="edit"
+          class="button button-secondary"
+          :to="`/org/${orgId}/obras/${project.id}/auditoria`"
+        >Histórico interno</RouterLink>
       </div>
       <section
         v-if="readOnly"
