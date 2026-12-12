@@ -922,6 +922,10 @@
   background: var(--portal-surface-muted);
   border-radius: var(--portal-radius-sm);
 }
+/* Medidas por classe, não por style="": este bloco vira HTML estático no build, e a CSP não aceita estilo inline. */
+.portal-root .portal-skeleton--title { height: 20px; width: 45%; }
+.portal-root .portal-skeleton--name { height: 24px; width: 75%; }
+.portal-root .portal-skeleton--bar { height: 12px; width: 100%; }
 
 /* Modais (Lightbox e Ajuda Serviço Oculto) */
 .portal-root .portal-modal-backdrop {

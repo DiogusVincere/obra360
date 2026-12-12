@@ -16,10 +16,14 @@ import ServicePhotos from '@/features/photos/ServicePhotos.vue'
 import type { CaptureStatus } from '@/features/photos/useCapture'
 import { formatProgress, validateProgressChange } from './progress'
 import { buildTree, flatten, inactiveChain, orderedSiblings, subtreeIds } from './tree'
-import { finishConfirmation, finishLabel, parseDecimal, QUEUED_MESSAGE, queueLabel, serviceStatus, statusMessage } from './labels'
 import { weightSummary } from './rules'
+import { latestOnly } from './latest'
 import {
-  convertToGroup, createNode, duplicateSubtree, getProgress, listSnapshots, listWbs, publishSnapshot,
+  finishConfirmation, finishLabel, parseDecimal, QUEUED_MESSAGE, queueLabel, serviceStatus, statusMessage,
+  validatedWithoutClientPhoto,
+} from './labels'
+import {
+  convertToGroup, createNode, duplicateSubtree, getProgress, listNodesWithClientPhoto, listSnapshots, listWbs, publishSnapshot,
   setPlannedQuantity, setRequiresInspection, setWeight, takeSnapshot, updateNode,
   type LiveProgress, type OpStatus, type ProgressUpdate, type WbsRow,
 } from './api'
@@ -34,6 +38,12 @@ const methodLabels = { percent: 'Percentual', quantity: 'Quantidade', milestones
 
 const projectName = ref('')
 const nodes = ref<WbsRow[]>([])
+const clientPhotoNodes = ref<Set<string> | null>(null)
+// A consulta do lembrete roda em segundo plano: cada uma ganha um número, e só a mais recente escreve.
+const clientPhotoFailed = ref(false)
+const clientPhotoGuard = latestOnly()
+const validatedWithoutPhotoCount = computed(() =>
+  nodes.value.filter((n) => validatedWithoutClientPhoto(n, clientPhotoNodes.value)).length)
 const progress = ref<LiveProgress>({ project: { physical: null, validated: null, weightsDefaulted: false }, byNode: new Map() })
 const snapshots = ref<Awaited<ReturnType<typeof listSnapshots>>>([])
 const manage = ref(false)
@@ -95,6 +105,7 @@ async function load() {
   projectName.value = ''
   nodes.value = []
   snapshots.value = []
+  clientPhotoNodes.value = null
   selectedId.value = null
   cachedAt.value = null
   manage.value = canUpdate.value = canPublish.value = false
@@ -145,13 +156,32 @@ async function refresh(request = loadRequest) {
   if (request !== loadRequest) return
   const [list, live] = tree.value
   cachedAt.value = tree.fromCache ? tree.savedAt : null
+  // A árvore (e o botão Foto) aparece já, sem esperar o lembrete de foto ao cliente (PERF-04: mais uma volta de rede
+  // no 4G lento). O lembrete chega depois, em segundo plano; quem chama refresh não espera por ele.
+  nodes.value = list
+  progress.value = live
+  // Lembrete é só informativo: sem rede ou com falha na consulta, simplesmente não aparece.
+  if (tree.fromCache) { clientPhotoGuard.invalidate(); clientPhotoNodes.value = null; clientPhotoFailed.value = false }
+  else void checkClientPhotos(request)
   // Cópias de prancha não ficam no aparelho: sem rede, a lista some em vez de mostrar dado velho.
   const shots = !tree.fromCache && (manage.value || canPublish.value)
     ? await listSnapshots(props.orgId, props.projectId) : []
   if (request !== loadRequest) return
-  nodes.value = list
-  progress.value = live
   snapshots.value = shots
+}
+/** Lembrete de foto ao cliente, em segundo plano. Resposta antiga (outra obra ou refresh mais novo) é descartada. */
+async function checkClientPhotos(request = loadRequest) {
+  const isCurrent = clientPhotoGuard.start()
+  clientPhotoFailed.value = false
+  try {
+    const withPhoto = await listNodesWithClientPhoto(props.orgId, props.projectId)
+    if (!isCurrent() || request !== loadRequest) return
+    clientPhotoNodes.value = withPhoto
+  } catch {
+    if (!isCurrent() || request !== loadRequest) return
+    clientPhotoNodes.value = null
+    clientPhotoFailed.value = true
+  }
 }
 /** Ação que só o servidor executa: sem rede, avisa em vez de tentar (o botão já fica desabilitado). */
 async function runOnline(action: () => Promise<unknown>, done = '', fields: Partial<typeof synced> = {}) {
@@ -461,6 +491,7 @@ const onOffline = () => { online.value = false }
 window.addEventListener('online', onOnline)
 window.addEventListener('offline', onOffline)
 onScopeDispose(() => {
+  clientPhotoGuard.invalidate()
   window.removeEventListener('online', onOnline)
   window.removeEventListener('offline', onOffline)
 })
@@ -531,6 +562,29 @@ onScopeDispose(() => {
         Fechar aviso
       </button>
     </div>
+    <p
+      class="sr-only"
+      role="status"
+      aria-live="polite"
+    >
+      <template v-if="clientPhotoNodes && validatedWithoutPhotoCount">
+        {{ validatedWithoutPhotoCount === 1 ? '1 serviço validado está sem foto visível ao cliente.'
+          : `${validatedWithoutPhotoCount} serviços validados estão sem foto visível ao cliente.` }}
+      </template>
+    </p>
+    <p
+      v-if="clientPhotoFailed && !cachedAt"
+      class="warning"
+      role="alert"
+    >
+      Não foi possível conferir quais serviços validados têm foto visível ao cliente.
+      <button
+        type="button"
+        @click="checkClientPhotos()"
+      >
+        Tentar de novo
+      </button>
+    </p>
     <p
       v-if="loading"
       role="status"
@@ -610,6 +664,11 @@ onScopeDispose(() => {
               class="tag"
               :class="{ 'tag-ok': item.node.quality_status === 'approved', 'tag-alerta': item.node.quality_status !== 'approved' }"
             >{{ qualityLabels[item.node.quality_status] }}</span>
+            <span
+              v-if="validatedWithoutClientPhoto(item.node, clientPhotoNodes)"
+              class="tag tag-alerta"
+              title="Este serviço foi validado, mas nenhuma foto dele está marcada como visível ao cliente."
+            >Validado sem foto visível ao cliente</span>
             <span
               v-if="byTarget.get(item.node.id)"
               class="tag tag-alerta"

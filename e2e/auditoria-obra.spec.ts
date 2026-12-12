@@ -10,7 +10,8 @@ async function auditScenario(): Promise<{ collaborator: FieldScenario; adminUser
   const tag = randomUUID().slice(0, 8)
   const email = `admin-${tag}@teste.local`
   const password = `Teste-${randomUUID()}`
-  const adminName = `Administrador ${tag} DEMONSTRATIVO`
+  // Sem dígitos: actorDisplay oculta nomes com 7+ dígitos seguidos (parecem telefone), e o tag hex às vezes só tem dígitos.
+  const adminName = 'Administrador Auditoria DEMONSTRATIVO'
   const { data, error } = await db.auth.admin.createUser({ email, password, email_confirm: true })
   if (error) throw error
   const check = (r: { error: unknown }) => { if (r.error) throw r.error }

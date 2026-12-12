@@ -5,6 +5,8 @@ on:
   push:
     branches: [main]
 
+# Repositório público: só `pull_request` (nunca `pull_request_target`), sem segredos, token só de leitura, checkout sem
+# guardar a credencial e actions fixadas por SHA (a tag fica no comentário; atualizar pelo SHA da nova tag).
 permissions:
   contents: read
 
@@ -20,8 +22,10 @@ jobs:
       VITE_SUPABASE_URL: http://127.0.0.1:54321
       VITE_SUPABASE_ANON_KEY: ci-placeholder
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -34,8 +38,10 @@ jobs:
   database:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -55,8 +61,10 @@ jobs:
     env:
       E2E_PORT: 5183
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -85,7 +93,7 @@ jobs:
           done
       - name: Cache do Chromium do Playwright
         id: pw-cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
@@ -97,9 +105,11 @@ jobs:
         run: npx playwright install-deps chromium
       - name: Testes E2E (Playwright)
         run: npx playwright test
+      - name: Cabeçalhos de segurança no build (CSP sem violação; DEPLOY-01)
+        run: npx playwright test -c playwright.headers.config.ts
       - name: Guardar resultados dos E2E
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: playwright-test-results
           path: test-results/
