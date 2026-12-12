@@ -3,7 +3,7 @@ import { mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { db } from '@/features/offline/db'
 import { syncState } from '@/features/offline/sync'
-import { addAddendum, closeReport, readReport, type Report } from './api'
+import { addAddendum, closeReport, readReport, type Addendum, type Report } from './api'
 import DailyReportView from './DailyReportView.vue'
 import { queueDraft } from './offline'
 
@@ -76,7 +76,7 @@ it('mostra o aviso de sucesso só depois que a releitura obrigatória termina', 
   expect(view.text()).toContain('hash-demonstrativo')
 })
 
-it('sem internet na releitura, avisa e bloqueia; ao voltar a conexão, relê sozinho e libera', async () => {
+it('sem internet na releitura, avisa e bloqueia; ao voltar a conexão, relê sozinho e mostra o RDO fechado', async () => {
   await open(snapshot(draft))
   vi.spyOn(window, 'confirm').mockReturnValue(true)
   vi.mocked(closeReport).mockResolvedValue()
@@ -90,12 +90,41 @@ it('sem internet na releitura, avisa e bloqueia; ao voltar a conexão, relê soz
   expect(button('Fechar RDO').attributes('disabled')).toBeDefined()
 
   setOnline(false)
-  vi.mocked(readReport).mockResolvedValue(snapshot(draft))
+  vi.mocked(readReport).mockResolvedValue(snapshot(closed))
   await vi.waitFor(() => expect(view.text()).toContain('Você pode salvar o rascunho neste aparelho'))
   expect(readReport).toHaveBeenCalledTimes(2)
   setOnline(true)
   await vi.waitFor(() => expect(view.find('[role="alert"]').exists()).toBe(false))
   expect(view.text()).toContain('RDO fechado.')
+  expect(view.findAll('button').some((item) => item.text() === 'Salvar rascunho')).toBe(false)
+})
+
+const STALE_REREAD = 'A gravação foi confirmada. Atualize o RDO antes de continuar.'
+
+it('releitura que ainda devolve o rascunho não anuncia o fechamento nem libera a edição', async () => {
+  await open(snapshot(draft))
+  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  vi.mocked(closeReport).mockResolvedValue()
+  await button('Fechar RDO').trigger('click')
+  await vi.waitFor(() => expect(view.get('[role="alert"]').text()).toBe(STALE_REREAD))
+  expect(view.text()).not.toContain('RDO fechado.')
+  expect(button('Salvar rascunho').attributes('disabled')).toBeDefined()
+
+  vi.mocked(readReport).mockResolvedValue(snapshot(closed))
+  await button('Tentar carregar novamente').trigger('click')
+  await vi.waitFor(() => expect(view.text()).toContain('RDO fechado.'))
+})
+
+it('rascunho salvo só é anunciado quando a releitura traz a revisão nova', async () => {
+  vi.mocked(queueDraft).mockResolvedValue('sent')
+  await open(snapshot(draft))
+  await view.findAll('form').find((item) => item.text().includes('Salvar rascunho'))?.trigger('submit')
+  await vi.waitFor(() => expect(view.get('[role="alert"]').text()).toBe(STALE_REREAD))
+  expect(view.text()).not.toContain('Rascunho salvo.')
+
+  vi.mocked(readReport).mockResolvedValue(snapshot({ ...draft, revision: 2 }))
+  await button('Tentar carregar novamente').trigger('click')
+  await vi.waitFor(() => expect(view.text()).toContain('Rascunho salvo.'))
   expect(button('Salvar rascunho').attributes('disabled')).toBeUndefined()
 })
 
@@ -131,6 +160,8 @@ it('preserva o texto e a chave de idempotência do adendo após perda da respost
     expect(textarea.element.disabled).toBe(false)
   })
   expect(textarea.element.value).toBe(text)
+  vi.mocked(readReport).mockImplementation(async () => ({ ...snapshot(closed),
+    addenda: [{ id: vi.mocked(addAddendum).mock.calls[0]?.[1], text, created_at: '2026-12-12T12:00:00Z' } as Addendum] }))
   await addendumForm.trigger('submit')
   await vi.waitFor(() => expect(view.text()).toContain('Adendo registrado.'))
 
