@@ -239,9 +239,9 @@ O registro completo dos conflitos está fora do repositório, no 4º arquivo de 
 
 | PR | Head | CI | Observação |
 |---|---|---|---|
-| #51 E2E de CSP dos fluxos | f6bfad0 | run 48977337386 | Base `main`. O PDF só valida a mensagem 503 no CI, por falta de credencial de renderização. |
-| #18 Acessibilidade das telas internas (rascunho) | b25a3ce | run 48977527649 | A main só tem axe no portal. |
-| #23 Aviso do RDO depois da releitura (rascunho) | 9392906 | run 48977705254 | O `refreshAfterWrite` foi refeito sobre o código do #29. |
+| #51 E2E de CSP dos fluxos | da66c07 | run 48980148547 | Base `main`. O teste do PDF aparece como pulado no CI, por falta de credencial de renderização. |
+| #18 Acessibilidade das telas internas (rascunho) | 9c11e69 | run 48980192714 | A main só tem axe no portal. |
+| #23 Aviso do RDO depois da releitura (rascunho) | 18d6b51 | run 48980110868 | O `refreshAfterWrite` foi refeito sobre o código do #29. |
 | #58 a #60 Actions | 8bf526c / 838c0ff / 66a7f79 | verdes | SHAs fixados conferidos com as tags oficiais. |
 | #61 Dependências menores | fde3497 | run 48977688679 | Traz o vite novo: a pilha de desempenho precisa medir de novo o `bundle:check`. |
 
