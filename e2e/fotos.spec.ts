@@ -8,6 +8,8 @@ import { addUser, admin, fieldScenario, signIn, userClient, type FieldScenario }
 
 const API = /127\.0\.0\.1:\d+\/(rest|auth|functions)\//
 const PHOTO_FN = /\/functions\/v1\/project-photo/
+// Mesma origem do app em teste (playwright.config.ts): outra porta de E2E não recebe 403 da função.
+const ORIGIN = `http://localhost:${process.env.E2E_PORT ?? 5183}`
 
 /** JPEG real (gerado pelo navegador) com EXIF de câmera: data e GPS DEMONSTRATIVOS. */
 async function cameraJpeg(page: Page, seed: number) {
@@ -162,21 +164,21 @@ test('serviço oculto preserva o original (restrito) e o cliente baixa foto publ
   // Cliente: abre a display publicada (sem EXIF/GPS) e não consegue o original.
   const portal = await userClient(client)
   const hidden = await portal.functions.invoke('project-photo', {
-    body: { attachmentId: photo?.id, variant: 'display' }, headers: { Origin: 'http://localhost:5183' },
+    body: { attachmentId: photo?.id, variant: 'display' }, headers: { Origin: ORIGIN },
   })
   // Serviço ainda não visível ao cliente: a foto publicada não abre.
   expect((hidden.error as { context?: Response })?.context?.status).toBe(404)
   const shown = await admin().from('wbs_nodes').update({ visible_to_client: true }).eq('id', s.nodeId)
   expect(shown.error).toBeNull()
   const { data: link, error } = await portal.functions.invoke<{ path: string }>('project-photo', {
-    body: { attachmentId: photo?.id, variant: 'display', download: true }, headers: { Origin: 'http://localhost:5183' },
+    body: { attachmentId: photo?.id, variant: 'display', download: true }, headers: { Origin: ORIGIN },
   })
   expect(error).toBeNull()
   const downloaded = new Uint8Array(await (await fetch(new URL(link?.path as string, process.env.E2E_SUPABASE_URL))).arrayBuffer())
   expect(downloaded.length).toBeGreaterThan(100)
   expect(hasMetadata(downloaded)).toBe(false)
   const denied = await portal.functions.invoke('project-photo', {
-    body: { attachmentId: photo?.id, variant: 'original' }, headers: { Origin: 'http://localhost:5183' },
+    body: { attachmentId: photo?.id, variant: 'original' }, headers: { Origin: ORIGIN },
   })
   expect((denied.error as { context?: Response })?.context?.status).toBe(404)
   const { data: gps } = await portal.from('attachment_locations').select('latitude')

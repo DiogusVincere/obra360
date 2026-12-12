@@ -71,6 +71,12 @@ onMounted(async () => {
           <span>Convide pessoas e defina quem pode validar serviços.</span>
         </RouterLink>
       </li>
+      <li v-if="me?.role === 'admin'">
+        <RouterLink :to="`/org/${orgId}/exportar-dados`">
+          <strong>Exportar dados</strong>
+          <span>Baixe uma cópia completa dos dados e arquivos da empresa.</span>
+        </RouterLink>
+      </li>
     </ul>
     <ProjectsList
       v-if="org"
