@@ -6,6 +6,7 @@ import { uuidv7 } from '@/shared/lib/uuid'
 import { db, type OutboxFiles, type OutboxOp } from './db'
 import { errorMessage } from '@/shared/lib/errors'
 import { backoffMs, classifyFailure } from './errors'
+import { expectedUser, pinUser, setExpectedUser } from '@/services/pinnedUser'
 
 export type Handler = (payload: unknown, op: OutboxOp, isCurrent: () => Promise<boolean>) => Promise<void>
 export type SubmitResult = 'sent' | 'queued'
@@ -18,6 +19,8 @@ const handlers = new Map<string, Handler>()
 const rejections = new Map<string, unknown>()
 let currentUser: () => Promise<string | null> = async () => null
 let sessionVersion = 0
+/** Identidade da aba mudou (outra pessoa entrou ou a sessão acabou): nada novo entra na fila até recarregar. */
+let frozen = false
 let running: Promise<void> | null = null
 let timer: ReturnType<typeof setTimeout> | null = null
 
@@ -45,7 +48,22 @@ export function setUserProvider(provider: () => Promise<string | null>) {
 
 export type FilesInput = OutboxFiles['files']
 
+/** Recusa gravar em nome de quem não é o dono da aba (a tela de A não grava item de B, mesmo antes do evento de troca). */
+function assertTabOwner(userId: string) {
+  const owner = expectedUser()
+  if (frozen || (owner && owner !== userId)) throw new Error('Sua sessão mudou. Entre novamente para salvar.')
+}
+
 export async function enqueue(input: NewOp, userId: string, now = Date.now(), files?: FilesInput): Promise<OutboxOp> {
+  assertTabOwner(userId)
+  return enqueueAs(input, userId, now, files)
+}
+
+/**
+ * Grava em nome de `userId` sem conferir a aba: só para guardar, sob o dono original, o que a tela dele ainda tinha
+ * fora da fila quando a aba perdeu a identidade (nunca em nome de quem acabou de entrar).
+ */
+export async function enqueueAs(input: NewOp, userId: string, now = Date.now(), files?: FilesInput): Promise<OutboxOp> {
   const op: OutboxOp = {
     op_id: input.op_id ?? uuidv7(now),
     type: input.type,
@@ -69,13 +87,41 @@ export async function enqueue(input: NewOp, userId: string, now = Date.now(), fi
   return op
 }
 
-/** Tira a operação da fila com os arquivos dela. */
-async function removeOp(opId: string) {
-  await db.transaction('rw', db.outbox, db.files, async () => {
+/**
+ * Remove só se a operação ainda está pendente, relendo o status na mesma transação. Outra aba pode ter marcado erro
+ * (ou já enviado e removido) enquanto este envio rodava: erro nunca é apagado como se fosse "enviado".
+ */
+async function removeIfPending(opId: string): Promise<boolean> {
+  return db.transaction('rw', db.outbox, db.files, async () => {
+    if ((await db.outbox.get(opId))?.status !== 'pending') return false
     await db.outbox.delete(opId)
     await db.files.delete(opId)
+    return true
   })
 }
+
+/** Marca erro só se a operação ainda está pendente (a outra aba pode tê-la enviado e removido). */
+async function markError(op: OutboxOp, message: string) {
+  await db.transaction('rw', db.outbox, async () => {
+    if ((await db.outbox.get(op.op_id))?.status === 'pending') {
+      await db.outbox.update(op.op_id, { status: 'error', attempts: op.attempts + 1, last_error: message })
+    }
+  })
+}
+
+/** Cobre o ciclo de envio entre abas (Web Locks): duas abas nunca enviam a fila ao mesmo tempo. Sem a API, só a trava da aba. */
+export const FLUSH_LOCK = 'obra360-outbox-flush'
+function withFlushLock(fn: () => Promise<void>): Promise<void> {
+  const locks = typeof navigator === 'undefined' ? undefined : navigator.locks
+  if (!locks?.request) return fn()
+  // ifAvailable: se outra aba já está enviando, esta sai (sem esperar por rede lenta nem prender o lock de ninguém)
+  // e confere de novo em instantes, para não deixar item novo parado.
+  return locks.request(FLUSH_LOCK, { ifAvailable: true }, async (lock) => {
+    if (!lock) { schedule(RETRY_BUSY_MS); return }
+    await fn()
+  }) as Promise<void>
+}
+const RETRY_BUSY_MS = 3000
 
 /**
  * Salva no aparelho e tenta enviar na hora. "sent": o servidor aplicou. "queued": fica na fila (sem rede ou
@@ -85,8 +131,10 @@ export async function submit(input: NewOp, files?: FilesInput, options: {
   save?: typeof enqueue
   keepRejected?: boolean
 } = {}): Promise<SubmitResult> {
+  if (frozen) throw new Error('Sua sessão mudou. Entre novamente para salvar.')
   const userId = await currentUser()
   if (!userId) throw new Error('Entre novamente para salvar.')
+  assertTabOwner(userId)
   const op = await (options.save ?? enqueue)(input, userId, Date.now(), files)
   await flush({ force: true })
   const after = await db.outbox.get(op.op_id)
@@ -94,7 +142,8 @@ export async function submit(input: NewOp, files?: FilesInput, options: {
   if (after.status === 'error') {
     const err = rejections.get(op.op_id) ?? new Error(after.last_error ?? 'Envio recusado.')
     rejections.delete(op.op_id)
-    if (!options.keepRejected) await removeOp(op.op_id)
+    // Só descarta se quem pediu ainda é quem está na sessão: numa troca de conta a operação fica guardada.
+    if (!options.keepRejected && (await currentUser()) === userId) await removeIfError(op.op_id)
     throw err
   }
   return 'queued'
@@ -103,11 +152,12 @@ export async function submit(input: NewOp, files?: FilesInput, options: {
 /** Envia a fila do usuário atual em ordem. force ignora a espera da tentativa anterior (ação do usuário). */
 export function flush(options: { force?: boolean } = {}): Promise<void> {
   if (running) return running.then(() => (options.force ? flush(options) : undefined))
-  running = drain(!!options.force).finally(() => { running = null; syncState.sending = false })
+  running = withFlushLock(() => drain(!!options.force)).finally(() => { running = null; syncState.sending = false })
   return running
 }
 
 async function drain(force: boolean) {
+  if (frozen) return
   const userId = await currentUser()
   if (!userId) return
   syncState.sessionExpired = false
@@ -117,7 +167,9 @@ async function drain(force: boolean) {
     if (!force && op.next_attempt_at > Date.now()) { schedule(op.next_attempt_at - Date.now()); return }
     // Troca de usuário no meio do envio: nada sai com a sessão de outra pessoa.
     const version = sessionVersion
+    // O dono da aba também precisa ser o dono do envio: B entrando em outra aba não vira o dono desta.
     const isCurrent = async () => (await currentUser()) === op.user_id && sessionVersion === version
+      && (!expectedUser() || expectedUser() === op.user_id)
     if (!await isCurrent()) return
     const handler = handlers.get(op.type)
     if (!handler) {
@@ -125,18 +177,26 @@ async function drain(force: boolean) {
       continue
     }
     syncState.sending = true
+    pinUser(op.user_id)
     try {
       await handler(op.payload, op, isCurrent)
-      await removeOp(op.op_id)
+      // Handler que só retorna depois de ver a sessão mudar não enviou nada: não tira da fila.
+      if (!await isCurrent()) return
+      // Relê o status antes de tirar da fila: se outra aba marcou erro, o item fica para o usuário decidir.
+      if (await removeIfPending(op.op_id)) {
+        syncState.lastSentAt = Date.now()
+        syncState.lastSent = { type: op.type, target_id: op.target_id ?? null }
+        syncState.sentCount++
+      }
       rejections.delete(op.op_id)
-      syncState.lastSentAt = Date.now()
-      syncState.lastSent = { type: op.type, target_id: op.target_id ?? null }
-      syncState.sentCount++
     } catch (err) {
+      // A sessão mudou no meio do envio: qualquer falha pode ser da corrida (ex.: 403 com o token de outra pessoa).
+      // Nada é marcado nem apagado; a operação segue pendente para o dono, no próximo login dele.
+      if (!await isCurrent()) return
       const kind = classifyFailure(err)
       if (kind === 'rejected') {
         rejections.set(op.op_id, err)
-        await db.outbox.update(op.op_id, { status: 'error', attempts: op.attempts + 1, last_error: messageOf(err) })
+        await markError(op, messageOf(err))
         continue
       }
       if (kind === 'session') {
@@ -149,6 +209,8 @@ async function drain(force: boolean) {
       await db.outbox.update(op.op_id, { attempts, next_attempt_at: Date.now() + wait, last_error: messageOf(err) })
       schedule(wait)
       return
+    } finally {
+      pinUser(null)
     }
   }
 }
@@ -182,21 +244,47 @@ function messageOf(err: unknown): string {
 
 /** "Tentar de novo" de um envio com erro: volta para a fila na mesma posição (mesmo op_id). */
 export async function retry(opId: string) {
-  await db.outbox.update(opId, { status: 'pending', next_attempt_at: 0 })
-  await flush({ force: true })
+  if (frozen) return
+  // Dono e status conferidos na mesma transação: uma ação da tela antiga não mexe em item de outra pessoa.
+  const owner = expectedUser()
+  const changed = await db.transaction('rw', db.outbox, async () => {
+    const op = await db.outbox.get(opId)
+    if (!op || op.status !== 'error' || (owner && op.user_id !== owner)) return false
+    await db.outbox.update(opId, { status: 'pending', next_attempt_at: 0 })
+    return true
+  })
+  if (changed) await flush({ force: true })
 }
 
 /** Descartar um envio recusado pelo servidor (decisão do usuário; nada foi gravado no servidor). */
 export async function discard(opId: string) {
-  rejections.delete(opId)
+  if (frozen) return
+  const owner = expectedUser()
   await db.transaction('rw', db.outbox, db.files, async () => {
-    if ((await db.outbox.get(opId))?.status === 'error') {
+    const op = await db.outbox.get(opId)
+    if (op?.status === 'error' && (!owner || op.user_id === owner)) {
+      rejections.delete(opId)
       await db.outbox.delete(opId)
       await db.files.delete(opId)
     }
   })
   // Envios do mesmo item que esperavam a decisão seguem agora.
   await flush({ force: true })
+}
+
+async function removeIfError(opId: string) {
+  await db.transaction('rw', db.outbox, db.files, async () => {
+    if ((await db.outbox.get(opId))?.status === 'error') {
+      await db.outbox.delete(opId)
+      await db.files.delete(opId)
+    }
+  })
+}
+
+/** A identidade da aba mudou: bloqueia novas entradas na fila e cancela o envio em curso. Vale até recarregar a página. */
+export function freezeSubmissions() {
+  frozen = true
+  sessionVersion++
 }
 
 /** Ao sair: o estado de envio da sessão anterior não aparece para quem entrar no aparelho. */
@@ -230,5 +318,8 @@ export function resetSyncForTests() {
   timer = null
   running = null
   started = false
+  frozen = false
+  pinUser(null)
+  setExpectedUser(null)
   Object.assign(syncState, { sending: false, sessionExpired: false, lastSentAt: 0, sentCount: 0, lastSent: null, persistDenied: false })
 }
