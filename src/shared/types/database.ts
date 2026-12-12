@@ -1381,6 +1381,11 @@ isOneToOne: false
               "email": string,"id": string,"name": string,"phone": string
             }[]
                            },
+"list_project_acknowledgments":
+{ Args: { "p_limit"?: number,"p_offset"?: number,"p_org": string,"p_project": string }; Returns: {
+              "acknowledged_at": string,"acknowledgment_id": string,"content_hash": string,"published_at": string,"record_hash": string,"signer_id": string,"signer_name": string,"target_id": string,"target_type": string,"title": string
+            }[]
+                           },
 "list_project_audit":
 { Args: { "p_before"?: string,"p_before_id"?: number,"p_limit"?: number,"p_org": string,"p_project": string }; Returns: {
               "action": string,"actor_name": string,"at": string,"changed_fields": (string)[],"id": number,"new_values": Json,"old_values": Json,"row_id": string,"table_name": string
