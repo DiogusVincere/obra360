@@ -49,14 +49,23 @@ function bearer(input: RequestInfo | URL, init?: RequestInit): string | null {
   return value?.match(/^Bearer\s+(.+)$/i)?.[1] ?? null
 }
 
-/** `fetch` do cliente Supabase: com envio em curso, aborta se o token não for do dono da operação. */
-export function guardedFetch(inner: typeof fetch = (...args) => fetch(...args)): typeof fetch {
+function requestUrl(input: RequestInfo | URL): URL | null {
+  try {
+    return new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
+  } catch { return null }
+}
+
+/**
+ * `fetch` do cliente Supabase: com dono (envio em curso ou aba), aborta se o token não for do dono da operação E do dono da aba.
+ * `authOrigin`: origem do Supabase; só o endpoint de token dela (renovação) vai com a chave pública, sem `sub`.
+ */
+export function guardedFetch(inner: typeof fetch = (...args) => fetch(...args), authOrigin?: string): typeof fetch {
   return (input, init) => {
-    const owner = pinned ?? expected
-    if (owner) {
-      const token = bearer(input, init)
-      // Sem Authorization (ex.: renovação do token no endpoint de auth) não há identidade a conferir.
-      if (token && jwtSub(token) !== owner) {
+    const token = bearer(input, init)
+    if (token && (pinned || expected)) {
+      const url = requestUrl(input)
+      const refresh = !!authOrigin && url?.origin === new URL(authOrigin).origin && url.pathname === '/auth/v1/token'
+      if (!refresh && [pinned, expected].some((owner) => owner && jwtSub(token) !== owner)) {
         return Promise.reject(Object.assign(new Error('Sessão alterada durante o envio.'), { name: SESSION_CHANGED, status: 401 }))
       }
     }

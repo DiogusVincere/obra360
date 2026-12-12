@@ -70,12 +70,28 @@ describe('guardedFetch', () => {
     expect(inner).toHaveBeenCalledOnce()
   })
 
-  it('o dono da operação em envio vale mais que o dono da aba', async () => {
+  it('com dono da aba e dono do envio, o token precisa ser dos dois', async () => {
     const inner = vi.fn(async () => new Response('ok'))
     setExpectedUser('u1')
     pinUser('u2')
-    await call(guardedFetch(inner), jwt('u2'))
+    await expect(call(guardedFetch(inner), jwt('u2'))).rejects.toMatchObject({ name: SESSION_CHANGED })
     await expect(call(guardedFetch(inner), jwt('u1'))).rejects.toBeTruthy()
+    expect(inner).not.toHaveBeenCalled()
+    setExpectedUser('u2')
+    await call(guardedFetch(inner), jwt('u2'))
+    expect(inner).toHaveBeenCalledOnce()
+  })
+
+  it('renovação do token: chave pública passa só na origem do Supabase e no endpoint de token', async () => {
+    const inner = vi.fn(async () => new Response('ok'))
+    const g = guardedFetch(inner, 'https://p.supabase.co')
+    setExpectedUser('u1')
+    const anon = { headers: { Authorization: `Bearer ${jwt()}`, apikey: 'k' } }
+    await g('https://p.supabase.co/auth/v1/token?grant_type=refresh_token', { ...anon, method: 'POST' })
+    expect(inner).toHaveBeenCalledOnce()
+    await expect(g('https://p.supabase.co/rest/v1/rpc/y', anon)).rejects.toMatchObject({ name: SESSION_CHANGED })
+    await expect(g('https://evil.test/auth/v1/token', anon)).rejects.toMatchObject({ name: SESSION_CHANGED })
+    expect(inner).toHaveBeenCalledOnce()
   })
 
   it('aba condenada: o dono não é re-fixado (A -> sem sessão -> B)', async () => {
