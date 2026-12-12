@@ -3,7 +3,7 @@ import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import ReportsView from './ReportsView.vue'
 
-const net = vi.hoisted(() => ({ fetch: (_url: string): Promise<Response> => Promise.reject(new Error('sem simulação')) }))
+const net = vi.hoisted(() => ({ fetch: (url: string): Promise<Response> => Promise.reject(new Error(`sem simulação: ${url}`)) }))
 vi.mock('@/shared/config', () => ({ config: { supabaseUrl: 'http://127.0.0.1:54321' } }))
 vi.mock('@/features/auth/session', () => ({ useSessionStore: () => ({ user: { id: 'eng' } }) }))
 vi.mock('@/services/supabase', async () => {
@@ -25,7 +25,7 @@ beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }) 
 afterEach(() => { vi.useRealTimers() })
 
 it.each(['organization_members', 'report_snapshots'])('%s não responde: avisa, ignora a resposta tardia e deixa tentar de novo', async (table) => {
-  let late = (_response: Response) => {}
+  let late!: (response: Response) => void
   net.fetch = (url) => url.includes(table) ? new Promise((resolve) => { late = resolve }) : answer(url)
   const view = open()
   await vi.advanceTimersByTimeAsync(14_000)
@@ -58,7 +58,7 @@ it('rede que falha: avisa depois das repetições da primeira leitura (7 s)', as
 })
 
 it('a resposta tardia de uma obra não aparece na outra', async () => {
-  let late = (_response: Response) => {}
+  let late!: (response: Response) => void
   net.fetch = (url) => url.includes('report_snapshots') && url.includes('obra-a')
     ? new Promise((resolve) => { late = resolve }) : answer(url)
   const view = open()
