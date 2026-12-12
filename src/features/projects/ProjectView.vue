@@ -201,6 +201,11 @@ async function save(archive?: boolean) {
         <RouterLink
           v-if="staff"
           class="button button-secondary"
+          :to="`/org/${orgId}/obras/${project.id}/relatorios`"
+        >Relatórios PDF</RouterLink>
+        <RouterLink
+          v-if="staff"
+          class="button button-secondary"
           :to="`/org/${orgId}/obras/${project.id}/qualidade`"
         >Qualidade (FVS e NC)</RouterLink>
         <RouterLink
