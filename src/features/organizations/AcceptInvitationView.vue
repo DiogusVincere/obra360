@@ -83,7 +83,7 @@ async function accept() {
           :to="{ path: '/entrar' }"
           replace
           class="button"
-          @click="saveNext(`/convite/${token}`)"
+          @click="saveNext(`/convite/${token}`, undefined, undefined, undefined, info.email_hint)"
         >
           Entrar para aceitar
         </RouterLink>
