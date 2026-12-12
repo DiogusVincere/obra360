@@ -11,6 +11,7 @@ import ProjectAcknowledgments from './ProjectAcknowledgments.vue'
 import ProjectAlerts from './ProjectAlerts.vue'
 import ProjectDocuments from './ProjectDocuments.vue'
 import ProjectPeople from './ProjectPeople.vue'
+import { projectSummary } from './summary'
 
 const props = defineProps<{ orgId: string; projectId?: string }>()
 const router = useRouter()
@@ -31,6 +32,8 @@ const saving = ref(false)
 const error = ref('')
 const notice = ref('')
 const formReady = computed(() => !!project.value || (!props.projectId && edit.value))
+const readOnly = computed(() => !!project.value && !edit.value)
+const summary = computed(() => (project.value ? projectSummary(project.value) : []))
 const isArchived = computed(() => !!project.value?.archived_at || project.value?.status === 'archived')
 const dateFields = {
   planned_start: 'Início previsto', planned_end: 'Fim previsto', actual_start: 'Início real',
@@ -182,14 +185,82 @@ async function save(archive?: boolean) {
 
     <template v-if="formReady && !loading">
       <ProjectAlerts :indicators="indicators" />
-      <form @submit.prevent="save()">
+      <div
+        v-if="project"
+        class="actions"
+      >
+        <RouterLink
+          v-if="staff"
+          class="button"
+          :to="`/org/${orgId}/obras/${project.id}/eap`"
+        >EAP e progresso</RouterLink>
+        <RouterLink
+          v-if="staff"
+          class="button button-secondary"
+          :to="`/org/${orgId}/obras/${project.id}/rdo`"
+        >Diário de obra (RDO)</RouterLink>
+        <RouterLink
+          v-if="staff"
+          class="button button-secondary"
+          :to="`/org/${orgId}/obras/${project.id}/relatorios`"
+        >Relatórios PDF</RouterLink>
+        <RouterLink
+          v-if="staff"
+          class="button button-secondary"
+          :to="`/org/${orgId}/obras/${project.id}/qualidade`"
+        >Qualidade (FVS e NC)</RouterLink>
+        <RouterLink
+          v-if="staff"
+          class="button button-secondary"
+          :to="`/org/${orgId}/obras/${project.id}/avisos`"
+        >Avisos ao cliente</RouterLink>
+        <RouterLink
+          class="button button-secondary"
+          :to="`/org/${orgId}/obras/${project.id}/responsabilidade-tecnica`"
+        >ART, RRT e TRT</RouterLink>
+        <RouterLink
+          v-if="edit"
+          class="button button-secondary"
+          :to="`/org/${orgId}/obras/${project.id}/auditoria`"
+        >Histórico interno</RouterLink>
+      </div>
+      <section
+        v-if="readOnly"
+        aria-labelledby="dados-obra-titulo"
+      >
+        <h2
+          id="dados-obra-titulo"
+          class="sr-only"
+        >
+          Dados da obra
+        </h2>
+        <dl class="project-summary">
+          <div
+            v-for="row in summary"
+            :key="row.label"
+          >
+            <dt>{{ row.label }}</dt>
+            <dd>{{ row.value }}</dd>
+          </div>
+        </dl>
+      </section>
+      <form
+        v-else
+        @submit.prevent="save()"
+      >
         <fieldset :disabled="!edit || saving || isArchived">
           <legend>Identificação</legend>
-          <label>Nome <input
+          <label>Nome <span
+            class="required"
+            aria-hidden="true"
+          >*</span><span class="sr-only"> (obrigatório)</span> <input
             v-model="form.name"
             required
           ></label>
-          <label>Código <input
+          <label>Código <span
+            class="required"
+            aria-hidden="true"
+          >*</span><span class="sr-only"> (obrigatório)</span> <input
             v-model="form.code"
             required
           ></label>
@@ -283,42 +354,6 @@ async function save(archive?: boolean) {
       </form>
 
       <template v-if="project">
-        <div class="actions">
-          <RouterLink
-            v-if="staff"
-            class="button"
-            :to="`/org/${orgId}/obras/${project.id}/eap`"
-          >EAP e progresso</RouterLink>
-          <RouterLink
-            v-if="staff"
-            class="button button-secondary"
-            :to="`/org/${orgId}/obras/${project.id}/rdo`"
-          >Diário de obra (RDO)</RouterLink>
-          <RouterLink
-            v-if="staff"
-            class="button button-secondary"
-            :to="`/org/${orgId}/obras/${project.id}/relatorios`"
-          >Relatórios PDF</RouterLink>
-          <RouterLink
-            v-if="staff"
-            class="button button-secondary"
-            :to="`/org/${orgId}/obras/${project.id}/qualidade`"
-          >Qualidade (FVS e NC)</RouterLink>
-          <RouterLink
-            v-if="staff"
-            class="button button-secondary"
-            :to="`/org/${orgId}/obras/${project.id}/avisos`"
-          >Avisos ao cliente</RouterLink>
-          <RouterLink
-            class="button button-secondary"
-            :to="`/org/${orgId}/obras/${project.id}/responsabilidade-tecnica`"
-          >ART, RRT e TRT</RouterLink>
-          <RouterLink
-            v-if="edit"
-            class="button button-secondary"
-            :to="`/org/${orgId}/obras/${project.id}/auditoria`"
-          >Histórico interno</RouterLink>
-        </div>
         <ProjectPeople
           :key="project.id"
           :org-id="orgId"
@@ -341,3 +376,12 @@ async function save(archive?: boolean) {
     </template>
   </main>
 </template>
+
+<style scoped>
+.project-summary { margin: 1.5rem 0 0; max-width: 32rem; }
+.project-summary > div { padding: 0.5rem 0; border-bottom: 1px solid var(--linha); }
+.project-summary dt { color: var(--texto-2); font-size: 0.9375rem; }
+.project-summary dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.required { color: var(--erro); font-weight: 700; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+</style>

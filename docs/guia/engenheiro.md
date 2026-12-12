@@ -29,7 +29,7 @@
 5. Modelos marcados "Sugestão — validar com o RT" (DEMONSTRATIVO) exigem sua revisão antes do uso.
 
 ### 3. Fazer uma FVS
-1. A FVS aparece para serviço **concluído** que exige inspeção. Em "Qualidade (FVS e NC)", em "Serviços com inspeção", escolha o modelo e toque em "Iniciar FVS" (ou "Continuar FVS").
+1. A FVS aparece para serviço que exige inspeção e já teve a execução finalizada pela equipe ("Execução finalizada", status "Aguardando inspeção" na EAP). Em "Qualidade (FVS e NC)", em "Serviços com inspeção", escolha o modelo e toque em "Iniciar FVS" (ou "Continuar FVS").
 2. Responda cada item: "Conforme", "Não conforme" ou "Não se aplica". Anexe fotos do serviço.
 3. "Salvar respostas".
 4. Conclua com "Aprovar FVS" ou "Reprovar FVS". Reprovar e "Descartar FVS" exigem motivo. Ao reprovar, informe a gravidade da NC: Baixa, Média, Alta ou Crítica.
@@ -46,7 +46,8 @@
 2. Preencha clima e condição (Manhã/Tarde), efetivo (função, origem, pessoas) e "Sem atividade no dia", se for o caso.
 3. "Salvar rascunho". Depois "Fechar RDO" (precisa de internet e de rascunho salvo). Fechar registra o dia e não substitui a sua conferência.
 4. Correção posterior: "Registrar adendo". RDO fechado não se edita.
-5. Equipamentos e anotações extras **(em liberação)**. PDF do RDO: "Exportar RDOs em PDF" **(em liberação)**.
+5. "Equipamentos": toque em "Adicionar equipamento" e informe "Equipamento", "Origem" ("Próprio" ou "Locado ou de terceiro") e "Quantidade (unidades)"; "Remover equipamento" tira a linha. Pode deixar em branco. Se houver RDO anterior, o app pode copiar a lista dele: confira o que está hoje na obra. "Outras anotações" (opcionais): "Materiais recebidos", "Visitas", "Ocorrências", "Pendências" e "Plano do dia seguinte". Não escreva nomes de trabalhadores, CPF nem dados de saúde ou de acidentes.
+6. "Exportar RDOs em PDF" (só administrador e engenheiro): na tela do "Diário de obra (RDO)", escolha "Data inicial" e "Data final" (até 31 dias; só entram RDOs fechados), toque em "Gerar PDF" e depois em "Baixar PDF". Precisa de internet. O link de download vale poucos minutos; se vencer, o app gera outro ao tocar de novo. O app mostra o código de integridade (SHA-256) do arquivo.
 
 ### 6. Registrar ART, RRT e TRT
 1. Na obra, abra "ART, RRT e TRT" e toque em "Novo registro".
@@ -56,12 +57,11 @@
 ### 7. Publicar ao cliente
 1. Na EAP, "Registrar fotografia agora" (registra o percentual de avanço da obra, não é foto de câmera) e "Publicar ao cliente".
 2. Documentos: "Publicar versão". Fotos: "Mostrar ao cliente".
-3. Avisos escritos: "Avisos ao cliente" **(em liberação)**. Use linguagem simples e não prometa conformidade.
+3. Avisos por escrito: na obra, toque em "Avisos ao cliente" (administrador e engenheiro). Preencha "Tipo", "Título" e "Texto ao cliente" e, em "Quando publicar", escolha "Guardar como rascunho", "Publicar agora" ou "Agendar" (informe "Publicar em"). Rascunho e aviso agendado podem ser editados com "Editar". Depois de publicado, o aviso não se edita: use "Arquivar" e publique um aviso de correção. O app alerta se o texto parece ter CPF, CNPJ, e-mail ou telefone: revise antes de publicar. Use linguagem simples e não prometa conformidade; o aviso não substitui laudo, ART/RRT/TRT nem aceite formal.
 4. Relatórios PDF e link compartilhável: "Relatórios PDF" **(em liberação)**. Prefira o menor prazo de validade e envio direto.
 
-### 8. Outros (em liberação)
-- Serviço que exige inspeção: o botão passa a "Concluir e enviar para inspeção".
-- "Histórico interno" da obra.
+### 8. Histórico interno
+- Na obra, toque em "Histórico interno": linha do tempo de auditoria, visível só para administrador e engenheiro. Inclui as respostas dos itens de FVS; textos livres, como observações e justificativas, não aparecem.
 
 ## Sem internet (modo offline)
 - Funciona sem sinal: salvar progresso e status, tirar fotos, salvar rascunho do RDO.
@@ -73,7 +73,7 @@
 - "Sair" avisa se há itens não enviados. A fila não é apagada; sai no próximo login seu.
 
 ## Se der errado
-- **"Aprovar FVS" não aparece:** falta "Pode validar serviços" no seu cadastro (peça ao administrador), ou o serviço ainda não está concluído, ou outra pessoa já tem a FVS em preenchimento.
+- **"Aprovar FVS" não aparece:** falta "Pode validar serviços" no seu cadastro (peça ao administrador), ou a execução do serviço ainda não foi finalizada, ou outra pessoa já tem a FVS em preenchimento.
 - **Item com erro de envio:** "Tentar de novo". Se repetir, anote o texto do erro e o horário e avise quem conduz o piloto.
 - **Aprovou ou reprovou por engano:** não há edição. Registre nova inspeção ("Pedir reinspeção") e anote o motivo.
 - **RDO fechado com erro:** "Registrar adendo".
