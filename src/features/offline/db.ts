@@ -1,5 +1,6 @@
 // Armazenamento local do aparelho (ADR-0003): fila de envios e cache de leitura, em IndexedDB via Dexie.
 import Dexie, { type EntityTable } from 'dexie'
+import { OFFLINE_DB_NAME } from './names'
 
 export type OutboxStatus = 'pending' | 'error'
 
@@ -32,7 +33,7 @@ export class OfflineDb extends Dexie {
   cache!: EntityTable<CacheEntry, 'key'>
   files!: EntityTable<OutboxFiles, 'op_id'>
 
-  constructor(name = 'obra360-offline') {
+  constructor(name = OFFLINE_DB_NAME) {
     super(name)
     this.version(1).stores({
       outbox: 'op_id, user_id, [user_id+status], target_id',

@@ -1,11 +1,15 @@
 <script setup lang="ts">
 // Pendências de envio do aparelho (ADR-0003): salvo no aparelho · enviando · enviado · erro (tentar de novo).
 import { computed, onScopeDispose, ref, watch } from 'vue'
+import { liveQuery } from 'dexie'
 import { useSessionStore } from '@/features/auth/session'
 import { isRdoOp } from '@/features/daily-reports/offline'
 import type { DraftInput } from '@/features/daily-reports/api'
 import { formatDateTime } from '@/shared/lib/format'
 import { foreignPendingCount } from './cache'
+import { db } from './db'
+import { offlineDbExists } from './rawDb'
+import { orphanText } from './orphanText'
 import { discard, flush, retry, syncState } from './sync'
 import { useOutbox } from './useOutbox'
 
@@ -18,7 +22,24 @@ function discardRdo(opId: string) {
 }
 // Pendências de outra pessoa neste aparelho: não são enviadas com esta sessão; só avisamos.
 const foreign = ref(0)
-watch(() => session.user?.id, async (uid) => { foreign.value = uid ? await foreignPendingCount(uid) : 0 }, { immediate: true })
+watch(() => session.user?.id, async (uid, _old, onCleanup) => {
+  let stale = false
+  onCleanup(() => { stale = true })
+  const count = uid ? await foreignPendingCount(uid) : 0
+  if (!stale) foreign.value = count
+}, { immediate: true })
+// Sem usuário ativo (sessão vencida ou ainda não entrou): só avisa que há envios guardados, sem mostrar o conteúdo.
+const deviceCount = ref(0)
+let countSub: { unsubscribe(): void } | null = null
+watch(() => session.user?.id, async (uid, _old, onCleanup) => {
+  let stale = false
+  onCleanup(() => { stale = true; countSub?.unsubscribe(); countSub = null })
+  deviceCount.value = 0
+  // Não cria o banco local em aparelho que nunca guardou nada.
+  if (uid || !(await offlineDbExists()) || stale) return
+  countSub = liveQuery(() => db.outbox.count()).subscribe({ next: (n) => { deviceCount.value = n }, error: () => { deviceCount.value = 0 } })
+}, { immediate: true })
+const orphanNotice = computed(() => session.ready && !session.user && deviceCount.value > 0)
 const setOnline = () => { online.value = navigator.onLine }
 window.addEventListener('online', setOnline)
 window.addEventListener('offline', setOnline)
@@ -34,6 +55,7 @@ onScopeDispose(() => {
   window.removeEventListener('online', setOnline)
   window.removeEventListener('offline', setOnline)
   if (sentTimer) clearTimeout(sentTimer)
+  countSub?.unsubscribe()
 })
 
 const status = computed(() => {
@@ -50,7 +72,21 @@ const visible = computed(() => !online.value || !!status.value || syncState.sess
 
 <template>
   <div
-    v-if="visible && session.user"
+    role="status"
+    aria-live="polite"
+  >
+    <div
+      v-if="orphanNotice"
+      class="sync-bar sync-erro"
+      data-testid="sync-indicator-orfao"
+    >
+      <span>
+        {{ orphanText(deviceCount) }}
+      </span>
+    </div>
+  </div>
+  <div
+    v-if="visible && session.user && !orphanNotice"
     class="sync-bar"
     :class="{ 'sync-erro': failed.length || stale || syncState.sessionExpired }"
     role="status"

@@ -1,6 +1,6 @@
 import { db, type OutboxOp } from '@/features/offline/db'
 import { CACHE_TTL_MS } from '@/features/offline/cache'
-import { enqueue, registerHandler, submit, type Handler, type NewOp } from '@/features/offline/sync'
+import { enqueueAs, registerHandler, submit, type Handler, type NewOp } from '@/features/offline/sync'
 import { saveDraft, type DraftInput, type Workforce } from './api'
 
 export const RDO_DRAFT_OP = 'daily_report.upsert_draft'
@@ -23,6 +23,20 @@ function confirmationKey(userId: string, orgId: string, projectId: string, date:
 export async function confirmedDraft(userId: string, orgId: string, projectId: string, date: string) {
   const hit = await db.cache.get(confirmationKey(userId, orgId, projectId, date))
   if (hit && Date.now() - Date.parse(hit.saved_at) <= CACHE_TTL_MS) return hit.value as DraftInput
+}
+
+const addendumKey = (ownerId: string, reportId: string) => `obra360.rdoAddendum:${ownerId}:${reportId}`
+
+/** Texto de adendo ainda não enviado, guardado sob o dono (troca de conta/saída recarrega a página). Vazio apaga. */
+export function keepAddendum(ownerId: string, reportId: string, text: string) {
+  try {
+    if (text.trim()) localStorage.setItem(addendumKey(ownerId, reportId), text)
+    else localStorage.removeItem(addendumKey(ownerId, reportId))
+  } catch { /* armazenamento bloqueado: o aviso do navegador continua valendo fora da transição */ }
+}
+
+export function keptAddendum(ownerId: string, reportId: string) {
+  try { return localStorage.getItem(addendumKey(ownerId, reportId)) ?? '' } catch { return '' }
 }
 
 export function registerRdoHandlers() {
@@ -74,13 +88,27 @@ export function registerRdoHandlers() {
   registerHandler(RDO_ENTRY_OP, save)
 }
 
-export function queueDraft(input: DraftInput, onlyNewEntries: boolean) {
-  return submit({
+function draftOp(input: DraftInput, onlyNewEntries: boolean): NewOp {
+  return {
     type: onlyNewEntries ? RDO_ENTRY_OP : RDO_DRAFT_OP,
     org_id: input.orgId, project_id: input.projectId, target_id: input.id,
     payload: { ...input, confirmedBase: true } satisfies DraftPayload,
     label: `RDO · ${input.date.split('-').reverse().join('/')}`,
-  }, undefined, { save: saveQueuedDraft, keepRejected: true })
+  }
+}
+
+export function queueDraft(input: DraftInput, onlyNewEntries: boolean) {
+  return submit(draftOp(input, onlyNewEntries), undefined, { save: saveQueuedDraft, keepRejected: true })
+}
+
+/** Guarda a edição ainda fora da fila sob o dono da tela, sem enviar (troca de conta obrigatória). Falha de conflito não derruba o reload. */
+export async function persistDraftForOwner(ownerId: string, input: DraftInput, onlyNewEntries: boolean): Promise<boolean> {
+  try {
+    await saveQueuedDraft(draftOp(input, onlyNewEntries), ownerId)
+    return true
+  } catch {
+    return false
+  }
 }
 
 function saveQueuedDraft(input: NewOp, userId: string) {
@@ -89,7 +117,7 @@ function saveQueuedDraft(input: NewOp, userId: string) {
     const ops = await db.outbox.where('user_id').equals(userId)
       .filter((op) => matchesRdo(op, draft.orgId, draft.projectId, draft.date)).toArray()
     const [op] = ops
-    if (!op) return enqueue(input, userId)
+    if (!op) return enqueueAs(input, userId)
     const previous = op.payload as DraftPayload
     if (ops.length !== 1 || op.status !== 'pending' || previous.started || !previous.confirmedBase
       || draft.id !== previous.id || draft.revision !== previous.revision) {

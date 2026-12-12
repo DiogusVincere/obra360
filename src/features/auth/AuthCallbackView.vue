@@ -1,20 +1,36 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { nextTick, onMounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { supabase } from '@/services/supabase'
+import { useSessionStore } from './session'
+import { callbackFailed, maskEmail, preExchange } from './callbackFailure'
 import { consumeNext } from './next'
 
 const router = useRouter()
+const route = useRoute()
+const store = useSessionStore()
 const error = ref('')
+// O link falhou mas já havia uma sessão (outra pessoa conectada): nunca entra como ela com o destino do link.
+const stillSignedIn = ref('')
+const alertRef = ref<HTMLElement | null>(null)
 
 onMounted(async () => {
   // O cliente (detectSessionInUrl + PKCE) já troca o ?code= pela sessão na inicialização.
   const { data } = await supabase.auth.getSession()
+  const failed = callbackFailed(preExchange(), data.session?.user.id ?? null)
+  // Tira code, error e error_description da URL e do histórico (o código PKCE é de uso único).
+  if (failed || route.query.code || route.query.error) await router.replace({ path: route.path, query: {}, hash: '' })
   if (!data.session) {
     error.value = 'Link inválido ou expirado. Solicite um novo.'
     return
   }
-  const next = consumeNext()
+  if (failed) {
+    stillSignedIn.value = maskEmail(data.session.user.email)
+    await nextTick()
+    alertRef.value?.focus()
+    return
+  }
+  const next = consumeNext(data.session.user.email)
   await router.replace(next)
 })
 </script>
@@ -30,6 +46,28 @@ onMounted(async () => {
         Pedir novo link
       </RouterLink>
     </p>
+    <div v-else-if="stillSignedIn">
+      <p
+        ref="alertRef"
+        role="alert"
+        tabindex="-1"
+      >
+        Este link venceu ou já foi usado. A conta {{ stillSignedIn }} continua aberta neste aparelho.
+      </p>
+      <RouterLink
+        to="/"
+        class="link"
+      >
+        Continuar nesta conta
+      </RouterLink>
+      <button
+        type="button"
+        class="link"
+        @click="store.signOut()"
+      >
+        Sair desta conta e pedir outro link
+      </button>
+    </div>
     <p
       v-else
       class="loading"

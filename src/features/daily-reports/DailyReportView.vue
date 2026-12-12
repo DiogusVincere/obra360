@@ -13,7 +13,8 @@ import { uuidv7 } from '@/shared/lib/uuid'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 import RdoPdfExport from './RdoPdfExport.vue'
 import { addAddendum, closeReport, listReportDates, readProject, readReport } from './api'
-import { confirmedDraft, matchesRdo, pendingDraft, queueDraft } from './offline'
+import { confirmedDraft, keepAddendum, keptAddendum, matchesRdo, pendingDraft, persistDraftForOwner, queueDraft } from './offline'
+import { onIdentityTransition, switching } from '@/features/auth/transition'
 import type { Addendum, DraftInput, Equipment, Report, Weather, Workforce } from './api'
 
 const props = defineProps<{ orgId: string; projectId: string }>()
@@ -90,13 +91,22 @@ function readOverNetwork<T>(read: () => Promise<T>) {
   if (!navigator.onLine) throw Object.assign(new Error('Sem conexão'), { status: 0 })
   return read()
 }
+// Edições ainda fora da fila: se a aba for recarregada (troca de conta, sessão vencida), o navegador pergunta antes.
+function warnBeforeUnload(event: BeforeUnloadEvent) {
+  if (switching.value || (!dirty.value && !addendum.value)) return
+  event.preventDefault()
+  event.returnValue = ''
+}
 onMounted(() => {
   window.addEventListener('online', updateOnline)
   window.addEventListener('offline', updateOnline)
+  window.addEventListener('beforeunload', warnBeforeUnload)
 })
 onUnmounted(() => {
+  stopTransitionHook()
   window.removeEventListener('online', updateOnline)
   window.removeEventListener('offline', updateOnline)
+  window.removeEventListener('beforeunload', warnBeforeUnload)
 })
 
 function applyDraft(input: DraftInput, base: Pick<DraftInput, 'id' | 'revision'> = input) {
@@ -116,6 +126,7 @@ function applyDraft(input: DraftInput, base: Pick<DraftInput, 'id' | 'revision'>
 }
 
 function resetAddendum() {
+  if (session.user && report.value) keepAddendum(session.user.id, report.value.id, '')
   addendum.value = ''
   addendumId.value = uuidv7()
 }
@@ -154,6 +165,7 @@ async function load(requireFresh = false) {
     report.value = data.report
     reportDates.value = dates
     addenda.value = data.addenda
+    if (data.report && !addendum.value) addendum.value = keptAddendum(userId, data.report.id)
     const source = data.suggestedFrom
     suggestedFrom.value = source && Date.parse(selected) - Date.parse(source) === 86_400_000 ? source : null
     const row = data.report
@@ -258,23 +270,47 @@ function save() {
   return saveToQueue()
 }
 
+function onlyNewEntries() {
+  const values = form.value
+  const previous = JSON.parse(saved.value) as typeof values
+  return values.workforce.length > previous.workforce.length
+    && JSON.stringify({ ...values, workforce: values.workforce.slice(0, previous.workforce.length) }) === saved.value
+}
+
+function currentDraft(): DraftInput {
+  const values = form.value
+  return { ...values, orgId: props.orgId, projectId: props.projectId, date: date.value,
+    morningNote: values.workableMorning === false ? values.morningNote : '',
+    afternoonNote: values.workableAfternoon === false ? values.afternoonNote : '',
+    workforce: values.workforce.map((entry) => ({ ...entry })),
+    equipment: values.equipment.map((entry) => ({ ...entry })),
+  }
+}
+
+// Troca de conta obrigatória: a edição ainda fora da fila é guardada sob o dono desta tela (nunca de quem entrou),
+// e o aviso do navegador não pode cancelar o reload.
+// Fixa o dono no primeiro usuário disponível (a tela pode montar antes da hidratação), nunca durante a troca.
+let ownerId: string | null = null
+watch(() => session.user?.id, (uid) => { if (!ownerId && uid && !switching.value) ownerId = uid }, { immediate: true })
+const completeEntry = (entry: { role_name: string; quantity: number }) => !!entry.role_name.trim() && Number.isInteger(entry.quantity) && entry.quantity >= 0
+const stopTransitionHook = onIdentityTransition(async () => {
+  if (ownerId && report.value) keepAddendum(ownerId, report.value.id, addendum.value)
+  if (!ownerId || !dirty.value || !project.value || !writable.value || closed.value || failedHere.value || refreshRequired.value) return
+  // Linhas incompletas ficam de fora; o resto do rascunho é preservado.
+  const draft = currentDraft()
+  draft.workforce = draft.workforce.filter(completeEntry)
+  draft.equipment = draft.equipment?.filter(completeEntry)
+  await persistDraftForOwner(ownerId, draft, onlyNewEntries())
+})
+
 async function saveToQueue() {
   busy.value = true
   error.value = ''
   notice.value = ''
   queuedNotice.value = false
   const request = loadRequest
-  const values = form.value
-  const previous = JSON.parse(saved.value) as typeof values
-  const newEntries = values.workforce.length > previous.workforce.length
-    && JSON.stringify({ ...values, workforce: values.workforce.slice(0, previous.workforce.length) }) === saved.value
   try {
-    const outcome = await queueDraft({ ...values, orgId: props.orgId, projectId: props.projectId, date: date.value,
-      morningNote: form.value.workableMorning === false ? form.value.morningNote : '',
-      afternoonNote: form.value.workableAfternoon === false ? form.value.afternoonNote : '',
-      workforce: values.workforce.map((entry) => ({ ...entry })),
-      equipment: values.equipment.map((entry) => ({ ...entry })),
-    }, newEntries)
+    const outcome = await queueDraft(currentDraft(), onlyNewEntries())
     if (request !== loadRequest) return
     if (outcome === 'sent') {
       await refreshAfterWrite('Rascunho salvo.')
