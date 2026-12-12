@@ -98,7 +98,7 @@ Resumo (33 histórias): 29 na main, 3 parciais (US-14, US-18, US-22), 1 faltando
 |---|---|---|---|
 | US-29 | na main | — (`report_snapshots`, hash do PDF e identificador no rodapé). Render real na Cloudflare não testado; aviso legal do PDF sem revisão de advogado ou RT | pgTAP 19, `report-pdf_test.ts`; sem E2E do PDF real |
 | US-30 | na main | — (1 a 30 dias, revogação, 30 acessos por minuto por link). A URL assinada antes da revogação vale até 30 s; sem limite por IP para token inválido | pgTAP 19 |
-| US-31 | na main | — (usuário, hora do servidor, IP, user-agent, hash e versão; o engenheiro lê a trilha em "Ciência do cliente"). Base legal e prazo de IP e user-agent: perguntas A2 a A4 ao advogado | pgTAP 19, 28; `ProjectAcknowledgments.spec.ts`; E2E `portal-cliente` |
+| US-31 | na main | — (usuário, hora do servidor, IP, user-agent, hash e versão; administrador e engenheiro leem a trilha em "Ciência do cliente"; colaborador não). Base legal e prazo de IP e user-agent: perguntas A2 a A4 ao advogado | pgTAP 19, 28; `ProjectAcknowledgments.spec.ts`; E2E `portal-cliente` |
 
 ## E12. Dados e conformidade
 

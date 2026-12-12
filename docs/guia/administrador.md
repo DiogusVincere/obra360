@@ -68,7 +68,7 @@ Combine com o RT o que pode ser publicado. O app não confere o conteúdo.
 3. Toque em "Gerar PDF" e depois em "Abrir PDF". Confira o conteúdo. Precisa de internet.
 4. "Criar link" pede "Validade em dias" (de 1 a 30; começa em 7). **Prefira o menor prazo possível e envie direto à pessoa.** O link não exige login: qualquer pessoa com ele abre o relatório até vencer ou ser revogado com "Revogar". Quem abriu o relatório logo antes ainda pode baixá-lo por alguns segundos, e a cópia já baixada não é recolhida.
 5. "Retirar do portal" tira o relatório do cliente e dos links. Não dá para desfazer.
-6. "Ciência do cliente", na tela da obra, mostra quem deu ciência de cada aviso ou relatório, e quando. Confirma só a leitura. Não é aprovação técnica nem aceite da obra, e não substitui laudo ou ART/RRT/TRT.
+6. "Ciência do cliente", na tela da obra, mostra quem deu ciência de cada aviso ou relatório, e quando. Só administrador e engenheiro veem. Confirma só a leitura. Não é aprovação técnica nem aceite da obra, e não substitui laudo ou ART/RRT/TRT.
 
 ## Sem internet (modo offline)
 - Funciona sem sinal: iniciar e concluir serviço, progresso, fotos e rascunho do RDO.

@@ -65,7 +65,7 @@ Ordem: o que trava merge de PR ou história do MVP primeiro; depois o que só fo
 - **Trava:** PR #12 (decisão pode virar ADR; contraria a retenção de 5 anos do ADR-0004 se mantida).
 
 ### R10. O engenheiro lê a trilha de ciência do cliente?
-- **Resolvido no #21 (pendente de push):** admin e engenheiro leem a trilha (sem IP e user-agent); colaborador não.
+- **Resolvido pelo usuário em 12/12/2026:** administrador e engenheiro leem a trilha (sem IP e user-agent); colaborador não. A migração `20261225000100_trilha_ciencia_papeis` aplica a regra no banco.
 
 ### R11. Linha do tempo de auditoria por obra (US-21)
 - **Pergunta:** quais eventos aparecem e para quais papéis (admin, engenheiro, colaborador)?

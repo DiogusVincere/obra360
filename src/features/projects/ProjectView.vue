@@ -366,7 +366,7 @@ async function save(archive?: boolean) {
           :can-edit="edit && !isArchived"
         />
         <ProjectAcknowledgments
-          v-if="staff"
+          v-if="edit"
           :key="`trilha:${orgId}:${project.id}`"
           :org-id="orgId"
           :project-id="project.id"

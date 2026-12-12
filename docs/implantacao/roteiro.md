@@ -277,7 +277,7 @@ de delegação do módulo.
 9. `20261219000100_us21_auditoria_obra` → `20261220000100_us22_rdo_equipamentos` → `20261221000100_membros_permissoes`
    → `20261222000100_i5_sincronia_fvs_nc`
 10. `20261223000100_c03_relatorios_ciencia` → `20261223000200_c03_exportacao` (a segunda inclui as tabelas do C-03 na lista de
-    exportação do C-04) → `20261224000100_trilha_ciencia_leitura`
+    exportação do C-04) → `20261224000100_trilha_ciencia_leitura` → `20261225000100_trilha_ciencia_papeis`
 
 Antes de aplicar em produção:
 1. **Homologação primeiro:**
