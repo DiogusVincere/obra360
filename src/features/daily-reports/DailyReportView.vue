@@ -293,7 +293,7 @@ const stopTransitionHook = onIdentityTransition(async () => {
   // Linhas incompletas ficam de fora; o resto do rascunho é preservado.
   const draft = currentDraft()
   draft.workforce = draft.workforce.filter(completeEntry)
-  draft.equipment = draft.equipment.filter(completeEntry)
+  draft.equipment = draft.equipment?.filter(completeEntry)
   await persistDraftForOwner(ownerId, draft, onlyNewEntries())
 })
 

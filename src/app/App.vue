@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { isPlatformAdmin } from '@/features/platform/api'
 import AnnouncementsBar from '@/shared/ui/AnnouncementsBar.vue'
@@ -14,6 +14,9 @@ const route = useRoute()
 const router = useRouter()
 const isPortal = computed(() => route.meta.portal === true)
 const platform = ref(false)
+const overlayRef = ref<HTMLElement | null>(null)
+// O resto da tela fica inerte: o foco vai para a sobreposição, senão cai no body.
+watch(switching, async (on) => { if (on) { await nextTick(); overlayRef.value?.focus() } })
 watch(() => session.user?.id, async (uid) => {
   platform.value = uid ? await isPlatformAdmin() : false
 }, { immediate: true })
@@ -76,9 +79,19 @@ async function signOut() {
     <RouterView />
   </div>
   <div
+    class="sr-only"
+    role="status"
+    aria-live="assertive"
+    aria-atomic="true"
+  >
+    {{ switching ? 'Trocando de conta…' : '' }}
+  </div>
+  <div
     v-if="switching"
+    ref="overlayRef"
     class="switching-overlay"
-    role="alert"
+    tabindex="-1"
+    aria-busy="true"
   >
     Trocando de conta…
   </div>
@@ -96,5 +109,6 @@ async function signOut() {
   font-size: 1.125rem;
   z-index: 2147483647;
   pointer-events: all;
+  outline: none;
 }
 </style>

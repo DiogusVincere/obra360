@@ -72,18 +72,21 @@ const visible = computed(() => !online.value || !!status.value || syncState.sess
 
 <template>
   <div
-    v-if="orphanNotice"
-    class="sync-bar sync-erro"
     role="status"
     aria-live="polite"
-    data-testid="sync-indicator-orfao"
   >
-    <span>
-      {{ orphanText(deviceCount) }}
-    </span>
+    <div
+      v-if="orphanNotice"
+      class="sync-bar sync-erro"
+      data-testid="sync-indicator-orfao"
+    >
+      <span>
+        {{ orphanText(deviceCount) }}
+      </span>
+    </div>
   </div>
   <div
-    v-else-if="visible && session.user"
+    v-if="visible && session.user && !orphanNotice"
     class="sync-bar"
     :class="{ 'sync-erro': failed.length || stale || syncState.sessionExpired }"
     role="status"
