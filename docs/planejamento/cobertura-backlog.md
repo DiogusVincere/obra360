@@ -1,5 +1,7 @@
 # Cobertura do backlog do MVP
 
+> Atualizado em 11/12/2026 com os PRs #26 a #44; #17, #19 e #22 entraram na main em `c76fa99`. A ordem de merge está em [ordem-de-merge.md](ordem-de-merge.md).
+
 **Data:** 10/12/2026 · **Base:** `origin/main` em `5339279` · Backlog de referência: [05-backlog-mvp.md](05-backlog-mvp.md).
 
 PRs abertos considerados (nenhum mergeado): #12 (RDO em PDF), #15 (origem da porta no E2E de fotos), #16 (E2E no CI), #17 (avisos ao cliente), #18 (a11y das telas internas), #19 (publicar agora com hora do servidor), #20 (corrida no E2E do RDO), #21 (relatórios, ciência, links), #22 (exportação dos dados, HEAD desta worktree), #23 (aviso do RDO após releitura).
@@ -30,7 +32,7 @@ Resumo (33 histórias): 22 na main, 4 parciais, 5 em PR, 2 faltando. Nenhuma his
 | US | Status | Critério não atendido | Teste |
 |---|---|---|---|
 | US-06 | na main | — (custos ocultos por padrão em empreitada global, `c01`) | pgTAP 07, 08 |
-| US-07 | na main | — (alertas em `ProjectAlerts.vue`, texto do conselho na tela) | pgTAP 07; sem Vitest/E2E dos alertas |
+| US-07 | na main (+ teste em PR #30) | — (alertas em `ProjectAlerts.vue`, texto do conselho na tela) | pgTAP 07; `projects/rules.spec.ts` e `ProjectAlerts.spec.ts` (PR #30) |
 | US-08 | na main | — | pgTAP 07 (alerta de 30 dias só na tela, sem teste de UI) |
 
 ## E4. EAP e serviços
@@ -47,7 +49,7 @@ Resumo (33 histórias): 22 na main, 4 parciais, 5 em PR, 2 faltando. Nenhuma his
 |---|---|---|---|
 | US-12 | na main | — | E2E `offline-progresso`; pgTAP 09, 11; `offline/sync.spec.ts` |
 | US-13 | na main | — (44% do §16.3 testado) | pgTAP 09; `wbs/progress.spec.ts` |
-| US-14 | parcial | "Domingo 23h": agendamento `pg_cron` (seg. 02:00 UTC = dom. 23:00 BRT) só roda se a extensão existir; senão vira pendência de implantação [FATO] | pgTAP 09 (função), sem teste do agendamento |
+| US-14 | parcial (teste em PR #27) | "Domingo 23h" depende do `pg_cron` existir no projeto (segunda 02:00 UTC = domingo 23:00 BRT); senão é pendência de implantação | pgTAP 25 (PR #27; pula sem `pg_cron`) |
 
 ## E6. Fotos
 
@@ -61,16 +63,16 @@ Resumo (33 histórias): 22 na main, 4 parciais, 5 em PR, 2 faltando. Nenhuma his
 
 | US | Status | Critério não atendido | Teste |
 |---|---|---|---|
-| US-18 | parcial | Tabela `project_updates`, gatilho de publicação e leitura no portal na main. Tela da equipe em PR #17, hora do servidor em PR #19. E-mail "nova atualização": sem provedor, não implementado [FATO, citado no PR #22] | pgTAP 18; E2E `avisos` e pgTAP 20 só nos PRs |
+| US-18 | na main (#17 e #19 mergeados em `c76fa99`) | E-mail "nova atualização" depende do ADR-0015 (proposto) | `ProjectUpdatesView.spec.ts`; pgTAP 18, 20; E2E `avisos` |
 | US-19 | na main | — (o texto "capa/previsão" não foi conferido linha a linha [HIPÓTESE]) | E2E `portal-cliente` (isolamento A/B); pgTAP 16 |
 | US-20 | na main | — (filtro "Serviços ocultos" em `PortalStagesView`) | E2E `portal-cliente`; `client-portal/*.spec.ts` |
-| US-21 | faltando | Nenhuma tela de auditoria por obra: `audit_logs` só é lido em `PlatformView` (plataforma) [HIPÓTESE: busca por texto] | sem teste |
+| US-21 | em PR #28 | — (inclui respostas de FVS; textos livres nunca saem) | pgTAP 23 (PR #28); E2E `auditoria-obra` |
 
 ## E8. RDO
 
 | US | Status | Critério não atendido | Teste |
 |---|---|---|---|
-| US-22 | parcial | Só efetivo (`type = 'workforce'`) está modelado. Faltam equipamentos, materiais, visitas, ocorrências, pendências, plano do dia seguinte e fotos do RDO [FATO, `c02_rdo` e C-02-execucao]. Pré-preenchimento do dia anterior existe para o efetivo | E2E `offline-rdo`; pgTAP 13; `daily-reports/offline.spec.ts` |
+| US-22 | em PR #29 | Equipamentos e 5 anotações no RDO e no PDF v1; decisões de produto em R18 | pgTAP 24 (PR #29); E2E `rdo-equipamentos` |
 | US-23 | na main | Hash visível "no PDF" depende do PR #12; fechamento, imutabilidade e hash estão na main | pgTAP 13; `DailyReportView.spec.ts`; E2E `offline-rdo` |
 | US-24 | em PR #12 | Exportação em PDF (até 31 dias) só no PR; render real na Cloudflare não testado | pgTAP 17, `pdf.spec.ts`, `RdoPdfExport.spec.ts` (no PR) |
 
@@ -80,13 +82,13 @@ Resumo (33 histórias): 22 na main, 4 parciais, 5 em PR, 2 faltando. Nenhuma his
 |---|---|---|---|
 | US-25 | na main | Selo "Sugestão — validar com o RT" não conferido [HIPÓTESE] | pgTAP 14 (versionamento) |
 | US-26 | na main | — (N/A, foto, NC, attempt+1, serviço oculto) | pgTAP 14, 15; E2E `qualidade`; `quality/rules.spec.ts` |
-| US-27 | parcial | Transição automática ao finalizar existe; botão explícito "enviar para inspeção" não encontrado [HIPÓTESE]. `revalidate_on_change` só existe como configuração, sem regra aplicada | pgTAP 14 |
+| US-27 | em PR #26 | — ("Concluir e enviar para inspeção") | `wbs/labels.spec.ts` (PR #26) |
 
 ## E10. Não conformidades
 
 | US | Status | Critério não atendido | Teste |
 |---|---|---|---|
-| US-28 | na main | — (aviso na tela de alta/crítica oculta) | pgTAP 14; E2E `qualidade`; sem teste do aviso |
+| US-28 | na main (+ sincronização em PR #42) | Reinspeção e FVS aprovada movem a NC (I5); aviso de alta/crítica oculta sem teste; regras abertas ao RT em R22–R27, R29, R30 | pgTAP 14, 27 (PR #42); E2E `qualidade` |
 
 ## E11. Ciência e relatórios (tudo em PR)
 
@@ -100,8 +102,22 @@ Resumo (33 histórias): 22 na main, 4 parciais, 5 em PR, 2 faltando. Nenhuma his
 
 | US | Status | Critério não atendido | Teste |
 |---|---|---|---|
-| US-32 | em PR #22 | Só no PR; CI ainda não rodou o pgTAP 21; e-mail ao admin sem provedor (a tela mostra os links); falta medir 2.000 fotos reais | pgTAP 21, `data-export/*.spec.ts` (no PR) |
+| US-32 | na main (#22 mergeado em `c76fa99`) | E-mail ao admin sem provedor (a tela mostra os links); falta medir 2.000 fotos reais | pgTAP 21, `data-export/*.spec.ts` |
 | US-33 | faltando | Nenhum e-mail de contato LGPD exibido; texto da política não está no repositório [HIPÓTESE: busca por texto] | sem teste |
+
+## PRs de correção e infraestrutura abertos depois do ensaio (11/12/2026)
+
+| PR | Assunto | Cobre |
+|---|---|---|
+| #35 | E2E falha quando a chave de serviço recebe erro | Testes (confiabilidade do E2E) |
+| #36 | Limpar o cache de leitura quando a sessão vence | ADR-0003 (retenção no aparelho) |
+| #37 | Guia de uso do piloto por papel e roteiro do primeiro dia | Implantação do piloto |
+| #39 | PWA-01: app instalável que abre sem rede (rascunho, ADR-0016) | Prompt mestre §2, ADR-0003, plano de testes §4.1 |
+| #40 | Textos do ensaio (I7, I8 na EAP, M6, M8) | US-20, US-22, US-26 |
+| #41 | EAP no celular (painel junto do item, sem rolagem lateral) | US-12, US-15 (modo campo) |
+| #42 | I5: FVS, serviço e NC sincronizados | US-26, US-28 |
+| #43 | Membros e convites (colaborador liberado, pode validar, perfil) | US-02, US-03 |
+| #32, #33, #34, #38, #44 | Desempenho do portal e do modo campo; cópia do aparelho sem rede | Requisitos não funcionais (rascunhos) |
 
 ## Requisitos transversais
 

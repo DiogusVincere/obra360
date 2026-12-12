@@ -561,14 +561,14 @@ isOneToOne: false
                   ]
                 },"invitations": {
                   Row: {
-                    "client_id": string | null,"created_at": string,"created_by": string,"email": string,"expires_at": string,"id": string,"organization_id": string,"revoked_at": string | null,"role": Database["public"]['Enums']["member_role"],"token_hash": string,"updated_at": string,"used_at": string | null,"used_by": string | null
+                    "can_validate": boolean,"client_id": string | null,"created_at": string,"created_by": string,"email": string,"expires_at": string,"id": string,"organization_id": string,"revoked_at": string | null,"role": Database["public"]['Enums']["member_role"],"token_hash": string,"updated_at": string,"used_at": string | null,"used_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "client_id"?: string | null,"created_at"?: string,"created_by"?: string,"email": string,"expires_at": string,"id"?: string,"organization_id": string,"revoked_at"?: string | null,"role": Database["public"]['Enums']["member_role"],"token_hash": string,"updated_at"?: string,"used_at"?: string | null,"used_by"?: string | null
+                    "can_validate"?: boolean,"client_id"?: string | null,"created_at"?: string,"created_by"?: string,"email": string,"expires_at": string,"id"?: string,"organization_id": string,"revoked_at"?: string | null,"role": Database["public"]['Enums']["member_role"],"token_hash": string,"updated_at"?: string,"used_at"?: string | null,"used_by"?: string | null
                   }
                   Update: {
-                    "client_id"?: string | null,"created_at"?: string,"created_by"?: string,"email"?: string,"expires_at"?: string,"id"?: string,"organization_id"?: string,"revoked_at"?: string | null,"role"?: Database["public"]['Enums']["member_role"],"token_hash"?: string,"updated_at"?: string,"used_at"?: string | null,"used_by"?: string | null
+                    "can_validate"?: boolean,"client_id"?: string | null,"created_at"?: string,"created_by"?: string,"email"?: string,"expires_at"?: string,"id"?: string,"organization_id"?: string,"revoked_at"?: string | null,"role"?: Database["public"]['Enums']["member_role"],"token_hash"?: string,"updated_at"?: string,"used_at"?: string | null,"used_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -1238,7 +1238,7 @@ isOneToOne: false
           }
           Functions: {
             "accept_invitation":
-{ Args: { "p_document_ids": (string)[],"p_token": string }; Returns: string
+{ Args: { "p_document_ids": (string)[],"p_full_name"?: string,"p_token": string }; Returns: string
                            },
 "add_daily_report_addendum":
 { Args: { "p_id"?: string,"p_report": string,"p_text": string }; Returns: string
@@ -1300,7 +1300,7 @@ isOneToOne: false
 { Args: { "p_category"?: string,"p_name": string,"p_org": string }; Returns: string
                            },
 "create_invitation":
-{ Args: { "p_email": string,"p_org": string,"p_role": Database["public"]['Enums']["member_role"],"p_ttl_hours"?: number }; Returns: {
+{ Args: { "p_can_validate"?: boolean,"p_email": string,"p_org": string,"p_role": Database["public"]['Enums']["member_role"],"p_ttl_hours"?: number }; Returns: {
               "expires_at": string,"invitation_id": string,"token": string
             }[]
                            },
@@ -1384,6 +1384,11 @@ isOneToOne: false
 "list_project_acknowledgments":
 { Args: { "p_limit"?: number,"p_offset"?: number,"p_org": string,"p_project": string }; Returns: {
               "acknowledged_at": string,"acknowledgment_id": string,"content_hash": string,"published_at": string,"record_hash": string,"signer_id": string,"signer_name": string,"target_id": string,"target_type": string,"title": string
+            }[]
+                           },
+"list_project_audit":
+{ Args: { "p_before"?: string,"p_before_id"?: number,"p_limit"?: number,"p_org": string,"p_project": string }; Returns: {
+              "action": string,"actor_name": string,"at": string,"changed_fields": (string)[],"id": number,"new_values": Json,"old_values": Json,"row_id": string,"table_name": string
             }[]
                            },
 "list_published_project_documents":
