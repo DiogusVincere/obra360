@@ -283,13 +283,18 @@ function currentDraft(): DraftInput {
 
 // Troca de conta obrigatória: a edição ainda fora da fila é guardada sob o dono desta tela (nunca de quem entrou),
 // e o aviso do navegador não pode cancelar o reload.
-const ownerId = session.user?.id ?? null
+// Fixa o dono no primeiro usuário disponível (a tela pode montar antes da hidratação), nunca durante a troca.
+let ownerId: string | null = null
+watch(() => session.user?.id, (uid) => { if (!ownerId && uid && !switching.value) ownerId = uid }, { immediate: true })
+const completeEntry = (entry: { role_name: string; quantity: number }) => !!entry.role_name.trim() && Number.isInteger(entry.quantity) && entry.quantity >= 0
 const stopTransitionHook = onIdentityTransition(async () => {
   if (ownerId && report.value) keepAddendum(ownerId, report.value.id, addendum.value)
   if (!ownerId || !dirty.value || !project.value || !writable.value || closed.value || failedHere.value || refreshRequired.value) return
-  if (form.value.workforce.some((entry) => !entry.role_name.trim() || !Number.isInteger(entry.quantity) || entry.quantity < 0)) return
-  if (form.value.equipment.some((entry) => !entry.role_name.trim() || !Number.isInteger(entry.quantity) || entry.quantity < 0)) return
-  await persistDraftForOwner(ownerId, currentDraft(), onlyNewEntries())
+  // Linhas incompletas ficam de fora; o resto do rascunho é preservado.
+  const draft = currentDraft()
+  draft.workforce = draft.workforce.filter(completeEntry)
+  draft.equipment = draft.equipment.filter(completeEntry)
+  await persistDraftForOwner(ownerId, draft, onlyNewEntries())
 })
 
 async function saveToQueue() {
