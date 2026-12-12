@@ -89,9 +89,8 @@ Adotar **`vite-plugin-pwa` em modo `generateSW`** (Workbox), com `registerType: 
 - (−) **Versão antiga em uso por um tempo.** A equipe e o cliente ficam na versão antiga até tocar em "Atualizar", e o app não
   força a troca. Por isso, mudança de banco, RPC ou Edge Function precisa continuar compatível com a versão anterior do app
   por **30 dias** [FATO: decisão do usuário, 12/12/2026]: primeiro acrescentar o novo, e só depois desse prazo, em outra
-  entrega, remover o antigo. Os 30 dias contam da publicação da versão do app que deixa de usar o
-  antigo [RECOMENDAÇÃO: o marco inicial não fez parte da decisão]. Quem passar desse
-  prazo sem tocar em "Atualizar" pode ver erro nas telas afetadas até atualizar.
+  entrega, remover o antigo. O prazo conta da publicação da versão do app que deixa de usar a parte
+  antiga do banco [FATO: decisão do usuário, 12/12/2026]. Quem passar desse prazo sem tocar em "Atualizar" pode ver erro nas telas afetadas até atualizar.
 
 ## Custo
 Zero de infraestrutura. Implementação estimada em 1 a 2 dias, com E2E (PR #39). Uma dependência de build a mais (`vite-plugin-pwa`).
