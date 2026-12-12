@@ -136,6 +136,27 @@ Deno.serve(async (request) => {
   // Abrir: o banco decide a chave conforme o papel (original só admin/engenheiro; cliente só display publicada).
   if (request.headers.get('Content-Type')?.startsWith('application/json')) {
     const input = await request.json().catch(() => null)
+    // PERF-03: capas do portal pedidas em paralelo com os dados da obra. As obras vêm das RPCs do portal (só o que
+    // o cliente vê) e a chave de cada miniatura vem de photo_object_key como quem chamou: a permissão fica no banco.
+    if (input?.covers === true) {
+      const projectId = input.projectId
+      if (projectId !== undefined && (typeof projectId !== 'string' || !uuid.test(projectId))) return fail('Obra inválida', 400)
+      const { data: rows, error } = projectId
+        ? await caller.rpc('portal_get_project', { p_project: projectId })
+        : await caller.rpc('portal_list_projects')
+      if (error) return fail('Obras indisponíveis', 502)
+      const ids = [...new Set(((rows ?? []) as { cover_photo_id: string | null }[])
+        .map((row) => row.cover_photo_id).filter((id): id is string => !!id && uuid.test(id)))].slice(0, 12)
+      const covers = (await Promise.all(ids.map(async (attachmentId) => {
+        const { data: key } = await caller.rpc('photo_object_key', { p_attachment: attachmentId, p_variant: 'thumb' })
+        if (!key) return null
+        const { data, error } = await bucket.createSignedUrl(key, 300)
+        if (error) return null
+        const signed = new URL(data.signedUrl)
+        return { attachmentId, path: signed.pathname + signed.search }
+      }))).filter((cover) => cover !== null)
+      return response({ covers })
+    }
     const variant = input?.variant
     if (typeof input?.attachmentId !== 'string' || !uuid.test(input.attachmentId)
       || !['display', 'thumb', 'original'].includes(variant)) return fail('Foto inválida', 400)

@@ -16,6 +16,8 @@ const SIGNED_PREFIX = '/storage/v1/object/sign/org-files/'
 const URL_TTL_MS = 4 * 60_000
 
 const urlCache = new Map<string, { href: string; at: number }>()
+// Capas pedidas junto com os dados da obra (PERF-03); uma miniatura que chega antes espera por elas.
+const pendingCovers = new Set<Promise<void>>()
 
 async function extractFunctionError(error: unknown): Promise<Error> {
   const ctx = (error as { context?: unknown })?.context
@@ -36,11 +38,39 @@ export function clearPortalMediaCache(): void {
   urlCache.clear()
 }
 
+function signedHref(path: unknown): string | null {
+  if (typeof path !== 'string' || !path.startsWith(SIGNED_PREFIX)) return null
+  const resolved = new URL(path, config.supabaseUrl)
+  return resolved.pathname.startsWith(SIGNED_PREFIX) ? resolved.href : null
+}
+
+/**
+ * Pede as URLs assinadas das capas (miniatura) em paralelo com os dados da obra, para a foto do LCP não esperar a
+ * resposta da obra. Sem projectId: capas da lista de obras. Falha aqui não quebra nada: a miniatura pede sozinha.
+ */
+export function prefetchPortalCovers(projectId?: string): Promise<void> {
+  const task = supabase.functions.invoke<{ covers?: { attachmentId: string; path: string }[] }>('project-photo', {
+    body: projectId ? { covers: true, projectId } : { covers: true },
+  }).then(({ data, error }) => {
+    if (error) return
+    const at = Date.now()
+    for (const cover of data?.covers ?? []) {
+      const href = signedHref(cover.path)
+      if (href) urlCache.set(cacheKey(cover.attachmentId, 'thumb', false), { href, at })
+    }
+  }).catch(() => undefined).finally(() => { pendingCovers.delete(task) })
+  pendingCovers.add(task)
+  return task
+}
+
 export const portalStorage: PortalStorageProvider = {
   async getPhotoSignedUrl(attachmentId, variant, options = {}) {
     const download = options.download === true
     const key = cacheKey(attachmentId, variant, download)
     if (!options.forceRefresh) {
+      if (variant === 'thumb' && !download && !urlCache.has(key) && pendingCovers.size) {
+        await Promise.all(pendingCovers)
+      }
       const cached = urlCache.get(key)
       if (cached && Date.now() - cached.at < URL_TTL_MS) return cached.href
     }
@@ -48,16 +78,10 @@ export const portalStorage: PortalStorageProvider = {
       body: { attachmentId, variant, download },
     })
     if (error) throw await extractFunctionError(error)
-    const path = data?.path
-    if (typeof path !== 'string' || !path.startsWith(SIGNED_PREFIX)) {
-      throw new Error('Link da foto indisponível.')
-    }
-    const resolved = new URL(path, config.supabaseUrl)
-    if (!resolved.pathname.startsWith(SIGNED_PREFIX)) {
-      throw new Error('Link da foto indisponível.')
-    }
-    urlCache.set(key, { href: resolved.href, at: Date.now() })
-    return resolved.href
+    const href = signedHref(data?.path)
+    if (!href) throw new Error('Link da foto indisponível.')
+    urlCache.set(key, { href, at: Date.now() })
+    return href
   },
 
   async downloadDocumentPdf(attachmentId) {
