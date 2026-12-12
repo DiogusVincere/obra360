@@ -70,6 +70,10 @@ const closed = computed(() => report.value?.status === 'closed')
 const canManage = ref(false)
 const loading = ref(false)
 const refreshRequired = ref(false)
+// Gravação feita que a releitura obrigatória ainda precisa mostrar; só então o aviso aparece e a edição volta.
+type Snapshot = Awaited<ReturnType<typeof readReport>>
+let awaitedWrite: { message: string; landed: (data: Snapshot) => boolean } | null = null
+const OFFLINE_AFTER_WRITE = 'Gravação confirmada, mas sem internet para atualizar o RDO. A edição volta quando a conexão voltar.'
 const busy = ref(false)
 const online = ref(navigator.onLine)
 const error = ref('')
@@ -152,7 +156,9 @@ async function load(requireFresh = false) {
         return { fromCache: true, value: { report: null, workforce: [], equipment: [], addenda: [], suggestedFrom: null } }
       }),
     ])
-    if (requireFresh && (workspace.fromCache || day.fromCache)) throw new Error('Conexão indisponível.')
+    if (requireFresh && (workspace.fromCache || day.fromCache)) {
+      throw Object.assign(new Error('Conexão indisponível.'), { status: 0 })
+    }
     const [projectRow, access, dates] = workspace.value
     const data = day.value
     if (!projectRow || !access.staff) throw new Error('Obra indisponível.')
@@ -160,6 +166,7 @@ async function load(requireFresh = false) {
       pendingDraft(userId, orgId, projectId, selected), confirmedDraft(userId, orgId, projectId, selected),
     ]) : []
     if (request !== loadRequest) return false
+    if (requireFresh && awaitedWrite && !awaitedWrite.landed(data)) throw new Error('A releitura ainda não mostra a gravação.')
     project.value = projectRow
     canManage.value = access.edit
     report.value = data.report
@@ -187,11 +194,18 @@ async function load(requireFresh = false) {
     if (day.fromCache && confirmed && (!row || (row.id === confirmed.id && row.revision < confirmed.revision))) applyDraft(confirmed)
     if (queued && (!confirmed || confirmed.id !== queued.id || confirmed.revision <= queued.revision)) applyDraft(queued)
     saved.value = JSON.stringify(form.value)
-    if (requireFresh) refreshRequired.value = false
+    if (requireFresh) {
+      refreshRequired.value = false
+      if (awaitedWrite) notice.value = awaitedWrite.message
+      awaitedWrite = null
+    }
     return true
   } catch (err) {
     if (request === loadRequest) {
-      if (refreshRequired.value) error.value = 'A gravação foi confirmada. Atualize o RDO antes de continuar.'
+      if (refreshRequired.value) {
+        error.value = classifyFailure(err) === 'network' ? OFFLINE_AFTER_WRITE
+          : 'A gravação foi confirmada. Atualize o RDO antes de continuar.'
+      }
       else {
         error.value = errorMessage(err)
         if (classifyFailure(err) !== 'network') {
@@ -209,6 +223,7 @@ function openDay(value: string) {
   project.value = null
   report.value = null
   refreshRequired.value = false
+  awaitedWrite = null
   resetAddendum()
   date.value = value
   dateInput.value = value
@@ -234,14 +249,15 @@ function addEquipment() {
   form.value.equipment.push({ id: uuidv7(), role_name: '', own_or_third: 'own', quantity: 1 })
 }
 
-async function refreshAfterWrite(message: string) {
-  notice.value = message
+async function refreshAfterWrite(message: string, landed: (data: Snapshot) => boolean) {
+  notice.value = ''
+  awaitedWrite = { message, landed }
   queuedNotice.value = false
   refreshRequired.value = true
   await load(true)
 }
 
-async function act(action: () => Promise<void>, message: string, onConfirmed?: () => void) {
+async function act(action: () => Promise<void>, message: string, landed: (data: Snapshot) => boolean, onConfirmed?: () => void) {
   if (!online.value || busy.value || loading.value || refreshRequired.value) return
   busy.value = true
   error.value = ''
@@ -252,7 +268,7 @@ async function act(action: () => Promise<void>, message: string, onConfirmed?: (
     await action()
     if (request !== loadRequest) return
     onConfirmed?.()
-    await refreshAfterWrite(message)
+    await refreshAfterWrite(message, landed)
   } catch (err) { error.value = errorMessage(err) }
   finally { busy.value = false }
 }
@@ -310,10 +326,12 @@ async function saveToQueue() {
   queuedNotice.value = false
   const request = loadRequest
   try {
-    const outcome = await queueDraft(currentDraft(), onlyNewEntries())
+    const values = currentDraft()
+    const outcome = await queueDraft(values, onlyNewEntries())
     if (request !== loadRequest) return
     if (outcome === 'sent') {
-      await refreshAfterWrite('Rascunho salvo.')
+      await refreshAfterWrite('Rascunho salvo.', (data) =>
+        data.report?.id === values.id && data.report.revision > values.revision)
     } else {
       saved.value = JSON.stringify(form.value)
       queuedNotice.value = true
@@ -348,14 +366,17 @@ function close() {
   const current = report.value
   if (!current || dirty.value || queuedHere.value || failedHere.value
     || !window.confirm(`Fechar o RDO? ${closureNotice}\n\nCorreções posteriores serão registradas por adendo.`)) return
-  return act(() => closeReport(current.id, current.revision), 'RDO fechado.')
+  return act(() => closeReport(current.id, current.revision), 'RDO fechado.', (data) =>
+    data.report?.id === current.id && data.report.status === 'closed')
 }
 
 function append() {
   const id = report.value?.id
   const text = addendum.value.trim()
   if (!id || !text) return
-  return act(() => addAddendum(id, addendumId.value, text), 'Adendo registrado.', resetAddendum)
+  const entry = addendumId.value
+  return act(() => addAddendum(id, entry, text), 'Adendo registrado.', (data) =>
+    data.addenda.some((item) => item.id === entry), resetAddendum)
 }
 
 function requestedDay() {
