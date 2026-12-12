@@ -2,6 +2,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 import { loginRedirect } from '@/features/auth/loginRedirect'
 import { useSessionStore } from '@/features/auth/session'
 import { isPlatformAdmin } from '@/features/platform/api'
+import { confirmLeave } from './unsavedGuard'
 
 export const router = createRouter({
   history: createWebHistory(),
@@ -87,3 +88,5 @@ router.beforeEach(async (to) => {
   if (to.meta.platform && !(await isPlatformAdmin())) return { path: '/' }
   return true
 })
+// Depois da guarda acima: um redirecionamento dela recomeça a navegação e faria a pergunta duas vezes.
+router.beforeEach(confirmLeave)

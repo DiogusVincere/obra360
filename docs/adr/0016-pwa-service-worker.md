@@ -47,6 +47,8 @@ Adotar **`vite-plugin-pwa` em modo `generateSW`** (Workbox), com `registerType: 
    um aviso e espera a pessoa salvar. Registram edição não salva: RDO (rascunho e adendo), FVS e não conformidades, modelos de
    FVS, avisos ao cliente, EAP (item, lançamento e modelos), descrição da foto, cadastros (empresa, perfil, convite, cliente,
    obra, documento, responsabilidade técnica) e painel da plataforma. Escolha solta, filtro e arquivo selecionado não contam.
+   O mesmo registro faz o app perguntar antes de trocar de tela (`src/app/unsavedGuard.ts`), exceto no Sair, na troca de
+   conta e na sessão vencida, em que o RDO guarda o rascunho.
    Tela nova com texto digitado usa `trackUnsavedForm` ou `trackUnsavedEdits` (`src/shared/lib/unsavedEdits.ts`).
    O próprio service worker novo, em `activate`, remove as caches antigas (`cleanupOutdatedCaches`). A checagem de versão roda ao abrir e ao voltar ao app (`visibilitychange`), no mesmo gatilho do ADR-0003.
 5. **Registro adiado na primeira instalação.** Sem service worker no controle da página, o registro espera o evento `load`,
