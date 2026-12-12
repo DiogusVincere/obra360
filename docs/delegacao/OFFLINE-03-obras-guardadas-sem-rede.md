@@ -1,0 +1,151 @@
+# OFFLINE-03 — Abrir sem internet as obras guardadas no aparelho
+
+**Responsável:** a definir · **Revisão:** G-03, `revisor-lgpd-seguranca` e `revisor-engenharia-civil` (textos da tela)
+**Branch:** `feat/offline-03-obras-guardadas` · **Quando:** antes do piloto, depois do #44 e do #76.
+**Depende também de:** #39, sem o qual o app fechado não abre sem rede. Com o #52, ver "Login vencido".
+
+## Problema
+[FATO] RDO e EAP têm cópia no aparelho (ADR-0003), mas o caminho até eles não tem: a tela inicial, o painel da empresa, a lista
+de obras e a página da obra (`ProjectView.vue`) dependem do servidor. Quem abre o app sem rede para antes de chegar à obra.
+
+## Decisão proposta
+[FATO] As cópias que já existem trazem o nome da obra: `rdo:<empresa>:<obra>` e `wbs-access:<empresa>:<obra>` (head `5f9cc76`
+do #44).
+
+[RECOMENDAÇÃO] Montar a lista a partir delas, **sem guardar nada novo**. Na tela inicial, quando o servidor não responde,
+aparece "Obras guardadas neste aparelho", com links **diretos** para "RDO" e "EAP" de cada obra. A página da obra fica fora do
+caminho, porque não tem cópia.
+
+**Por que não guardar a lista de empresas e de obras com `cachedRead`:**
+- ele grava toda resposta, e a tela inicial só descobre que a pessoa é cliente depois de ler. O cliente passaria a ter cópia;
+- guardaria obras que não abrem sem rede;
+- seria mais uma cópia para limpar. O RDO e a EAP continuam abrindo pelo `cachedRead`, sem mudança.
+
+## O que fazer
+1. **`src/features/offline/cache.ts`** (só estas duas funções novas):
+   - `listSavedProjects(userId)`: lê primeiro as chaves e só depois os valores de `rdo:<empresa>:<obra>` e `wbs-access`, para
+     não carregar as árvores da EAP. Devolve empresa, obra, nome, se abre RDO, se abre EAP e a data de cada cópia. Segue as
+     regras do `readCopy`: 30 dias, só da própria pessoa e nada se `cacheUntrusted()`.
+   - `dropOtherOrgs(userId, orgIds)`: apaga as cópias das empresas que não estão em `orgIds`. Não toca na fila (`outbox`).
+2. **`src/app/SavedProjects.vue`**: a lista, com aviso e data. Carregada sob demanda, para o Dexie continuar fora da abertura
+   (#32). A tela inicial só abre o banco, para listar ou limpar, se `offlineDbState()` for `'sim'`. Aparelho sem banco
+   continua sem banco, e no navegador que não sabe dizer a lista não aparece: a garantia do cliente vem primeiro.
+3. **`HomeView.vue`**: mostra a lista quando a leitura das empresas falha por rede ou passa de `CACHE_READ_TIMEOUT_MS` (2,5 s;
+   mover a constante para `names.ts`, que não carrega o Dexie). A leitura segue em segundo plano e usa `.retry(false)`, regra do ADR-0003 para leitura com plano B.
+4. **`OrgHomeView.vue`**: na falha por rede, mostra a mesma lista, só com as obras daquela empresa.
+
+`ProjectsList.vue` não muda: sem rede, a lista nova aparece no lugar dela.
+
+**Quando a obra entra na lista**
+
+| Link | Cópias exigidas, todas dentro de 30 dias |
+|---|---|
+| RDO | `rdo:<empresa>:<obra>`, com obra encontrada e pessoa da equipe. O dia sem cópia abre em branco, com o aviso que já existe |
+| EAP | `wbs-access` com obra encontrada **e** `wbs-tree` |
+
+Se qualquer cópia da obra disser que ela não foi encontrada, a obra não aparece. Sem RDO nem EAP, também não. Se não sobrar
+nenhuma, o texto explica: "Nenhuma obra guardada neste aparelho. Abra o RDO ou a EAP da obra uma vez com internet."
+
+**Textos** (validar na revisão): "Sem resposta do servidor. Mostrando o que está guardado neste aparelho." e, em cada link, a
+data da cópia em `dd/mm/aaaa hh:mm`. Há também o botão "Tentar de novo". Lista que aparece pela demora não rouba o foco nem
+navega sozinha: se o servidor responder depois, ela é trocada pela tela normal, e o redirecionamento automático só acontece se
+a pessoa ainda estiver na tela inicial.
+
+## O que fica e o que não fica no aparelho
+- **Novo:** nada. O nome da obra e os identificadores já estavam nas cópias do RDO e da EAP.
+- **Não guardar:** nome e CNPJ da empresa, endereço, clientes, contatos, indicadores, alertas e documentos. Com mais de uma
+  empresa, a lista não diz de qual é cada obra; ver a pergunta 1.
+- **Cliente:** nada é gravado e o banco local não é criado.
+- **Limpezas:** Sair, troca de conta, sessão encerrada e cópia vencida já apagam essas cópias. Nada a acrescentar.
+
+## Recusa e falha de rede
+- **Falha de rede** (`classifyFailure` = `network`) ou demora: mostra a lista.
+- **Recusa ou sessão encerrada** (401, 403): não mostra a lista e segue a regra atual de erro e login.
+- **Empresa que saiu da resposta:** a RLS não recusa, só devolve menos linhas. Por isso a resposta completa do servidor vale
+  como recusa: `dropOtherOrgs` apaga as cópias das empresas em que a pessoa não é mais da equipe, inclusive se virou cliente.
+  Resposta com erro nunca apaga.
+- **Obra retirada, com a pessoa ainda na empresa:** a tela inicial não tem como saber. A cópia cai quando o RDO ou a EAP abrir
+  com rede. Até lá, o nome e a cópia continuam visíveis sem rede por até 30 dias, como hoje por endereço direto.
+
+**Login vencido (#52):** em modo só leitura a lista aparece logo, sem esperar o servidor, e só com as cópias do dono da sessão
+guardada. Quem entrar por último, entre o #52 e este módulo, faz esse ajuste.
+
+## Servidor que aceita e nunca responde
+Aqui cabe só a tela inicial, com os 2,5 s que o `cachedRead` já usa. O limite para todas as telas vai em **PR próprio**: muda
+toda leitura do app, inclusive o portal, e precisa de medição em rede lenta.
+
+[RECOMENDAÇÃO] para esse PR:
+- **Onde:** no `fetch` do cliente Supabase (`src/services/supabase.ts`), um ponto só.
+- **O quê:** só leituras `GET` e `HEAD` do PostgREST. RPC de leitura é `POST` (portal, auditoria, fotos, progresso) e precisa
+  de uma lista explícita de nomes.
+- **Não usar `db.timeout`** do supabase-js: ele também corta as RPC de gravação. Cortada a espera, a gravação pode ter sido
+  feita, e repetir pode duplicar. Cada gravação precisa ser conferida antes de ter limite.
+- **O erro precisa ser `AbortError`:** [FATO] o postgrest-js 2.120 repete até 3 vezes um `TimeoutError` que não veio do sinal
+  do pedido, e a espera seria multiplicada por quatro.
+- **Valor:** 15 s por pedido, como no #75, a confirmar com medição. Leitura que já tem prazo próprio (`cachedRead`, 30 s em
+  segundo plano) fica com o dela.
+- **#75:** o limite dele continua até esse PR provar que cobre o mesmo caso.
+
+## Critérios de aceite
+**B1. Chegar à obra sem rede**
+- **Dado** uma pessoa da equipe que abriu o RDO e a EAP da obra com internet
+- **Quando** abre o app sem rede, pela tela inicial
+- **Então** vê a obra com a data de cada cópia e chega ao RDO e à EAP em um toque
+
+**B2. Só o que abre**
+- **Dado** três obras: uma só com RDO, uma só com EAP e uma nunca aberta
+- **Quando** a lista aparece sem rede
+- **Então** a primeira tem só o link do RDO, a segunda só o da EAP e a terceira não aparece
+
+**B3. Servidor que não responde**
+- **Dado** obras guardadas e um servidor que aceita o pedido e não responde
+- **Quando** passam 2,5 s
+- **Então** a lista aparece; se a resposta chegar depois, entra a tela normal
+
+**B4. Empresa perdida**
+- **Dado** cópias das empresas A e B e a pessoa removida da B
+- **Quando** a tela inicial recebe a resposta do servidor
+- **Então** as cópias da B saem do aparelho, as da A ficam e a fila de envios não muda
+
+**B5. Recusa**
+- **Dado** obras guardadas
+- **Quando** o servidor responde 401 ou 403
+- **Então** a lista não aparece
+
+**B6. Sair, trocar de conta e cópia vencida**
+- **Dado** cópias da pessoa A, ou cópias com mais de 30 dias
+- **Quando** A sai, B entra no mesmo aparelho, ou a cópia vence
+- **Então** nenhuma dessas obras aparece
+
+**B7. Cliente**
+- **Dado** uma pessoa que é só cliente
+- **Quando** abre o app, com e sem rede
+- **Então** o banco `obra360-offline` não existe e nenhuma obra guardada é oferecida
+
+**B8. Nada guardado**
+- **Dado** uma pessoa da equipe sem cópias
+- **Quando** abre o app sem rede
+- **Então** vê o erro de conexão, a explicação e "Tentar de novo", sem convite para criar empresa
+
+## Testes
+- **Vitest, `cache.spec.ts`:** B2, B4 e B6, limpeza que falhou (`cacheUntrusted`) e obra não encontrada em uma das cópias.
+- **Vitest, `HomeView.spec.ts` e `OrgHomeView.spec.ts`:** B3 com relógio simulado, B5 e B8; resposta tardia não navega se a
+  pessoa já saiu da tela.
+- **E2E, contra o build com service worker:** B1 (fechar a aba, cortar a rede e abrir `/`) e B7. Acrescentar a tela nova aos
+  testes de acessibilidade.
+- **`bundle:check`** (chega com o #32)**:** o Dexie continua fora do pacote inicial e do portal.
+- Sem migração e sem mudança de RLS, logo sem pgTAP novo.
+
+## ADR
+Não precisa de ADR novo: o ADR-0003 já prevê o cache das obras atribuídas. Acrescentar a ele uma nota de implementação com a
+lista montada a partir das cópias, a limpeza por empresa e o limite da obra retirada. O limite único de espera registra a
+própria nota no PR dele.
+
+## Fora do escopo
+Cópia da página da obra, de documentos, fotos e FVS; baixar obras antes de abri-las; busca e filtros sem rede; portal.
+
+## Perguntas
+1. Quem trabalha em mais de uma empresa precisa ver o nome dela na lista? [RECOMENDAÇÃO] Não no piloto: exigiria guardar um dado
+   novo. Se precisar, guardar só o nome, e só de quem é da equipe.
+2. A cópia visível por até 30 dias depois de a pessoa sair de uma obra é aceitável no piloto? Já é assim hoje; a lista só a
+   torna mais fácil de achar. Validar com a revisão de LGPD.
