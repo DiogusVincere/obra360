@@ -21,7 +21,8 @@ async function addAdmin(s: FieldScenario, name = 'Administrador'): Promise<Field
   const check = (r: { error: unknown }) => { if (r.error) throw r.error }
   check(await db.from('organization_members').insert({ organization_id: s.orgId, profile_id: data.user.id, role: 'admin',
     can_validate: true, can_publish: true, can_manage_users: true, created_by: s.userId }))
-  check(await db.from('profiles').update({ full_name: `${name} ${tag} DEMONSTRATIVO` }).eq('id', data.user.id))
+  // Sem o tag: actorDisplay oculta nomes com 7+ dígitos seguidos (parecem telefone), e o tag hex às vezes tem essa sequência.
+  check(await db.from('profiles').update({ full_name: `${name} DEMONSTRATIVO` }).eq('id', data.user.id))
   return { ...s, userId: data.user.id, email, password }
 }
 
