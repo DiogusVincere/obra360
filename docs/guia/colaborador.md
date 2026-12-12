@@ -1,6 +1,6 @@
 # Guia do colaborador de campo
 
-> Textos entre aspas são os da tela. Itens marcados **(em liberação)** podem ainda não aparecer na sua versão do app.
+> Textos entre aspas são os da tela.
 
 ## O que o app faz e o que não faz
 - O app guarda o que você registra: progresso, status, fotos e rascunho do RDO (o diário de obra do dia).

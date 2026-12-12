@@ -64,6 +64,8 @@ select results_eq(
 );
 select is((select count(*) from public.list_project_acknowledgments(tests.org('A'), tests.trail_id(1))
   where target_id = tests.trail_id(20) and acknowledgment_id is null), 1::bigint, 'Relatório sem ciência continua na lista');
+select is((select count(id) from public.customer_acknowledgments), 0::bigint,
+  'Engenheiro lê só pela RPC, não pela tabela');
 select throws_ok($$update public.customer_acknowledgments set content_hash = repeat('d',64)$$,
   '42501', null, 'Engenheiro não altera registros de ciência');
 
@@ -82,8 +84,13 @@ select is((select count(*) from public.list_project_acknowledgments(tests.org('A
 select is((select count(*) from public.list_project_acknowledgments(tests.org('A'), tests.trail_id(2))),
   0::bigint, 'Cliente não vinculado à obra não lê sua trilha');
 select tests.login('col_a');
-select is((select count(*) from public.list_project_acknowledgments(tests.org('A'), tests.trail_id(1))
-  where acknowledgment_id = tests.trail_id(30)), 1::bigint, 'Colaborador vinculado lê pela RPC');
+select is((select count(*) from public.projects where id = tests.trail_id(1)), 1::bigint,
+  'Colaborador vinculado continua lendo a obra');
+select is((select count(*) from public.list_project_acknowledgments(tests.org('A'), tests.trail_id(1))),
+  0::bigint, 'Colaborador vinculado não lê a trilha de ciência');
+select is((select count(id) from public.customer_acknowledgments), 0::bigint, 'Colaborador não lê ciências pela tabela');
+select is((select count(*) from public.integrity_ledger), 0::bigint, 'Colaborador não lê o encadeamento');
+select is((select count(*) from public.audit_logs), 0::bigint, 'Colaborador não lê a ciência pela auditoria');
 select is((select count(*) from public.list_project_acknowledgments(tests.org('A'), tests.trail_id(2))),
   0::bigint, 'Colaborador não lê outra obra da mesma empresa');
 select throws_ok($$delete from public.customer_acknowledgments$$, '42501', null, 'Colaborador não apaga ciência');

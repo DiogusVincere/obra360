@@ -1,15 +1,17 @@
 # Ordem de merge dos PRs abertos
 
-> Estado em 11/12/2026 (3ª rodada do ensaio, verde). Base: ensaio de integração #31 (HEAD `a5b8ec5`), CI de cada PR e
-> comentários dos PRs. O #16 (E2E no CI) e o #20 já estão na main. **O #31 nunca é mergeado.**
+> Estado em 12/12/2026, com a main em `be8052c`. As seções do ensaio #31 descrevem as rodadas de 11/12 e continuam valendo
+> para os PRs abertos. **O #31 nunca é mergeado.**
 > Quem faz o merge é o usuário. Agentes só preparam e abrem PRs.
 
 ## Como usar
 - Mergear na ordem abaixo, um PR por vez, e esperar o CI da main ficar verde entre um e outro.
 - **Tipos (`src/shared/types/database.ts`):** depois de mergear um PR com migração, o próximo PR com migração precisa
-  receber a main e regenerar os tipos. O job `database` do CI mostra o diff exato. PRs com migração: #12, #17, #22,
-  #28, #29, #42, #43.
-- PRs empilhados (#19 sobre #17, #29 sobre #12): ao mergear o de baixo, trocar a base do de cima para `main`.
+  receber a main e regenerar os tipos. O job `database` do CI mostra o diff exato. Nenhum PR aberto tem migração hoje.
+- **Versão da migração:** duas migrações com o mesmo prefixo quebram o `db push`. Conferir com
+  `ls supabase/migrations | cut -d_ -f1 | sort | uniq -d`, que não pode listar nada.
+- **Rota nova de primeiro nível:** acrescentar a linha em `public/_redirects`. O `spaRoutes.spec.ts` acusa a falta.
+- PRs empilhados: ao mergear o de baixo, trocar a base do de cima para `main`.
 - A partir do #45, o `vite build` exige `VITE_SUPABASE_URL` (falha de propósito sem ela). O CI já define a variável.
 
 ## Ensaio #31 (2ª rodada)
@@ -33,13 +35,9 @@ Ajustes que só existem no ensaio e precisam ir para os PRs reais:
   - cobre o #36 junto com o #44;
   - quem mergear o segundo dos dois precisa trazer esse teste;
   - o `put` do `cachedRead` do #44 tem que manter `epoch === cacheEpoch` (#36, f9d9710).
-- **`public/_redirects` com `/perfil`:** a rota `/perfil` vem do #43 (58448f4), não da main. O #45 já contém a main
-  atual. Como o #43 entra antes do #45, quem mergear o #45 recebe a main e acrescenta `/perfil` a `public/_redirects`
-  (o teste `spaRoutes.spec.ts` acusa a falta).
 - **`OFFLINE_DB_NAME`:** a fonte única é `src/features/offline/names.ts`, que vem pelo #36 (`rawDb.ts`) e pelo #32.
   O #39 já usa o mesmo arquivo (904c7ba): `db.ts` importa de `./names` com o cabeçalho igual ao do #32. Nenhum PR
   precisa remover nada. Se ainda houver conflito em `db.ts`, mantenha só `import { OFFLINE_DB_NAME } from './names'`.
-- O cast do pgTAP 25 já foi corrigido na origem (#27 919fd2a).
 - **Guarda do tempo até o botão Foto (#38 39cb69c, propagada ao #44 em 8ec4988):** a partir do #38, o CI falha
   em dois casos.
   - A mediana do tempo até o botão "Foto" passa de 6,5 s. O teste `e2e/perf/lighthouse-campo.spec.ts` mede no 4G
@@ -52,15 +50,49 @@ Ajustes que só existem no ensaio e precisam ir para os PRs reais:
     espera o lembrete de foto ao cliente, e o ensaio fica em ~6,5–6,75 s, perto do teto.
 
 ## Já na main
-#35, #15, #46 e #12 entraram em 11/12/2026, nesta ordem, com o OK do usuário. A main ficou em `11b1d3b`, com CI verde.
-Depois deles:
-- o #29 passou a ter base `main` e recebeu a main (84ae26d);
-- o #17 também recebeu a main (c50aa9e);
-- o ensaio recebeu a main.
+Cada merge teve o OK do usuário. Ordem de entrada:
 
-O #29 entrou em 11/12/2026, com o OK do usuário. A main ficou em `770a9bb`, com CI verde.
-O #27 e o #30 entraram em 11/12/2026, com o OK do usuário. A main ficou em `381ad22` (CI da main em andamento).
-Próximos, cada um com novo OK do usuário: #17, #19 e #22.
+| Commit | PR | Assunto |
+|---|---|---|
+| 404bbb1 | #20 | Corrida no E2E do RDO |
+| 42f235b | #35 | E2E falha quando a chave de serviço recebe erro |
+| 8646bc4 | #15 | Origem da porta no E2E de fotos |
+| acbf22b | #46 | Testes de formatação pt-BR e segunda sentinela de RLS |
+| 11b1d3b | #12 | RDO em PDF |
+| 770a9bb | #29 | Equipamentos e anotações do RDO (US-22) |
+| e6562a5 | #27 | Teste do snapshot semanal agendado (US-14) |
+| 381ad22 | #30 | Testes dos alertas da obra (US-07) |
+| 22c95c0 | #17 | Avisos ao cliente (US-18) |
+| a7ecc84 | #19 | Publicar agora e arquivar com a hora do servidor |
+| c76fa99 | #22 | Exportação completa dos dados (US-32) |
+| 05b3ba9 | #26 | Finalizar execução e enviar para inspeção (US-27) |
+| 944557c | #43 | Membros, convites e perfil |
+| cce348f | #24 | Roteiro, perguntas, ADR-0015 e ADR-0016 (propostos), cobertura |
+| 696f72e | #28 | Histórico interno por obra (US-21) |
+| 0bc88a6 | #57 | E2E da auditoria sem nome só com dígitos (instável na main) |
+| 9f1d854 | #56 | Textos dos alertas de alvará e ART/RRT/TRT |
+| 9dd1e5e | #54 | Actions fixadas por SHA e CodeQL no CI |
+| 49a5f68 | #42 | FVS, serviço e NC sincronizados (I5) |
+| 5d64181 | #37 | Guia de uso do piloto |
+| d0da511 | #55 | PDF do RDO: template v2 |
+| 05112a2 | #40 | Textos do ensaio |
+| ff6135e | #45 | Cabeçalhos de segurança e CSP (DEPLOY-01) |
+| 3302920 | #41 | EAP no celular |
+| aca99f6 | #64 | Guia do piloto com os recursos já liberados |
+| 54c3f0c | #21 | Relatórios PDF, ciência e links (US-29 a US-31) |
+| d18c36f | #47 | Trilha de ciência para o engenheiro (US-31) |
+| 14921d7 | #58 | Actions: setup-node |
+| d6888be | #59 | Actions: cache |
+| 4297312 | #60 | Actions: upload-artifact |
+| d6392f4 | #61 | Dependências menores (inclui o vite) |
+| 583a3a2 | #51 | E2E de CSP dos fluxos |
+| be8052c | #18 | Acessibilidade das telas internas |
+
+Ajustes feitos no caminho, úteis para os próximos:
+- as migrações do #21 e do #47 foram renumeradas para `20261223000100`, `20261223000200` e `20261224000100`, porque o prefixo
+  `20261222000100` já era do #42;
+- `/perfil` (#43) e `/relatorio` (#21) entraram em `public/_redirects`;
+- o link "Relatórios PDF" foi para o bloco de atalhos do #41 em `ProjectView.vue`.
 
 ## 4ª rodada do ensaio (verde, 11/12/2026)
 O Actions voltou com o repositório público. O ensaio passou em `0ab3f5e` (run 48824577253). A rodada tinha a main
@@ -78,18 +110,7 @@ O Actions voltou com o repositório público. O ensaio passou em `0ab3f5e` (run 
   E2E grava o token de novo a cada carregamento. O teste passou a conferir o cache depois, com rede. **O #52 precisa
   levar esse ajuste ao `e2e/sessao-vencida.spec.ts` quando receber o #32.**
 
-## Pilha de desempenho: heads novos (CI verde)
-
-| PR | Head |
-|---|---|
-| #32 | 644f753 (lighthouse 12.8.2 fixo em devDependency, `npx --no-install`) |
-| #33 | 4f0b0af |
-| #34 | 9746086 |
-| #38 | 4bcbe26 (CI 48851381502 verde; Foto 5,06 s) |
-| #44 | 0d2eb76 (CI 48851389571 verde; Foto 5,08 s) |
-| #39 | 56e78f5 (atualização sem recarregar com edição aberta, convite fora do fallback, deploy real no E2E, foto assinada fora do cache) |
-
-**#22:** PASS completo do C-01B em c6af9af.
+## Pilha de desempenho: notas de junção
 
 **Ensaio d64844d (run 48843087802):**
 - e2e passou inteiro: 68/68, build 4/4, Foto em 5,55 s e CSP 7/7 com o ZIP baixado.
@@ -209,53 +230,31 @@ O que o #52 real precisa antes do merge:
 
 O registro completo dos conflitos está fora do repositório, no 4º arquivo de conflitos do ensaio.
 
-## Simulação da fila seguinte (11/12/2026, sobre a main 11b1d3b)
-Simulação feita numa branch local descartável, sem push, mesclando cada head em ordem. O que cada PR precisa logo
-antes do merge:
+## PRs abertos: ordem e dependências
+Heads e resultados do CI ficam só em cada PR, porque mudam a cada envio.
 
-| Passo | PR | Head | Conflito | Migração / tipos | Antes do merge |
-|---|---|---|---|---|---|
-| 1 | #29 | 84ae26d | não | 1 migração; tipos já em dia | nada; base `main`, CI verde |
-| 2 | #17 | c50aa9e | não | sem migração nova em relação à main | nada; main já recebida, CI verde |
-| 3 | #19 | 99a90be | não | 1 migração, sem mudança de tipos | trocar a base para `main` depois do #17 (`gh pr edit 19 --base main`) |
-| 4 | #22 | ccfc7cf | **sim**, em `src/shared/types/database.ts` | 1 migração; tipos mudam | receber a main antes do merge. Resolução: manter as três funções em ordem alfabética, `fail_data_export`, `finalize_rdo_pdf` (vem do #12) e `finish_data_export`, com o fechamento `},` em 27 espaços, como o gerador escreve. O resultado coincide com os tipos do ensaio, já validados pelo CI. |
-| 5 | #27 | 919fd2a | não | nenhuma | nada |
-| 6 | #26 | f614f1f | não | nenhuma | nada |
-| 7 | #28 | 46b7d1a | não | 1 migração; tipos mudam, junção automática correta | nada além de esperar o CI depois de receber a main |
-| 8 | #30 | da9d7dd | não | nenhuma | nada |
+1. **#36** antes do #23, do #32, do #44 e do #52. **Pendência conhecida:** uma linha incompleta do RDO se perde na troca de conta.
+2. **#23:** conflita com o #36 em `DailyReportView.spec.ts`. Receber a main depois que ele entrar.
+3. **Pilha de desempenho:** #25 → #32 → #33 → #34 → #38 → #44. O #32 segue o passo a passo abaixo. O #61 trouxe um vite
+   novo: medir de novo o `bundle:check`.
+4. **#39** (PWA): depende do **aceite do ADR-0016** pelo usuário.
+5. **#52:** depois do #36, do #32 e do #44.
+6. **#48:** quem entrar por último, entre ele e o #39, unifica o tratamento de `vite:preloadError`.
+7. **#31:** nunca mergear; fechar quando a fila acima terminar.
+8. **#63** (vue-router 5): aberto até decisão do usuário. O #62 foi fechado com o OK do usuário.
 
-Conferência dos tipos:
-- O `database.ts` da simulação, depois dos 8 merges, é igual ao do ensaio #31, que o job `database` validou. As únicas
-  diferenças são as colunas e os parâmetros do #43, que fica fora desta fila: `can_validate`, `p_can_validate` e
-  `p_full_name`.
-- Nenhum PR da fila precisa regenerar os tipos. Basta resolver o conflito do #22 como descrito acima.
+**#44 e #36 conflitam em `cache.ts` (`cacheEpoch`):** quem entrar por último fica com uma única versão, a do #44, com o `put`
+condicionado a `epoch === cacheEpoch` (e `!readOnlyOffline.value` se o #52 já estiver na main).
 
-## 1. Pronto para mergear
-
-| # | PR | Head | Depende de | CI | Navegador (C-01B) | Pendências antes do merge |
-|---|---|---|---|---|---|---|
-| 6 | #17 G-02: tela de avisos ao cliente | 03c8bfb | — | verde | — | Correções de acessibilidade aplicadas. Entra depois do #27 e do #30. Cria `src/shared/ui/ConfirmDialog.vue` (alertdialog genérico).  `ConfirmDialog` acessível (foco preso, Esc, fundo inerte com `Teleport` para o `body`, pilha de diálogos).  Head 03c8bfb: lembrete da fotografia em `.warning` no formulário e no diálogo de "Etapa validada"; a publicação continua sem bloqueio. |
-| 7 | #19 G-02c: publicar agora e arquivar com a hora do servidor | 251edb0 | #17 | verde | — | Depois do #17: trocar a base para `main` (`gh pr edit 19 --base main`).  |
-| 8 | #22 C-04: exportação completa dos dados da empresa | c6af9af | — | verde | — | Entra depois do #19. UX da tela: "Válido até HH:MM", aviso de LGPD junto aos links e nome correto do arquivo vencido. **Pendência de implantação:** agendar a rotina `cleanup` externa (roteiro, seção 4). Link de 120 s, limpeza só pela ação `cleanup` com agendador externo (roteiro, seção 4) e e-mails de convites mascarados. Ativa o `pg_cron` (por isso o #27 tem o cast). No conflito em `docs/planejamento/cobertura-backlog.md`, manter a versão do #24. |
-| 10 | #26 US-27: concluir envia para inspeção | f2efac1 | — | verde | — | Correções de UX aplicadas: rótulo "Finalizar execução e enviar para inspeção", confirmação e mensagens offline. Entra depois do #27 e do #30. |
-| 11 | #28 US-21: histórico interno de auditoria por obra | 360cc77 | — | verde | — | UI corrigida: textos leigos sem campo técnico nem uuid, datas dd/mm/aaaa, anúncio e foco no "Carregar mais". Regenerar os tipos se o job `database` acusar. |
-| 13 | #36 Limpar o cache quando a sessão vence | b18199b | — | verde | — | Entrar **antes** do #32 e do #44. O ensaio usou 145eaf8; o head novo entra na próxima rodada.  Head 5a2c67c (rodada 4, main mesclada): dono da aba, overlay na troca de conta, destino sem dono expira em 2 min, `safeNext` por URL. No conflito de `cache.ts` com o #44, vale a versão do #44 (`cacheEpoch` compatível). O #52 se atualiza sobre o 5a2c67c.  Head b18199b (rodada 5): a aba é condenada na transição, `session.value` não troca antes do reload, o callback com falha não entra como A e o `signOut` congela tudo antes de qualquer `await`. O #52 se mescla sobre ele. |
-| 14 | #43 Membros e convites | fd66f45 | — | verde | itens 1 a 5 passaram (head anterior) | Corrige o bloqueante do convite (emissor sem `can_validate` não concede validação), a ligação direta de `can_validate`, a reativação de suspenso só por admin e o segundo convite sobre vínculo ativo; 15 pgTAP novos (plan 47). Regenerar os tipos se o job `database` acusar. Entra no ensaio na próxima rodada. |
-| 15 | #41 EAP no celular | 0162a8f | — | verde | — | Rebase depois do #17 e do #28: os links "Avisos ao cliente" e "Histórico interno" vão para o bloco de atalhos. O `NOTICE_MS` saiu (avisos ficam até "Fechar aviso"). Head 0162a8f: foco no título do painel, Esc e "Fechar item", `aria-labelledby`, 320 px sem rolagem lateral, "Validado"/"Executado" no lugar de "val.", `role=status` sempre montado. O #26 porta a confirmação para este painel: quem mergear o segundo refaz a junção no `WbsView.vue` (resolução no ensaio). |
-| 16 | #45 Cabeçalhos de segurança e CSP (DEPLOY-01) | 38c9e5f | — | verde | — | Depois do #43, receber a main e acrescentar `/perfil` a `_redirects`. **Depende do #32 d4159b0:** o aviso "Carregando…" do `index.html` (vindo do #32) tinha `style` inline, que a CSP bloqueia em /entrar. A correção, trocar por `.carregando-app`, está no #32. Se o #45 entrar antes do #32, aplique a mesma troca no PR que trouxer o aviso, ou estenda a trava do build ao `index.html`. O teste de CSP ainda não rodou no ensaio, porque o A5 do #39 o bloqueou. Head 38c9e5f (revisão do Codex): 404 próprio (`public/404.html`, `not_found_handling: "404-page"`), `img-src` sem `data:` (o app só usa `blob:`), COOP `same-origin` no site e CORP `same-origin` em `/assets/*`, `serve-dist.mjs` só no loopback e com caminho confinado. |
-| 16a | #55 PDF do RDO: template v2 (a v1 fica congelada, adendo do ADR-0006) | 6a95bd1 | #12 (já na main) | verde | — | **Antes do merge:** com o link vencido, `openRdoPdfLink` faz `window.location.assign` e tira a aba do app do RDO, mesmo com `target="_blank"`. Abrir uma aba de forma síncrona no clique ou só renovar o link e pedir novo clique. O E2E `rdo-pdf-link-vencido` do ensaio cobre o caso. O texto "SHA-256 do PDF" mudou: ajustar `e2e/headers/csp-fluxos.spec.ts` (#51), que espera `/^SHA-256 do PDF/` no ramo com credenciais. **Pendências:** a empresa e o RT no PDF exigem nova versão da fonte; o texto novo do aviso precisa de revisão jurídica. |
-| 16b | #51 E2E de CSP: PDF do RDO, exportação, auditoria e NC com reinspeção (rascunho) | test/csp-fluxos | #45, #12, #22, #28, #42 | vermelho até as dependências entrarem; verde no ensaio (run 48791674654) | — | Empilhado no #45: quando o #45 entrar, trocar a base para `main`. Tirar do rascunho depois de #12, #22, #28 e #42. O CI passa a definir `DATA_EXPORT_ALLOWED_ORIGIN`. O PDF só valida a mensagem 503 no CI, porque falta credencial de renderização. Recebeu o #45 38c9e5f em 351e0a4, sem conflito. |
-| 17 | #24 Roteiro, perguntas, ADR-0015, ADR-0016, cobertura e esta ordem | — | — | só docs | — | Nenhuma. Os ADRs 0015 e 0016 entram como **Propostos**. |
-| 18 | #37 Guia de uso do piloto | 2ff2eb9 | — | só Markdown | — | Sem "prova técnica" nem "Livro de Ordem"; FVS só para quem pode validar; recursos ainda não lançados aparecem como "(em liberação)". **Pendência contínua:** depois de cada merge de recurso, trocar o "(em liberação)" correspondente pelo texto definitivo e conferir os textos dos botões. |
-
-Fila sugerida: #17, #19 (base `main`) e #22; o #26 depois.
+**Aviso "Carregando…" do #32:** usa a classe `.carregando-app` (d4159b0), porque a CSP do #45, já na main, bloqueia `style`
+inline.
 
 **Três diálogos de confirmação separados:**
 - o `src/shared/ui/ConfirmDialog.vue` do #17;
 - o alertdialog próprio do `UpdateBanner` do #39;
 - um diálogo inline no `WbsView` do #26.
 
-Depois que os três entrarem, unificar no `ConfirmDialog` do #17, candidato a substituir os outros dois desde o head 26fcee6. É
+O do #17 e o do #26 já estão na main. Depois do #39, unificar no `ConfirmDialog` do #17, candidato a substituir os outros dois desde o head 26fcee6. É
 melhoria de manutenção e não bloqueia nenhum merge.
 
 **Dois tratadores de `vite:preloadError` (#39 e #48):**
@@ -298,30 +297,6 @@ melhoria de manutenção e não bloqueia nenhum merge.
 6. `DailyReportView.vue` (#36): manter `loadRequest++` e `reads.abort()` do #44 no `onUnmounted`.
 7. **A decidir:** em modo só leitura, o hook de transição não consegue guardar o rascunho sob o dono original, porque
    `enqueueAs` recusa. É coerente com a tela só leitura, mas precisa de decisão registrada.
-
-**Texto entre o #40 e o #26:** o #40 orienta no `QualityView` a usar "Concluir" na EAP, e o E2E
-`e2e/textos-ensaio.spec.ts` espera `/use "Concluir" na EAP/`. O #26 renomeia o botão para "Finalizar execução e enviar
-para inspeção" quando a inspeção é exigida. Quem mergear o segundo dos dois ajusta a orientação e o E2E para o rótulo do
-#26.
-
-## 2. Pronto, depende de decisão
-
-| PR | Head | Decisão pendente | CI | Navegador (C-01B) | Pendências |
-|---|---|---|---|---|---|
-| #40 Textos do ensaio (I7, I8, M6, M8) | 1fd4f1b | R28 (percentual do grupo no portal) | verde | I7, M6 e M8 passaram | Rebase depois do #41: `WbsView.vue` precisa manter a tag do I8 e o painel no item; `DailyReportView.vue` também. |
-| #42 I5: FVS, serviço e NC sincronizados | 877dcfa | R22 a R27, R29 e R30 (regras do RT) | verde | 7 itens passaram (40639a4) | Endurecimento feito pelo planejamento (guardas com NULL, `FOR UPDATE`, filtro de obra). O ensaio usou 23dc1d0; o f301775 entra na próxima rodada. Regenerar os tipos. Head 877dcfa (CI verde): o rascunho de reinspeção anterior ao retrabalho é descartado e a aprovação com ele falha; a resolução manual grava o id da reinspeção na trilha; testes de anon/PUBLIC (pgTAP 27, plan 97). |
-| #39 PWA-01: app instalável sem rede (rascunho) | 677951f | **Aceite do ADR-0016** | rodando (o ebe8bf3 falhou no A5) | relatório da C-01B pendente | A base já é `main`, com a main mesclada. Nome do banco offline em `names.ts` (904c7ba). Achados da revisão 7617693179 corrigidos: portal sem IndexedDB, denylist, preloadError antes do mount, TTL, confirmação no banner, duplo clique, idempotência. O registro adiado do SW (sessão de CI) quebrou o A5; a correção está com a sessão de CI. |
-
-## 3. Rascunho ou bloqueado
-
-| PR | Head | Motivo | Próximo passo |
-|---|---|---|---|
-| #48 Tela de falha na abertura do app em vez de tela vazia (rascunho) | e76a37e | — | verde | — | Falha de chunk depois do mount: uma recarga automática por sessão e depois a tela de falha; mensagem estática no `#app`. Traz o passo `playwright.build.config.ts` (E2E no build de produção, `e2e/build/falha-no-boot-build.spec.ts`) para o job e2e; o ensaio roda esse passo. |
-| #21 C-03: relatórios PDF, ciência e links | 8e40f9e | Espera o push do C-03; está empilhado sobre o #12. Perguntas A2 a A4. | Rebase sobre a main depois do #12. |
-| #18 A11Y-01 | 7b9667e | Rascunho, com a main já mesclada e CI verde. | Tirar do rascunho depois do #41. |
-| #23 RDO-UX-01 | 271ef9e | Rascunho, com a main já mesclada e CI verde. | Tirar do rascunho. |
-| #25 → #32 → #33 → #34 → #38 → #44 Desempenho e cópia sem rede | 14c2791 / c1b4a78 / 9fc8d45 / d7dc16a / cfc307f / c8ec215 (#44) | Pilha de rascunhos. O Lighthouse da 2ª rodada não rodou por causa do A5. | O #32 entra **depois** do #36 (ver o passo a passo abaixo). Trazer o teste combinado da época. Depois mergear a pilha em ordem. **#44 e #36 conflitam em `cache.ts` (`cacheEpoch`):** quem entrar por último fica com uma única versão, a do #44, com o `put` condicionado a `epoch === cacheEpoch` (e `!readOnlyOffline.value` se o #52 já estiver na main). |
-| #31 Ensaio de integração | b0f0511 | Nunca mergear. | Fechar quando a ordem acima terminar. |
 
 ## Passo a passo: o #32 depois do #36 (head 534cf35)
 O #36 importa o Dexie de forma estática em `session.ts` e `main.ts`. O #32 tira o Dexie do carregamento inicial. Ao
