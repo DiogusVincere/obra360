@@ -134,7 +134,7 @@ it('Clientes: recarregar ou fechar com cadastro digitado faz o navegador pergunt
   await vi.waitFor(() => expect(button('Novo cliente')?.exists()).toBe(true))
   await button('Novo cliente').trigger('click')
   expect(asks()).toBe(false)
-  await view.get('form input').setValue('Cliente DEMONSTRATIVO')
+  await view.get('textarea').setValue('Observação DEMONSTRATIVA')
   expect(asks()).toBe(true)
   switching.value = true
   expect(asks()).toBe(false)
