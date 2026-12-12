@@ -73,10 +73,13 @@ test('Lighthouse mobile do portal logado (só reporta)', async ({ baseURL }) => 
     }
     const lhr = median.lhr
     const score = (v: number | null) => (v === null ? '—' : String(Math.round(v * 100)))
+    const lcp = (l: Lhr) => l.audits['largest-contentful-paint']?.numericValue
     const seconds = (l: Lhr) => {
-      const v = l.audits['largest-contentful-paint']?.numericValue
+      const v = lcp(l)
       return v === undefined ? '—' : `${(v / 1000).toFixed(2)} s`
     }
+    // Mediana do próprio LCP: a rodada de nota mediana pode não ser a de LCP mediano.
+    const byLcp = [...runs].sort((a, b) => (lcp(a) ?? Infinity) - (lcp(b) ?? Infinity))[Math.floor(runs.length / 2)] as Lhr
     const requests = lhr.audits['network-requests']?.details?.items ?? []
     const kb = (match: RegExp) => Math.round(requests.filter((r) => match.test(r.url))
       .reduce((sum, r) => sum + (r.transferSize ?? 0), 0) / 1024)
@@ -84,7 +87,7 @@ test('Lighthouse mobile do portal logado (só reporta)', async ({ baseURL }) => 
     const shot = lhr.audits['final-screenshot']?.details?.data
     if (shot) fs.writeFileSync(`${OUT}/${name}.jpg`, Buffer.from(shot.split(',')[1] as string, 'base64'))
     rows.push(`| ${name} | ${score(lhr.categories.performance.score)} (${runs.map((r) => score(r.categories.performance.score)).join(' / ')}) | ${
-      score(lhr.categories.accessibility.score)} | ${seconds(lhr)} (${runs.map(seconds).join(' / ')}) | ${
+      score(lhr.categories.accessibility.score)} | ${seconds(byLcp)} (${runs.map(seconds).join(' / ')}) | ${
       kb(/\.(woff2?|ttf|otf)(\?|$)/)} KB | ${kb(/./)} KB |`)
   }
   const summary = ['| Página | Performance (mediana; 3 rodadas) | Acessibilidade | LCP (mediana; 3 rodadas) | Fontes | Transferido |', '|---|---|---|---|---|---|', ...rows].join('\n')
