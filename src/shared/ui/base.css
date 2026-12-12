@@ -182,7 +182,7 @@ button, .button {
   text-decoration: none;
 }
 button:hover, .button:hover { background: var(--nanquim-forte); color: #fff; text-decoration: none; }
-button:disabled, button:disabled:hover {
+button:disabled, button:disabled:hover, button[aria-disabled='true'], button[aria-disabled='true']:hover {
   color: var(--texto-2);
   background: var(--concreto);
   border-color: var(--linha);

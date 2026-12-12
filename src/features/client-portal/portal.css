@@ -328,6 +328,7 @@
 }
 
 .portal-root .portal-btn-secondary:disabled,
+.portal-root .portal-btn-secondary[aria-disabled='true'],
 .portal-root .portal-btn-primary:disabled {
   opacity: 0.6;
   cursor: not-allowed;

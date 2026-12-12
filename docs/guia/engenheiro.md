@@ -1,6 +1,6 @@
 # Guia do engenheiro / responsável técnico (RT)
 
-> Textos entre aspas são os da tela. Itens marcados **(em liberação)** podem ainda não aparecer na sua versão do app.
+> Textos entre aspas são os da tela.
 > Modelos marcados **DEMONSTRATIVO** ou "Sugestão — validar com o RT" são exemplos, não requisito normativo.
 
 ## O que o app faz e o que continua com o profissional habilitado
@@ -58,7 +58,8 @@
 1. Na EAP, "Registrar fotografia agora" (registra o percentual de avanço da obra, não é foto de câmera) e "Publicar ao cliente".
 2. Documentos: "Publicar versão". Fotos: "Mostrar ao cliente".
 3. Avisos por escrito: na obra, toque em "Avisos ao cliente" (administrador e engenheiro). Preencha "Tipo", "Título" e "Texto ao cliente" e, em "Quando publicar", escolha "Guardar como rascunho", "Publicar agora" ou "Agendar" (informe "Publicar em"). Rascunho e aviso agendado podem ser editados com "Editar". Depois de publicado, o aviso não se edita: use "Arquivar" e publique um aviso de correção. O app alerta se o texto parece ter CPF, CNPJ, e-mail ou telefone: revise antes de publicar. Use linguagem simples e não prometa conformidade; o aviso não substitui laudo, ART/RRT/TRT nem aceite formal.
-4. Relatórios PDF e link compartilhável: "Relatórios PDF" **(em liberação)**. Prefira o menor prazo de validade e envio direto.
+4. Relatórios: na obra, toque em "Relatórios PDF". Escolha "Tipo", "Início" e "Fim". Marque "Publicar no portal e permitir compartilhamento" só se o cliente puder ver e toque em "Gerar PDF". Depois de publicado, o relatório não se edita. "Criar link" pede "Validade em dias": prefira o menor prazo e envie direto à pessoa. "Revogar" cancela o link, e "Retirar do portal" tira o relatório do cliente e dos links.
+5. "Ciência do cliente", na tela da obra, mostra quem deu ciência de cada aviso ou relatório, e quando. Só administrador e engenheiro veem. Confirma só a leitura. Não é aprovação técnica nem aceite da obra, e não substitui laudo ou ART/RRT/TRT.
 
 ### 8. Histórico interno
 - Na obra, toque em "Histórico interno": linha do tempo de auditoria, visível só para administrador e engenheiro. Inclui as respostas dos itens de FVS; textos livres, como observações e justificativas, não aparecem.
