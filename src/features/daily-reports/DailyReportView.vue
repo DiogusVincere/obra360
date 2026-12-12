@@ -67,7 +67,7 @@ const form = ref({
 const saved = ref('')
 const dirty = computed(() => JSON.stringify(form.value) !== saved.value)
 // Atualização do app em outra aba não recarrega esta enquanto houver rascunho não salvo (pwa.ts).
-trackUnsavedEdits(() => dirty.value && !closed.value)
+trackUnsavedEdits(() => (dirty.value && !closed.value) || !!addendum.value.trim())
 const conflictingWorkforce = computed(() => form.value.noActivity && form.value.workforce.some((entry) => entry.quantity > 0))
 const closed = computed(() => report.value?.status === 'closed')
 const canManage = ref(false)

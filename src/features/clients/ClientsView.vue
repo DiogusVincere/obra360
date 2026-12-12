@@ -3,6 +3,7 @@ import { formatDateTime } from '@/shared/lib/format'
 import { computed, nextTick, reactive, ref, shallowRef, watch } from 'vue'
 import { supabase } from '@/services/supabase'
 import { errorMessage } from '@/shared/lib/errors'
+import { trackUnsavedForm } from '@/shared/lib/unsavedEdits'
 import type { Tables } from '@/shared/types/database'
 import { workspaceAccess } from '@/features/projects/access'
 import PageStamp from '@/shared/ui/PageStamp.vue'
@@ -49,6 +50,7 @@ const notice = ref('')
 const editing = ref<string | null>(null)
 const showForm = ref(false)
 const form = reactive({ name: '', person_type: 'PF' as 'PF' | 'PJ', email: '', phone: '', notes: '', registration: '' })
+const markSaved = trackUnsavedForm(() => form, () => showForm.value)
 const current = computed(() => rows.value.find((row) => row.id === editing.value))
 let loadRequest = 0
 
@@ -97,6 +99,7 @@ function open(row?: Tables<'clients'>) {
     name: row?.name ?? '', person_type: row?.person_type ?? 'PF', email: row?.email ?? '',
     phone: row?.phone ?? '', notes: row?.notes ?? '', registration: '',
   })
+  markSaved()
 }
 
 async function action(run: () => Promise<void>) {

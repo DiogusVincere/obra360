@@ -3,6 +3,7 @@ import { computed, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { supabase } from '@/services/supabase'
 import { errorMessage } from '@/shared/lib/errors'
+import { trackUnsavedForm } from '@/shared/lib/unsavedEdits'
 import type { Tables, TablesInsert } from '@/shared/types/database'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 import { workspaceAccess } from './access'
@@ -23,6 +24,7 @@ const defaults = () => ({
   planned_start: '', planned_end: '', actual_start: '', actual_end: '', handover_on: '', warranty_until: '',
 })
 const form = ref(defaults())
+const markSaved = trackUnsavedForm(() => form.value)
 const project = shallowRef<Tables<'projects'> | null>(null)
 const indicators = ref<Tables<'project_indicators'> | null>(null)
 const edit = ref(false)
@@ -53,6 +55,7 @@ function populate(row: Tables<'projects'>) {
     planned_start: row.planned_start ?? '', planned_end: row.planned_end ?? '', actual_start: row.actual_start ?? '',
     actual_end: row.actual_end ?? '', handover_on: row.handover_on ?? '', warranty_until: row.warranty_until ?? '',
   }
+  markSaved()
 }
 
 watch([() => props.orgId, () => props.projectId], async () => {
@@ -62,6 +65,7 @@ watch([() => props.orgId, () => props.projectId], async () => {
   edit.value = false
   staff.value = false
   form.value = defaults()
+  markSaved()
   loading.value = true
   error.value = ''
   notice.value = ''
@@ -131,6 +135,7 @@ async function save(archive?: boolean) {
     if (request !== loadRequest) return
     if (error) throw error
     if (!projectId) {
+      markSaved()
       await router.replace(`/org/${orgId}/obras/${data.id}`)
       return
     }

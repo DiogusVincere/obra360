@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import LegalAcceptance from './LegalAcceptance.vue'
 import { createOrganization } from './api'
 import { errorMessage } from '@/shared/lib/errors'
+import { trackUnsavedForm } from '@/shared/lib/unsavedEdits'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 
 const router = useRouter()
@@ -11,6 +12,7 @@ const name = ref('')
 const legalName = ref('')
 const cnpj = ref('')
 const fullName = ref('')
+const markSaved = trackUnsavedForm(() => [name.value, legalName.value, cnpj.value, fullName.value])
 const documentIds = ref<string[] | null>(null)
 const error = ref('')
 const loading = ref(false)
@@ -23,6 +25,7 @@ async function submit() {
     const orgId = await createOrganization({
       name: name.value, legalName: legalName.value, cnpj: cnpj.value, fullName: fullName.value, documentIds: documentIds.value,
     })
+    markSaved()
     await router.replace(`/org/${orgId}/membros`)
   } catch (e) {
     error.value = errorMessage(e)

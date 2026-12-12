@@ -7,6 +7,7 @@ import {
 import { useSessionStore } from '@/features/auth/session'
 import { canOfferValidate, defaultCanValidate, inviteExpiryLabel } from './rules'
 import { errorMessage } from '@/shared/lib/errors'
+import { trackUnsavedEdits } from '@/shared/lib/unsavedEdits'
 import { formatDateTime, ROLE_LABELS } from '@/shared/lib/format'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 
@@ -14,6 +15,7 @@ const props = defineProps<{ orgId: string }>()
 const members = ref<Awaited<ReturnType<typeof listMembers>>>([])
 const invitations = ref<Awaited<ReturnType<typeof listInvitations>>>([])
 const email = ref('')
+trackUnsavedEdits(() => !!email.value.trim())
 const role = ref<MemberRole>('collaborator')
 const inviteCanValidate = ref(false)
 watch(role, (value) => (inviteCanValidate.value = defaultCanValidate(value)))

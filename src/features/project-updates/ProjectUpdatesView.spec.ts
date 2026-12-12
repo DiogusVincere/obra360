@@ -1,5 +1,6 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { hasUnsavedEdits } from '@/shared/lib/unsavedEdits'
 import ProjectUpdatesView from './ProjectUpdatesView.vue'
 import { toLocalInput } from './rules'
 
@@ -88,6 +89,23 @@ it('editar um agendado volta com o modo e a data preenchidos', async () => {
   expect((view.get('input[value="schedule"]').element as HTMLInputElement).checked).toBe(true)
   expect((view.get('input[type="datetime-local"]').element as HTMLInputElement).value).toBe(toLocalInput(future))
   expect((view.get('input[maxlength="240"]').element as HTMLInputElement).value).toBe('Agendado DEMONSTRATIVO')
+})
+
+it('aviso digitado conta como não salvo até salvar; falha ao salvar mantém', async () => {
+  await open()
+  expect(hasUnsavedEdits()).toBe(false)
+  await view.get('[aria-label="Editar aviso Rascunho DEMONSTRATIVO"]').trigger('click')
+  expect(hasUnsavedEdits()).toBe(false)
+  await view.get('textarea').setValue('Texto novo DEMONSTRATIVO')
+  expect(hasUnsavedEdits()).toBe(true)
+  saveResult = { data: [], error: null }
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(hasUnsavedEdits()).toBe(true)
+  saveResult = { data: [{ id: 'ok' }], error: null }
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(hasUnsavedEdits()).toBe(false)
 })
 
 it('update sem linhas afetadas (RLS) mostra erro em vez de sucesso', async () => {

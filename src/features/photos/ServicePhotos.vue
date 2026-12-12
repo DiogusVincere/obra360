@@ -6,6 +6,7 @@ import { useSessionStore } from '@/features/auth/session'
 import { syncState } from '@/features/offline/sync'
 import { useOutbox } from '@/features/offline/useOutbox'
 import { errorMessage } from '@/shared/lib/errors'
+import { trackUnsavedEdits } from '@/shared/lib/unsavedEdits'
 import { formatDateTime } from '@/shared/lib/format'
 import { listServicePhotos, photoStorage, setPhotoVisibility, type PhotoVariant, type ServicePhoto } from './api'
 import { localThumbUrl, PHOTO_OP } from './offline'
@@ -20,6 +21,8 @@ const session = useSessionStore()
 const { byTarget } = useOutbox(computed(() => session.user?.id))
 const { working, capture } = useCapture()
 const form = ref({ locationText: '', description: '', hiddenWork: false, visible: false })
+// O local fica no campo depois do envio, para a próxima foto: só a descrição conta como não salva.
+trackUnsavedEdits(() => !!form.value.description.trim())
 const input = ref<HTMLInputElement | null>(null)
 const photos = ref<ServicePhoto[]>([])
 const thumbs = ref(new Map<string, string>())

@@ -1,0 +1,75 @@
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { hasUnsavedEdits } from '@/shared/lib/unsavedEdits'
+import QualityView from './QualityView.vue'
+
+const api = vi.hoisted(() => ({
+  qualityAccess: vi.fn(async () => ({ userId: 'eng', manager: true, field: false, canValidate: true })),
+  listServices: vi.fn(), listInspections: vi.fn(), listTemplates: vi.fn(),
+  listNonconformities: vi.fn(async () => []), listNcPhotos: vi.fn(async () => []), listInspectionPhotos: vi.fn(async () => []),
+  listResponsibles: vi.fn(async () => []), saveAnswers: vi.fn(), changeQualityStatus: vi.fn(),
+}))
+vi.mock('./api', async (original) => ({ ...await original<typeof import('./api')>(), ...api }))
+vi.mock('./EvidencePhotos.vue', () => ({ default: { render: () => null } }))
+vi.mock('@/services/supabase', () => {
+  const project: object = new Proxy({}, {
+    get: (_, prop) => prop === 'then'
+      ? (ok: (value: unknown) => unknown) =>
+          Promise.resolve({ data: { name: 'Obra DEMONSTRATIVA', status: 'in_progress', archived_at: null }, error: null }).then(ok)
+      : () => project,
+  })
+  return { supabase: { from: () => project } }
+})
+
+const service = (id: string, quality_status: string) => ({
+  id, name: `Serviço ${id} DEMONSTRATIVO`, op_status: 'finished', quality_status, requires_inspection: true, is_hidden_work: false,
+})
+let view: VueWrapper
+const button = (label: string) => view.findAll('button').find((b) => b.text() === label)!
+
+beforeEach(async () => {
+  api.saveAnswers.mockReset()
+  api.changeQualityStatus.mockReset()
+  api.listServices.mockResolvedValue([service('a', 'awaiting_inspection'), service('b', 'rejected')])
+  api.listInspections.mockResolvedValue([{
+    id: 'fvs', wbs_node_id: 'a', template_version_id: 'v1', status: 'draft', created_by: 'eng', attempt: 1, notes: null, answers: [],
+  }])
+  api.listTemplates.mockResolvedValue([{
+    id: 't', name: 'Modelo DEMONSTRATIVO', archived_at: null,
+    versions: [{ id: 'v1', version: 1, published_at: '2026-12-01T10:00:00Z', items: [
+      { id: 'i1', position: 1, text: 'Item DEMONSTRATIVO', required: true, requires_photo: false },
+    ] }],
+  }])
+  view = mount(QualityView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+})
+afterEach(() => view.unmount())
+
+it('FVS: abrir a ficha não conta; resposta conta até salvar', async () => {
+  await button('Continuar FVS').trigger('click')
+  await flushPromises()
+  expect(view.find('input[type="radio"]').exists()).toBe(true)
+  expect(hasUnsavedEdits()).toBe(false)
+  await view.get('input[value="conforming"]').setValue(true)
+  expect(hasUnsavedEdits()).toBe(true)
+  api.saveAnswers.mockRejectedValueOnce(new Error('sem rede'))
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(hasUnsavedEdits()).toBe(true)
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(api.saveAnswers).toHaveBeenCalledTimes(2)
+  expect(hasUnsavedEdits()).toBe(false)
+  await view.get('textarea').setValue('Observação DEMONSTRATIVA')
+  expect(hasUnsavedEdits()).toBe(true)
+})
+
+it('observação da correção conta até mudar a situação do serviço', async () => {
+  const note = view.findAll('label').find((l) => l.text().startsWith('Observação (opcional)'))!
+  await note.get('input').setValue('Motivo DEMONSTRATIVO')
+  expect(hasUnsavedEdits()).toBe(true)
+  await button('Iniciar correção').trigger('click')
+  await flushPromises()
+  expect(api.changeQualityStatus).toHaveBeenCalledWith('b', 'in_correction', 'Motivo DEMONSTRATIVO')
+  expect(hasUnsavedEdits()).toBe(false)
+})

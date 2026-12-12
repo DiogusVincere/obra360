@@ -1,4 +1,4 @@
-// Telas com edição ainda não salva (ex.: rascunho do RDO). A atualização do app (pwa.ts) não recarrega uma aba com
+// Telas com edição ainda não salva (RDO, FVS, avisos, cadastros). A atualização do app (pwa.ts) não recarrega uma aba com
 // edição aberta, nem a recarga automática de chunk velho.
 import { onScopeDispose } from 'vue'
 
@@ -8,6 +8,13 @@ const sources = new Set<() => boolean>()
 export function trackUnsavedEdits(isDirty: () => boolean) {
   sources.add(isDirty)
   onScopeDispose(() => sources.delete(isDirty))
+}
+
+/** Formulário comparado com o último valor carregado ou salvo. A função devolvida marca o valor atual como salvo. */
+export function trackUnsavedForm(read: () => unknown, isOpen: () => boolean = () => true) {
+  let saved = JSON.stringify(read())
+  trackUnsavedEdits(() => isOpen() && JSON.stringify(read()) !== saved)
+  return () => { saved = JSON.stringify(read()) }
 }
 
 export function hasUnsavedEdits(): boolean {
