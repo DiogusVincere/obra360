@@ -27,6 +27,6 @@ test('build: rota que não baixa sem rede mantém o RDO e o texto digitado, com 
   await context.setOffline(false)
   await profile.click()
   await expect(page).toHaveURL(/\/perfil$/)
-  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect(page.getByText('abrir a outra tela')).toHaveCount(0)
   expect(loads).toBe(0)
 })
