@@ -105,7 +105,7 @@ test('colaborador atribuído vê progresso e foto no celular até o admin revoga
 
     await fieldPage.goto(new URL(`${projectPath}/eap`, link).href)
     const service = fieldPage.getByRole('button', { name: serviceName, exact: true })
-    const details = fieldPage.getByRole('region', { name: 'Item selecionado' })
+    const details = fieldPage.getByRole('region', { name: serviceName, exact: true })
     const progress = details.getByLabel('Percentual executado (%)')
     const photo = details.getByRole('button', { name: 'Tirar foto', exact: true })
     await service.click()
