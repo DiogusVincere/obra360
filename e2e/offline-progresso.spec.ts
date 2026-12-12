@@ -28,7 +28,7 @@ test('progresso offline fica no aparelho e é enviado uma vez ao voltar a rede',
   // Sem rede: 60% fica salvo no aparelho, com indicador.
   await context.setOffline(true)
   await setProgress(page, '60')
-  await expect(page.getByText(/Salvo no aparelho/)).toBeVisible()
+  await expect(page.getByText(/guardado neste aparelho/)).toBeVisible()
   await expect(page.getByTestId('sync-indicator')).toContainText('1 item salvo no aparelho')
   await expect(page.getByText('salvo no aparelho', { exact: true })).toBeVisible()
   // O campo mostra o valor da fila, não o do cache: um segundo lançamento compara com 60%.
@@ -88,7 +88,7 @@ test('servidor fora do ar (503) mantém o envio na fila', async ({ context, page
   await page.route(/\/rest\/v1\/rpc\/update_service_progress/, (route) =>
     route.fulfill({ status: 503, contentType: 'text/html', body: '<html>Service Unavailable</html>' }))
   await setProgress(page, '30')
-  await expect(page.getByText(/Salvo no aparelho/)).toBeVisible()
+  await expect(page.getByText(/guardado neste aparelho/)).toBeVisible()
   await expect(page.getByTestId('sync-indicator')).toContainText('1 item salvo no aparelho')
 
   await page.unroute(/\/rest\/v1\/rpc\/update_service_progress/)
@@ -113,7 +113,7 @@ test('sem rede, ações só online da EAP ficam desabilitadas e progresso contin
   await expect(page.getByRole('button', { name: 'Incluir', exact: true })).toBeDisabled()
   await expect(page.getByRole('button', { name: /Salvar progresso/i })).toBeEnabled()
   await setProgress(page, '30')
-  await expect(page.getByText(/Salvo no aparelho/)).toBeVisible()
+  await expect(page.getByText(/guardado neste aparelho/)).toBeVisible()
 
   await context.setOffline(false)
   await expect(page.getByTestId('precisa-internet')).toBeHidden()

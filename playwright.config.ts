@@ -25,6 +25,8 @@ const port = Number(process.env.E2E_PORT ?? 5183)
 
 export default defineConfig({
   testDir: 'e2e',
+  // Cabeçalhos de segurança (DEPLOY-01) rodam à parte, contra o build: playwright.headers.config.ts.
+  testIgnore: '**/headers/**',
   fullyParallel: false,
   workers: 1,
   // Sem nova tentativa: o CI aquece as Edge Functions antes; teste instável deve falhar, não ser mascarado.

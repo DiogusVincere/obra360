@@ -146,7 +146,7 @@ select is(
   (select coalesce(string_agg(f.proname, ', '), '')
    from pg_proc f join pg_roles r on r.oid = f.proowner
    where f.oid in (
-     'public.save_daily_report_draft(uuid,uuid,uuid,date,integer,public.daily_report_weather,public.daily_report_weather,boolean,boolean,jsonb,boolean,text,text,uuid)'::regprocedure,
+     'public.save_daily_report_draft(uuid,uuid,uuid,date,integer,public.daily_report_weather,public.daily_report_weather,boolean,boolean,jsonb,boolean,text,text,uuid,jsonb,text,text,text,text,text)'::regprocedure,
      'public.close_daily_report(uuid,integer)'::regprocedure,
      'public.add_daily_report_addendum(uuid,text,uuid)'::regprocedure
    ) and (not f.prosecdef or not r.rolbypassrls)),

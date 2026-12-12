@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, reactive, ref, shallowRef, watch } from 'vue'
+import { formatDateTime } from '@/shared/lib/format'
+import { computed, nextTick, reactive, ref, shallowRef, watch } from 'vue'
 import { supabase } from '@/services/supabase'
 import { errorMessage } from '@/shared/lib/errors'
 import type { Tables } from '@/shared/types/database'
@@ -19,8 +20,31 @@ const canEdit = ref(false)
 const canInvite = ref(false)
 const loading = ref(false)
 const saving = ref(false)
+const invitingId = ref('')
 const error = ref('')
 const link = ref('')
+const linkExpires = ref('')
+const copied = ref(false)
+const copyMessage = ref('')
+const linkInput = ref<HTMLInputElement | null>(null)
+const errorEl = ref<HTMLElement | null>(null)
+async function copyLink() {
+  try {
+    await navigator.clipboard.writeText(link.value)
+    copied.value = true
+    copyMessage.value = 'Link copiado. Ele dá acesso: envie só à pessoa convidada.'
+    setTimeout(() => (copied.value = false), 2500)
+  } catch {
+    copied.value = false
+    copyMessage.value = 'Não foi possível copiar. Selecione o link e copie manualmente.'
+    linkInput.value?.select()
+  }
+}
+function hideLink() {
+  link.value = ''
+  linkExpires.value = ''
+  copyMessage.value = ''
+}
 const notice = ref('')
 const editing = ref<string | null>(null)
 const showForm = ref(false)
@@ -76,10 +100,14 @@ function open(row?: Tables<'clients'>) {
 }
 
 async function action(run: () => Promise<void>) {
+  if (saving.value) return
   saving.value = true
   error.value = ''
-  try { await run() } catch (err) { error.value = errorMessage(err) }
-  finally { saving.value = false }
+  try { await run() } catch (err) {
+    error.value = errorMessage(err)
+    await nextTick()
+    errorEl.value?.focus()
+  } finally { saving.value = false; invitingId.value = '' }
 }
 
 function save() {
@@ -120,11 +148,13 @@ function archive(row: Tables<'clients'>) {
 
 function invite(row: Tables<'clients'>) {
   return action(async () => {
-    link.value = ''
+    invitingId.value = row.id
+    hideLink()
     notice.value = ''
     const { data, error } = await supabase.rpc('create_client_invitation', { p_org: props.orgId, p_client: row.id })
     if (error) throw error
     const token = data[0]?.token
+    linkExpires.value = data[0]?.expires_at ?? ''
     if (token) link.value = new URL(`/convite/${token}`, window.location.origin).href
     else {
       notice.value = 'Conta existente vinculada ao cliente.'
@@ -156,16 +186,14 @@ watch([() => props.orgId, page, query, archived], load, { immediate: true })
   <main class="page page-after-crumbs">
     <PageStamp title="Clientes" />
     <p
-      v-if="error"
+      ref="errorEl"
       class="error"
       role="alert"
+      tabindex="-1"
     >
       {{ error }}
     </p>
-    <p
-      v-if="notice"
-      role="status"
-    >
+    <p role="status">
       {{ notice }}
     </p>
     <form @submit.prevent="page = 0; query = search.trim()">
@@ -235,11 +263,40 @@ watch([() => props.orgId, page, query, archived], load, { immediate: true })
         </button>
       </form>
     </section>
-    <label v-if="link">Link do convite <input
-      :value="link"
-      readonly
-      @focus="($event.target as HTMLInputElement).select()"
-    ></label>
+    <p role="status">
+      {{ copyMessage }}
+    </p>
+    <div
+      role="status"
+      aria-label="Link do convite gerado"
+    >
+      <template v-if="link">
+        <label>Link do convite <input
+          ref="linkInput"
+          :value="link"
+          readonly
+          @focus="($event.target as HTMLInputElement).select()"
+        ></label>
+        <p class="hint">
+          {{ linkExpires ? `Funciona uma única vez e vale até ${formatDateTime(linkExpires)}.` : 'Funciona uma única vez.' }}
+          Envie só para o cliente.
+        </p>
+        <button
+          type="button"
+          class="button-secondary"
+          @click="copyLink"
+        >
+          {{ copied ? 'Copiado' : 'Copiar link' }}
+        </button>
+        <button
+          type="button"
+          class="button-secondary"
+          @click="hideLink"
+        >
+          Ocultar link
+        </button>
+      </template>
+    </div>
     <p
       v-if="loading"
       role="status"
@@ -318,7 +375,7 @@ watch([() => props.orgId, page, query, archived], load, { immediate: true })
             :disabled="saving"
             @click="invite(row)"
           >
-            Conceder acesso ao portal
+            {{ invitingId === row.id ? 'Enviando…' : 'Conceder acesso ao portal' }}
           </button>
           <button
             v-if="canInvite"
