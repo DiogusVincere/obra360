@@ -23,6 +23,9 @@ const error = ref('')
 const opened = ref<{ id: string; url: string } | null>(null)
 const shared = ref<{ id: string; url: string } | null>(null)
 const whatsapp = computed(() => shared.value ? `https://wa.me/?text=${encodeURIComponent(shared.value.url)}` : '')
+// Nome para leitor de tela: a lista repete os botões, e a correção de um relatório tem o mesmo tipo e período.
+const describe = (report: InternalReport) => `${reportTitle(report.kind)}, ${formatReportDay(report.period_start)} a `
+  + `${formatReportDay(report.period_end)}, gerado em ${formatReportTime(report.generated_at)}`
 let request: { id: string; fingerprint: string } | undefined
 let scope = 0
 
@@ -210,6 +213,7 @@ function revoke(id: string) {
         class="button"
         type="button"
         :disabled="busy"
+        :aria-label="`Carregar PDF: ${describe(report)}`"
         @click="open(report.id)"
       >
         Carregar PDF
@@ -219,6 +223,7 @@ function revoke(id: string) {
         :href="opened.url"
         target="_blank"
         rel="noopener noreferrer"
+        :aria-label="`Abrir PDF: ${describe(report)}`"
       >
         Abrir PDF
       </a>
@@ -230,11 +235,13 @@ function revoke(id: string) {
             min="1"
             max="30"
             required
+            :aria-label="`Validade em dias do link: ${describe(report)}`"
           ></label>
           <button
             class="button"
             type="submit"
             :disabled="busy"
+            :aria-label="`Criar link: ${describe(report)}`"
           >
             Criar link
           </button>
@@ -261,6 +268,7 @@ function revoke(id: string) {
               v-if="!link.revoked_at"
               type="button"
               :disabled="busy"
+              :aria-label="`Revogar link válido até ${formatReportTime(link.expires_at)}: ${describe(report)}`"
               @click="revoke(link.id)"
             >
               Revogar
@@ -270,6 +278,7 @@ function revoke(id: string) {
         <button
           type="button"
           :disabled="busy"
+          :aria-label="`Retirar do portal: ${describe(report)}`"
           @click="withdraw(report.id)"
         >
           Retirar do portal
