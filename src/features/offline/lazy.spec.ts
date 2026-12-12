@@ -211,6 +211,16 @@ describe('correções da revisão (portal, limpeza pendente, eventos de sessão)
     expect(controls.resetSyncState).toHaveBeenCalledOnce()
   })
 
+  it('congelar a fila é imediato quando ela já está carregada; sem fila nesta aba não baixa nada', async () => {
+    const lazy = await import('./lazy')
+    expect(() => lazy.freezeQueue()).not.toThrow()
+    const controls = { flush: vi.fn(), freezeSubmissions: vi.fn(), resetSyncState: vi.fn() }
+    lazy.noteSyncLoaded(controls as never)
+    lazy.freezeQueue()
+    expect(controls.freezeSubmissions).toHaveBeenCalledOnce()
+    expect(await exists()).toBe(false)
+  })
+
   it('plano B do login respeita a validade: cópia vencida do próprio usuário também sai', async () => {
     const { db } = await import('./db')
     const old = new Date(Date.now() - 31 * 24 * 60 * 60_000).toISOString()
