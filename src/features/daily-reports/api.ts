@@ -6,6 +6,16 @@ export type Report = Tables<'daily_reports'>
 export type Addendum = Tables<'daily_report_addenda'>
 export type Weather = Database['public']['Enums']['daily_report_weather']
 export type Workforce = Pick<Tables<'daily_report_entries'>, 'id' | 'role_name' | 'own_or_third' | 'quantity'>
+// Equipamentos usam o mesmo formato do efetivo: descrição em role_name, próprio ou terceiro e quantidade inteira.
+export type Equipment = Workforce
+type EntryRow = Workforce & { type: string }
+const entryColumns = 'id, type, role_name, own_or_third, quantity'
+
+function splitEntries(rows: EntryRow[] | null | undefined) {
+  const pick = (type: string) => (rows ?? []).filter((row) => row.type === type)
+    .map(({ id, role_name, own_or_third, quantity }) => ({ id, role_name, own_or_third, quantity }))
+  return { workforce: pick('workforce'), equipment: pick('equipment') }
+}
 
 // Leituras do RDO: o cache do aparelho é o plano B (cachedRead). Sem a nova tentativa automática do postgrest-js
 // em GET (1 s + 2 s + 4 s), elas falham na hora quando o servidor está inalcançável e a tela cai na cópia do
@@ -25,30 +35,31 @@ export async function listReportDates(orgId: string, projectId: string, signal: 
 }
 
 export async function readReport(orgId: string, projectId: string, date: string, signal: AbortSignal = NO_ABORT) {
-  // A revisão e o efetivo precisam vir do mesmo snapshot. O banco limita o efetivo a 200 linhas.
-  const result = await supabase.from('daily_reports').select('*, daily_report_entries(id, role_name, own_or_third, quantity)')
+  // A revisão, o efetivo e os equipamentos precisam vir do mesmo snapshot. O banco limita cada lista a 200 linhas.
+  const result = await supabase.from('daily_reports').select(`*, daily_report_entries(${entryColumns})`)
     .eq('organization_id', orgId).eq('project_id', projectId).eq('report_date', date)
     .order('id', { referencedTable: 'daily_report_entries' }).retry(false).abortSignal(signal).maybeSingle()
   if (result.error) throw result.error
   if (!result.data) {
     const previousDay = new Date(`${date}T00:00:00Z`)
     previousDay.setUTCDate(previousDay.getUTCDate() - 1)
-    const previous = await supabase.from('daily_reports').select('report_date, daily_report_entries(id, role_name, own_or_third, quantity)')
+    const previous = await supabase.from('daily_reports').select(`report_date, daily_report_entries(${entryColumns})`)
       .eq('organization_id', orgId).eq('project_id', projectId).eq('report_date', previousDay.toISOString().slice(0, 10))
       .order('id', { referencedTable: 'daily_report_entries' }).retry(false).abortSignal(signal).maybeSingle()
     if (previous.error) throw previous.error
-    const workforce = previous.data?.daily_report_entries ?? []
+    const { workforce, equipment } = splitEntries(previous.data?.daily_report_entries)
     return {
-      report: null, addenda: [] as Addendum[], workforce,
-      suggestedFrom: workforce.length ? previous.data?.report_date ?? null : null,
+      report: null, addenda: [] as Addendum[], workforce, equipment,
+      suggestedFrom: workforce.length || equipment.length ? previous.data?.report_date ?? null : null,
     }
   }
-  const { daily_report_entries: workforce, ...report } = result.data
-  if (report.status === 'draft') return { report, workforce, addenda: [] as Addendum[], suggestedFrom: null }
+  const { daily_report_entries: entries, ...report } = result.data
+  const { workforce, equipment } = splitEntries(entries)
+  if (report.status === 'draft') return { report, workforce, equipment, addenda: [] as Addendum[], suggestedFrom: null }
   const addenda = await supabase.from('daily_report_addenda').select('*').eq('organization_id', orgId)
     .eq('project_id', projectId).eq('daily_report_id', report.id).order('created_at').order('id').retry(false).abortSignal(signal)
   if (addenda.error) throw addenda.error
-  return { report, workforce, addenda: addenda.data, suggestedFrom: null }
+  return { report, workforce, equipment, addenda: addenda.data, suggestedFrom: null }
 }
 
 export type DraftInput = {
@@ -65,6 +76,13 @@ export type DraftInput = {
   afternoonNote: string
   noActivity: boolean
   workforce: Workforce[]
+  // Opcionais: envios antigos da fila não os têm e, sem eles, o servidor preserva o que já estava gravado.
+  equipment?: Equipment[]
+  materialsNote?: string
+  visitsNote?: string
+  occurrencesNote?: string
+  pendingNote?: string
+  nextDayPlan?: string
 }
 
 export async function saveDraft(input: DraftInput, operationId?: string) {
@@ -75,6 +93,8 @@ export async function saveDraft(input: DraftInput, operationId?: string) {
     p_workforce: input.workforce, p_no_activity: input.noActivity,
     p_morning_note: input.morningNote, p_afternoon_note: input.afternoonNote,
     p_operation: operationId,
+    p_equipment: input.equipment, p_materials_note: input.materialsNote, p_visits_note: input.visitsNote,
+    p_occurrences_note: input.occurrencesNote, p_pending_note: input.pendingNote, p_next_day_plan: input.nextDayPlan,
   })
   if (error) throw error
   return data
