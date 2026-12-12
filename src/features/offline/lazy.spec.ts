@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { OFFLINE_DB_NAME } from './names'
+import { OFFLINE_DB_NAME } from './rawDb'
 
 const saved_at = new Date().toISOString()
 const exists = async () => (await indexedDB.databases()).some((d) => d.name === OFFLINE_DB_NAME)
@@ -251,5 +251,91 @@ describe('correções da revisão (portal, limpeza pendente, eventos de sessão)
     // Fora da janela do logout, o SIGNED_OUT limpa tudo.
     await lazy.clearAllCacheLazy()
     expect(await db.cache.count()).toBe(0)
+  })
+})
+
+describe('código da fila que falha ou pendura', () => {
+  afterEach(() => {
+    vi.doUnmock('./boot')
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+    localStorage.clear()
+  })
+
+  it.each(['online', 'intervalo'])('sem navegar, a fila liga sozinha na nova tentativa (%s)', async (trigger) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    vi.doMock('./boot', () => { throw new Error('chunk') })
+    // Só o ouvinte deste módulo: os testes anteriores deixam os seus na mesma janela.
+    const listen = vi.spyOn(window, 'addEventListener')
+    const lazy = await import('./lazy')
+    await lazy.waitOfflineQueue()
+    const online = listen.mock.calls.find(([type]) => type === 'online')![1] as () => void
+    const start = vi.fn()
+    vi.doMock('./boot', () => ({ start }))
+    if (trigger === 'online') online()
+    else vi.advanceTimersByTime(lazy.QUEUE_RETRY_MS)
+    await vi.waitFor(() => expect(start).toHaveBeenCalledOnce())
+    // Ligada: nem o evento nem o intervalo disparam outra vez.
+    online()
+    vi.advanceTimersByTime(lazy.QUEUE_RETRY_MS)
+    await lazy.waitOfflineQueue()
+    expect(start).toHaveBeenCalledOnce()
+  })
+
+  it('código que nunca baixa (404 depois de um deploy): o intervalo entre as tentativas dobra', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    vi.doMock('./boot', () => { throw new Error('404') })
+    const lazy = await import('./lazy')
+    const timers = vi.spyOn(globalThis, 'setTimeout')
+    const waits = () => timers.mock.calls.map(([, ms]) => ms).filter((ms) => ms! >= lazy.QUEUE_RETRY_MS)
+    await lazy.startOfflineQueue().catch(() => undefined)
+    expect(waits()).toEqual([30_000])
+    vi.advanceTimersByTime(30_000)
+    await vi.waitFor(() => expect(waits()).toEqual([30_000, 60_000]))
+  })
+
+  it('sessão encerrada enquanto o código da fila baixava: a fila não liga nesta aba', async () => {
+    const start = vi.fn()
+    let arrive!: () => void
+    const pending = new Promise<void>((resolve) => { arrive = resolve })
+    vi.doMock('./boot', async () => { await pending; return { start } })
+    const lazy = await import('./lazy')
+    const { condemnTab } = await import('@/services/pinnedUser')
+    const loading = lazy.startOfflineQueue()
+    condemnTab()
+    arrive()
+    await loading
+    expect(start).not.toHaveBeenCalled()
+  })
+
+  it('código pendurado: a navegação segue no limite, a próxima tela não espera de novo e a fila liga quando chegar', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const start = vi.fn()
+    let arrive!: () => void
+    const pending = new Promise<void>((resolve) => { arrive = resolve })
+    vi.doMock('./boot', async () => { await pending; return { start } })
+    const lazy = await import('./lazy')
+    const opened = vi.fn()
+    const first = lazy.waitOfflineQueue().then(opened)
+    vi.advanceTimersByTime(lazy.QUEUE_WAIT_MS - 1)
+    await Promise.resolve()
+    expect(opened).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    await first
+    expect(opened).toHaveBeenCalledOnce()
+    await lazy.waitOfflineQueue()
+    expect(start).not.toHaveBeenCalled()
+    arrive()
+    await vi.waitFor(() => expect(start).toHaveBeenCalledOnce())
+  })
+
+  it('limpeza que falha enquanto outra dá certo continua marcada para nova tentativa', async () => {
+    const raw = await import('./rawDb')
+    raw.markCacheCleanupPending()
+    raw.unmarkCacheCleanupPending() // a outra limpeza terminou bem
+    raw.markCacheUntrusted() // esta falhou depois
+    const lazy = await import('./lazy')
+    await lazy.runPendingCacheCleanup()
+    expect(raw.cacheUntrusted()).toBe(false)
   })
 })

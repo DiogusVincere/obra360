@@ -31,7 +31,7 @@ async function magicLink(email: string, since: number): Promise<string> {
 async function requestLink(page: Page, email: string) {
   await page.getByLabel('E-mail').fill(email)
   await page.getByRole('button', { name: 'Enviar link de acesso' }).click()
-  await expect(page.getByText(/link/i).first()).toBeVisible()
+  await expect(page.getByText('Link enviado para')).toBeVisible()
 }
 
 async function inviteFor(email: string): Promise<string> {
