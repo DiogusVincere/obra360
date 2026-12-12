@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useSessionStore } from '@/features/auth/session'
 import { supabase } from '@/services/supabase'
 import { formatReportDay, formatReportTime, reportStorage, reportTitle } from '@/features/reports/api'
@@ -21,6 +21,8 @@ const reports = ref<Report[]>([])
 const updateState = ref<Acknowledgment>()
 const opened = ref<{ id: string; url: string; viewed: boolean }>()
 const busy = ref(false)
+const loadingId = ref('')
+const pdfStatus = ref('')
 const error = ref('')
 let scope = 0
 
@@ -41,6 +43,8 @@ async function load() {
   updateState.value = undefined
   clearOpened()
   error.value = ''
+  pdfStatus.value = ''
+  loadingId.value = ''
   busy.value = false
   if (!session.user) return
   if (update) {
@@ -65,16 +69,27 @@ watch(() => [session.user?.id, props.projectId, props.update?.id, props.update?.
 async function open(report: Report) {
   const current = scope
   busy.value = true
+  loadingId.value = report.id
   error.value = ''
+  pdfStatus.value = 'Carregando PDF…'
   clearOpened()
   try {
     const url = await reportStorage.signedUrl(report.id)
     const file = await reportStorage.download(url, report.content_hash)
-    if (current === scope) opened.value = { id: report.id, url: URL.createObjectURL(file), viewed: false }
+    if (current === scope) {
+      opened.value = { id: report.id, url: URL.createObjectURL(file), viewed: false }
+      pdfStatus.value = 'PDF pronto. Use o link "Abrir PDF" para ver o relatório.'
+    }
   } catch {
-    if (current === scope) error.value = 'Não foi possível abrir o relatório.'
+    if (current === scope) {
+      error.value = 'Não foi possível abrir o relatório.'
+      pdfStatus.value = ''
+    }
   } finally {
-    if (current === scope) busy.value = false
+    if (current === scope) {
+      busy.value = false
+      loadingId.value = ''
+    }
   }
 }
 
@@ -91,10 +106,15 @@ async function acknowledge(target: string, state: Acknowledgment, type: 'project
     if (failure?.code === '40001') {
       error.value = type === 'report_snapshot'
         ? 'O relatório mudou. Reabra o PDF antes de registrar ciência.'
-        : 'O conteúdo mudou. Reabra a atualização antes de registrar ciência.'
+        : 'Esta atualização mudou. Recarregue a página para ver o novo conteúdo antes de registrar ciência.'
     }
     else if (failure || !data) error.value = 'Não foi possível registrar ciência.'
-    else state.acknowledged_at = data
+    else {
+      state.acknowledged_at = data
+      // O botão sai da tela: leva o foco para a confirmação, que fica sempre montada.
+      await nextTick()
+      document.getElementById(`ack-done-${target}`)?.focus()
+    }
   } catch {
     if (current === scope) error.value = 'Não foi possível registrar ciência.'
   } finally {
@@ -106,27 +126,31 @@ async function acknowledge(target: string, state: Acknowledgment, type: 'project
 <template>
   <div v-if="update">
     <template v-if="updateState && (updateState.can_acknowledge || updateState.acknowledged_at)">
-      <p>{{ ACK_NOTICE }}</p>
+      <p :id="`ack-notice-${update.id}`">
+        {{ ACK_NOTICE }}
+      </p>
       <p
-        v-if="updateState.acknowledged_at"
+        :id="`ack-done-${update.id}`"
         role="status"
+        tabindex="-1"
       >
-        Ciência registrada em {{ formatReportTime(updateState.acknowledged_at) }}.
+        <template v-if="updateState.acknowledged_at">
+          Ciência registrada em {{ formatReportTime(updateState.acknowledged_at) }}.
+        </template>
       </p>
       <button
-        v-else
+        v-if="!updateState.acknowledged_at"
         type="button"
         class="portal-btn-secondary"
+        :aria-label="`Registrar ciência de ${update.title}`"
+        :aria-describedby="`ack-notice-${update.id}`"
         :disabled="busy"
         @click="acknowledge(update.id, updateState, 'project_update')"
       >
         Registrar ciência
       </button>
     </template>
-    <p
-      v-if="error"
-      role="alert"
-    >
+    <p role="alert">
       {{ error }}
     </p>
   </div>
@@ -135,10 +159,10 @@ async function acknowledge(target: string, state: Acknowledgment, type: 'project
     aria-label="Relatórios publicados"
   >
     <h2>Relatórios publicados</h2>
-    <p
-      v-if="error"
-      role="alert"
-    >
+    <p role="status">
+      {{ pdfStatus }}
+    </p>
+    <p role="alert">
       {{ error }}
     </p>
     <article
@@ -151,38 +175,47 @@ async function acknowledge(target: string, state: Acknowledgment, type: 'project
       <button
         type="button"
         class="portal-btn-secondary"
+        :aria-label="`Carregar PDF: ${reportTitle(report.kind)} (${formatReportDay(report.period_start)} a ${formatReportDay(report.period_end)})`"
         :disabled="busy"
         @click="open(report)"
       >
-        Carregar PDF
+        {{ loadingId === report.id ? 'Carregando PDF…' : 'Carregar PDF' }}
       </button>
       <a
         v-if="opened?.id === report.id"
         :href="opened.url"
         target="_blank"
         rel="noopener noreferrer"
+        :aria-label="`Abrir PDF: ${reportTitle(report.kind)} (abre em nova aba)`"
         @click="opened.viewed = true"
       >
-        Abrir PDF
+        Abrir PDF (nova aba)
       </a>
       <template v-if="report.can_acknowledge || report.acknowledged_at">
-        <p>{{ ACK_NOTICE }}</p>
+        <p :id="`ack-notice-${report.id}`">
+          {{ ACK_NOTICE }}
+        </p>
         <p
-          v-if="report.acknowledged_at"
+          :id="`ack-done-${report.id}`"
           role="status"
+          tabindex="-1"
         >
-          Ciência registrada em {{ formatReportTime(report.acknowledged_at) }}.
+          <template v-if="report.acknowledged_at">
+            Ciência registrada em {{ formatReportTime(report.acknowledged_at) }}.
+          </template>
         </p>
         <p
           v-if="!report.acknowledged_at && !(opened?.id === report.id && opened.viewed)"
           class="muted"
         >
-          Abra o PDF antes de registrar a ciência.
+          Carregue e abra o PDF antes de registrar a ciência.
         </p>
         <button
           v-else-if="!report.acknowledged_at"
           type="button"
           class="portal-btn-secondary"
+          :aria-label="`Registrar ciência de ${reportTitle(report.kind)}`"
+          :aria-describedby="`ack-notice-${report.id}`"
           :disabled="busy || opened?.id !== report.id || !opened.viewed"
           @click="acknowledge(report.id, report, 'report_snapshot')"
         >
