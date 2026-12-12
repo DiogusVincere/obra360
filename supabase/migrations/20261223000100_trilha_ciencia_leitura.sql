@@ -1,4 +1,4 @@
--- Depende de 20261215000100_c03_relatorios_ciencia.sql (C-03).
+-- Depende de 20261222000100_c03_relatorios_ciencia.sql (C-03).
 -- Reversão: drop function public.list_project_acknowledgments(uuid, uuid, integer, integer);
 --            drop index public.integrity_ledger_acknowledgment_idx;
 
