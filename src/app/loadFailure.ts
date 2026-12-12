@@ -7,7 +7,7 @@ export const RELOAD_KEY = 'obra360:recarga-automatica'
 /** Erro de download de módulo/chunk (mensagens de Chrome, Firefox, Safari e do preload do Vite). */
 export function isLoadError(reason: unknown): boolean {
   const text = reason instanceof Error ? reason.message : String(reason ?? '')
-  return /dynamically imported module|importing a module script failed|failed to fetch|unable to preload|error loading dynamically/i.test(text)
+  return /dynamically imported module|importing a module script failed|unable to preload|error loading dynamically/i.test(text)
 }
 
 type Deps = {
@@ -38,11 +38,9 @@ export function handleLoadFailure({ storage, reload, show }: Deps): boolean {
 type RouterLike = { onError: (handler: (error: unknown) => void) => unknown }
 
 export function installLoadFailureHandlers(router: RouterLike, show: () => void) {
-  const handle = () => handleLoadFailure({ storage: window.sessionStorage, reload: () => window.location.reload(), show })
-  router.onError((error) => { if (isLoadError(error)) handle() })
-  // O Vite dispara este evento quando o preload de um chunk falha.
-  window.addEventListener('vite:preloadError', (event) => {
-    event.preventDefault()
-    handle()
+  // Só falha de rota. Não usar o evento vite:preloadError: ele dispara em todo import() que falha, antes do .catch de
+  // quem chamou, e recarregaria a página por causa de uma fonte ou de um chunk opcional que já tem plano B.
+  router.onError((error) => {
+    if (isLoadError(error)) handleLoadFailure({ storage: window.sessionStorage, reload: () => window.location.reload(), show })
   })
 }
