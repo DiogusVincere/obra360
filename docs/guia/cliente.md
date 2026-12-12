@@ -10,7 +10,7 @@ Este portal mostra o andamento da sua obra. Você só vê o que a empresa **publ
 - Acompanhar o avanço, a conferência do engenheiro, a sua ciência e o aceite da obra são coisas diferentes.
 - O aceite da obra é um ato do contrato entre você e a empresa. Não é feito neste portal.
 - Fotos e relatórios mostram a data e a hora do servidor. **Não são laudo, perícia nem prova técnica.**
-- **Ciência**: significa que **você viu** o conteúdo. Não é aprovação técnica nem aceite da obra. É uma assinatura eletrônica simples (Lei 14.063/2020): o sistema guarda quem viu, quando, o endereço de internet (IP), o navegador e a versão vista. Não é laudo nem assinatura qualificada.
+- **Ciência**: significa que **você viu** o conteúdo. Não é aprovação técnica nem aceite da obra. É uma assinatura eletrônica simples (Lei 14.063/2020): o sistema guarda quem viu, quando, o endereço de internet (IP), o navegador e a versão vista. Não é laudo nem assinatura com certificado digital (assinatura qualificada).
 
 ## Como usar
 
@@ -35,10 +35,11 @@ No celular, o menu mostra: Resumo, Etapas, Fotos, Atualizações e Documentos. N
 - **Documentos:** toque em "Baixar PDF".
 
 ### 4. Registrar ciência
-1. **Aviso:** abra "Atualizações" ("Linha do tempo" no computador) e leia o aviso.
-2. **Relatório:** no "Resumo", em "Relatórios publicados", toque em "Carregar PDF" e depois em "Abrir PDF (nova aba)". O botão de ciência só aparece depois de abrir o PDF.
-3. Leia o texto sobre a ciência e toque em "Registrar ciência". Depois aparece "Ciência registrada em" e a data.
-4. Se o conteúdo mudou, abra de novo e leia antes de registrar.
+1. Abra o que você quer confirmar:
+   - **Aviso:** abra "Atualizações" ("Linha do tempo" no computador) e leia o aviso.
+   - **Relatório:** no "Resumo", em "Relatórios publicados", toque em "Carregar PDF" e depois em "Abrir PDF (nova aba)". O botão de ciência só aparece depois de abrir o PDF.
+2. Leia o texto sobre a ciência e toque em "Registrar ciência". Depois aparece "Ciência registrada em" e a data.
+3. Se o conteúdo mudou, abra de novo e leia antes de registrar.
 
 ### 5. Abrir um relatório compartilhado
 1. Abra o link recebido. Toque em "Acessar relatório" e depois em "Abrir PDF".

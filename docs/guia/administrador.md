@@ -64,11 +64,11 @@ Combine com o RT o que pode ser publicado. O app não confere o conteúdo.
 
 ### 9. Relatórios PDF e ciência do cliente
 1. Na obra, toque em "Relatórios PDF". Em "Gerar relatório PDF", escolha "Tipo", "Início" e "Fim": até 7 dias no semanal e até 31 no mensal e no fotográfico, com no máximo 60 fotos.
-2. Marque "Publicar no portal e permitir compartilhamento" só se o cliente puder ver. O relatório publicado não se edita: para corrigir, gere um novo.
+2. Marque "Publicar no portal e permitir compartilhamento" só se o cliente puder ver. O relatório publicado não se edita: se achar erro, toque em "Retirar do portal" e gere um novo.
 3. Toque em "Gerar PDF" e depois em "Abrir PDF". Confira o conteúdo. Precisa de internet.
 4. "Criar link" pede "Validade em dias" (de 1 a 30; começa em 7). **Prefira o menor prazo possível e envie direto à pessoa.** O link não exige login: qualquer pessoa com ele abre o relatório até vencer ou ser revogado com "Revogar". Quem abriu o relatório logo antes ainda pode baixá-lo por alguns segundos, e a cópia já baixada não é recolhida.
 5. "Retirar do portal" tira o relatório do cliente e dos links. Não dá para desfazer.
-6. "Ciência do cliente", na tela da obra, mostra quem deu ciência de cada aviso ou relatório, e quando. Confirma só a leitura, não o aceite da obra.
+6. "Ciência do cliente", na tela da obra, mostra quem deu ciência de cada aviso ou relatório, e quando. Confirma só a leitura. Não é aprovação técnica nem aceite da obra, e não substitui laudo ou ART/RRT/TRT.
 
 ## Sem internet (modo offline)
 - Funciona sem sinal: iniciar e concluir serviço, progresso, fotos e rascunho do RDO.
