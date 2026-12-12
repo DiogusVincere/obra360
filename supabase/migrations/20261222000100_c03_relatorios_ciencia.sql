@@ -292,7 +292,7 @@ $$;
 create function public.finalize_report_pdf(p_actor uuid, p_org uuid, p_project uuid, p_report uuid, p_lease uuid,
   p_size bigint, p_sha256 text)
 returns text language plpgsql security definer set search_path = '' as $$
-declare r public.report_snapshots;
+declare r public.report_snapshots; v_now jsonb;
 begin
   perform app.c03_set_actor(p_actor);
   perform app.c03_assert_manager(p_org, p_project);
@@ -309,6 +309,12 @@ begin
       and name = app.c03_report_key(p_org, p_project, p_report)
       and metadata->>'size' = p_size::text and metadata->>'mimetype' = 'application/pdf') then
     raise exception 'PDF indisponível no armazenamento' using errcode = '23514';
+  end if;
+  -- Fotos são congeladas na preparação: uma foto ocultada ao cliente depois disso não pode ser publicada.
+  v_now := app.c03_report_source(p_org, p_project, r.kind, r.period_start, r.period_end)->'photos';
+  if exists (select 1 from jsonb_array_elements(r.data->'photos') f
+    where not exists (select 1 from jsonb_array_elements(v_now) c where c->>'key' = f->>'key' and c->>'hash' = f->>'hash')) then
+    raise exception 'Uma foto deixou de ser visível ao cliente. Gere o relatório de novo.' using errcode = '23514';
   end if;
   update public.report_snapshots set pdf_sha256 = p_sha256, pdf_size_bytes = p_size, generated_at = r.created_at, updated_at = now()
   where id = p_report;
@@ -499,6 +505,11 @@ begin
   end if;
   v_client := case when app.c03_active_project(v_org, p_project) then app.c03_ack_client(v_org, p_project) end;
   if v_client is null then raise exception 'Ciência indisponível' using errcode = '42501'; end if;
+  -- Trava depois da checagem de permissão: a retirada espera a ciência (ou a ciência vê a retirada).
+  if v_report is not null then
+    perform 1 from public.report_snapshots where id = v_report and withdrawn_at is null for update;
+    if not found then raise exception 'Ciência indisponível' using errcode = '42501'; end if;
+  end if;
   if v_hash is distinct from p_content_hash or v_version is distinct from p_content_version then
     raise exception 'O conteúdo foi atualizado. Reabra antes de registrar ciência.' using errcode = '40001';
   end if;
