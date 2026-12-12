@@ -101,7 +101,9 @@ export function unmarkCacheCleanupPending() {
     localStorage.removeItem(UNTRUSTED_KEY)
   } catch { /* idem */ }
 }
+/** Liga as duas marcas: outra limpeza que deu certo ao mesmo tempo pode ter apagado a de "pendente", e sem ela não há nova tentativa. */
 export function markCacheUntrusted() {
+  markCacheCleanupPending()
   try { localStorage.setItem(UNTRUSTED_KEY, '1') } catch { /* sem localStorage: nada a marcar */ }
 }
 /**

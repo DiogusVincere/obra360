@@ -4,7 +4,7 @@ import App from './app/App.vue'
 import { router } from './app/router'
 import { useSessionStore } from './features/auth/session'
 import { config } from './shared/config'
-import { clearAllCacheLazy, hasOfflineDb, pruneCacheLazy, runPendingCacheCleanup, startOfflineQueue, whenOfflineStarted } from './features/offline/lazy'
+import { clearAllCacheLazy, hasOfflineDb, pruneCacheLazy, runPendingCacheCleanup, waitOfflineQueue, whenOfflineStarted } from './features/offline/lazy'
 import { capturePreExchange } from './features/auth/callbackFailure'
 import { clearLegacyNext } from './features/auth/next'
 import { AUTH_STORAGE_KEY, supabase } from './services/supabase'
@@ -42,7 +42,7 @@ void sessionCache.afterInit(session.session)
 // Fila offline (ADR-0003) só para a equipe: ligada antes de abrir a primeira rota fora do portal, para os handlers
 // estarem registrados quando a tela montar (PERF-02a: o portal do cliente não baixa o Dexie).
 const stopGuard = router.beforeResolve(async (to) => {
-  if (to.meta.portal !== true) await startOfflineQueue().catch(() => undefined)
+  if (to.meta.portal !== true) await waitOfflineQueue()
 })
 import.meta.hot?.dispose(() => stopGuard())
 app.use(router)

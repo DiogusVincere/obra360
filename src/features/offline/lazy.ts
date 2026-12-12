@@ -19,8 +19,35 @@ export function startOfflineQueue(): Promise<Boot> {
     if (cacheUntrusted()) await runPendingCacheCleanup()
     m.start()
     return m
-  }).catch((err: unknown) => { boot = null; throw err })
+  }).catch((err: unknown) => { boot = null; gate = null; retryLater(); throw err })
   return boot
+}
+
+export const QUEUE_RETRY_MS = 30_000
+let retry: (() => void) | null = null
+/** O código da fila não baixou: tenta de novo quando a internet voltar ou após um intervalo, sem depender de navegar. */
+function retryLater() {
+  if (retry) return
+  const timer = setTimeout(() => retry?.(), QUEUE_RETRY_MS)
+  retry = () => {
+    clearTimeout(timer)
+    window.removeEventListener('online', onOnline)
+    retry = null
+    void startOfflineQueue().catch(() => undefined)
+  }
+  window.addEventListener('online', onOnline)
+}
+const onOnline = () => retry?.()
+
+export const QUEUE_WAIT_MS = 8_000
+let gate: Promise<void> | null = null
+/**
+ * Espera da navegação pela fila, com limite: código que falha ou fica pendurado não prende a tela em "Carregando…".
+ * O limite vale uma vez por tentativa; as próximas telas não esperam de novo pelo mesmo download pendurado.
+ */
+export function waitOfflineQueue(): Promise<void> {
+  const started = startOfflineQueue().then(() => undefined, () => undefined)
+  return gate ??= Promise.race([started, new Promise<void>((resolve) => setTimeout(resolve, QUEUE_WAIT_MS))])
 }
 
 /** sync.ts avisa que foi carregado (por qualquer caminho, não só pelo boot): os eventos de sessão chegam a ele. */
@@ -83,7 +110,6 @@ async function withCache(action: (cache: typeof import('./cache')) => Promise<un
     try {
       await clearCacheRaw(keepRaw)
     } catch (rawErr) {
-      markCacheCleanupPending()
       markCacheUntrusted()
       throw rawErr
     }
