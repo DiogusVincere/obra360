@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { OFFLINE_DB_NAME } from './names'
+import { OFFLINE_DB_NAME } from './rawDb'
 
 const saved_at = new Date().toISOString()
 const exists = async () => (await indexedDB.databases()).some((d) => d.name === OFFLINE_DB_NAME)

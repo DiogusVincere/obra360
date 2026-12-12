@@ -1,7 +1,6 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { CACHE_TTL_MS, OFFLINE_DB_NAME } from './names'
-import { clearCacheRaw, freshEntry, offlineDbState, RAW_CLEAR_TIMEOUT_MS } from './rawDb'
+import { CACHE_TTL_MS, clearCacheRaw, freshEntry, OFFLINE_DB_NAME, offlineDbState, RAW_CLEAR_TIMEOUT_MS } from './rawDb'
 
 const exists = async () => (await indexedDB.databases()).some((d) => d.name === OFFLINE_DB_NAME)
 

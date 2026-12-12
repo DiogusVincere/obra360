@@ -2,6 +2,7 @@ import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import App from './app/App.vue'
 import { router } from './app/router'
+import { installLoadFailureHandlers, showBootFailure } from './app/loadFailure'
 import { useSessionStore } from './features/auth/session'
 import { config } from './shared/config'
 import { clearAllCacheLazy, hasOfflineDb, pruneCacheLazy, runPendingCacheCleanup, waitOfflineQueue, whenOfflineStarted } from './features/offline/lazy'
@@ -46,8 +47,11 @@ const stopGuard = router.beforeResolve(async (to) => {
 })
 import.meta.hot?.dispose(() => stopGuard())
 app.use(router)
+// Código de uma rota que não baixa: com tela aberta, só avisa; na primeira rota da abertura, esta é a tela de falha.
+// Antes de esperar a primeira rota: a falha dela acontece durante a espera abaixo.
+installLoadFailureHandlers(router, (reason) => showBootFailure(() => app.unmount(), reason))
 // Montar só com a rota inicial resolvida: antes disso o App via a rota vazia (START_LOCATION) como "fora do portal"
 // e montava o indicador da fila, baixando o Dexie e criando o banco local também no portal. Enquanto isso, o
-// index.html mostra "Carregando…" (sem tela branca na rede fraca do campo).
-await router.isReady().catch(() => undefined)
-app.mount('#app')
+// index.html mostra "Carregando o app…" (sem tela branca na rede fraca do campo).
+// Primeira rota que falhou: não monta, para não cobrir a tela de falha (ou a recarga automática em curso).
+await router.isReady().then(() => { app.mount('#app') }, () => undefined)

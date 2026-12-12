@@ -26,14 +26,13 @@ export function startOfflineQueue(): Promise<Boot> {
 }
 
 export const QUEUE_RETRY_MS = 30_000
-const QUEUE_RETRY_MAX_MS = 10 * 60_000
 let retryMs = QUEUE_RETRY_MS
 let retry: (() => void) | null = null
 /** O código da fila não baixou: tenta de novo quando a internet voltar ou após um intervalo, que dobra a cada falha. */
 function retryLater() {
   if (retry) return
   const timer = setTimeout(() => retry?.(), retryMs)
-  retryMs = Math.min(retryMs * 2, QUEUE_RETRY_MAX_MS)
+  retryMs *= 2
   retry = () => {
     clearTimeout(timer)
     window.removeEventListener('online', onOnline)
@@ -66,9 +65,8 @@ export function noteSyncLoaded(controls: SyncControls) {
  * falhou mas alguma tela carregou o sync.ts, o evento vai direto para ele (logout zera o estado da fila).
  */
 export function whenOfflineStarted(action: (m: SyncControls) => unknown) {
-  const run = (m: SyncControls) => { try { return action(m) } catch { return undefined } }
-  if (boot) void boot.then(run, () => (syncLoaded ? run(syncLoaded) : undefined)).catch(() => undefined)
-  else if (syncLoaded) void Promise.resolve(syncLoaded).then(run).catch(() => undefined)
+  const target: Promise<SyncControls | null> = boot ? boot.catch(() => syncLoaded) : Promise.resolve(syncLoaded)
+  void target.then((m) => m && action(m)).catch(() => undefined)
 }
 
 /**
@@ -111,7 +109,7 @@ async function withCache(action: (cache: typeof import('./cache')) => Promise<un
   try {
     await action(await import('./cache'))
   } catch (err) {
-    console.warn('Limpeza do cache falhou no 1º plano; limpando pelo IndexedDB direto.', err)
+    console.warn('Limpeza do cache: usando o plano B.', err)
     try {
       await clearCacheRaw(keepRaw)
     } catch (rawErr) {
@@ -158,7 +156,7 @@ export async function runPendingCacheCleanup() {
     unmarkCacheCleanupPending()
   } catch (err) {
     markCacheUntrusted()
-    console.warn('Limpeza pendente do cache ainda não foi possível; a cópia do aparelho fica sem uso até limpar.', err)
+    console.warn('Limpeza do cache: ainda pendente.', err)
   }
 }
 

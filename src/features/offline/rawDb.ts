@@ -1,6 +1,10 @@
 // Acesso ao banco local sem o Dexie: só o necessário para saber se ele existe (sem criá-lo) e para o plano B da
 // limpeza do cache.
-import { CACHE_TTL_MS, OFFLINE_DB_NAME } from './names'
+
+/** Nome do banco IndexedDB da fila offline. */
+export const OFFLINE_DB_NAME = 'obra360-offline'
+/** Validade da cópia de leitura no aparelho (o plano B da limpeza também respeita, sem o Dexie). */
+export const CACHE_TTL_MS = 30 * 24 * 60 * 60_000
 
 /** 'incerto': o navegador não lista os bancos (sem `indexedDB.databases()`, ou com erro). */
 export type OfflineDbState = 'sim' | 'nao' | 'incerto'
@@ -53,14 +57,14 @@ export function clearCacheRaw(keep: (entry: RawCacheEntry) => boolean = () => fa
     const timer = setTimeout(() => finish(new Error('Limpeza do cache demorou demais.')), RAW_CLEAR_TIMEOUT_MS)
     let missing = false
     let req: IDBOpenDBRequest
-    try { req = indexedDB.open(OFFLINE_DB_NAME) } catch (err) { finish(err ?? new Error('indexedDB.open falhou.')); return }
+    try { req = indexedDB.open(OFFLINE_DB_NAME) } catch (err) { finish(err ?? null); return }
     req.onblocked = () => finish(new Error('Banco local bloqueado por outra aba.'))
     req.onupgradeneeded = () => {
       // O banco não existia: desfaz a criação e não há nada a limpar.
       missing = true
       req.transaction?.abort()
     }
-    req.onerror = () => (missing ? finish() : finish(req.error ?? new Error('Banco local indisponível.')))
+    req.onerror = () => (missing ? finish() : finish(req.error))
     req.onsuccess = () => {
       db = req.result
       // Resposta que chegou depois do tempo-limite ou do bloqueio: só fecha a conexão.
@@ -80,7 +84,7 @@ export function clearCacheRaw(keep: (entry: RawCacheEntry) => boolean = () => fa
           c.continue()
         }
         tx.oncomplete = () => finish()
-        tx.onerror = tx.onabort = () => finish(tx.error ?? new Error('Transação da limpeza abortada.'))
+        tx.onerror = tx.onabort = () => finish(tx.error)
       } catch (err) {
         finish(err)
       }
