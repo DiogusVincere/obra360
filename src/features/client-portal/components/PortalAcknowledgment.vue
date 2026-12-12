@@ -20,6 +20,7 @@ type Report = Acknowledgment & { id: string; kind: string; period_start: string;
 const reports = ref<Report[]>([])
 const updateState = ref<Acknowledgment>()
 const opened = ref<{ id: string; url: string; viewed: boolean }>()
+// Nos botões vira aria-disabled, e não disabled: o foco do teclado continua neles durante a espera.
 const busy = ref(false)
 const loadingId = ref('')
 const pdfStatus = ref('')
@@ -67,6 +68,7 @@ watch(() => [session.user?.id, props.projectId, props.update?.id, props.update?.
   { immediate: true })
 
 async function open(report: Report) {
+  if (busy.value) return
   const current = scope
   busy.value = true
   loadingId.value = report.id
@@ -94,6 +96,7 @@ async function open(report: Report) {
 }
 
 async function acknowledge(target: string, state: Acknowledgment, type: 'project_update' | 'report_snapshot') {
+  if (busy.value) return
   const current = scope
   busy.value = true
   error.value = ''
@@ -144,7 +147,7 @@ async function acknowledge(target: string, state: Acknowledgment, type: 'project
         class="portal-btn-secondary"
         :aria-label="`Registrar ciência de ${update.title}`"
         :aria-describedby="`ack-notice-${update.id}`"
-        :disabled="busy"
+        :aria-disabled="busy"
         @click="acknowledge(update.id, updateState, 'project_update')"
       >
         Registrar ciência
@@ -176,7 +179,7 @@ async function acknowledge(target: string, state: Acknowledgment, type: 'project
         type="button"
         class="portal-btn-secondary"
         :aria-label="`Carregar PDF: ${reportTitle(report.kind)} (${formatReportDay(report.period_start)} a ${formatReportDay(report.period_end)})`"
-        :disabled="busy"
+        :aria-disabled="busy"
         @click="open(report)"
       >
         {{ loadingId === report.id ? 'Carregando PDF…' : 'Carregar PDF' }}
@@ -216,7 +219,7 @@ async function acknowledge(target: string, state: Acknowledgment, type: 'project
           class="portal-btn-secondary"
           :aria-label="`Registrar ciência de ${reportTitle(report.kind)}`"
           :aria-describedby="`ack-notice-${report.id}`"
-          :disabled="busy || opened?.id !== report.id || !opened.viewed"
+          :aria-disabled="busy"
           @click="acknowledge(report.id, report, 'report_snapshot')"
         >
           Registrar ciência
