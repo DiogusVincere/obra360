@@ -73,7 +73,7 @@ const refreshRequired = ref(false)
 // Gravação feita que a releitura obrigatória ainda precisa mostrar; só então o aviso aparece e a edição volta.
 type Snapshot = Awaited<ReturnType<typeof readReport>>
 let awaitedWrite: { message: string; landed: (data: Snapshot) => boolean } | null = null
-const OFFLINE_AFTER_WRITE = 'Gravação confirmada, mas sem internet para atualizar o RDO. A edição volta quando a conexão voltar.'
+const OFFLINE_AFTER_WRITE = 'Gravação confirmada, mas sem internet para atualizar o RDO. Quando ela voltar, a tela se atualiza; se não, toque em “Tentar carregar novamente”.'
 const busy = ref(false)
 const online = ref(navigator.onLine)
 const error = ref('')
@@ -391,7 +391,8 @@ watch([() => props.orgId, () => props.projectId, () => session.user?.id],
 watch(() => route.query.date, () => { if (route.query.date) chooseDay(requestedDay()) })
 watch([online, () => syncState.sentCount, failedHere], () => {
   if (failedHere.value) notice.value = ''
-  if (online.value && !dirty.value && !busy.value) void load(refreshRequired.value)
+  // Com releitura pendente, a edição está travada e o que está no formulário já foi gravado: reler não perde nada.
+  if (online.value && (!dirty.value || refreshRequired.value) && !busy.value) void load(refreshRequired.value)
 })
 </script>
 
