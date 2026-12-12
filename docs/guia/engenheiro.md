@@ -59,7 +59,7 @@
 2. Documentos: "Publicar versão". Fotos: "Mostrar ao cliente".
 3. Avisos por escrito: na obra, toque em "Avisos ao cliente" (administrador e engenheiro). Preencha "Tipo", "Título" e "Texto ao cliente" e, em "Quando publicar", escolha "Guardar como rascunho", "Publicar agora" ou "Agendar" (informe "Publicar em"). Rascunho e aviso agendado podem ser editados com "Editar". Depois de publicado, o aviso não se edita: use "Arquivar" e publique um aviso de correção. O app alerta se o texto parece ter CPF, CNPJ, e-mail ou telefone: revise antes de publicar. Use linguagem simples e não prometa conformidade; o aviso não substitui laudo, ART/RRT/TRT nem aceite formal.
 4. Relatórios: na obra, toque em "Relatórios PDF". Escolha "Tipo", "Início" e "Fim". Marque "Publicar no portal e permitir compartilhamento" só se o cliente puder ver e toque em "Gerar PDF". Depois de publicado, o relatório não se edita. "Criar link" pede "Validade em dias": prefira o menor prazo e envie direto à pessoa. "Revogar" cancela o link, e "Retirar do portal" tira o relatório do cliente e dos links.
-5. "Ciência do cliente", na tela da obra, mostra quem deu ciência de cada aviso ou relatório, e quando. Confirma só a leitura. Não é aprovação técnica nem aceite da obra, e não substitui laudo ou ART/RRT/TRT.
+5. "Ciência do cliente", na tela da obra, mostra quem deu ciência de cada aviso ou relatório, e quando. Só administrador e engenheiro veem. Confirma só a leitura. Não é aprovação técnica nem aceite da obra, e não substitui laudo ou ART/RRT/TRT.
 
 ### 8. Histórico interno
 - Na obra, toque em "Histórico interno": linha do tempo de auditoria, visível só para administrador e engenheiro. Inclui as respostas dos itens de FVS; textos livres, como observações e justificativas, não aparecem.
