@@ -52,10 +52,14 @@ describe('glossário e formatação do portal do cliente', () => {
     expect(documentCategoryLabel('legal')).toBe('Licenças e alvará')
   })
 
-  it('formata percentual, datas civis sem deslocamento de fuso, primeiro nome e texto alternativo', () => {
+  it('formata percentuais com separador decimal pt-BR e até uma casa', () => {
     expect(formatPercent(44)).toBe('44%')
     expect(formatPercent(62.56)).toBe('62,6%')
+    expect(formatPercent(0)).toBe('0%')
     expect(formatPercent(null)).toBe('—')
+  })
+
+  it('formata datas civis sem deslocamento de fuso, primeiro nome e texto alternativo', () => {
     expect(formatCivilDate('2026-11-28')).toBe('28/11/2026')
     expect(formatCivilDate(null)).toBe('—')
     expect(firstName('Maria Silva DEMONSTRATIVO')).toBe('Maria')

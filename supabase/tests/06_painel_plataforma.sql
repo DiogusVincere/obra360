@@ -73,7 +73,7 @@ select throws_ok($$ select public.create_invitation(tests.org('A'), 'novo@teste.
 select tests.login('cli_a');
 select is((select count(*)::int from public.organizations), 0, 'Cliente da empresa suspensa perde o acesso');
 select tests.login('outsider');
-select throws_ok($$ select public.accept_invitation((select token from conv), (select tp from docs)) $$, '23514', null,
+select throws_ok($$ select public.accept_invitation((select token from conv), (select tp from docs), 'Nome DEMONSTRATIVO') $$, '23514', null,
                  'Convite emitido antes da suspensão não pode ser aceito');
 select tests.login_anon();
 select is((select (organization_name is null and status = 'unavailable') from public.get_invitation((select token from conv))), true,
