@@ -3,6 +3,7 @@ import { loadEnv } from 'vite'
 import { defineConfig } from 'vitest/config'
 import vue from '@vitejs/plugin-vue'
 import { VitePWA } from 'vite-plugin-pwa'
+import { securityHeaders } from './scripts/security-headers'
 
 const THEME = '#1b4332'
 
@@ -12,6 +13,8 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [
       vue(),
+      // securityHeaders: dist/_headers com a CSP apontando para a origem de VITE_SUPABASE_URL (DEPLOY-01, ADR-0007).
+      securityHeaders(),
       // ADR-0016: só precache do código; sem runtimeCaching (API e URLs assinadas nunca entram no cache).
       VitePWA({
         strategies: 'generateSW',
@@ -46,6 +49,9 @@ export default defineConfig(({ mode }) => {
     ],
     resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
     server: { port: 5173, strictPort: true },
-    test: { environment: 'jsdom', include: ['src/**/*.spec.ts', 'supabase/functions/rdo-pdf/rdo-pdf_test.ts'] },
+    test: {
+      environment: 'jsdom',
+      include: ['src/**/*.spec.ts', 'supabase/functions/rdo-pdf/rdo-pdf_test.ts', 'supabase/functions/report-pdf/report-pdf_test.ts'],
+    },
   }
 })

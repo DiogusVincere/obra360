@@ -5,6 +5,8 @@ on:
   push:
     branches: [main]
 
+# Repositório público: só `pull_request` (nunca `pull_request_target`), sem segredos, token só de leitura, checkout sem
+# guardar a credencial e actions fixadas por SHA (a tag fica no comentário; atualizar pelo SHA da nova tag).
 permissions:
   contents: read
 
@@ -20,8 +22,10 @@ jobs:
       VITE_SUPABASE_URL: http://127.0.0.1:54321
       VITE_SUPABASE_ANON_KEY: ci-placeholder
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -34,8 +38,10 @@ jobs:
   database:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -55,8 +61,10 @@ jobs:
     env:
       E2E_PORT: 5183
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -66,7 +74,10 @@ jobs:
           cat > supabase/functions/.env <<ENV
           PROJECT_PDF_ALLOWED_ORIGIN=http://localhost:$E2E_PORT
           PROJECT_PHOTO_ALLOWED_ORIGIN=http://localhost:$E2E_PORT,http://localhost:5184
+          DATA_EXPORT_ALLOWED_ORIGIN=http://localhost:$E2E_PORT
           ENV
+          # O E2E de CSP exige o download do ZIP quando esta variável existe no ambiente dele.
+          echo "DATA_EXPORT_ALLOWED_ORIGIN=http://localhost:$E2E_PORT" >> "$GITHUB_ENV"
       - name: Subir Supabase local com edge runtime
         run: npx supabase start
       - name: Aquecer Edge Functions (primeira chamada após subir é lenta)
@@ -85,7 +96,7 @@ jobs:
           done
       - name: Cache do Chromium do Playwright
         id: pw-cache
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
@@ -97,9 +108,11 @@ jobs:
         run: npx playwright install-deps chromium
       - name: Testes E2E (Playwright)
         run: npx playwright test
+      - name: Cabeçalhos de segurança no build (CSP sem violação; DEPLOY-01)
+        run: npx playwright test -c playwright.headers.config.ts
       - name: Guardar resultados dos E2E
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-test-results
           path: test-results/

@@ -91,8 +91,8 @@ export async function listInvitations(orgId: string) {
   return data ?? []
 }
 
-export async function createInvitation(orgId: string, email: string, role: MemberRole) {
-  const { data, error } = await supabase.rpc('create_invitation', { p_org: orgId, p_email: email, p_role: role })
+export async function createInvitation(orgId: string, email: string, role: MemberRole, canValidate = false) {
+  const { data, error } = await supabase.rpc('create_invitation', { p_org: orgId, p_email: email, p_role: role, p_can_validate: canValidate })
   if (error) throw error
   const row = data?.[0]
   if (!row) throw new Error('Convite não criado')
@@ -110,10 +110,23 @@ export async function getInvitation(token: string) {
   return data?.[0] ?? null
 }
 
-export async function acceptInvitation(token: string, documentIds: string[]) {
-  const { data, error } = await supabase.rpc('accept_invitation', { p_token: token, p_document_ids: documentIds })
+export async function acceptInvitation(token: string, documentIds: string[], fullName: string) {
+  const { data, error } = await supabase.rpc('accept_invitation', { p_token: token, p_document_ids: documentIds, p_full_name: fullName })
   if (error) throw error
   return data
+}
+
+/** Perfil do próprio usuário (RLS: cada pessoa lê e altera só o seu). */
+export async function getMyProfile(profileId: string) {
+  const { data, error } = await supabase.from('profiles')
+    .select('full_name, professional_council, council_number, council_uf').eq('id', profileId).maybeSingle()
+  if (error) throw error
+  return data
+}
+
+export async function updateMyProfile(profileId: string, values: Database['public']['Tables']['profiles']['Update']) {
+  const { error } = await supabase.from('profiles').update(values).eq('id', profileId).select('id').single()
+  if (error) throw error
 }
 
 /** US-03: validação técnica sem registro profissional gera alerta (não bloqueia). */

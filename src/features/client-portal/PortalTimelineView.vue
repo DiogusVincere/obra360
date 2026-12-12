@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, ref, watch } from 'vue'
 import { listPortalUpdates, type PortalUpdateItem } from './api'
+import PortalAcknowledgment from './components/PortalAcknowledgment.vue'
 import PortalBadge from './components/PortalBadge.vue'
 import { PORTAL_PROJECT_KEY } from './context'
 import { formatTimestampDate, updateTypeDisplay, type ProjectUpdateType } from './labels'
@@ -200,6 +201,10 @@ function selectFilter(key: ProjectUpdateType | 'all') {
             {{ item.wbs_node_name }}
           </RouterLink>
         </p>
+        <PortalAcknowledgment
+          :project-id="project.project_id"
+          :update="item"
+        />
       </article>
 
       <div

@@ -57,7 +57,7 @@ select tests.logout();
 grant select on inv_exp, inv_other to anon, authenticated;
 update public.invitations set expires_at = now() - interval '1 minute' where id = (select invitation_id from inv_exp);
 select tests.login('outsider');
-select throws_ok($$ select public.accept_invitation((select token from inv_exp), (select tp from docs)) $$, '23514', null, 'Convite expirado negado');
+select throws_ok($$ select public.accept_invitation((select token from inv_exp), (select tp from docs), 'Nome DEMONSTRATIVO') $$, '23514', null, 'Convite expirado negado');
 select tests.login('admin_a');
 create temp table inv_rev as select * from public.create_invitation(tests.org('A'), 'outsider@teste.local', 'engineer');
 select public.revoke_invitation((select invitation_id from inv_rev));
@@ -73,16 +73,16 @@ select tests.login_anon();
 select results_eq($$ select status, email_hint from public.get_invitation((select token from inv)) $$,
                   $$ values ('valid', 'ou***@teste.local') $$, 'Pré-visualização anônima mascara e-mail');
 select is_empty($$ select * from public.get_invitation('token-falso') $$, 'Token falso não revela nada');
-select throws_ok($$ select public.accept_invitation((select token from inv), (select tp from docs)) $$, '42501', null, 'Anônimo não aceita convite');
+select throws_ok($$ select public.accept_invitation((select token from inv), (select tp from docs), 'Nome DEMONSTRATIVO') $$, '42501', null, 'Anônimo não aceita convite');
 
 select tests.login('outsider');
-select throws_ok($$ select public.accept_invitation((select token from inv_other), (select tp from docs)) $$, '42501', null, 'Convite de outro e-mail negado');
-select throws_ok($$ select public.accept_invitation((select token from inv), '{}') $$, '23514', null, 'Aceitar convite exige termos e privacidade');
+select throws_ok($$ select public.accept_invitation((select token from inv_other), (select tp from docs), 'Nome DEMONSTRATIVO') $$, '42501', null, 'Convite de outro e-mail negado');
+select throws_ok($$ select public.accept_invitation((select token from inv), '{}', 'Nome DEMONSTRATIVO') $$, '23514', null, 'Aceitar convite exige termos e privacidade');
 select tests.login('outsider');
-select throws_ok($$ select public.accept_invitation((select token from inv_rev), (select tp from docs)) $$, '23514', null, 'Convite revogado negado');
-select is(public.accept_invitation((select token from inv), (select tp from docs)), tests.org('A'), 'Convite válido aceito');
+select throws_ok($$ select public.accept_invitation((select token from inv_rev), (select tp from docs), 'Nome DEMONSTRATIVO') $$, '23514', null, 'Convite revogado negado');
+select is(public.accept_invitation((select token from inv), (select tp from docs), 'Nome DEMONSTRATIVO'), tests.org('A'), 'Convite válido aceito');
 select is((select role::text from public.organization_members where organization_id = tests.org('A') and profile_id = tests.uid('outsider')), 'collaborator', 'Vínculo criado com o papel do convite');
-select throws_ok($$ select public.accept_invitation((select token from inv), (select tp from docs)) $$, '23514', null, 'Convite não pode ser reutilizado');
+select throws_ok($$ select public.accept_invitation((select token from inv), (select tp from docs), 'Nome DEMONSTRATIVO') $$, '23514', null, 'Convite não pode ser reutilizado');
 
 -- ---------------------------------------------------------------- imutabilidade e guardas
 select tests.logout();
