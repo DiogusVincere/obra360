@@ -55,6 +55,12 @@ async function signOut() {
         >
           Plataforma
         </RouterLink>
+        <RouterLink
+          to="/perfil"
+          class="topbar-link"
+        >
+          Meu perfil
+        </RouterLink>
         <span class="email">{{ session.user.email }}</span>
         <button
           type="button"
