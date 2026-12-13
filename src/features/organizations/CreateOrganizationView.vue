@@ -41,7 +41,10 @@ async function submit() {
       title="Criar empresa"
       subtitle="Você será o administrador e poderá convidar a equipe em seguida."
     />
-    <form @submit.prevent="submit">
+    <form
+      :inert="loading || undefined"
+      @submit.prevent="submit"
+    >
       <label for="fullName">Seu nome</label>
       <input
         id="fullName"

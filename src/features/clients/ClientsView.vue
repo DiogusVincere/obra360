@@ -224,7 +224,10 @@ watch([() => props.orgId, page, query, archived], load, { immediate: true })
     </button>
     <section v-if="showForm && canEdit">
       <h2>{{ editing ? 'Editar cliente' : 'Novo cliente' }}</h2>
-      <form @submit.prevent="save">
+      <form
+        :inert="saving || undefined"
+        @submit.prevent="save"
+      >
         <label>Nome ou razão social <input
           v-model="form.name"
           required

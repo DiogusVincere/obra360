@@ -1,6 +1,7 @@
 import type { RouteLocationNormalized } from 'vue-router'
 import { switching } from '@/features/auth/transition'
 import { hasUnsavedEdits } from '@/shared/lib/unsavedEdits'
+import { reloading } from './pwa'
 
 export const LEAVE_MESSAGE = 'Sair desta tela e descartar o que não foi salvo?'
 
@@ -14,7 +15,8 @@ export function confirmLeave(to: Pick<RouteLocationNormalized, 'path'>, from: Pi
 
 /** Recarregar, fechar a aba ou ir a outro site: quem pergunta é o navegador. Um só para todas as telas (main.ts). */
 export function warnBeforeUnload(event: BeforeUnloadEvent) {
-  if (switching.value || !hasUnsavedEdits()) return
+  // Atualização do app já confirmada: não pergunta de novo.
+  if (switching.value || reloading.value || !hasUnsavedEdits()) return
   event.preventDefault()
   event.returnValue = ''
 }

@@ -1,10 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   afterFirstScreen, countPendingOps, handleNeedReload, needRefresh, NO_SESSION_PENDING_MESSAGE,
-  performUpdate, REGISTER_DELAY_MS, pendingPrompt, reloadBlocked, resetPwaForTests, UNKNOWN_PENDING_MESSAGE,
+  performUpdate, REGISTER_DELAY_MS, pendingPrompt, RELOAD_WAIT_MS, reloadBlocked, reloading, reloadPage, resetPwaForTests, UNKNOWN_PENDING_MESSAGE,
   UNSAVED_EDITS_MESSAGE, watchVersionSwitch, type CountDeps,
 } from './pwa'
+import { effectScope } from 'vue'
 import { isPortalPath } from '@/features/offline/db'
+import { trackUnsavedEdits } from '@/shared/lib/unsavedEdits'
+import { warnBeforeUnload } from './unsavedGuard'
 
 describe('handleNeedReload (versão nova assumiu o controle em todas as abas)', () => {
   afterEach(() => resetPwaForTests())
@@ -36,6 +39,69 @@ it('texto digitado depois de confirmar, sem aceitar o descarte: não recarrega',
   expect(reload).not.toHaveBeenCalled()
   expect(reloadBlocked.value).toBe(true)
   resetPwaForTests()
+})
+
+describe('tela inerte enquanto a página recarrega', () => {
+  afterEach(() => { resetPwaForTests(); vi.useRealTimers() })
+
+  it('troca de versão que não acontece: a tela volta e o descarte confirmado deixa de valer', async () => {
+    vi.useFakeTimers()
+    await performUpdate(true)
+    expect(reloading.value).toBe(true)
+    vi.advanceTimersByTime(RELOAD_WAIT_MS)
+    expect(reloading.value).toBe(false)
+    // Troca futura, com texto novo na tela: não recarrega por cima.
+    const reload = vi.fn()
+    handleNeedReload(reload, () => true)
+    expect(reload).not.toHaveBeenCalled()
+    expect(reloadBlocked.value).toBe(true)
+  })
+
+  it('recarga automática: trava antes de recarregar; se a página não sair, volta e oferece "Recarregar"', () => {
+    vi.useFakeTimers()
+    needRefresh.value = true
+    handleNeedReload(() => expect(reloading.value).toBe(true), () => false)
+    expect(reloading.value).toBe(true)
+    expect(reloadBlocked.value).toBe(false)
+    vi.advanceTimersByTime(RELOAD_WAIT_MS)
+    expect(reloading.value).toBe(false)
+    expect(needRefresh.value).toBe(false)
+    expect(reloadBlocked.value).toBe(true)
+  })
+
+  it('aba que não pode recarregar volta na hora', async () => {
+    await performUpdate()
+    handleNeedReload(vi.fn(), () => true)
+    expect(reloading.value).toBe(false)
+  })
+
+  it('descarte confirmado: o navegador não pergunta de novo', async () => {
+    const scope = effectScope()
+    scope.run(() => trackUnsavedEdits(() => true))
+    const leave = () => {
+      const event = new Event('beforeunload', { cancelable: true })
+      warnBeforeUnload(event as BeforeUnloadEvent)
+      return event.defaultPrevented
+    }
+    expect(leave()).toBe(true)
+    await performUpdate(true)
+    expect(leave()).toBe(false)
+    scope.stop()
+  })
+
+  it('"Recarregar": trava a tela limpa; com edição aberta, deixa livre para o navegador perguntar', () => {
+    const reload = vi.fn()
+    let dirty = true
+    const scope = effectScope()
+    scope.run(() => trackUnsavedEdits(() => dirty))
+    reloadPage(reload)
+    expect(reloading.value).toBe(false)
+    dirty = false
+    reloadPage(reload)
+    expect(reloading.value).toBe(true)
+    expect(reload).toHaveBeenCalledTimes(2)
+    scope.stop()
+  })
 })
 
 it('troca de versão feita por outra aba é ouvida mesmo sem o aviso "waiting"; na 1ª instalação, não', () => {
@@ -89,6 +155,10 @@ describe('countPendingOps', () => {
   it('sem sessão não revela a contagem de outras contas, mas não diz 0', async () => {
     expect(await countPendingOps(make({ userId: async () => null }))).toBe('sem-sessao')
     expect(await countPendingOps(make({ userId: async () => null, countAll: async () => 0 }))).toBe(0)
+  })
+  it('portal com a sessão da equipe no aparelho: avisa sem revelar o número', async () => {
+    expect(await countPendingOps(make({ isPortal: () => true }))).toBe('sem-sessao')
+    expect(await countPendingOps(make({ isPortal: () => true, countByUser: async () => 0 }))).toBe(0)
   })
   it('sem banco devolve 0 sem consultar a sessão nem criar o banco', async () => {
     const userId = vi.fn(async () => 'u1')

@@ -1,6 +1,6 @@
 // PWA (ADR-0016): registro do service worker e aviso de nova versão. Código de tela que não baixa: loadFailure.ts.
 import { ref } from 'vue'
-import { discardUnsavedEdits, hasUnsavedEdits } from '@/shared/lib/unsavedEdits'
+import { hasUnsavedEdits } from '@/shared/lib/unsavedEdits'
 
 /** Há versão nova instalada e esperando a pessoa tocar em "Atualizar". */
 export const needRefresh = ref(false)
@@ -8,12 +8,29 @@ export const needRefresh = ref(false)
 export const reloadBlocked = ref(false)
 /** A pessoa confirmou, nesta aba, atualizar e perder o que não foi salvo. */
 let discardConfirmed = false
+/** A página vai recarregar: a tela fica inerte (App.vue), porque o que fosse digitado até ela sair se perderia. */
+export const reloading = ref(false)
+/** Sem recarga neste prazo, a tela volta ao normal e a confirmação de descarte deixa de valer. */
+export const RELOAD_WAIT_MS = 10_000
+let reloadTimer: ReturnType<typeof setTimeout> | undefined
+
+function releaseScreen() {
+  clearTimeout(reloadTimer)
+  reloading.value = false
+  discardConfirmed = false
+}
+
+function holdScreen(expired: () => void = releaseScreen) {
+  clearTimeout(reloadTimer)
+  reloading.value = true
+  reloadTimer = setTimeout(expired, RELOAD_WAIT_MS)
+}
 
 let applyUpdate: ((reload?: boolean) => Promise<void>) | null = null
 let initialized = false
 
 export type PendingDeps = {
-  /** Itens ainda não enviados neste aparelho (rejeita se não for possível contar); 'sem-sessao' esconde a contagem. */
+  /** Itens ainda não enviados neste aparelho (rejeita se não for possível contar); 'sem-sessao' esconde a contagem (também no portal). */
   countPending: () => Promise<PendingCount>
   unsaved?: () => boolean
 }
@@ -26,7 +43,7 @@ export function pendingMessage(count: number): string {
 
 export const UNKNOWN_PENDING_MESSAGE = 'Não foi possível verificar os itens não enviados. '
   + 'Eles continuam guardados neste aparelho. Atualizar agora?'
-/** Sem sessão: não revela quantos itens de outras contas há no aparelho. */
+/** Sem sessão ou no portal: não revela quantos itens há no aparelho. */
 export const NO_SESSION_PENDING_MESSAGE = 'Pode haver itens ainda não enviados neste aparelho. '
   + 'Eles continuam guardados. Atualizar agora?'
 export const UNSAVED_EDITS_MESSAGE = 'Há alterações nesta tela que ainda não foram salvas e serão perdidas. Atualizar agora?'
@@ -45,13 +62,20 @@ export async function pendingPrompt(deps: PendingDeps = { countPending: countPen
 
 /** Ativa a versão nova; a recarga vem com a troca de controle (handleNeedReload). */
 export async function performUpdate(discardEdits = false): Promise<void> {
+  holdScreen()
   discardConfirmed = discardEdits
   try {
     await applyUpdate?.(true)
   } catch (err) {
-    discardConfirmed = false
+    releaseScreen()
     throw err
   }
+}
+
+function askToReload() {
+  releaseScreen()
+  needRefresh.value = false
+  reloadBlocked.value = true
 }
 
 /**
@@ -61,12 +85,12 @@ export async function performUpdate(discardEdits = false): Promise<void> {
  */
 export function handleNeedReload(reload: () => void = () => location.reload(), unsaved: () => boolean = hasUnsavedEdits) {
   if (discardConfirmed || !unsaved()) {
-    if (discardConfirmed) discardUnsavedEdits()
+    // Se a página não sair, a versão nova já está ativa: só resta oferecer "Recarregar".
+    holdScreen(askToReload)
     reload()
     return
   }
-  needRefresh.value = false
-  reloadBlocked.value = true
+  askToReload()
 }
 
 export type CountDeps = {
@@ -87,9 +111,16 @@ function realCountDeps(): CountDeps {
   }
 }
 
+/** "Recarregar" do aviso. Com edição aberta, quem pergunta é o navegador, e a tela segue livre se a pessoa desistir. */
+export function reloadPage(reload: () => void = () => location.reload()) {
+  if (!hasUnsavedEdits()) holdScreen()
+  reload()
+}
+
 /**
  * Pendências no aparelho. Com sessão: as da pessoa atual; sem sessão: 'sem-sessao' se a fila tiver algo (de
- * qualquer conta; a contagem não é mostrada), nunca 0 por falta de sessão. Sem banco (ou no portal sem como saber),
+ * qualquer conta; a contagem não é mostrada), nunca 0 por falta de sessão. No portal, a contagem também não é
+ * mostrada, mesmo com a sessão da equipe: quem olha a tela pode ser o cliente. Sem banco (ou no portal sem como saber),
  * 0 sem criar o banco.
  */
 export async function countPendingOps(deps: CountDeps = realCountDeps()): Promise<PendingCount> {
@@ -97,8 +128,8 @@ export async function countPendingOps(deps: CountDeps = realCountDeps()): Promis
   if (exists === false) return 0
   if (exists === 'unknown' && deps.isPortal()) return 0
   const uid = await deps.userId()
-  if (uid) return deps.countByUser(uid)
-  return (await deps.countAll()) > 0 ? 'sem-sessao' : 0
+  const count = await (uid ? deps.countByUser(uid) : deps.countAll())
+  return count > 0 && (!uid || deps.isPortal()) ? 'sem-sessao' : count
 }
 
 /**
@@ -157,5 +188,5 @@ export function resetPwaForTests() {
   applyUpdate = null
   needRefresh.value = false
   reloadBlocked.value = false
-  discardConfirmed = false
+  releaseScreen()
 }

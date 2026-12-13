@@ -5,6 +5,7 @@ import { h, ref } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { hasUnsavedEdits, trackUnsavedEdits } from '@/shared/lib/unsavedEdits'
 import App from './App.vue'
+import { performUpdate, resetPwaForTests } from './pwa'
 
 vi.mock('@/shared/config', () => ({ config: { appName: 'App DEMONSTRATIVO' } }))
 vi.mock('@/features/auth/session', () => ({ useSessionStore: () => ({ user: { id: 'user' } }) }))
@@ -46,5 +47,21 @@ it('outra obra ou empresa abre a tela limpa; mudança de query mantém o texto',
   await router.push('/org/b/membros')
   expect(value()).toBe('')
   expect(hasUnsavedEdits()).toBe(false)
+  view.unmount()
+})
+
+it('app recarregando: a tela fica inerte e volta ao normal se a recarga não acontecer', async () => {
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/:rest(.*)*', component: { render: () => h('input') } }] })
+  await router.push('/')
+  const view = mount(App, { global: { plugins: [router] } })
+  const inert = () => view.get('input').element.closest('[inert]') !== null
+  expect(inert()).toBe(false)
+  await performUpdate()
+  await view.vm.$nextTick()
+  expect(inert()).toBe(true)
+  expect(view.text()).toContain('Atualizando o app…')
+  resetPwaForTests()
+  await view.vm.$nextTick()
+  expect(inert()).toBe(false)
   view.unmount()
 })

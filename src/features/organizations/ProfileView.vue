@@ -94,6 +94,7 @@ async function save() {
     </p>
     <form
       v-else
+      :inert="saving || undefined"
       @submit.prevent="save"
     >
       <label for="perfil-nome">Nome completo</label>

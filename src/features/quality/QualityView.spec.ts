@@ -56,7 +56,12 @@ it('FVS: abrir a ficha não conta; resposta conta até salvar', async () => {
   await view.get('form').trigger('submit')
   await flushPromises()
   expect(hasUnsavedEdits()).toBe(true)
+  let finish = () => {}
+  api.saveAnswers.mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve }))
   await view.get('form').trigger('submit')
+  // Enquanto grava, nada pode ser digitado: entraria como salvo sem ter sido enviado.
+  expect(view.get('textarea').element.matches(':disabled')).toBe(true)
+  finish()
   await flushPromises()
   expect(api.saveAnswers).toHaveBeenCalledTimes(2)
   expect(hasUnsavedEdits()).toBe(false)
@@ -68,7 +73,11 @@ it('observação da correção conta até mudar a situação do serviço', async
   const note = view.findAll('label').find((l) => l.text().startsWith('Observação (opcional)'))!
   await note.get('input').setValue('Motivo DEMONSTRATIVO')
   expect(hasUnsavedEdits()).toBe(true)
+  let finish = () => {}
+  api.changeQualityStatus.mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve }))
   await button('Iniciar correção').trigger('click')
+  expect(note.get('input').element.disabled).toBe(true)
+  finish()
   await flushPromises()
   expect(api.changeQualityStatus).toHaveBeenCalledWith('b', 'in_correction', 'Motivo DEMONSTRATIVO')
   expect(hasUnsavedEdits()).toBe(false)

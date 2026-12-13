@@ -31,8 +31,12 @@ it('cadastro digitado conta como não salvo até salvar ou cancelar', async () =
   await view.get('section form').trigger('submit')
   await flushPromises()
   expect(hasUnsavedEdits()).toBe(true)
-  rpc.mockResolvedValueOnce({ error: null })
+  // Enquanto grava, o formulário trava: o que fosse digitado se perderia ao fechar.
+  let finish: (value: unknown) => void = () => {}
+  rpc.mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
   await view.get('section form').trigger('submit')
+  expect(view.get('section form').attributes('inert')).toBeDefined()
+  finish({ error: null })
   await flushPromises()
   expect(hasUnsavedEdits()).toBe(false)
   view.unmount()

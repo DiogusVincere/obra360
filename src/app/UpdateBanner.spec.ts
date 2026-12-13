@@ -6,11 +6,16 @@ import { trackUnsavedEdits } from '@/shared/lib/unsavedEdits'
 const pendingPrompt = vi.hoisted(() => vi.fn())
 const performUpdate = vi.hoisted(() => vi.fn())
 const reloadBlocked = vi.hoisted(() => ({ value: false }))
+const reloading = vi.hoisted(() => ({ value: false }))
 vi.mock('./pwa', async () => {
   const { ref } = await import('vue')
-  const blocked = ref(false)
-  Object.defineProperty(reloadBlocked, 'value', { get: () => blocked.value, set: (v: boolean) => { blocked.value = v } })
-  return { pendingPrompt, performUpdate, reloadBlocked: blocked, UNSAVED_EDITS_MESSAGE: 'Há alterações não salvas. Atualizar agora?' }
+  const share = (outer: { value: boolean }) => {
+    const inner = ref(false)
+    Object.defineProperty(outer, 'value', { get: () => inner.value, set: (v: boolean) => { inner.value = v } })
+    return inner
+  }
+  return { pendingPrompt, performUpdate, reloadBlocked: share(reloadBlocked), reloading: share(reloading), reloadPage: vi.fn(), 
+    UNSAVED_EDITS_MESSAGE: 'Há alterações não salvas. Atualizar agora?' }
 })
 
 import UpdateBanner from './UpdateBanner.vue'
@@ -19,7 +24,7 @@ const mountIt = () => mount(UpdateBanner, { attachTo: document.body })
 const buttonByText = (w: ReturnType<typeof mountIt>, t: string) => w.findAll('button').find((b) => b.text() === t)!
 
 describe('UpdateBanner', () => {
-  beforeEach(() => { vi.clearAllMocks(); reloadBlocked.value = false; document.body.innerHTML = '' })
+  beforeEach(() => { vi.clearAllMocks(); reloadBlocked.value = false; reloading.value = false; document.body.innerHTML = '' })
 
   it('versão nova ativada em outra aba com edição aberta aqui: pede para salvar e recarregar, sem atualizar', async () => {
     reloadBlocked.value = true
@@ -27,6 +32,43 @@ describe('UpdateBanner', () => {
     expect(w.text()).toContain('Salve o que está editando')
     expect(buttonByText(w, 'Recarregar')).toBeTruthy()
     expect(w.findAll('button').some((b) => b.text() === 'Atualizar')).toBe(false)
+  })
+
+  it('outra aba atualiza com a pergunta aberta aqui: a pergunta fecha e o foco vai para Recarregar', async () => {
+    pendingPrompt.mockResolvedValue('Há alterações não salvas. Atualizar agora?')
+    const w = mountIt()
+    await buttonByText(w, 'Atualizar').trigger('click')
+    await flushPromises()
+    expect(w.attributes('role')).toBe('alertdialog')
+    reloadBlocked.value = true
+    await flushPromises()
+    expect(w.attributes('role')).toBe('status')
+    expect(buttonByText(w, 'Atualizar agora')).toBeUndefined()
+    expect(document.activeElement).toBe(buttonByText(w, 'Recarregar').element)
+  })
+
+  it('outra aba atualiza durante a contagem: não pergunta nem pede a atualização', async () => {
+    pendingPrompt.mockImplementation(async () => { reloadBlocked.value = true; return null })
+    const w = mountIt()
+    await buttonByText(w, 'Atualizar').trigger('click')
+    await flushPromises()
+    expect(performUpdate).not.toHaveBeenCalled()
+    expect(buttonByText(w, 'Recarregar')).toBeTruthy()
+  })
+
+  it('recarga que não acontece no prazo: o botão volta a funcionar', async () => {
+    pendingPrompt.mockResolvedValue(null)
+    performUpdate.mockImplementation(async () => { reloading.value = true })
+    const w = mountIt()
+    await buttonByText(w, 'Atualizar').trigger('click')
+    await flushPromises()
+    expect(buttonByText(w, 'Atualizar').attributes('disabled')).toBeDefined()
+    reloading.value = false
+    await flushPromises()
+    expect(buttonByText(w, 'Atualizar').attributes('disabled')).toBeUndefined()
+    await buttonByText(w, 'Atualizar').trigger('click')
+    await flushPromises()
+    expect(performUpdate).toHaveBeenCalledTimes(2)
   })
 
   it('sem pendências atualiza direto', async () => {

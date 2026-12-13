@@ -1,13 +1,30 @@
 <script setup lang="ts">
-import { nextTick, ref } from 'vue'
+import { nextTick, ref, watch } from 'vue'
 import { hasUnsavedEdits } from '@/shared/lib/unsavedEdits'
-import { pendingPrompt, performUpdate, reloadBlocked, UNSAVED_EDITS_MESSAGE } from './pwa'
+import { pendingPrompt, performUpdate, reloadBlocked, reloading, reloadPage, UNSAVED_EDITS_MESSAGE } from './pwa'
 
 type Mode = 'idle' | 'checking' | 'confirm' | 'updating'
 const mode = ref<Mode>('idle')
 const question = ref('')
 const updateButton = ref<HTMLButtonElement | null>(null)
 const confirmButton = ref<HTMLButtonElement | null>(null)
+const reloadButton = ref<HTMLButtonElement | null>(null)
+
+// Outra aba ativou a versão nova: a pergunta aberta aqui não vale mais.
+watch(reloadBlocked, async () => {
+  const asking = mode.value === 'confirm'
+  mode.value = 'idle'
+  if (!asking) return
+  await nextTick()
+  reloadButton.value?.focus()
+})
+// A recarga não aconteceu no prazo: o botão volta.
+watch(reloading, async (on) => {
+  if (on || mode.value !== 'updating') return
+  mode.value = 'idle'
+  await nextTick()
+  updateButton.value?.focus()
+})
 
 async function ask(message: string) {
   question.value = message
@@ -33,11 +50,8 @@ async function onUpdate() {
   mode.value = 'checking'
   question.value = ''
   const message = await pendingPrompt()
+  if (reloadBlocked.value) return
   return message === null ? apply() : ask(message)
-}
-
-function reload() {
-  location.reload()
 }
 
 async function cancel() {
@@ -76,8 +90,9 @@ async function cancel() {
     <template v-else-if="reloadBlocked">
       <span>O app foi atualizado. Salve o que está editando e toque em Recarregar.</span>
       <button
+        ref="reloadButton"
         type="button"
-        @click="reload"
+        @click="reloadPage()"
       >
         Recarregar
       </button>

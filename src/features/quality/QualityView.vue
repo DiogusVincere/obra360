@@ -586,7 +586,10 @@ async function createNc() {
               </button>
               <template v-if="open && (access.manager || access.field) && ['rejected', 'in_correction'].includes(s.quality_status ?? '')">
                 <div>
-                  <label>Observação (opcional) <input v-model="qualityReason[s.id]"></label>
+                  <label>Observação (opcional) <input
+                    v-model="qualityReason[s.id]"
+                    :disabled="busy"
+                  ></label>
                   <p class="hint">
                     {{ LGPD_FIELD_HINT }}
                   </p>
@@ -1045,6 +1048,7 @@ async function createNc() {
                   <label>Ação corretiva
                     <input
                       :value="ncAction[nc.id] ?? nc.corrective_action ?? ''"
+                      :disabled="busy"
                       @input="ncAction[nc.id] = ($event.target as HTMLInputElement).value"
                     >
                     <button
@@ -1079,7 +1083,10 @@ async function createNc() {
               >{{ ncLabels[nc.status] }}</span>
               <template v-if="open && stepsForNc(nc).length">
                 <div>
-                  <label>Motivo <input v-model="ncReason[nc.id]"></label>
+                  <label>Motivo <input
+                    v-model="ncReason[nc.id]"
+                    :disabled="busy"
+                  ></label>
                   <p class="hint">
                     {{ LGPD_FIELD_HINT }}
                   </p>

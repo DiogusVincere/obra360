@@ -23,8 +23,3 @@ export function hasUnsavedEdits(): boolean {
   }
   return false
 }
-
-/** A pessoa já confirmou o descarte e a página vai recarregar: nada mais pergunta. */
-export function discardUnsavedEdits() {
-  sources.clear()
-}
