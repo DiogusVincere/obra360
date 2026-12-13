@@ -44,7 +44,9 @@ caminho, porque não tem cópia.
    (#32). A tela inicial só abre o banco, para listar ou limpar, se `offlineDbState()` for `'sim'`. Aparelho sem banco
    continua sem banco, e no navegador que não sabe dizer a lista não aparece: a garantia do cliente vem primeiro.
 3. **`HomeView.vue`**: mostra a lista quando a leitura das empresas falha por rede ou passa de `CACHE_READ_TIMEOUT_MS` (2,5 s;
-   mover a constante para `names.ts`, que não carrega o Dexie). A leitura segue em segundo plano e usa `.retry(false)`, regra do ADR-0003 para leitura com plano B.
+   mover a constante para `names.ts`, que não carrega o Dexie). A leitura segue em segundo plano.
+   **`src/features/organizations/api.ts`**: `myMemberships` passa a usar `.retry(false)`, regra do ADR-0003 para leitura com
+   plano B.
 4. **`OrgHomeView.vue`**: na falha por rede, mostra a mesma lista, só com as obras daquela empresa.
 
 `ProjectsList.vue` não muda: sem rede, a lista nova aparece no lugar dela.
@@ -57,10 +59,12 @@ caminho, porque não tem cópia.
 | EAP | `wbs-access` com obra encontrada **e** `wbs-tree` |
 
 Se qualquer cópia da obra disser que ela não foi encontrada, a obra não aparece. Sem RDO nem EAP, também não. Se não sobrar
-nenhuma, o texto explica: "Nenhuma obra guardada neste aparelho. Abra o RDO ou a EAP da obra uma vez com internet."
+nenhuma, o texto explica: "Nenhuma obra guardada neste aparelho. Abra o RDO ou a EAP da obra ao menos uma vez com
+internet."
 
-**Textos** (validar na revisão): "Sem resposta do servidor. Mostrando o que está guardado neste aparelho." e, em cada link, a
-data da cópia em `dd/mm/aaaa hh:mm`. Há também o botão "Tentar de novo". Lista que aparece pela demora não rouba o foco nem
+**Textos:** "Sem resposta do servidor. Mostrando o que está guardado neste aparelho. Pode estar desatualizado." Não usar "Sem
+conexão", que seria falso em rede lenta. Links "RDO" e "EAP (serviços da obra)", cada um com "salvo em dd/mm/aaaa hh:mm", e o
+botão "Tentar de novo". Lista que aparece pela demora não rouba o foco nem
 navega sozinha: se o servidor responder depois, ela é trocada pela tela normal, e o redirecionamento automático só acontece se
 a pessoa ainda estiver na tela inicial.
 
@@ -82,13 +86,17 @@ a pessoa ainda estiver na tela inicial.
 não devolve obra nenhuma. Uma consulta só cobre, então, quem saiu da obra, saiu da empresa, virou cliente ou teve a empresa
 suspensa.
 
+**Escopo:** só cópias com o `user_id` da pessoa atual.
+
 **Como:** depois que a lista de empresas responde, e antes do desvio para o portal, consultar `projects` (só `id`) pelos ids que
 têm cópia e apagar as cópias das obras que não voltarem. Roda em segundo plano. Sem banco local ou sem cópias, não há consulta.
 
 **Só apaga se:**
 - a resposta veio completa e sem erro. Consultar em lotes de até 100 ids: resposta cortada pelo limite de linhas pareceria
   perda de acesso. Lote com erro não apaga nada;
-- a sessão é válida e da mesma pessoa, antes do pedido e depois da resposta;
+- a sessão é válida e da mesma pessoa, antes do pedido e depois da resposta. Sem `uid` não há consulta: hoje a tela usa uma
+  lista vazia nesse caso, que não é resposta do servidor;
+- o app não está em modo só leitura (#52), a aba não está encerrada (`isTabCondemned`) e a época do cache não mudou;
 - a cópia é mais antiga que o início da consulta. A gravada depois já passou pelo servidor.
 
 **Resposta anônima:** a revisão levantou que um token vencido poderia gerar resposta vazia com 200. [FATO] Pelas migrações, o
@@ -141,13 +149,14 @@ toda leitura do app, inclusive o portal, e precisa de medição em rede lenta.
 - **Então** a lista aparece; se a resposta chegar depois, entra a tela normal
 
 **B4. Acesso perdido**
-- **Dado** cópias das obras 1 e 2 e a pessoa retirada da obra 2, retirada da empresa dela ou com essa empresa suspensa
+- **Dado** cópias das obras 1 e 2 e a pessoa retirada da obra 2, retirada da empresa dela, agora só cliente nessa empresa, ou com a
+  empresa suspensa
 - **Quando** abre a tela inicial com rede
 - **Então** todas as cópias da obra 2 saem do aparelho, as da obra 1 ficam e a fila de envios não muda
 
 **B4a. Na dúvida, não apaga**
 - **Dado** obras guardadas
-- **Quando** a consulta falha, a sessão vence ou a conta muda antes da resposta
+- **Quando** a consulta falha, não há `uid`, a sessão vence, a conta muda antes da resposta ou o app está em modo só leitura
 - **Então** esta limpeza não apaga nada
 
 **B4b. Leitura em curso**
@@ -176,9 +185,11 @@ toda leitura do app, inclusive o portal, e precisa de medição em rede lenta.
 - **Então** vê o erro de conexão, a explicação e "Tentar de novo", sem convite para criar empresa
 
 ## Testes
-- **Vitest, `cache.spec.ts`:** B2, B4, B4b e B6; as cinco chaves da tabela, com a do dia separada da chave da obra; limpeza que falhou (`cacheUntrusted`) e obra não encontrada em uma das cópias.
+- **Vitest, `cache.spec.ts`:** B2, B4 (os quatro casos), B4b e B6; as cinco chaves da tabela, com a do dia separada da chave
+  da obra; modo só leitura usa as cópias do dono da sessão guardada; limpeza que falhou (`cacheUntrusted`) e obra não
+  encontrada em uma das cópias.
 - **Vitest, `HomeView.spec.ts` e `OrgHomeView.spec.ts`:** B3 com relógio simulado, B4a (erro, resposta
-  vazia sem sessão, outra conta e lote incompleto), B5 e B8; resposta tardia não navega se a
+  vazia sem sessão, sem `uid`, outra conta, modo só leitura e lote incompleto), B5 e B8; resposta tardia não navega se a
   pessoa já saiu da tela.
 - **E2E, contra o build com service worker:** B1 (fechar a aba, cortar a rede e abrir `/`) e B7. Acrescentar a tela nova aos
   testes de acessibilidade.
