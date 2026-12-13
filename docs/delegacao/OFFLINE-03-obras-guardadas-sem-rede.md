@@ -2,7 +2,8 @@
 
 **Responsável:** a definir · **Revisão:** G-03, `revisor-lgpd-seguranca` e `revisor-engenharia-civil` (textos da tela)
 **Branch:** `feat/offline-03-obras-guardadas` · **Quando:** antes do piloto, depois do #44 e do #76.
-**Depende também de:** #39, sem o qual o app fechado não abre sem rede. Com o #52, ver "Login vencido".
+**Depende também de:** #39, sem o qual o app fechado não abre sem rede, e do #79, que só liga a fila
+offline depois de saber que a pessoa é da equipe. Com o #52, ver "Login vencido".
 
 ## Problema
 [FATO] RDO e EAP têm cópia no aparelho (ADR-0003), mas o caminho até eles não tem: a tela inicial, o painel da empresa, a lista
@@ -26,7 +27,19 @@ caminho, porque não tem cópia.
    - `listSavedProjects(userId)`: lê primeiro as chaves e só depois os valores de `rdo:<empresa>:<obra>` e `wbs-access`, para
      não carregar as árvores da EAP. Devolve empresa, obra, nome, se abre RDO, se abre EAP e a data de cada cópia. Segue as
      regras do `readCopy`: 30 dias, só da própria pessoa e nada se `cacheUntrusted()`.
-   - `dropOtherOrgs(userId, orgIds)`: apaga as cópias das empresas que não estão em `orgIds`. Não toca na fila (`outbox`).
+   - `dropProjectCopies(userId, projectIds)`: apaga todas as cópias dessas obras. Não toca na fila (`outbox`). Ver "Limpeza na
+     tela inicial".
+
+   **Chaves**, todas com `<usuário>:` na frente. A chave do dia tem um trecho a mais que a da obra: separar pelo número de
+   trechos, nunca pelo começo do texto.
+
+   | Chave | Conteúdo | Lista | Limpeza |
+   |---|---|---|---|
+   | `rdo:<empresa>:<obra>` | obra, acesso e datas | sim | sim |
+   | `rdo:<empresa>:<obra>:<data>` | RDO do dia | não | sim |
+   | `rdo-confirmed:<empresa>:<obra>:<data>` | último RDO enviado deste aparelho | não | sim |
+   | `wbs-access:<empresa>:<obra>` | nome e acesso | sim | sim |
+   | `wbs-tree:<empresa>:<obra>` | árvore da EAP | só se existe | sim |
 2. **`src/app/SavedProjects.vue`**: a lista, com aviso e data. Carregada sob demanda, para o Dexie continuar fora da abertura
    (#32). A tela inicial só abre o banco, para listar ou limpar, se `offlineDbState()` for `'sim'`. Aparelho sem banco
    continua sem banco, e no navegador que não sabe dizer a lista não aparece: a garantia do cliente vem primeiro.
@@ -56,16 +69,41 @@ a pessoa ainda estiver na tela inicial.
 - **Não guardar:** nome e CNPJ da empresa, endereço, clientes, contatos, indicadores, alertas e documentos. Com mais de uma
   empresa, a lista não diz de qual é cada obra; ver a pergunta 1.
 - **Cliente:** nada é gravado e o banco local não é criado.
-- **Limpezas:** Sair, troca de conta, sessão encerrada e cópia vencida já apagam essas cópias. Nada a acrescentar.
+- **Limpezas:** Sair, troca de conta, sessão encerrada e cópia vencida já apagam essas cópias. Este módulo acrescenta a perda
+  de acesso.
 
 ## Recusa e falha de rede
 - **Falha de rede** (`classifyFailure` = `network`) ou demora: mostra a lista.
 - **Recusa ou sessão encerrada** (401, 403): não mostra a lista e segue a regra atual de erro e login.
-- **Empresa que saiu da resposta:** a RLS não recusa, só devolve menos linhas. Por isso a resposta completa do servidor vale
-  como recusa: `dropOtherOrgs` apaga as cópias das empresas em que a pessoa não é mais da equipe, inclusive se virou cliente.
-  Resposta com erro nunca apaga.
-- **Obra retirada, com a pessoa ainda na empresa:** a tela inicial não tem como saber. A cópia cai quando o RDO ou a EAP abrir
-  com rede. Até lá, o nome e a cópia continuam visíveis sem rede por até 30 dias, como hoje por endereço direto.
+- **Acesso perdido:** a RLS não recusa, só devolve menos linhas. A próxima seção trata disso.
+
+## Limpeza na tela inicial
+[FATO] `projects_select` só devolve a obra a quem é da equipe e, no caso do colaborador, está vinculado a ela. Empresa suspensa
+não devolve obra nenhuma. Uma consulta só cobre, então, quem saiu da obra, saiu da empresa, virou cliente ou teve a empresa
+suspensa.
+
+**Como:** depois que a lista de empresas responde, e antes do desvio para o portal, consultar `projects` (só `id`) pelos ids que
+têm cópia e apagar as cópias das obras que não voltarem. Roda em segundo plano. Sem banco local ou sem cópias, não há consulta.
+
+**Só apaga se:**
+- a resposta veio completa e sem erro. Consultar em lotes de até 100 ids: resposta cortada pelo limite de linhas pareceria
+  perda de acesso. Lote com erro não apaga nada;
+- a sessão é válida e da mesma pessoa, antes do pedido e depois da resposta;
+- a cópia é mais antiga que o início da consulta. A gravada depois já passou pelo servidor.
+
+**Resposta anônima:** a revisão levantou que um token vencido poderia gerar resposta vazia com 200. [FATO] Pelas migrações, o
+papel `anon` não tem permissão em `organization_members` nem em `projects`, e o pedido anônimo deve falhar, não voltar vazio. A
+regra da sessão fica assim mesmo, com teste, para a limpeza não depender desse detalhe.
+
+**Leituras em curso:** não chamar `bumpCacheEpoch()`, que cancela as leituras de todas as obras. Marcar só as chaves apagadas,
+para que uma leitura ou um envio do RDO iniciado antes não grave a cópia de novo. Leitura nova da mesma obra volta a gravar.
+`rdo-confirmed` é gravada em `daily-reports/offline.ts`, fora do `cachedRead`, e precisa da mesma regra.
+
+**Empresa com "Acesso suspenso":** [RECOMENDAÇÃO] a cópia sai, como em qualquer perda de acesso. O servidor já não deixa ler a
+obra, e abrir o RDO ou a EAP com rede já troca a cópia de acesso por "não encontrada". Se a suspensão acabar, a cópia volta ao
+abrir a obra com rede. Os envios pendentes ficam na fila.
+
+**Limite que resta:** aparelho que não abre mais o app com rede mantém a cópia por até 30 dias.
 
 **Login vencido (#52):** em modo só leitura a lista aparece logo, sem esperar o servidor, e só com as cópias do dono da sessão
 guardada. Quem entrar por último, entre o #52 e este módulo, faz esse ajuste.
@@ -102,10 +140,20 @@ toda leitura do app, inclusive o portal, e precisa de medição em rede lenta.
 - **Quando** passam 2,5 s
 - **Então** a lista aparece; se a resposta chegar depois, entra a tela normal
 
-**B4. Empresa perdida**
-- **Dado** cópias das empresas A e B e a pessoa removida da B
-- **Quando** a tela inicial recebe a resposta do servidor
-- **Então** as cópias da B saem do aparelho, as da A ficam e a fila de envios não muda
+**B4. Acesso perdido**
+- **Dado** cópias das obras 1 e 2 e a pessoa retirada da obra 2, retirada da empresa dela ou com essa empresa suspensa
+- **Quando** abre a tela inicial com rede
+- **Então** todas as cópias da obra 2 saem do aparelho, as da obra 1 ficam e a fila de envios não muda
+
+**B4a. Na dúvida, não apaga**
+- **Dado** obras guardadas
+- **Quando** a consulta falha, a sessão vence ou a conta muda antes da resposta
+- **Então** esta limpeza não apaga nada
+
+**B4b. Leitura em curso**
+- **Dado** a EAP da obra 1 e a da obra 2 ainda carregando
+- **Quando** a limpeza apaga as cópias da obra 2
+- **Então** a leitura da obra 1 termina e guarda a cópia, e a da obra 2 não traz a cópia de volta
 
 **B5. Recusa**
 - **Dado** obras guardadas
@@ -128,8 +176,9 @@ toda leitura do app, inclusive o portal, e precisa de medição em rede lenta.
 - **Então** vê o erro de conexão, a explicação e "Tentar de novo", sem convite para criar empresa
 
 ## Testes
-- **Vitest, `cache.spec.ts`:** B2, B4 e B6, limpeza que falhou (`cacheUntrusted`) e obra não encontrada em uma das cópias.
-- **Vitest, `HomeView.spec.ts` e `OrgHomeView.spec.ts`:** B3 com relógio simulado, B5 e B8; resposta tardia não navega se a
+- **Vitest, `cache.spec.ts`:** B2, B4, B4b e B6; as cinco chaves da tabela, com a do dia separada da chave da obra; limpeza que falhou (`cacheUntrusted`) e obra não encontrada em uma das cópias.
+- **Vitest, `HomeView.spec.ts` e `OrgHomeView.spec.ts`:** B3 com relógio simulado, B4a (erro, resposta
+  vazia sem sessão, outra conta e lote incompleto), B5 e B8; resposta tardia não navega se a
   pessoa já saiu da tela.
 - **E2E, contra o build com service worker:** B1 (fechar a aba, cortar a rede e abrir `/`) e B7. Acrescentar a tela nova aos
   testes de acessibilidade.
@@ -138,14 +187,21 @@ toda leitura do app, inclusive o portal, e precisa de medição em rede lenta.
 
 ## ADR
 Não precisa de ADR novo: o ADR-0003 já prevê o cache das obras atribuídas. Acrescentar a ele uma nota de implementação com a
-lista montada a partir das cópias, a limpeza por empresa e o limite da obra retirada. O limite único de espera registra a
-própria nota no PR dele.
+lista montada a partir das cópias, a limpeza por obra e o limite que resta: aparelho que não abre mais o app com rede mantém a
+cópia por até 30 dias. O limite único de espera registra a própria nota no PR dele.
 
 ## Fora do escopo
 Cópia da página da obra, de documentos, fotos e FVS; baixar obras antes de abri-las; busca e filtros sem rede; portal.
+Botão "Apagar dados deste aparelho": ideia para depois do piloto. Sair já apaga as cópias, e apagar também os envios pendentes
+poderia perder registro de obra.
 
 ## Perguntas
 1. Quem trabalha em mais de uma empresa precisa ver o nome dela na lista? [RECOMENDAÇÃO] Não no piloto: exigiria guardar um dado
    novo. Se precisar, guardar só o nome, e só de quem é da equipe.
-2. A cópia visível por até 30 dias depois de a pessoa sair de uma obra é aceitável no piloto? Já é assim hoje; a lista só a
-   torna mais fácil de achar. Validar com a revisão de LGPD.
+2. Empresa suspensa: a cópia sai do aparelho, como recomendado acima, ou só deixa de aparecer na lista?
+
+**Para o advogado**, só perguntas, sem afirmar que haja exigência:
+- O prazo de 30 dias da cópia no aparelho é adequado?
+- Que cuidados tomar quando o celular é pessoal, e não da empresa?
+- Como tratar dado pessoal escrito no texto livre do RDO e guardado no aparelho?
+- A cópia local sem criptografia, já registrada como risco aceito no ADR-0003, é aceitável?
