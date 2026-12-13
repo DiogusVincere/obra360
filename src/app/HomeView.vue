@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { startOfflineQueue } from '@/features/offline/lazy'
 import { myMemberships } from '@/features/organizations/api'
 import { useSessionStore } from '@/features/auth/session'
-import { startOfflineQueue } from '@/features/offline/lazy'
 import { ROLE_LABELS } from '@/shared/lib/format'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 
