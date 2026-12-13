@@ -14,10 +14,10 @@ vi.mock('./sync', () => ({
 }))
 
 describe('boot da fila offline', () => {
-  it('registra o usuário e os handlers antes de ligar a sincronização', async () => {
+  it('registra os handlers e depois o usuário, antes de ligar a sincronização', async () => {
     const { start } = await import('./boot')
     start()
-    expect(calls).toEqual(['usuario', 'wbs', 'rdo', 'fotos', 'sync'])
+    expect(calls).toEqual(['wbs', 'rdo', 'fotos', 'usuario', 'sync'])
     expect(await provider.fn?.()).toBe('u1')
   })
 })
