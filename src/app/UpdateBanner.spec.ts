@@ -14,7 +14,7 @@ vi.mock('./pwa', async () => {
     Object.defineProperty(outer, 'value', { get: () => inner.value, set: (v: boolean) => { inner.value = v } })
     return inner
   }
-  return { pendingPrompt, performUpdate, reloadBlocked: share(reloadBlocked), reloading: share(reloading), reloadPage: vi.fn(), 
+  return { pendingPrompt, performUpdate, reloadBlocked: share(reloadBlocked), reloading: share(reloading), reloadPage: vi.fn(),
     UNSAVED_EDITS_MESSAGE: 'Há alterações não salvas. Atualizar agora?' }
 })
 
