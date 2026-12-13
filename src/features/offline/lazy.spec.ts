@@ -270,12 +270,15 @@ describe('código da fila que falha ou pendura', () => {
     const listen = vi.spyOn(window, 'addEventListener')
     const lazy = await import('./lazy')
     await lazy.waitOfflineQueue()
+    // Sem a fila, o indicador de envios ainda não é baixado: a falha dele seria definitiva nesta aba.
+    expect(lazy.queueStarted.value).toBe(false)
     const online = listen.mock.calls.find(([type]) => type === 'online')![1] as () => void
     const start = vi.fn()
     vi.doMock('./boot', () => ({ start }))
     if (trigger === 'online') online()
     else vi.advanceTimersByTime(lazy.QUEUE_RETRY_MS)
     await vi.waitFor(() => expect(start).toHaveBeenCalledOnce())
+    expect(lazy.queueStarted.value).toBe(true)
     // Ligada: nem o evento nem o intervalo disparam outra vez.
     online()
     vi.advanceTimersByTime(lazy.QUEUE_RETRY_MS)
@@ -307,6 +310,7 @@ describe('código da fila que falha ou pendura', () => {
     arrive()
     await loading
     expect(start).not.toHaveBeenCalled()
+    expect(lazy.queueStarted.value).toBe(false)
   })
 
   it('código pendurado: a navegação segue no limite, a próxima tela não espera de novo e a fila liga quando chegar', async () => {
@@ -350,7 +354,7 @@ describe('quando a fila liga (o cliente não baixa o Dexie nem passando pelo log
     const lazy = await import('./lazy')
     await lazy.queueForRoute({ path, meta: portal ? { portal } : {} })
     await new Promise((resolve) => setTimeout(resolve, 20))
-    return lazy.queueRequested.value
+    return lazy.queueStarted.value
   }
 
   it.each(ENTRY)('%s em aparelho sem banco: não liga a fila nem cria o banco', async (path) => {
@@ -362,8 +366,9 @@ describe('quando a fila liga (o cliente não baixa o Dexie nem passando pelo log
   it.each(ENTRY)('%s em aparelho que já tem banco: liga a fila, para enviar o que ficou guardado', async (path) => {
     const { db } = await import('./db')
     await db.open()
-    expect(await visit(path)).toBe(true)
+    await visit(path)
     await vi.waitFor(() => expect(start).toHaveBeenCalledOnce())
+    expect((await import('./lazy')).queueStarted.value).toBe(true)
   })
 
   it('tela da obra liga a fila antes de abrir; portal nunca liga', async () => {

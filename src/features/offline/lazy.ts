@@ -12,19 +12,24 @@ export type SyncControls = Pick<Boot, 'flush' | 'freezeSubmissions' | 'resetSync
 let boot: Promise<Boot> | null = null
 let syncLoaded: SyncControls | null = null
 
-/** A fila foi pedida nesta aba: o App só mostra (e só baixa) o indicador de envios a partir daqui. */
-export const queueRequested = shallowRef(false)
+/**
+ * A fila ligou nesta aba: só então o App baixa o indicador de envios. Antes disso, sem rede, o download dele também
+ * falharia, e o componente assíncrono do Vue não tenta de novo: o indicador não voltaria junto com a fila.
+ */
+export const queueStarted = shallowRef(false)
 
 /** Liga a fila offline (handlers, sincronização). Idempotente; chamado quando se sabe que a pessoa é da equipe. */
 export function startOfflineQueue(): Promise<Boot> {
-  queueRequested.value = true
   boot ??= import('./boot').then(async (m) => {
     // Limpeza que FALHOU no boot do app: nova tentativa antes de a fila (e o cache) voltar a ser usada. Só a marca
     // de falha conta: a de "pendente" também existe enquanto a limpeza do login está em andamento, e aí apagaria o
     // cache do usuário atual.
     if (cacheUntrusted()) await runPendingCacheCleanup()
     // Sessão encerrada ou trocada enquanto o código baixava: a fila não liga nesta aba; o recarregamento a liga.
-    if (!isTabCondemned()) m.start()
+    if (!isTabCondemned()) {
+      m.start()
+      queueStarted.value = true
+    }
     return m
   }).catch((err: unknown) => { boot = null; gate = null; retryLater(); throw err })
   return boot

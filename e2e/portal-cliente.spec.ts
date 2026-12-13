@@ -188,7 +188,7 @@ test('navegação por teclado: acordeão, diálogo de serviço oculto e lightbox
 const offlineModule = /\/node_modules\/\.vite\/deps\/dexie|\/src\/features\/offline\/(db|sync|cache|useOutbox|SyncIndicator)\b|\/assets\/db-/i
 const localDatabases = (page: Page) => page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name))
 
-test('cliente pelo login completo não baixa a fila offline (Dexie) nem cria o banco local', async ({ page }) => {
+test('cliente do login ao Sair não baixa a fila offline (Dexie) nem cria o banco local', async ({ page }) => {
   const s = await createPortalScenario(page)
   const requested: string[] = []
   page.on('request', (request) => { if (offlineModule.test(request.url())) requested.push(request.url()) })
@@ -207,6 +207,16 @@ test('cliente pelo login completo não baixa a fila offline (Dexie) nem cria o b
     await expect(page).toHaveURL(/\/portal\/obras$/)
     await expect(page.getByText(/Obra A1 .* DEMONSTRATIVO/).first()).toBeVisible()
   }
+  expect(requested).toEqual([])
+  expect(await localDatabases(page)).not.toContain('obra360-offline')
+
+  // Sair limpa o que é da pessoa sem baixar a fila nem criar o banco, também ao abrir o login de novo.
+  await page.getByRole('button', { name: 'Sair', exact: true }).click()
+  await expect(page).toHaveURL(/\/entrar$/)
+  await expect(page.getByLabel('E-mail')).toBeVisible()
+  await page.reload()
+  await expect(page.getByLabel('E-mail')).toBeVisible()
+  await page.waitForLoadState('networkidle')
   expect(requested).toEqual([])
   expect(await localDatabases(page)).not.toContain('obra360-offline')
 })

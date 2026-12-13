@@ -5,7 +5,7 @@ import { isPlatformAdmin } from '@/features/platform/api'
 import AnnouncementsBar from '@/shared/ui/AnnouncementsBar.vue'
 import { useSessionStore } from '@/features/auth/session'
 import { config } from '@/shared/config'
-import { pendingOpsCount, queueRequested } from '@/features/offline/lazy'
+import { pendingOpsCount, queueStarted } from '@/features/offline/lazy'
 import { switching } from '@/features/auth/transition'
 import LoadFailureNotice from './LoadFailureNotice.vue'
 
@@ -97,7 +97,7 @@ async function signOut() {
       </div>
     </header>
     <!-- route.matched: com a rota ainda vazia não se sabe se é portal; nada da equipe monta antes disso (PERF-02a). -->
-    <SyncIndicator v-if="queueRequested && route.matched.length && !isPortal" />
+    <SyncIndicator v-if="queueStarted && route.matched.length && !isPortal" />
     <AnnouncementsBar v-if="route.matched.length && !isPortal" />
     <RouterView />
   </div>
