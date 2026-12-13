@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, provide, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { getPortalProject, type PortalProjectDetail } from './api'
 import HiddenWorkModal from './components/HiddenWorkModal.vue'
 import PortalFooter from './components/PortalFooter.vue'
@@ -7,6 +8,7 @@ import PortalHeader from './components/PortalHeader.vue'
 import PortalNotFound from './components/PortalNotFound.vue'
 import PortalProjectNav from './components/PortalProjectNav.vue'
 import { PORTAL_PROJECT_KEY } from './context'
+import { prefetchPortalCovers } from './storage'
 import { buildBrandTheme } from './theme'
 import './portal.css'
 
@@ -38,11 +40,15 @@ provide(PORTAL_PROJECT_KEY, {
   announce,
 })
 
+const route = useRoute()
+
 async function load() {
   const req = ++loadSeq
   loading.value = true
   error.value = ''
   project.value = null
+  // A capa (LCP do resumo) é pedida junto com os dados da obra, não depois (PERF-03).
+  if (route.name === 'portal-project-summary') void prefetchPortalCovers(props.projectId)
   try {
     const data = await getPortalProject(props.projectId)
     if (req !== loadSeq) return

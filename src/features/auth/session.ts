@@ -3,10 +3,9 @@ import { ref, computed } from 'vue'
 import { isAuthRetryableFetchError, type Session } from '@supabase/supabase-js'
 import { AUTH_STORAGE_KEY, supabase } from '@/services/supabase'
 import { bindNextEmail, clearNext, consumeNext, saveNext } from './next'
-import { cacheOwners, clearAllCache, clearUserCache } from '@/features/offline/cache'
+import { clearAllCacheLazy, clearCacheOnSignOut, clearUserCacheLazy, freezeQueue } from '@/features/offline/lazy'
 import { offlineDbExists } from '@/features/offline/rawDb'
 import { claimRecoveryReload, enterReadOnly, lockWrites, probeRecovery, readOnlyExpired, readOnlyIdentity, readOnlyOffline, readStoredIdentity, setReadOnlyChecking, READ_ONLY_MAX_AGE_MS, recentRecoveryReload, resolveReadOnlyStartup, tokenIsFresh, unlockWrites, type FrozenIdentity } from '@/features/offline/readOnlyMode'
-import { freezeSubmissions } from '@/features/offline/sync'
 import { classifyIdentityChange, handleIdentityChange } from './identity'
 import { condemnTab, isTabCondemned, setExpectedUser } from '@/services/pinnedUser'
 import { runTransitionHooks, switching } from './transition'
@@ -52,7 +51,7 @@ export const useSessionStore = defineStore('session', () => {
   /** Entra em transição: tela oculta e inerte, fila congelada, dono da aba travado (só o reload libera). */
   function beginTransition() {
     condemnTab()
-    freezeSubmissions()
+    freezeQueue()
     switching.value = true
     clearNext()
     // <dialog> modal fica acima de qualquer z-index: fecha os abertos.
@@ -60,7 +59,7 @@ export const useSessionStore = defineStore('session', () => {
   }
 
   const identityDeps = (opts: { email?: string; previousEmail?: string; previous?: string | null } = {}) => ({
-    freeze: freezeSubmissions,
+    freeze: freezeQueue,
     clearNext,
     consumeNext: () => consumeNext(opts.email),
     // A rota de quem perdeu a sessão só vale para o e-mail dele.
@@ -111,7 +110,7 @@ export const useSessionStore = defineStore('session', () => {
     if (!frozen || isTabCondemned()) return
     stopRecoveryWatch()
     beginTransition()
-    await within(clearAllCache(), 3000)
+    await within(clearAllCacheLazy(true), 3000)
     await handleIdentityChange('lost', identityDeps({ previous: frozen.uid }))
   }
   function scheduleExpiry(identity: FrozenIdentity) {
@@ -164,7 +163,7 @@ export const useSessionStore = defineStore('session', () => {
     const expired = !!openedWith && !tokenIsFresh(openedWith)
     // A sessão guardada é relida a cada decisão: se o servidor a recusou, o supabase-js já a apagou.
     const readOnlyFor = (sessionUid: string | null, networkDown: boolean) => resolveReadOnlyStartup({ sessionUid, networkDown,
-      stored: readStoredIdentity(safeStored()), cacheOwners: async () => ((await offlineDbExists()) ? cacheOwners() : []) })
+      stored: readStoredIdentity(safeStored()), cacheOwners: async () => ((await offlineDbExists()) ? (await import('@/features/offline/cache')).cacheOwners() : []) })
     // TOKEN_REFRESHED só vem de uma renovação aceita pelo servidor: é a prova de que o token em mãos é novo.
     let renewed: string | undefined
     const renewal = supabase.auth.onAuthStateChange((event, s) => { if (event === 'TOKEN_REFRESHED') renewed = s?.access_token }).data.subscription
@@ -185,8 +184,8 @@ export const useSessionStore = defineStore('session', () => {
     // Resposta definitiva de autenticação (401/403, token recusado) vence sempre: nunca vira só leitura.
     frozen ??= await readOnlyFor(data.session?.user.id ?? null, error ? isAuthRetryableFetchError(error) : !navigator.onLine)
     // A cópia passou do prazo e não há sessão: sai do aparelho agora, sem esperar o próximo login. A fila fica.
-    if (!data.session && !frozen && openedAs && Date.now() - openedAs.expiresAtMs > READ_ONLY_MAX_AGE_MS && await offlineDbExists()) {
-      await within(clearUserCache(openedAs.uid), 3000)
+    if (!data.session && !frozen && openedAs && Date.now() - openedAs.expiresAtMs > READ_ONLY_MAX_AGE_MS) {
+      await within(clearUserCacheLazy(openedAs.uid), 3000)
     }
     // Token vencido sem refresh confirmado pelo servidor: gravações bloqueadas até um token novo chegar. O que acabou de
     // vir do servidor vale, mesmo que o relógio adiantado do aparelho o dê por vencido. Sem sessão guardada ao abrir, ela
@@ -266,16 +265,16 @@ export const useSessionStore = defineStore('session', () => {
         // Modo só leitura: sai na hora, só local (o supabase-js seguraria o "sair" por ~25 s com a renovação sem rede).
         // A revogação no servidor é descartada: o refresh token vale até expirar.
         try { localStorage.removeItem(AUTH_STORAGE_KEY) } catch { /* armazenamento bloqueado */ }
-        await within(clearAllCache(), 3000)
+        await within(clearAllCacheLazy(true), 3000)
       } else {
         // O cache de leitura sai com o usuário; a fila pendente fica e volta a ser enviada no próximo login dele.
-        if (uid) await within(clearUserCache(uid), 3000)
+        if (uid) await within(clearCacheOnSignOut(uid), 3000)
         await within(supabase.auth.signOut(), 4000)
         // Garante a saída local mesmo se a rede falhou ou demorou (com teto: não pode prender a saída).
         await within(supabase.auth.signOut({ scope: 'local' }), 3000)
         // Em qualquer modo: sessão guardada e cópia saem do aparelho.
         try { localStorage.removeItem(AUTH_STORAGE_KEY) } catch { /* armazenamento bloqueado */ }
-        await within(clearAllCache(), 3000)
+        await within(clearAllCacheLazy(true), 3000)
       }
       announceSignOut()
     } finally {

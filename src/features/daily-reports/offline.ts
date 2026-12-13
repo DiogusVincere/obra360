@@ -1,5 +1,6 @@
 import { db, type OutboxOp } from '@/features/offline/db'
 import { CACHE_TTL_MS } from '@/features/offline/cache'
+import { cacheUntrusted } from '@/features/offline/rawDb'
 import { enqueueAs, registerHandler, submit, type Handler, type NewOp } from '@/features/offline/sync'
 import { saveDraft, type DraftInput, type Workforce } from './api'
 
@@ -16,13 +17,13 @@ function conflict(message: string) {
   return Object.assign(new Error(message), { status: 409 })
 }
 
-function confirmationKey(userId: string, orgId: string, projectId: string, date: string) {
+export function confirmationKey(userId: string, orgId: string, projectId: string, date: string) {
   return `${userId}:rdo-confirmed:${orgId}:${projectId}:${date}`
 }
 
 export async function confirmedDraft(userId: string, orgId: string, projectId: string, date: string) {
   const hit = await db.cache.get(confirmationKey(userId, orgId, projectId, date))
-  if (hit && Date.now() - Date.parse(hit.saved_at) <= CACHE_TTL_MS) return hit.value as DraftInput
+  if (hit && !cacheUntrusted() && Date.now() - Date.parse(hit.saved_at) <= CACHE_TTL_MS) return hit.value as DraftInput
 }
 
 const addendumKey = (ownerId: string, reportId: string) => `obra360.rdoAddendum:${ownerId}:${reportId}`

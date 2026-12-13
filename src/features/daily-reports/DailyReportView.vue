@@ -4,7 +4,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useSessionStore } from '@/features/auth/session'
 import { cachedRead, NoLocalCopyError } from '@/features/offline/cache'
-import { classifyFailure } from '@/features/offline/errors'
+import { allPreferRefusal, classifyFailure } from '@/features/offline/errors'
 import { discard, syncState } from '@/features/offline/sync'
 import { useOutbox } from '@/features/offline/useOutbox'
 import { workspaceAccess } from '@/features/projects/access'
@@ -74,14 +74,23 @@ const refreshRequired = ref(false)
 // Gravação feita que a releitura obrigatória ainda precisa mostrar; só então o aviso aparece e a edição volta.
 type Snapshot = Awaited<ReturnType<typeof readReport>>
 let awaitedWrite: { message: string; landed: (data: Snapshot) => boolean } | null = null
-const OFFLINE_AFTER_WRITE = 'Gravação confirmada, mas sem internet para atualizar o RDO. Quando ela voltar, a tela se atualiza; se não, toque em “Tentar carregar novamente”.'
+const OFFLINE_AFTER_WRITE = 'Gravação confirmada. A tela ainda não foi atualizada: isso acontece quando o servidor responder; se não, toque em “Tentar carregar novamente”.'
 const busy = ref(false)
 const online = ref(navigator.onLine)
 const error = ref('')
 const notice = ref('')
+// Tela montada com a cópia do aparelho (sem rede): aviso com a data, como na EAP. A origem de cada leitura decide o
+// texto: o dia salvo no aparelho, o dia que não está no aparelho (formulário vazio) ou só os dados da obra.
+const fromCache = ref(false)
+const cachedAt = ref<string | null>(null)
+const cacheSource = ref<'dia' | 'dia-ausente' | 'obra' | null>(null)
+// Leituras da carga atual: canceladas quando outra carga começa, a conta muda ou a tela sai.
+let reads = new AbortController()
 // Aviso de rascunho no aparelho: só vale enquanto o rascunho desta data ainda estiver na fila.
 const QUEUED_NOTICE = 'Rascunho salvo neste aparelho. Ele será enviado automaticamente quando houver conexão; você pode continuar trabalhando.'
 const queuedNotice = ref(false)
+// A resposta do servidor trouxe outra revisão do RDO enquanto havia edição aberta (o texto digitado não é trocado).
+const changedOnServer = ref(false)
 const addendum = ref('')
 const addendumId = ref(uuidv7())
 const queuedHere = computed(() => pending.value.some((op) => matchesRdo(op, props.orgId, props.projectId, date.value)))
@@ -92,8 +101,8 @@ const writable = computed(() => !!project.value && !project.value.archived_at
 let loadRequest = 0
 
 function updateOnline() { online.value = navigator.onLine }
-function readOverNetwork<T>(read: () => Promise<T>) {
-  if (!navigator.onLine) throw Object.assign(new Error('Sem conexão'), { status: 0 })
+function readOverNetwork<T>(read: () => Promise<T>, force = false): Promise<T> {
+  if (!force && !navigator.onLine) throw Object.assign(new Error('Sem conexão'), { status: 0 })
   return read()
 }
 // Edições ainda fora da fila: se a aba for recarregada (troca de conta, sessão vencida), o navegador pergunta antes.
@@ -108,6 +117,8 @@ onMounted(() => {
   window.addEventListener('beforeunload', warnBeforeUnload)
 })
 onUnmounted(() => {
+  loadRequest++
+  reads.abort()
   stopTransitionHook()
   window.removeEventListener('online', updateOnline)
   window.removeEventListener('offline', updateOnline)
@@ -136,8 +147,29 @@ function resetAddendum() {
   addendumId.value = uuidv7()
 }
 
-async function load(requireFresh = false) {
+/** Recusa do servidor (401/403) que chega depois de a tela usar a cópia: sai do dado guardado e mostra o erro. */
+function lateRefusal(request: number) {
+  return (err: unknown) => {
+    if (request !== loadRequest) return
+    // Encerra a carga: a outra leitura dela, se chegar depois, não traz de volta a cópia recusada.
+    loadRequest++
+    loading.value = false
+    project.value = null
+    report.value = null
+    fromCache.value = false
+    cacheSource.value = null
+    error.value = errorMessage(err)
+  }
+}
+/**
+ * force: ignora o "sem rede" do navegador (que às vezes erra: VPN, WebView) e tenta o servidor ("Tentar de novo").
+ * keepEdits: o "Tentar de novo" não sobrescreve o que a pessoa está digitando nem disputa com uma gravação em curso.
+ */
+async function load(requireFresh = false, force = false, keepEdits = false) {
   const request = ++loadRequest
+  reads.abort()
+  reads = new AbortController()
+  const { signal } = reads
   const { orgId, projectId } = props
   const selected = date.value
   const userId = session.user?.id ?? null
@@ -147,60 +179,91 @@ async function load(requireFresh = false) {
   }
   loading.value = true
   error.value = ''
+  let show: ((keep: boolean) => Promise<boolean>) | null = null
   try {
-    const [workspace, day] = await Promise.all([
-      cachedRead(`rdo:${orgId}:${projectId}`, userId, () => readOverNetwork(() =>
-        Promise.all([readProject(orgId, projectId), workspaceAccess(orgId), listReportDates(orgId, projectId)]))),
-      cachedRead(`rdo:${orgId}:${projectId}:${selected}`, userId, () => readOverNetwork(() =>
-        readReport(orgId, projectId, selected))).catch((err: unknown) => {
+    // Resposta que chega depois de a tela usar a cópia: mostra o valor novo sem mexer no que a pessoa está digitando. Com
+    // releitura obrigatória pendente a edição está travada, e é esta resposta que a libera.
+    const onLateValue = () => {
+      if (request !== loadRequest || !show) return
+      // Cópia ainda não exibida (carregando): não há edição a manter, e o formulário vazio precisa ser preenchido.
+      const keep = !refreshRequired.value && (keepEdits || !loading.value)
+      show(keep).then((shown) => { if (shown && requireFresh) error.value = '' }, (err: unknown) => {
+        if (!requireFresh) lateRefusal(request)(err)
+      })
+    }
+    const options = { force, signal, onLateRefusal: lateRefusal(request), onLateValue }
+    // Recusa de uma leitura vence a falha de rede de outra (permissão revogada não cai na cópia).
+    const [workspace, day] = await allPreferRefusal([
+      cachedRead(`rdo:${orgId}:${projectId}`, userId, (s) => readOverNetwork(() => allPreferRefusal([
+        readProject(orgId, projectId, s), workspaceAccess(orgId, s), listReportDates(orgId, projectId, s)]), force),
+      undefined, undefined, options),
+      cachedRead(`rdo:${orgId}:${projectId}:${selected}`, userId, (s) => readOverNetwork(() =>
+        readReport(orgId, projectId, selected, s), force), undefined, undefined, options).catch((err: unknown) => {
         if (requireFresh || err instanceof NoLocalCopyError || classifyFailure(err) !== 'network') throw err
-        return { fromCache: true, value: { report: null, workforce: [], equipment: [], addenda: [], suggestedFrom: null } }
+        return { fromCache: true, savedAt: null, value: { report: null, workforce: [], equipment: [], addenda: [], suggestedFrom: null } }
       }),
     ])
-    if (requireFresh && (workspace.fromCache || day.fromCache)) {
-      throw Object.assign(new Error('Conexão indisponível.'), { status: 0 })
+    show = async (keep) => {
+      if (requireFresh && (workspace.fromCache || day.fromCache)) {
+        throw Object.assign(new Error('Conexão indisponível.'), { status: 0 })
+      }
+      const [queued, confirmed] = day.value.report?.status !== 'closed' ? await Promise.all([
+        pendingDraft(userId, orgId, projectId, selected), confirmedDraft(userId, orgId, projectId, selected),
+      ]) : []
+      if (request !== loadRequest) return false
+      // Lidos só depois da espera: daqui até aplicar não há outra, e a exibição que termina por último mostra o mais novo.
+      const [projectRow, access, dates] = workspace.value
+      const data = day.value
+      const closed = data.report?.status === 'closed'
+      if (!projectRow || !access.staff) throw new Error('Obra indisponível.')
+      if (requireFresh && awaitedWrite && !awaitedWrite.landed(data)) throw new Error('A releitura ainda não mostra a gravação.')
+      project.value = projectRow
+      fromCache.value = workspace.fromCache || day.fromCache
+      cacheSource.value = day.fromCache ? (day.savedAt ? 'dia' : 'dia-ausente') : workspace.fromCache ? 'obra' : null
+      cachedAt.value = cacheSource.value === 'obra' ? workspace.savedAt : day.savedAt
+      canManage.value = access.edit
+      report.value = data.report
+      reportDates.value = dates
+      addenda.value = data.addenda
+      if (data.report && !addendum.value) addendum.value = keptAddendum(userId, data.report.id)
+      const source = data.suggestedFrom
+      suggestedFrom.value = source && Date.parse(selected) - Date.parse(source) === 86_400_000 ? source : null
+      const row = data.report
+      // "Tentar de novo" com edição aberta ou gravação em curso: atualiza o resto da tela e deixa o formulário como está.
+      if (keep && (dirty.value || busy.value)) {
+        if (requireFresh) refreshRequired.value = false
+        // Só a resposta do servidor diz se mudou; a revisão que este aparelho mesmo enviou não conta.
+        if (!day.fromCache) changedOnServer.value = dirty.value && !busy.value && !!row
+          && ![form.value, confirmed].some((own) => own?.id === row.id && own.revision === row.revision)
+        return true
+      }
+      changedOnServer.value = false
+      const workforce = row || suggestedFrom.value ? data.workforce : []
+      // Dados em cache de antes dos equipamentos não trazem a lista.
+      const equipment = row || suggestedFrom.value ? data.equipment ?? [] : []
+      suggestedWorkforce.value = !row && !!suggestedFrom.value && workforce.length > 0
+      suggestedEquipment.value = !row && !!suggestedFrom.value && equipment.length > 0
+      form.value = {
+        id: row?.id ?? uuidv7(), revision: row?.revision ?? 0,
+        morning: row?.weather_morning ?? null, afternoon: row?.weather_afternoon ?? null,
+        workableMorning: row?.workable_morning ?? null, workableAfternoon: row?.workable_afternoon ?? null,
+        morningNote: row?.morning_note ?? '', afternoonNote: row?.afternoon_note ?? '', noActivity: row?.no_activity ?? false,
+        workforce: workforce.map((entry) => ({ ...entry, id: row ? entry.id : uuidv7() })),
+        equipment: equipment.map((entry) => ({ ...entry, id: row ? entry.id : uuidv7() })),
+        materialsNote: row?.materials_note ?? '', visitsNote: row?.visits_note ?? '',
+        occurrencesNote: row?.occurrences_note ?? '', pendingNote: row?.pending_note ?? '', nextDayPlan: row?.next_day_plan ?? '',
+      }
+      if (!closed && day.fromCache && confirmed && (!row || (row.id === confirmed.id && row.revision < confirmed.revision))) applyDraft(confirmed)
+      if (!closed && queued && (!confirmed || confirmed.id !== queued.id || confirmed.revision <= queued.revision)) applyDraft(queued)
+      saved.value = JSON.stringify(form.value)
+      if (requireFresh) {
+        refreshRequired.value = false
+        if (awaitedWrite) notice.value = awaitedWrite.message
+        awaitedWrite = null
+      }
+      return true
     }
-    const [projectRow, access, dates] = workspace.value
-    const data = day.value
-    if (!projectRow || !access.staff) throw new Error('Obra indisponível.')
-    const [queued, confirmed] = data.report?.status !== 'closed' ? await Promise.all([
-      pendingDraft(userId, orgId, projectId, selected), confirmedDraft(userId, orgId, projectId, selected),
-    ]) : []
-    if (request !== loadRequest) return false
-    if (requireFresh && awaitedWrite && !awaitedWrite.landed(data)) throw new Error('A releitura ainda não mostra a gravação.')
-    project.value = projectRow
-    canManage.value = access.edit
-    report.value = data.report
-    reportDates.value = dates
-    addenda.value = data.addenda
-    if (data.report && !addendum.value) addendum.value = keptAddendum(userId, data.report.id)
-    const source = data.suggestedFrom
-    suggestedFrom.value = source && Date.parse(selected) - Date.parse(source) === 86_400_000 ? source : null
-    const row = data.report
-    const workforce = row || suggestedFrom.value ? data.workforce : []
-    // Dados em cache de antes dos equipamentos não trazem a lista.
-    const equipment = row || suggestedFrom.value ? data.equipment ?? [] : []
-    suggestedWorkforce.value = !row && !!suggestedFrom.value && workforce.length > 0
-    suggestedEquipment.value = !row && !!suggestedFrom.value && equipment.length > 0
-    form.value = {
-      id: row?.id ?? uuidv7(), revision: row?.revision ?? 0,
-      morning: row?.weather_morning ?? null, afternoon: row?.weather_afternoon ?? null,
-      workableMorning: row?.workable_morning ?? null, workableAfternoon: row?.workable_afternoon ?? null,
-      morningNote: row?.morning_note ?? '', afternoonNote: row?.afternoon_note ?? '', noActivity: row?.no_activity ?? false,
-      workforce: workforce.map((entry) => ({ ...entry, id: row ? entry.id : uuidv7() })),
-      equipment: equipment.map((entry) => ({ ...entry, id: row ? entry.id : uuidv7() })),
-      materialsNote: row?.materials_note ?? '', visitsNote: row?.visits_note ?? '',
-      occurrencesNote: row?.occurrences_note ?? '', pendingNote: row?.pending_note ?? '', nextDayPlan: row?.next_day_plan ?? '',
-    }
-    if (day.fromCache && confirmed && (!row || (row.id === confirmed.id && row.revision < confirmed.revision))) applyDraft(confirmed)
-    if (queued && (!confirmed || confirmed.id !== queued.id || confirmed.revision <= queued.revision)) applyDraft(queued)
-    saved.value = JSON.stringify(form.value)
-    if (requireFresh) {
-      refreshRequired.value = false
-      if (awaitedWrite) notice.value = awaitedWrite.message
-      awaitedWrite = null
-    }
-    return true
+    return await show(keepEdits)
   } catch (err) {
     if (request === loadRequest) {
       if (refreshRequired.value) {
@@ -212,6 +275,8 @@ async function load(requireFresh = false) {
         if (classifyFailure(err) !== 'network') {
           project.value = null
           report.value = null
+          fromCache.value = false
+          cacheSource.value = null
         }
       }
     }
@@ -253,6 +318,7 @@ function addEquipment() {
 async function refreshAfterWrite(message: string, landed: (data: Snapshot) => boolean) {
   notice.value = ''
   awaitedWrite = { message, landed }
+  changedOnServer.value = false
   queuedNotice.value = false
   refreshRequired.value = true
   await load(true)
@@ -416,11 +482,43 @@ watch([online, () => syncState.sentCount, failedHere], () => {
     >
       {{ error }}
     </p>
+    <p
+      v-if="fromCache && project"
+      class="warning"
+      role="status"
+    >
+      <template v-if="cacheSource === 'dia'">
+        O servidor ainda não respondeu. Mostrando o RDO salvo no aparelho{{ cachedAt ? ` em ${formatDateTime(cachedAt)}` : '' }}; pode estar
+        desatualizado.
+      </template>
+      <template v-else-if="cacheSource === 'dia-ausente'">
+        O servidor ainda não respondeu. Este dia não está salvo no aparelho: o formulário começa vazio.
+      </template>
+      <template v-else>
+        O servidor ainda não respondeu. Os dados da obra vêm do aparelho{{ cachedAt ? ` (salvos em ${formatDateTime(cachedAt)})` : '' }}.
+      </template>
+      O que você registrar fica no aparelho e é enviado quando o servidor responder.
+      <button
+        type="button"
+        class="button-secondary"
+        :disabled="loading || busy"
+        @click="load(false, true, true)"
+      >
+        Tentar de novo
+      </button>
+    </p>
+    <p
+      v-if="changedOnServer && project"
+      class="warning"
+      role="status"
+    >
+      O RDO deste dia mudou no servidor depois que você começou a editar. O que você digitou foi mantido; confira antes de salvar.
+    </p>
     <button
       v-if="error && !loading && (!project || refreshRequired)"
       type="button"
       class="button-secondary"
-      @click="load(refreshRequired)"
+      @click="load(refreshRequired, true)"
     >
       Tentar carregar novamente
     </button>

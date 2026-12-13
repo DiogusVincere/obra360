@@ -4,9 +4,6 @@
 import { computed, readonly, shallowRef } from 'vue'
 import { jwtSub, jwtTimes } from '@/services/pinnedUser'
 
-export const READ_ONLY_BANNER = 'Sem conexão e com o login vencido. Você está vendo a cópia deste aparelho, só para leitura. '
-  + 'Conecte-se e entre de novo para registrar.'
-export const READ_ONLY_CHECKING = 'Verificando conexão… Você está vendo a cópia deste aparelho, só para leitura.'
 export const READ_ONLY_REASON = 'Somente leitura: sem conexão e com o login vencido.'
 
 /** Depois de tanto tempo do vencimento da sessão, a cópia não abre mais em modo só leitura (aparelho compartilhado). */

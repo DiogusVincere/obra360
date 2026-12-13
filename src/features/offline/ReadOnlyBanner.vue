@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { READ_ONLY_BANNER, READ_ONLY_CHECKING, readOnlyChecking, readOnlyIdentity, readOnlyOffline } from './readOnlyMode'
+import { READ_ONLY_BANNER, READ_ONLY_CHECKING } from './readOnlyTexts'
+import { readOnlyChecking, readOnlyIdentity, readOnlyOffline } from './readOnlyMode'
 </script>
 
 <template>

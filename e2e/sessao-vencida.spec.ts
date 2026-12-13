@@ -53,3 +53,22 @@ test('sem rede com token vencido: o token fica guardado e o cache de quem está 
   expect(await page.evaluate(() => Object.keys(localStorage).some((k) => k.endsWith('-auth-token')))).toBe(true)
   expect(await cacheCount(page)).toBe(before)
 })
+
+test('Sair sem rede: o cache de leitura do usuário sai do aparelho', async ({ context, page }) => {
+  const s = await fieldScenario()
+  await signIn(context, s)
+  await page.goto(`/org/${s.orgId}/obras/${s.projectId}/rdo`)
+  await expect(page.getByRole('button', { name: 'Salvar rascunho' })).toBeVisible()
+  await expect.poll(() => cacheCount(page)).toBeGreaterThan(0)
+
+  await context.setOffline(true)
+  page.on('dialog', (dialog) => void dialog.accept())
+  await page.getByRole('button', { name: 'Sair' }).click()
+  // Sem rede o Sair encerra a sessão neste aparelho e leva a /entrar. No servidor de desenvolvimento (sem service
+  // worker) essa navegação cai na página de erro do navegador, onde o IndexedDB é negado: confere depois, com rede.
+  // O token não é conferido aqui: o signIn dos E2E o grava de novo a cada carregamento (init script).
+  await expect.poll(() => page.url()).not.toMatch(/\/rdo$/)
+  await context.setOffline(false)
+  await page.goto('/entrar')
+  expect(await cacheCount(page)).toBe(0)
+})
