@@ -276,8 +276,9 @@ it('navegador sem indexedDB.databases(), fila desligada e cache já na aba: a li
 describe('código da fila que falha ou pendura', () => {
   afterEach(() => {
     vi.doUnmock('./boot')
-    vi.useRealTimers()
+    // Nesta ordem: o espião do setTimeout devolve o relógio falso que ele cobria.
     vi.restoreAllMocks()
+    vi.useRealTimers()
     localStorage.clear()
   })
 
@@ -288,12 +289,15 @@ describe('código da fila que falha ou pendura', () => {
     const listen = vi.spyOn(window, 'addEventListener')
     const lazy = await import('./lazy')
     await lazy.waitOfflineQueue()
+    // Sem a fila, o indicador de envios ainda não é baixado: a falha dele seria definitiva nesta aba.
+    expect(lazy.queueStarted.value).toBe(false)
     const online = listen.mock.calls.find(([type]) => type === 'online')![1] as () => void
     const start = vi.fn()
     vi.doMock('./boot', () => ({ start }))
     if (trigger === 'online') online()
     else vi.advanceTimersByTime(lazy.QUEUE_RETRY_MS)
     await vi.waitFor(() => expect(start).toHaveBeenCalledOnce())
+    expect(lazy.queueStarted.value).toBe(true)
     // Ligada: nem o evento nem o intervalo disparam outra vez.
     online()
     vi.advanceTimersByTime(lazy.QUEUE_RETRY_MS)
@@ -325,6 +329,7 @@ describe('código da fila que falha ou pendura', () => {
     arrive()
     await loading
     expect(start).not.toHaveBeenCalled()
+    expect(lazy.queueStarted.value).toBe(false)
   })
 
   it('código pendurado: a navegação segue no limite, a próxima tela não espera de novo e a fila liga quando chegar', async () => {
@@ -356,5 +361,38 @@ describe('código da fila que falha ou pendura', () => {
     const lazy = await import('./lazy')
     await lazy.runPendingCacheCleanup()
     expect(raw.cacheUntrusted()).toBe(false)
+  })
+})
+
+describe('quando a fila liga (o cliente não baixa o Dexie nem passando pelo login)', () => {
+  const ENTRY = ['/entrar', '/auth/callback', '/convite/abc', '/', '/perfil', '/org/o1']
+  const start = vi.fn()
+  beforeEach(() => { start.mockClear(); vi.doMock('./boot', () => ({ start })) })
+  afterEach(() => { vi.doUnmock('./boot') })
+  const visit = async (path: string, portal = false) => {
+    const lazy = await import('./lazy')
+    await lazy.queueForRoute({ path, meta: portal ? { portal } : {} })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    return lazy.queueStarted.value
+  }
+
+  it.each(ENTRY)('%s em aparelho sem banco: não liga a fila nem cria o banco', async (path) => {
+    expect(await visit(path)).toBe(false)
+    expect(start).not.toHaveBeenCalled()
+    expect(await exists()).toBe(false)
+  })
+
+  it.each(ENTRY)('%s em aparelho que já tem banco: liga a fila, para enviar o que ficou guardado', async (path) => {
+    const { db } = await import('./db')
+    await db.open()
+    await visit(path)
+    await vi.waitFor(() => expect(start).toHaveBeenCalledOnce())
+    expect((await import('./lazy')).queueStarted.value).toBe(true)
+  })
+
+  it('tela da obra liga a fila antes de abrir; portal nunca liga', async () => {
+    expect(await visit('/portal/obras', true)).toBe(false)
+    expect(await visit('/org/o1/obras/p1/eap')).toBe(true)
+    expect(start).toHaveBeenCalledOnce()
   })
 })

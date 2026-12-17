@@ -1,38 +1,9 @@
 // Destino pós-login não passa de uma pessoa para outra na mesma aba (#36, G-03 #5). Dados DEMONSTRATIVOS.
 // Requer o Mailpit da stack local: o link mágico precisa ser pedido pela tela (PKCE no mesmo navegador).
 import { randomUUID } from 'node:crypto'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 import { createClient } from '@supabase/supabase-js'
-import { admin, fieldScenario } from './support'
-
-const MAILPIT = process.env.E2E_MAILPIT_URL ?? 'http://127.0.0.1:54324'
-
-type MailpitSummary = { ID: string; Created: string; To: { Address: string }[] }
-
-/** Link mágico mais recente enviado a `email` depois de `since` (ignora mensagens antigas e de outros destinatários). */
-async function magicLink(email: string, since: number): Promise<string> {
-  for (let i = 0; i < 30; i++) {
-    const res = await fetch(`${MAILPIT}/api/v1/search?query=${encodeURIComponent(`to:${email}`)}`)
-    const list = await res.json() as { messages?: MailpitSummary[] }
-    const fresh = (list.messages ?? [])
-      .filter((m) => m.To.some((t) => t.Address.toLowerCase() === email.toLowerCase()) && Date.parse(m.Created) >= since - 2000)
-      .sort((x, y) => Date.parse(y.Created) - Date.parse(x.Created))
-    const latest = fresh[0]
-    if (latest) {
-      const msg = await (await fetch(`${MAILPIT}/api/v1/message/${latest.ID}`)).json() as { Text: string }
-      const url = msg.Text.match(/https?:\/\/\S+verify\S+/)?.[0]
-      if (url) return url.replace(/[)\]>]+$/, '')
-    }
-    await new Promise((r) => setTimeout(r, 500))
-  }
-  throw new Error(`link mágico não chegou para ${email}`)
-}
-
-async function requestLink(page: Page, email: string) {
-  await page.getByLabel('E-mail').fill(email)
-  await page.getByRole('button', { name: 'Enviar link de acesso' }).click()
-  await expect(page.getByText('Link enviado para')).toBeVisible()
-}
+import { admin, fieldScenario, magicLink, requestLink } from './support'
 
 async function inviteFor(email: string): Promise<string> {
   const db = admin(); const tag = randomUUID().slice(0, 6); const password = `Teste-${randomUUID()}`
