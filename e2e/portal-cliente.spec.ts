@@ -5,7 +5,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 import { createPortalScenario } from './portal-scenario'
-import { admin, signIn } from './support'
+import { admin, magicLink, requestLink, signIn } from './support'
 
 async function expectNoSevereAxeViolations(page: Page, label: string) {
   const results = await new AxeBuilder({ page })
@@ -184,11 +184,46 @@ test('navegação por teclado: acordeão, diálogo de serviço oculto e lightbox
   await expect(firstTile).toBeFocused()
 })
 
+// Dev (vite): módulos e deps servidos um a um; build: chunk db-*.js. Qualquer um deles indica a fila da equipe.
+const offlineModule = /\/node_modules\/\.vite\/deps\/dexie|\/src\/features\/offline\/(db|sync|cache|useOutbox|SyncIndicator)\b|\/assets\/db-/i
+const localDatabases = (page: Page) => page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name))
+
+test('cliente do login ao Sair não baixa a fila offline (Dexie) nem cria o banco local', async ({ page }) => {
+  const s = await createPortalScenario(page)
+  const requested: string[] = []
+  page.on('request', (request) => { if (offlineModule.test(request.url())) requested.push(request.url()) })
+
+  // Link do portal sem sessão -> /entrar -> link do e-mail -> retorno do login -> portal.
+  await page.goto('/portal/obras')
+  await expect(page).toHaveURL(/\/entrar$/)
+  const since = Date.now()
+  await requestLink(page, s.clientA1.email)
+  await page.goto(await magicLink(s.clientA1.email, since))
+  await expect(page.getByText(/Obra A1 .* DEMONSTRATIVO/).first()).toBeVisible()
+
+  // Entradas em que ainda não se sabe o papel: "/" e o início da empresa (destino do convite aceito).
+  for (const route of ['/', `/org/${s.orgId}`]) {
+    await page.goto(route)
+    await expect(page).toHaveURL(/\/portal\/obras$/)
+    await expect(page.getByText(/Obra A1 .* DEMONSTRATIVO/).first()).toBeVisible()
+  }
+  expect(requested).toEqual([])
+  expect(await localDatabases(page)).not.toContain('obra360-offline')
+
+  // Sair limpa o que é da pessoa sem baixar a fila nem criar o banco, também ao abrir o login de novo.
+  await page.getByRole('button', { name: 'Sair', exact: true }).click()
+  await expect(page).toHaveURL(/\/entrar$/)
+  await expect(page.getByLabel('E-mail')).toBeVisible()
+  await page.reload()
+  await expect(page.getByLabel('E-mail')).toBeVisible()
+  await page.waitForLoadState('networkidle')
+  expect(requested).toEqual([])
+  expect(await localDatabases(page)).not.toContain('obra360-offline')
+})
+
 test('portal em aparelho limpo não baixa a fila offline da equipe (Dexie) nem cria o banco local', async ({ context, page }) => {
   const s = await createPortalScenario(page)
   await signIn(context, s.clientA1)
-  // Dev (vite): módulos e deps servidos um a um; build: chunk db-*.js. Qualquer um deles indica a fila da equipe.
-  const offlineModule = /\/node_modules\/\.vite\/deps\/dexie|\/src\/features\/offline\/(db|sync|cache|useOutbox|SyncIndicator)\b|\/assets\/db-/i
   const requested: string[] = []
   page.on('request', (request) => { if (offlineModule.test(request.url())) requested.push(request.url()) })
 
@@ -197,8 +232,7 @@ test('portal em aparelho limpo não baixa a fila offline da equipe (Dexie) nem c
     await expect(page.getByText(/Obra A1 .* DEMONSTRATIVO/).first()).toBeVisible()
   }
   expect(requested).toEqual([])
-  const databases = await page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name))
-  expect(databases).not.toContain('obra360-offline')
+  expect(await localDatabases(page)).not.toContain('obra360-offline')
 })
 
 test('ciência: só cliente com permissão vê o botão e registra a ciência da atualização', async ({ context, page }) => {

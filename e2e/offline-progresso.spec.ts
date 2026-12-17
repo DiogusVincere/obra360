@@ -59,6 +59,36 @@ test('progresso offline fica no aparelho e é enviado uma vez ao voltar a rede',
   expect(new Set(data?.map((e) => e.client_entry_id)).size).toBe(2)
 })
 
+test('equipe com envio pendente abre o app pela tela inicial: o item sai uma vez só', async ({ context, page }) => {
+  const s = await fieldScenario()
+  // Segunda empresa: a pessoa fica em "/" (com uma só, o app segue direto para ela).
+  const other = await fieldScenario()
+  await admin().from('organization_members').insert({ organization_id: other.orgId, profile_id: s.userId,
+    role: 'collaborator', created_by: other.userId }).throwOnError()
+  await signIn(context, s)
+  await openWbs(page, s)
+  await context.setOffline(true)
+  await setProgress(page, '60')
+  await expect(page.getByTestId('sync-indicator')).toContainText('1 item salvo no aparelho')
+  await page.close()
+  await context.setOffline(false)
+
+  const reopened = await context.newPage()
+  let sent = 0
+  reopened.on('request', (r) => { if (r.method() === 'POST' && r.url().includes('/rpc/update_service_progress')) sent++ })
+  await reopened.goto('/')
+  const saved = async () => (await admin().from('progress_entries').select('percent_after').eq('wbs_node_id', s.nodeId))
+    .data?.map((e) => Number(e.percent_after))
+  await expect.poll(saved).toEqual([60])
+  await expect(reopened).toHaveURL(/:\d+\/$/)
+  // Abrir de novo não reenvia: o item saiu da fila.
+  await reopened.reload()
+  await expect(reopened.getByText(/Construtora .* \(DEMONSTRATIVO\)/).first()).toBeVisible()
+  await reopened.waitForLoadState('networkidle')
+  expect(sent).toBe(1)
+  expect(await saved()).toEqual([60])
+})
+
 test('sessão expirada sem rede não apaga a fila', async ({ context, page }) => {
   const s = await fieldScenario()
   await signIn(context, s)
