@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { startOfflineQueue } from '@/features/offline/lazy'
 import { myMemberships } from '@/features/organizations/api'
 import { useSessionStore } from '@/features/auth/session'
+import { errorMessage } from '@/shared/lib/errors'
 import { ROLE_LABELS } from '@/shared/lib/format'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 
@@ -11,17 +13,29 @@ const session = useSessionStore()
 const orgs = ref<Awaited<ReturnType<typeof myMemberships>>>([])
 const loading = ref(true)
 
-onMounted(async () => {
-  const uid = session.user?.id
-  orgs.value = uid ? await myMemberships(uid) : []
-  loading.value = false
+const error = ref('')
+
+async function load() {
+  loading.value = true
+  error.value = ''
+  try {
+    const uid = session.user?.id
+    orgs.value = uid ? await myMemberships(uid) : []
+  } catch (e) {
+    error.value = errorMessage(e)
+    return
+  } finally {
+    loading.value = false
+  }
   if (orgs.value.length > 0 && orgs.value.every((m) => m.role === 'client')) {
     await router.replace('/portal/obras')
     return
   }
+  if (orgs.value.length > 0) void startOfflineQueue().catch(() => undefined)
   const only = orgs.value[0]
   if (orgs.value.length === 1 && only) await router.replace(`/org/${only.organization_id}`)
-})
+}
+onMounted(load)
 </script>
 
 <template>
@@ -33,6 +47,23 @@ onMounted(async () => {
     >
       Carregando suas empresas…
     </p>
+    <template v-else-if="error">
+      <PageStamp title="Não foi possível carregar suas empresas" />
+      <p
+        class="error"
+        role="alert"
+      >
+        {{ error }}
+      </p>
+      <div class="actions">
+        <button
+          type="button"
+          @click="load"
+        >
+          Tentar novamente
+        </button>
+      </div>
+    </template>
     <template v-else-if="orgs.length === 0">
       <PageStamp
         title="Comece pela sua empresa"
