@@ -5,7 +5,7 @@ import { router } from './app/router'
 import { installLoadFailureHandlers, showBootFailure } from './app/loadFailure'
 import { useSessionStore } from './features/auth/session'
 import { config } from './shared/config'
-import { clearAllCacheLazy, hasOfflineDb, pruneCacheLazy, runPendingCacheCleanup, waitOfflineQueue, whenOfflineStarted } from './features/offline/lazy'
+import { clearAllCacheLazy, hasOfflineDb, pruneCacheLazy, queueForRoute, runPendingCacheCleanup, whenOfflineStarted } from './features/offline/lazy'
 import { capturePreExchange } from './features/auth/callbackFailure'
 import { clearLegacyNext } from './features/auth/next'
 import { AUTH_STORAGE_KEY, supabase } from './services/supabase'
@@ -40,11 +40,9 @@ const session = useSessionStore()
 await session.init()
 // Em segundo plano: a abertura não espera o banco local.
 void sessionCache.afterInit(session.session)
-// Fila offline (ADR-0003) só para a equipe: ligada antes de abrir a primeira rota fora do portal, para os handlers
-// estarem registrados quando a tela montar (PERF-02a: o portal do cliente não baixa o Dexie).
-const stopGuard = router.beforeResolve(async (to) => {
-  if (to.meta.portal !== true) await waitOfflineQueue()
-})
+// Fila offline (ADR-0003) só para a equipe: ligada antes de abrir a primeira tela da obra, para os handlers estarem
+// registrados quando a tela montar (PERF-02a: o cliente não baixa o Dexie, nem passando pelo login).
+const stopGuard = router.beforeResolve(queueForRoute)
 import.meta.hot?.dispose(() => stopGuard())
 app.use(router)
 // Código de uma rota que não baixa: com tela aberta, só avisa; na primeira rota da abertura, esta é a tela de falha.

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { startOfflineQueue } from '@/features/offline/lazy'
 import { myMemberships } from '@/features/organizations/api'
 import { useSessionStore } from '@/features/auth/session'
 import { errorMessage } from '@/shared/lib/errors'
@@ -30,6 +31,7 @@ async function load() {
     await router.replace('/portal/obras')
     return
   }
+  if (orgs.value.length > 0) void startOfflineQueue().catch(() => undefined)
   const only = orgs.value[0]
   if (orgs.value.length === 1 && only) await router.replace(`/org/${only.organization_id}`)
 }
