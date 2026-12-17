@@ -13,13 +13,12 @@ vi.mock('@/services/supabase', () => ({
     signInWithOtp: vi.fn(),
   } },
 }))
-vi.mock('@/features/offline/cache', () => ({ clearUserCache: vi.fn(async () => undefined) }))
-vi.mock('@/features/offline/sync', () => ({ freezeSubmissions: vi.fn() }))
+vi.mock('@/features/offline/lazy', () => ({ clearCacheOnSignOut: vi.fn(async () => undefined), freezeQueue: vi.fn() }))
 vi.mock('@/features/offline/cleanupBarrier', () => ({ cleanupBarrier: async () => undefined }))
 vi.mock('./navigation', () => ({ goTo: h.goTo, currentPath: () => h.path, onCallbackPage: () => h.path.startsWith('/auth/callback') }))
 
 import { expectedUser, resetTabForTests } from '@/services/pinnedUser'
-import { freezeSubmissions } from '@/features/offline/sync'
+import { freezeQueue } from '@/features/offline/lazy'
 import { useSessionStore } from './session'
 import { onIdentityTransition, resetTransitionForTests, switching } from './transition'
 
@@ -29,7 +28,7 @@ beforeEach(async () => {
   setActivePinia(createPinia())
   resetTabForTests(); resetTransitionForTests(); sessionStorage.clear()
   h.goTo.mockReset(); h.signOut.mockReset(); h.signOut.mockResolvedValue({ error: null }); h.path = '/org/1/obras/2/eap'
-  vi.mocked(freezeSubmissions).mockClear()
+  vi.mocked(freezeQueue).mockClear()
 })
 afterEach(() => vi.useRealTimers())
 
@@ -56,7 +55,7 @@ describe('transição de identidade no store de sessão', () => {
     h.listener!('SIGNED_IN', sess('b'))
     expect(store.user?.id).toBe('a')
     expect(switching.value).toBe(true)
-    expect(freezeSubmissions).toHaveBeenCalled()
+    expect(freezeQueue).toHaveBeenCalled()
     await vi.waitFor(() => expect(h.goTo).toHaveBeenCalledWith('/'))
   })
 
@@ -85,7 +84,7 @@ describe('transição de identidade no store de sessão', () => {
     const store = await started()
     const done = store.signOut()
     expect(switching.value).toBe(true)
-    expect(freezeSubmissions).toHaveBeenCalled()
+    expect(freezeQueue).toHaveBeenCalled()
     expect(sessionStorage.getItem('obra360.postLoginNext')).toBeNull()
     expect(h.goTo).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(8000)

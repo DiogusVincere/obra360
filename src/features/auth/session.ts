@@ -3,8 +3,7 @@ import { ref, computed } from 'vue'
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from '@/services/supabase'
 import { bindNextEmail, clearNext, consumeNext, saveNext } from './next'
-import { clearUserCache } from '@/features/offline/cache'
-import { freezeSubmissions } from '@/features/offline/sync'
+import { clearCacheOnSignOut, freezeQueue } from '@/features/offline/lazy'
 import { classifyIdentityChange, handleIdentityChange } from './identity'
 import { condemnTab, isTabCondemned, setExpectedUser } from '@/services/pinnedUser'
 import { runTransitionHooks, switching } from './transition'
@@ -24,7 +23,7 @@ export const useSessionStore = defineStore('session', () => {
   /** Entra em transição: tela oculta e inerte, fila congelada, dono da aba travado (só o reload libera). */
   function beginTransition() {
     condemnTab()
-    freezeSubmissions()
+    freezeQueue()
     switching.value = true
     clearNext()
     // <dialog> modal fica acima de qualquer z-index: fecha os abertos.
@@ -54,7 +53,7 @@ export const useSessionStore = defineStore('session', () => {
       }
       // Transição: `session.value` fica como estava (a identidade anterior); o reload traz a nova.
       void handleIdentityChange(change, {
-        freeze: freezeSubmissions,
+        freeze: freezeQueue,
         clearNext,
         consumeNext: () => consumeNext(s?.user.email),
         // A rota de quem perdeu a sessão só vale para o e-mail dele.
@@ -86,7 +85,8 @@ export const useSessionStore = defineStore('session', () => {
       // Telas com edição ainda fora da fila guardam o rascunho sob o dono antes do reload.
       await within(runTransitionHooks(uid ?? null), 3000)
       // O cache de leitura sai com o usuário; a fila pendente fica e volta a ser enviada no próximo login dele.
-      if (uid) await within(clearUserCache(uid), 3000)
+      // O SIGNED_OUT que vem em seguida não repete a limpeza (clearCacheOnSignOut).
+      if (uid) await within(clearCacheOnSignOut(uid), 3000)
       await within(supabase.auth.signOut(), 4000)
       // Garante a saída local mesmo se a rede falhou ou demorou.
       await within(supabase.auth.signOut({ scope: 'local' }), 3000)

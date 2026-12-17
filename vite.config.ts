@@ -7,6 +7,7 @@ export default defineConfig({
   // securityHeaders: dist/_headers com a CSP apontando para a origem de VITE_SUPABASE_URL (DEPLOY-01, ADR-0007).
   plugins: [vue(), securityHeaders()],
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
+  build: { manifest: true },
   server: { port: 5173, strictPort: true },
   test: {
     environment: 'jsdom',

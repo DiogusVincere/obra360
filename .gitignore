@@ -11,3 +11,4 @@ supabase/.temp/
 *.log
 .DS_Store
 .claude/settings.local.json
+lighthouse/
