@@ -28,9 +28,9 @@ const viteEnv = { VITE_SUPABASE_URL: stack.API_URL ?? '', VITE_SUPABASE_ANON_KEY
 
 export default defineConfig({
   testDir: 'e2e',
-  // E2E do build de produção (playwright.build.config.ts) e cabeçalhos de segurança (DEPLOY-01,
-  // playwright.headers.config.ts) rodam à parte, contra o build.
-  testIgnore: ['**/build/**', '**/headers/**'],
+  // Rodam à parte, contra o build: Lighthouse (PERF-01, playwright.lighthouse.config.ts), falha na abertura
+  // (playwright.build.config.ts) e cabeçalhos de segurança (DEPLOY-01, playwright.headers.config.ts).
+  testIgnore: ['**/perf/**', '**/build/**', '**/headers/**'],
   fullyParallel: false,
   workers: 1,
   // Sem nova tentativa: o CI aquece as Edge Functions antes; teste instável deve falhar, não ser mascarado.

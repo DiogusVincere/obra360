@@ -51,7 +51,8 @@ Adotar **`vite-plugin-pwa` em modo `generateSW`** (Workbox), com `registerType: 
    (`src/app/unsavedGuard.ts`), exceto no Sair, na troca de conta e na sessão vencida, em que o RDO guarda o rascunho.
    Da confirmação até a página sair, a tela fica inerte, porque o que fosse digitado nesse intervalo se perderia. Se a recarga
    não acontecer em 10 s, a tela volta ao normal e a confirmação de descarte deixa de valer. No portal, o aviso não mostra
-   quantos itens há na fila, mesmo com a sessão da equipe no aparelho.
+   quantos itens há na fila, mesmo com a sessão da equipe no aparelho. O aviso fica fora da entrada do app, pelo limite de
+   tamanho do portal, e baixa junto com o registro do service worker: depois da troca de versão, o arquivo antigo não existe.
    **Esquema do IndexedDB:** uma versão que mude o esquema precisa tratar duas abas abertas, porque o Dexie fecha a conexão
    da aba antiga quando a nova abre o banco. Nada foi implementado para isso.
    Tela nova com texto digitado usa `trackUnsavedForm` ou `trackUnsavedEdits` (`src/shared/lib/unsavedEdits.ts`).

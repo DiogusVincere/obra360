@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  afterFirstScreen, countPendingOps, handleNeedReload, needRefresh, NO_SESSION_PENDING_MESSAGE,
-  performUpdate, REGISTER_DELAY_MS, pendingPrompt, RELOAD_WAIT_MS, reloadBlocked, reloading, reloadPage, resetPwaForTests, UNKNOWN_PENDING_MESSAGE,
-  UNSAVED_EDITS_MESSAGE, watchVersionSwitch, type CountDeps,
+  afterFirstScreen, handleNeedReload, needRefresh, performUpdate, REGISTER_DELAY_MS, RELOAD_WAIT_MS, reloadBlocked, reloading,
+  reloadPage, resetPwaForTests, watchVersionSwitch,
 } from './pwa'
+import {
+  countPendingOps, NO_SESSION_PENDING_MESSAGE, pendingPrompt, UNKNOWN_PENDING_MESSAGE, UNSAVED_EDITS_MESSAGE, type CountDeps,
+} from './updatePrompt'
 import { effectScope } from 'vue'
-import { isPortalPath } from '@/features/offline/db'
 import { trackUnsavedEdits } from '@/shared/lib/unsavedEdits'
 import { warnBeforeUnload } from './unsavedGuard'
 
@@ -140,7 +141,7 @@ describe('pendingPrompt', () => {
 
 describe('countPendingOps', () => {
   const make = (over: Partial<CountDeps> = {}): CountDeps => ({
-    dbExists: async () => true,
+    dbState: async () => 'sim',
     isPortal: () => false,
     userId: async () => 'u1',
     countAll: vi.fn(async () => 5),
@@ -162,23 +163,14 @@ describe('countPendingOps', () => {
   })
   it('sem banco devolve 0 sem consultar a sessão nem criar o banco', async () => {
     const userId = vi.fn(async () => 'u1')
-    const d = make({ dbExists: async () => false, userId })
+    const d = make({ dbState: async () => 'nao', userId })
     expect(await countPendingOps(d)).toBe(0)
     expect(userId).not.toHaveBeenCalled()
     expect(d.countAll).not.toHaveBeenCalled()
   })
   it('sem como saber se o banco existe: 0 no portal, conta fora dele', async () => {
-    expect(await countPendingOps(make({ dbExists: async () => 'unknown', isPortal: () => true }))).toBe(0)
-    expect(await countPendingOps(make({ dbExists: async () => 'unknown' }))).toBe(2)
-  })
-})
-
-describe('isPortalPath', () => {
-  it('reconhece só /portal e filhos', () => {
-    expect(isPortalPath('/portal')).toBe(true)
-    expect(isPortalPath('/portal/obras/1')).toBe(true)
-    expect(isPortalPath('/portalx')).toBe(false)
-    expect(isPortalPath('/org/1/portal')).toBe(false)
+    expect(await countPendingOps(make({ dbState: async () => 'incerto', isPortal: () => true }))).toBe(0)
+    expect(await countPendingOps(make({ dbState: async () => 'incerto' }))).toBe(2)
   })
 })
 

@@ -58,3 +58,30 @@ test('build: o chunk da rota inicial não baixa depois do mount → falha, sem v
   await expect(page.getByRole('alert')).toContainText('Código: BOOT-DOWNLOAD')
   expect(violations).toEqual([])
 })
+
+test('build: o código da fila offline não baixa → o app abre mesmo assim, sem a tela de falha', async ({ page }) => {
+  await withCsp(page)
+  await page.route(/\/assets\/boot-[^/]+\.js$/, (route) => route.abort('internetdisconnected'))
+  await page.goto('/entrar')
+  await expect(page.getByRole('button', { name: 'Enviar link de acesso' })).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
+test('build: o código da fila offline fica pendurado → o app abre no limite de 8 s, sem a tela de falha', async ({ page }) => {
+  await withCsp(page)
+  await page.route(/\/assets\/boot-[^/]+\.js$/, () => new Promise<void>(() => undefined))
+  await page.goto('/entrar', { waitUntil: 'commit' })
+  await expect(page.getByRole('button', { name: 'Enviar link de acesso' })).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
+test('build: fila pendurada e chunk da primeira rota que não baixa → falha, e o app não monta por cima', async ({ page }) => {
+  await withCsp(page)
+  await page.route(/\/assets\/boot-[^/]+\.js$/, () => new Promise<void>(() => undefined))
+  await page.route(/\/assets\/LoginView-[^/]+\.js$/, (route) => route.abort('internetdisconnected'))
+  await page.goto('/entrar', { waitUntil: 'commit' })
+  await expect(page.getByRole('alert')).toContainText('Código: BOOT-DOWNLOAD')
+  // Passado o limite da fila (8 s), a tela de falha continua.
+  await page.waitForTimeout(9_000)
+  await expect(page.getByRole('alert')).toContainText('Código: BOOT-DOWNLOAD')
+})

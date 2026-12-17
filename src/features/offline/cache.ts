@@ -1,9 +1,11 @@
 // Cache de leitura (ADR-0003): última versão vista de cada tela de campo, por usuário, para abrir sem rede.
-import { db, offlineDbExists } from './db'
+import { db } from './db'
 import { classifyFailure } from './errors'
 
 /** Cache de leitura vale 30 dias; depois disso a tela pede conexão (minimização de dados no aparelho). */
-export const CACHE_TTL_MS = 30 * 24 * 60 * 60_000
+import { CACHE_TTL_MS, cacheUntrusted } from './rawDb'
+
+export { CACHE_TTL_MS }
 
 /**
  * Época do cache de leitura: sobe a cada limpeza (sair, trocar de conta, vencer a sessão). Uma leitura iniciada numa
@@ -24,6 +26,8 @@ export async function cachedRead<T>(key: string, userId: string | null, fetcher:
     return { value, fromCache: false, savedAt: null }
   } catch (err) {
     if (!userId || classifyFailure(err) !== 'network') throw err
+    // Limpeza que falhou (logout que não conseguiu apagar o cache): a cópia não é confiável até ser limpa.
+    if (cacheUntrusted()) throw err
     const hit = await db.cache.get(`${userId}:${key}`)
     if (!hit || Date.now() - Date.parse(hit.saved_at) > CACHE_TTL_MS) throw err
     return { value: unpack(hit.value), fromCache: true, savedAt: hit.saved_at }
@@ -33,14 +37,12 @@ export async function cachedRead<T>(key: string, userId: string | null, fetcher:
 /** Ao sair, apaga o cache do usuário (dados da empresa não ficam no aparelho). A fila pendente fica. */
 export async function clearUserCache(userId: string) {
   bumpCacheEpoch()
-  if (await offlineDbExists() === false) return // nada a apagar; não cria o banco (ex.: portal)
   await db.cache.where('user_id').equals(userId).delete()
 }
 
 /** Sessão encerrada sem saber de quem (ex.: token vencido ao abrir o app): sai todo o cache. A fila fica. */
 export async function clearAllCache() {
   bumpCacheEpoch()
-  if (await offlineDbExists() === false) return
   await db.cache.clear()
 }
 
@@ -52,7 +54,6 @@ export async function hasCachedData() {
 /** No login: cache de outra pessoa e cache vencido saem do aparelho. */
 export async function pruneCache(currentUserId: string, now = Date.now()) {
   bumpCacheEpoch()
-  if (await offlineDbExists() === false) return
   await db.cache.filter((c) => c.user_id !== currentUserId || now - Date.parse(c.saved_at) > CACHE_TTL_MS).delete()
 }
 

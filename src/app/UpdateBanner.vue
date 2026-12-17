@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue'
 import { hasUnsavedEdits } from '@/shared/lib/unsavedEdits'
-import { pendingPrompt, performUpdate, reloadBlocked, reloading, reloadPage, UNSAVED_EDITS_MESSAGE } from './pwa'
+import { performUpdate, reloadBlocked, reloading, reloadPage } from './pwa'
+import { pendingPrompt, UNSAVED_EDITS_MESSAGE } from './updatePrompt'
 
 type Mode = 'idle' | 'checking' | 'confirm' | 'updating'
 const mode = ref<Mode>('idle')

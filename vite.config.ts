@@ -47,6 +47,13 @@ export default defineConfig(({ mode }) => {
       }),
     ],
     resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
+    build: {
+      manifest: true,
+      // A entrada sempre carrega estes módulos pequenos: juntos, comprimem melhor e cabem no limite do portal (bundle-budget.json).
+      rolldownOptions: { output: { codeSplitting: { groups: [
+        { name: 'base', test: /src[\\/](app[\\/]pwa|shared[\\/]lib[\\/]unsavedEdits|features[\\/]offline[\\/](lazy|rawDb))\.ts$/ },
+      ] } } },
+    },
     server: { port: 5173, strictPort: true },
     test: {
       environment: 'jsdom',

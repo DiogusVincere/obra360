@@ -29,37 +29,6 @@ function holdScreen(expired: () => void = releaseScreen) {
 let applyUpdate: ((reload?: boolean) => Promise<void>) | null = null
 let initialized = false
 
-export type PendingDeps = {
-  /** Itens ainda não enviados neste aparelho (rejeita se não for possível contar); 'sem-sessao' esconde a contagem (também no portal). */
-  countPending: () => Promise<PendingCount>
-  unsaved?: () => boolean
-}
-export type PendingCount = number | 'sem-sessao'
-
-export function pendingMessage(count: number): string {
-  if (count === 1) return 'Há 1 item ainda não enviado. Ele continua guardado neste aparelho. Atualizar agora?'
-  return `Há ${count} itens ainda não enviados. Eles continuam guardados neste aparelho. Atualizar agora?`
-}
-
-export const UNKNOWN_PENDING_MESSAGE = 'Não foi possível verificar os itens não enviados. '
-  + 'Eles continuam guardados neste aparelho. Atualizar agora?'
-/** Sem sessão ou no portal: não revela quantos itens há no aparelho. */
-export const NO_SESSION_PENDING_MESSAGE = 'Pode haver itens ainda não enviados neste aparelho. '
-  + 'Eles continuam guardados. Atualizar agora?'
-export const UNSAVED_EDITS_MESSAGE = 'Há alterações nesta tela que ainda não foram salvas e serão perdidas. Atualizar agora?'
-
-/** Pergunta a mostrar antes de atualizar: null quando não há pendências. Não bloqueia: a fila fica no IndexedDB. */
-export async function pendingPrompt(deps: PendingDeps = { countPending: countPendingOps }): Promise<string | null> {
-  if ((deps.unsaved ?? hasUnsavedEdits)()) return UNSAVED_EDITS_MESSAGE
-  try {
-    const count = await deps.countPending()
-    if (count === 'sem-sessao') return NO_SESSION_PENDING_MESSAGE
-    return count > 0 ? pendingMessage(count) : null
-  } catch {
-    return UNKNOWN_PENDING_MESSAGE
-  }
-}
-
 /** Ativa a versão nova; a recarga vem com a troca de controle (handleNeedReload). */
 export async function performUpdate(discardEdits = false): Promise<void> {
   holdScreen()
@@ -93,43 +62,10 @@ export function handleNeedReload(reload: () => void = () => location.reload(), u
   askToReload()
 }
 
-export type CountDeps = {
-  dbExists: () => Promise<boolean | 'unknown'>
-  isPortal: () => boolean
-  userId: () => Promise<string | null | undefined>
-  countAll: () => Promise<number>
-  countByUser: (uid: string) => Promise<number>
-}
-
-function realCountDeps(): CountDeps {
-  return {
-    dbExists: async () => (await import('@/features/offline/db')).offlineDbExists(),
-    isPortal: () => /^\/portal(\/|$)/.test(location.pathname),
-    userId: async () => (await (await import('@/services/supabase')).supabase.auth.getSession()).data.session?.user.id,
-    countAll: async () => (await import('@/features/offline/db')).db.outbox.count(),
-    countByUser: async (uid) => (await import('@/features/offline/db')).db.outbox.where('user_id').equals(uid).count(),
-  }
-}
-
 /** "Recarregar" do aviso. Com edição aberta, quem pergunta é o navegador, e a tela segue livre se a pessoa desistir. */
 export function reloadPage(reload: () => void = () => location.reload()) {
   if (!hasUnsavedEdits()) holdScreen()
   reload()
-}
-
-/**
- * Pendências no aparelho. Com sessão: as da pessoa atual; sem sessão: 'sem-sessao' se a fila tiver algo (de
- * qualquer conta; a contagem não é mostrada), nunca 0 por falta de sessão. No portal, a contagem também não é
- * mostrada, mesmo com a sessão da equipe: quem olha a tela pode ser o cliente. Sem banco (ou no portal sem como saber),
- * 0 sem criar o banco.
- */
-export async function countPendingOps(deps: CountDeps = realCountDeps()): Promise<PendingCount> {
-  const exists = await deps.dbExists()
-  if (exists === false) return 0
-  if (exists === 'unknown' && deps.isPortal()) return 0
-  const uid = await deps.userId()
-  const count = await (uid ? deps.countByUser(uid) : deps.countAll())
-  return count > 0 && (!uid || deps.isPortal()) ? 'sem-sessao' : count
 }
 
 /**
@@ -140,6 +76,8 @@ export async function countPendingOps(deps: CountDeps = realCountDeps()): Promis
 export function watchVersionSwitch(sw: ServiceWorkerContainer, onSwitch: () => void = () => handleNeedReload()) {
   if (sw.controller) sw.addEventListener('controllerchange', () => onSwitch())
 }
+
+export const loadUpdateBanner = () => import('./UpdateBanner.vue')
 
 /** Idempotente: chamar mais de uma vez não registra outro service worker. */
 export function initPwa() {
@@ -152,6 +90,8 @@ export function initPwa() {
   // Com SW já instalado, o precache existe e o registro só confere a versão: imediato, para o aviso de versão nova
   // aparecer logo.
   const schedule = navigator.serviceWorker.controller ? (run: () => void) => run() : afterFirstScreen
+  // O aviso baixa já aqui: depois que outra aba ativa a versão nova, o arquivo dele nesta versão não existe mais.
+  schedule(() => void loadUpdateBanner().catch(() => undefined))
   schedule(() => void import('virtual:pwa-register').then(({ registerSW }) => {
     let registration: ServiceWorkerRegistration | undefined
     const check = () => { void registration?.update().catch(() => undefined) }

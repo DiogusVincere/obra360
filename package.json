@@ -18,7 +18,8 @@
     "db:reset": "supabase db reset",
     "db:test": "supabase test db",
     "db:types": "supabase gen types typescript > src/shared/types/database.ts",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "bundle:check": "node scripts/bundle-budget.mjs"
   },
   "dependencies": {
     "@fontsource/barlow": "^5.3.1",
@@ -42,6 +43,7 @@
     "fake-indexeddb": "^6.2.9",
     "globals": "^17.15.0",
     "jsdom": "^31.0.1",
+    "lighthouse": "12.8.2",
     "supabase": "^3.5.0",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.75.0",

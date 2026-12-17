@@ -14,9 +14,9 @@ vi.mock('./pwa', async () => {
     Object.defineProperty(outer, 'value', { get: () => inner.value, set: (v: boolean) => { inner.value = v } })
     return inner
   }
-  return { pendingPrompt, performUpdate, reloadBlocked: share(reloadBlocked), reloading: share(reloading), reloadPage: vi.fn(),
-    UNSAVED_EDITS_MESSAGE: 'Há alterações não salvas. Atualizar agora?' }
+  return { performUpdate, reloadBlocked: share(reloadBlocked), reloading: share(reloading), reloadPage: vi.fn() }
 })
+vi.mock('./updatePrompt', () => ({ pendingPrompt, UNSAVED_EDITS_MESSAGE: 'Há alterações não salvas. Atualizar agora?' }))
 
 import UpdateBanner from './UpdateBanner.vue'
 

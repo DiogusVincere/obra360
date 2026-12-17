@@ -1,14 +1,10 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { isPlatformAdmin } from '@/features/platform/api'
-import AnnouncementsBar from '@/shared/ui/AnnouncementsBar.vue'
-import SyncIndicator from '@/features/offline/SyncIndicator.vue'
-import UpdateBanner from './UpdateBanner.vue'
-import { needRefresh, reloadBlocked, reloading } from './pwa'
+import { loadUpdateBanner, needRefresh, reloadBlocked, reloading } from './pwa'
 import { useSessionStore } from '@/features/auth/session'
 import { config } from '@/shared/config'
-import { useOutbox } from '@/features/offline/useOutbox'
+import { pendingOpsCount, queueStarted } from '@/features/offline/lazy'
 import { switching } from '@/features/auth/transition'
 import LoadFailureNotice from './LoadFailureNotice.vue'
 
@@ -20,18 +16,39 @@ const platform = ref(false)
 const overlayRef = ref<HTMLElement | null>(null)
 // O resto da tela fica inerte: o foco vai para a sobreposição, senão cai no body.
 watch(switching, async (on) => { if (on) { await nextTick(); overlayRef.value?.focus() } })
-watch(() => session.user?.id, async (uid) => {
-  platform.value = uid ? await isPlatformAdmin() : false
+// O portal do cliente não consulta permissão de plataforma; antes de a rota resolver, também não. Resposta de uma
+// consulta antiga (outro usuário, rota já trocada) é descartada.
+let platformRequest = 0
+watch([() => session.user?.id, isPortal, () => route.matched.length > 0], async ([uid, portal, resolved]) => {
+  const request = ++platformRequest
+  if (!uid || portal || !resolved) { platform.value = false; return }
+  const admin = await import('@/features/platform/api').then((m) => m.isPlatformAdmin()).catch(() => false)
+  if (request === platformRequest) platform.value = admin
 }, { immediate: true })
 
-// Portal (e a rota ainda não resolvida) não consulta nem cria o banco offline.
-const { ops } = useOutbox(computed(() => (route.matched.length && !isPortal.value ? session.user?.id : null)))
+// Indicador da fila só depois de ela ser ligada (lazy.ts) e fora do portal: o cliente não baixa o Dexie (PERF-02a).
+const SyncIndicator = defineAsyncComponent(() => import('@/features/offline/SyncIndicator.vue'))
+// Fora da entrada do app, para não pesar no portal (limite em bundle-budget.json).
+const AnnouncementsBar = defineAsyncComponent(() => import('@/shared/ui/AnnouncementsBar.vue'))
+const UpdateBanner = defineAsyncComponent(loadUpdateBanner)
+const signingOut = ref(false)
 async function signOut() {
-  // Sair não apaga a fila: os itens ficam no aparelho e são enviados no próximo login desta pessoa.
-  if (ops.value.length && !window.confirm(`Há ${ops.value.length} ${ops.value.length === 1 ? 'item' : 'itens'} ainda não `
-    + 'enviados. Eles ficam guardados neste aparelho até você entrar de novo. Sair mesmo assim?')) return
-  await session.signOut()
-  await router.replace('/entrar')
+  if (signingOut.value) return
+  signingOut.value = true
+  try {
+    const uid = session.user?.id
+    // null = não deu para conferir (chunk da fila indisponível): pergunta do mesmo jeito, sem esconder o aviso.
+    const count = uid ? await pendingOpsCount(uid).catch(() => null) : 0
+    // Sair não apaga a fila: os itens ficam no aparelho e são enviados no próximo login desta pessoa.
+    if (count === null && !window.confirm('Não foi possível conferir se há itens ainda não enviados neste aparelho. '
+      + 'Se houver, eles ficam guardados até você entrar de novo. Sair mesmo assim?')) return
+    if (count && !window.confirm(`Há ${count} ${count === 1 ? 'item' : 'itens'} ainda não `
+      + 'enviados. Eles ficam guardados neste aparelho até você entrar de novo. Sair mesmo assim?')) return
+    await session.signOut()
+    await router.replace('/entrar')
+  } finally {
+    signingOut.value = false
+  }
 }
 </script>
 
@@ -73,6 +90,8 @@ async function signOut() {
         <button
           type="button"
           class="link"
+          :disabled="signingOut"
+          :aria-busy="signingOut"
           @click="signOut"
         >
           Sair
@@ -80,9 +99,9 @@ async function signOut() {
       </div>
     </header>
     <UpdateBanner v-if="needRefresh || reloadBlocked" />
-    <!-- Só depois de a rota resolver: antes dela, a rota inicial "/" faria o portal abrir o banco offline. -->
-    <SyncIndicator v-if="route.matched.length && !isPortal" />
-    <AnnouncementsBar v-if="!isPortal" />
+    <!-- route.matched: com a rota ainda vazia não se sabe se é portal; nada da equipe monta antes disso (PERF-02a). -->
+    <SyncIndicator v-if="queueStarted && route.matched.length && !isPortal" />
+    <AnnouncementsBar v-if="route.matched.length && !isPortal" />
     <!-- Outra empresa ou obra é outra tela: sem a chave, o texto digitado em uma passaria para a outra. -->
     <RouterView :key="`${route.params.orgId}/${route.params.projectId}`" />
   </div>

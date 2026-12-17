@@ -10,12 +10,8 @@ import { performUpdate, resetPwaForTests } from './pwa'
 vi.mock('@/shared/config', () => ({ config: { appName: 'App DEMONSTRATIVO' } }))
 vi.mock('@/features/auth/session', () => ({ useSessionStore: () => ({ user: { id: 'user' } }) }))
 vi.mock('@/features/platform/api', () => ({ isPlatformAdmin: async () => false }))
-vi.mock('@/features/offline/useOutbox', async () => {
-  const { ref } = await import('vue')
-  return { useOutbox: () => ({ ops: ref([]) }) }
-})
 vi.mock('@/features/offline/SyncIndicator.vue', () => ({ default: { render: () => null } }))
-vi.mock('@/shared/ui/AnnouncementsBar.vue', () => ({ default: { render: () => null } }))
+vi.mock('@/shared/ui/AnnouncementsBar.vue', () => ({ __esModule: true, default: { render: () => null } }))
 
 it('outra obra ou empresa abre a tela limpa; mudança de query mantém o texto', async () => {
   const Form = {
