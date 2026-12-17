@@ -13,7 +13,8 @@ it.each([
 it.each([
   'Edge Function returned a non-2xx status code',
   'Relay Error invoking the Edge Function',
-])('função que falha sem mensagem própria vira aviso em português: %s', (message) => {
+  '<html><body><h1>502 Bad Gateway</h1></body></html>',
+])('servidor que falha sem mensagem própria vira aviso em português: %s', (message) => {
   expect(errorMessage(new Error(message))).toBe('O servidor não concluiu o pedido. Tente novamente em instantes.')
 })
 
