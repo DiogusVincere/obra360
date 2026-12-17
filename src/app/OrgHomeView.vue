@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { getOrganization, myPermissions, type MyPermissions } from '@/features/organizations/api'
 import { useSessionStore } from '@/features/auth/session'
+import { startOfflineQueue } from '@/features/offline/lazy'
 import { errorMessage } from '@/shared/lib/errors'
 import { formatDate, ROLE_LABELS } from '@/shared/lib/format'
 import PageStamp from '@/shared/ui/PageStamp.vue'
@@ -33,6 +34,7 @@ onMounted(async () => {
       await router.replace('/portal/obras')
       return
     }
+    if (me.value) void startOfflineQueue().catch(() => undefined)
   } catch (e) {
     error.value = errorMessage(e)
   } finally {

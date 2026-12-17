@@ -20,6 +20,8 @@ const days = ref(7)
 const busy = ref(false)
 const loading = ref(true)
 const error = ref('')
+const loadFailed = ref(false)
+const listHeading = ref<HTMLElement>()
 const opened = ref<{ id: string; url: string } | null>(null)
 const shared = ref<{ id: string; url: string } | null>(null)
 const whatsapp = computed(() => shared.value ? `https://wa.me/?text=${encodeURIComponent(shared.value.url)}` : '')
@@ -28,21 +30,34 @@ const describe = (report: InternalReport) => `${reportTitle(report.kind)}, ${for
   + formatReportDay(report.period_end) + (report.generated_at ? `, gerado em ${formatReportTime(report.generated_at)}` : '')
 let request: { id: string; fingerprint: string } | undefined
 let scope = 0
+// Rede que cai sem o aparelho perceber: o pedido não falha nem responde. Passa dos 14 s que o cliente do Supabase pode
+// levar repetindo as duas etapas da leitura (7 s cada).
+const LOAD_TIMEOUT_MS = 15_000
 
-async function load(current: number) {
+async function fetchList() {
   const { orgId, projectId } = props
   const member = session.user ? await supabase.from('organization_members').select('role,status')
     .eq('organization_id', orgId).eq('profile_id', session.user.id).maybeSingle() : null
+  // Sem o papel, a lista abriria sem as ações do engenheiro, como se ele não tivesse permissão.
+  if (member?.error) throw member.error
   const role = member?.data?.role
   const manager = member?.data?.status === 'active' && (role === 'admin' || role === 'engineer')
   const [rows, shares] = await Promise.all([listReports(orgId, projectId), manager ? listReportLinks(orgId, projectId) : []])
-  if (current !== scope) return
-  canManage.value = manager
-  reports.value = rows
-  links.value = shares
+  return { manager, rows, shares }
 }
 
-watch(() => [props.orgId, props.projectId, session.user?.id], async () => {
+async function load(current: number) {
+  // A resposta que chega depois do limite é descartada: só o resultado da corrida vai para a tela.
+  const list = await Promise.race([fetchList(), new Promise<never>((_, reject) => {
+    setTimeout(() => reject(new Error('O servidor não respondeu. Confira a internet e tente novamente.')), LOAD_TIMEOUT_MS)
+  })])
+  if (current !== scope) return
+  canManage.value = list.manager
+  reports.value = list.rows
+  links.value = list.shares
+}
+
+async function start() {
   const current = ++scope
   request = undefined
   reports.value = []
@@ -51,16 +66,28 @@ watch(() => [props.orgId, props.projectId, session.user?.id], async () => {
   opened.value = null
   shared.value = null
   error.value = ''
+  loadFailed.value = false
   busy.value = false
   loading.value = true
   try {
     await load(current)
   } catch (failure) {
-    if (current === scope) error.value = reportError(failure, 'Não foi possível listar os relatórios.')
+    if (current === scope) {
+      error.value = reportError(failure, 'Não foi possível listar os relatórios.')
+      loadFailed.value = true
+    }
   } finally {
     if (current === scope) loading.value = false
   }
-}, { immediate: true })
+}
+
+watch(() => [props.orgId, props.projectId, session.user?.id], start, { immediate: true })
+
+function retry() {
+  // O botão some ao tocar: o foco vai para o título da lista, e não para o início da página.
+  listHeading.value?.focus()
+  return start()
+}
 
 async function perform(action: (current: number) => Promise<void>) {
   if (busy.value) return
@@ -140,6 +167,14 @@ function revoke(id: string) {
     >
       {{ error }}
     </p>
+    <button
+      v-if="loadFailed"
+      class="button"
+      type="button"
+      @click="retry"
+    >
+      Tentar de novo
+    </button>
     <p
       v-if="loading"
       role="status"
@@ -192,8 +227,13 @@ function revoke(id: string) {
         </button>
       </fieldset>
     </form>
-    <h2>Relatórios gerados</h2>
-    <p v-if="!loading && reports.length === 0">
+    <h2
+      ref="listHeading"
+      tabindex="-1"
+    >
+      Relatórios gerados
+    </h2>
+    <p v-if="!loading && !loadFailed && reports.length === 0">
       Nenhum relatório gerado.
     </p>
     <article
