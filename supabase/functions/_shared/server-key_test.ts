@@ -119,12 +119,25 @@ describe('server-key', () => {
   it('usa a chave nova quando existe; senão a antiga', () => {
     expect(serverKey(env(vars))).toBe('sb_secret_teste')
     expect(publicKey(env(vars))).toBe('sb_publishable_teste')
-    for (const broken of ['', 'x', '{}', '{"default":""}', 'null']) {
+    for (const broken of ['', 'x', '{}', '{"default":""}', 'null', '"abc"', '["a"]']) {
       const old = env({ ...vars, SUPABASE_SECRET_KEYS: broken })
       expect(serverKey(old)).toBe('chave-servidor-antiga')
       expect(schedulerHeaders(old)).toEqual({ Authorization: 'Bearer chave-servidor-antiga', apikey: 'chave-servidor-antiga' })
     }
     expect(schedulerHeaders(env(vars))).toEqual({ apikey: 'sb_secret_teste' })
+  })
+
+  it('troca sem parada: a segunda chave nomeada vale, e sem a default ela assume', () => {
+    const both = env({ ...vars, SUPABASE_SECRET_KEYS: '{"troca":"sb_secret_nova","default":"sb_secret_teste"}',
+      SUPABASE_PUBLISHABLE_KEYS: '{"troca":"sb_publishable_nova"}' })
+    for (const apikey of ['sb_secret_teste', 'sb_secret_nova']) expect(isSchedulerCall(request({ apikey }), both)).toBe(true)
+    expect(isSchedulerCall(request({ apikey: 'sb_publishable_nova' }), both)).toBe(false)
+    expect(serverKey(both)).toBe('sb_secret_teste')
+    expect(publicKey(both)).toBe('sb_publishable_nova')
+    const semDefault = env({ ...vars, SUPABASE_SECRET_KEYS: '{"troca":"sb_secret_nova"}' })
+    expect(serverKey(semDefault)).toBe('sb_secret_nova')
+    expect(schedulerHeaders(semDefault)).toEqual({ apikey: 'sb_secret_nova' })
+    expect(isSchedulerCall(request({ apikey: 'sb_secret_teste' }), semDefault)).toBe(false)
   })
 
   it('chave ausente ou vazia nega sempre', () => {

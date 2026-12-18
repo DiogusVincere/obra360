@@ -118,7 +118,7 @@ e cada miniatura cai no pedido normal. Mas aí o ganho de LCP some. Publicar a f
 ## 2. Variáveis e segredos por função
 
 `SUPABASE_URL`, as chaves antigas (`SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`) e as novas (`SUPABASE_PUBLISHABLE_KEYS`,
-`SUPABASE_SECRET_KEYS`, em JSON; o sistema usa a de nome `default`) são injetadas pela plataforma em todas as funções.
+`SUPABASE_SECRET_KEYS`, em JSON por nome; o sistema usa a `default` e, sem ela, outra do mesmo JSON) são injetadas pela plataforma em todas as funções.
 `service_role` nunca vai para o frontend.
 
 | Função | Segredos a configurar (`supabase secrets set`) |
@@ -202,8 +202,8 @@ Conferir o que já existe: `select jobname, schedule, command from cron.job;`
     numa aba nova, **sem salvar a query**, e fechar a aba em seguida.
   - Nunca colar a chave em arquivo do repositório, issue ou conversa.
 - **Rotação** (chave exposta ou troca periódica):
-  1. Gerar a chave nova no painel. **As funções só leem a secret key de nome `default`**: a nova precisa ter esse nome
-     (criar outra com nome diferente e revogar a antiga faz o `cleanup` responder 403). Ensaiar a troca em homologação.
+  1. Gerar a chave nova no painel, como **segunda** secret key, com outro nome: as funções aceitam qualquer secret key
+     do projeto, então a troca não para nada. Ensaiar em homologação.
   2. Atualizar o Vault pela tela, ou com
      `select vault.update_secret((select id from vault.secrets where name = 'obra360_service_key'), 'COLE_A_CHAVE_NOVA_AQUI');`
      com o mesmo cuidado de não salvar a query.
@@ -439,6 +439,8 @@ Antes de qualquer comando abaixo, conferir o projeto ligado (seção 0).
 
 - Testar em homologação o login, os PDFs, o link compartilhado e os agendadores com as chaves novas antes de desativar
   as antigas.
+- A chave antiga continua valendo no agendador enquanto `SUPABASE_SERVICE_ROLE_KEY` existir no ambiente; retirar esse
+  caminho do código quando ela for desativada.
 - [HIPÓTESE] Desativar as chaves antigas no painel pode não retirar `SUPABASE_SERVICE_ROLE_KEY` das funções, e o agendador
   continuaria aceitando a antiga. Testar em homologação; se ela ainda for injetada, trocar o segredo JWT do projeto.
 - Revisão do aviso legal dos PDFs (RDO e relatórios) por advogado ou RT, antes do uso com cliente real.
