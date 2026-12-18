@@ -64,8 +64,9 @@ async function load() {
   else reports.value = data ?? []
 }
 
-watch(() => [session.user?.id, props.projectId, props.update?.id, props.update?.title, props.update?.body, props.update?.type, props.update?.published_at], load,
-  { immediate: true })
+// Uma fonte por valor: uma função que devolve lista dispara a cada releitura da sessão e fecharia o PDF aberto.
+watch([() => session.user?.id, () => props.projectId, () => props.update?.id, () => props.update?.title,
+  () => props.update?.body, () => props.update?.type, () => props.update?.published_at], load, { immediate: true })
 
 async function open(report: Report) {
   if (busy.value) return

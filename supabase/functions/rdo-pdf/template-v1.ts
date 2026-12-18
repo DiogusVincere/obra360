@@ -10,6 +10,9 @@ type Rdo = {
   workforce: { role_name: string; own_or_third: 'own' | 'third'; quantity: number }[]
   // US-22: só vêm no payload quando preenchidos (RDOs antigos não têm as chaves).
   equipment?: { role_name: string; own_or_third: 'own' | 'third'; quantity: number }[]
+  // US-22: serviços da EAP executados no dia e fotos vinculadas (só legenda e data; o PDF não leva a imagem).
+  services?: { node_name: string; note: string | null }[]
+  photos?: { description: string | null; captured_at: string | null }[]
   materials_note?: string; visits_note?: string; occurrences_note?: string; pending_note?: string; next_day_plan?: string
   addenda: Addendum[]
 }
