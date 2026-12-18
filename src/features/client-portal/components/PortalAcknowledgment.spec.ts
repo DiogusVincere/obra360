@@ -5,10 +5,14 @@ import PortalAcknowledgment from './PortalAcknowledgment.vue'
 
 const report = { id: 'relatorio', kind: 'photo', period_start: '2026-12-01', period_end: '2026-12-07',
   content_hash: 'hash', content_version: '1', can_acknowledge: true, acknowledged_at: null }
-const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }))
+const { rpc, session } = vi.hoisted(() => ({ rpc: vi.fn(), session: { store: null as unknown as { user: { id: string } } } }))
 vi.mock('@/services/supabase', () => ({ supabase: { rpc } }))
 vi.mock('@/shared/config', () => ({ config: { supabaseUrl: 'http://127.0.0.1:54321' } }))
-vi.mock('@/features/auth/session', () => ({ useSessionStore: () => ({ user: { id: 'cliente' } }) }))
+vi.mock('@/features/auth/session', async () => {
+  const { reactive } = await import('vue')
+  session.store = reactive({ user: { id: 'cliente' } })
+  return { useSessionStore: () => session.store }
+})
 
 beforeEach(() => {
   vi.restoreAllMocks()
@@ -67,5 +71,28 @@ it('"Registrar ciência" que falha: o foco fica no botão, o erro é anunciado e
   expect(button.attributes('aria-disabled')).toBe('false')
   await button.trigger('click')
   expect(rpc).toHaveBeenCalledTimes(2)
+  view.unmount()
+})
+
+it('o PDF aberto fica quando a sessão é relida para a mesma pessoa e fecha quando a pessoa muda', async () => {
+  vi.spyOn(reportStorage, 'signedUrl').mockResolvedValue('http://127.0.0.1:54321/pdf')
+  vi.spyOn(reportStorage, 'download').mockResolvedValue(new Blob(['PDF DEMONSTRATIVO']))
+  URL.createObjectURL = vi.fn(() => 'blob:demonstrativo')
+  URL.revokeObjectURL = vi.fn()
+  const view = mount(PortalAcknowledgment, { props: { projectId: 'obra' } })
+  await flushPromises()
+  await view.get('button').trigger('click')
+  await flushPromises()
+  expect(view.find('a').exists()).toBe(true)
+
+  session.store.user = { id: 'cliente' }
+  await flushPromises()
+  expect(view.find('a').exists()).toBe(true)
+  expect(URL.revokeObjectURL).not.toHaveBeenCalled()
+
+  session.store.user = { id: 'outra-pessoa' }
+  await flushPromises()
+  expect(view.find('a').exists()).toBe(false)
+  expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:demonstrativo')
   view.unmount()
 })

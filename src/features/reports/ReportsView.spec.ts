@@ -9,7 +9,12 @@ const report = (id: string, generated_at: string) =>
   ({ id, kind: 'progress_weekly', period_start: '2026-12-01', period_end: '2026-12-07', generated_at, publish_to_client: true, withdrawn_at: null })
 
 vi.mock('@/shared/config', () => ({ config: { supabaseUrl: 'http://127.0.0.1:54321' } }))
-vi.mock('@/features/auth/session', () => ({ useSessionStore: () => ({ user: { id: 'eng' } }) }))
+const session = vi.hoisted(() => ({ store: null as unknown as { user: { id: string } } }))
+vi.mock('@/features/auth/session', async () => {
+  const { reactive } = await import('vue')
+  session.store = reactive({ user: { id: 'eng' } })
+  return { useSessionStore: () => session.store }
+})
 vi.mock('@/services/supabase', () => {
   const member: object = new Proxy({}, { get: (_, prop) => prop === 'maybeSingle'
     ? async () => ({ data: { role: 'engineer', status: 'active' }, error: null })
@@ -19,6 +24,7 @@ vi.mock('@/services/supabase', () => {
 vi.mock('./api', async (original) => ({
   ...await original<typeof import('./api')>(),
   listReports: async () => [report('r2', '2026-12-09T12:00:00Z'), report('r1', '2026-12-08T12:00:00Z')],
+  createReportLink: async () => 'http://127.0.0.1/r#token-demonstrativo',
   listReportLinks: async () => [link('l1', 'r1', '2026-12-20T12:00:00Z'), link('l2', 'r1', '2026-12-21T12:00:00Z'),
     link('l3', 'r2', '2026-12-20T12:00:00Z')],
 }))
@@ -39,5 +45,22 @@ it('cada botão da lista tem nome próprio, que começa pelo texto visível', as
   const inputs = view.findAll('article input[type="number"]').map((input) => input.attributes('aria-label'))
   expect(inputs.every((name) => name?.startsWith('Validade em dias'))).toBe(true)
   expect(new Set(inputs).size).toBe(2)
+  view.unmount()
+})
+
+it('o link recém-criado fica quando a sessão é relida para a mesma pessoa e some quando a pessoa muda', async () => {
+  const view = mount(ReportsView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  await view.get('article form').trigger('submit')
+  await flushPromises()
+  expect(view.html()).toContain('token-demonstrativo')
+
+  session.store.user = { id: 'eng' }
+  await flushPromises()
+  expect(view.html()).toContain('token-demonstrativo')
+
+  session.store.user = { id: 'outra-pessoa' }
+  await flushPromises()
+  expect(view.html()).not.toContain('token-demonstrativo')
   view.unmount()
 })
