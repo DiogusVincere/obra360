@@ -1,6 +1,6 @@
 // Pergunta antes de atualizar o app (ADR-0016). Separado de pwa.ts para não entrar na abertura do portal: baixa com o UpdateBanner.
 import { offlineDbState, type OfflineDbState } from '@/features/offline/rawDb'
-import { hasOpenLink, hasUnsavedEdits } from '@/shared/lib/unsavedEdits'
+import { hasUnsavedEdits, openLinkHint } from '@/shared/lib/unsavedEdits'
 
 export type PendingDeps = {
   /** Itens ainda não enviados neste aparelho (rejeita se não for possível contar); 'sem-sessao' esconde a contagem (também no portal). */
@@ -20,12 +20,12 @@ export const UNKNOWN_PENDING_MESSAGE = 'Não foi possível verificar os itens n�
 export const NO_SESSION_PENDING_MESSAGE = 'Pode haver itens ainda não enviados neste aparelho. '
   + 'Eles continuam guardados. Atualizar agora?'
 export const UNSAVED_EDITS_MESSAGE = 'Há alterações nesta tela que ainda não foram salvas e serão perdidas. Atualizar agora?'
-export const OPEN_LINK_MESSAGE = 'Depois de atualizar, abra de novo o link do relatório que você recebeu. Atualizar agora?'
 
 /** Pergunta a mostrar antes de atualizar: null quando não há pendências. Não bloqueia: a fila fica no IndexedDB. */
 export async function pendingPrompt(deps: PendingDeps): Promise<string | null> {
-  if ((deps.unsaved ?? hasUnsavedEdits)()) return UNSAVED_EDITS_MESSAGE
-  if (hasOpenLink()) return OPEN_LINK_MESSAGE
+  const hint = openLinkHint()
+  if ((deps.unsaved ?? hasUnsavedEdits)()) return `${hint} ${UNSAVED_EDITS_MESSAGE}`.trim()
+  if (hint) return `${hint} Atualizar agora?`
   try {
     const count = await deps.countPending()
     if (count === 'sem-sessao') return NO_SESSION_PENDING_MESSAGE

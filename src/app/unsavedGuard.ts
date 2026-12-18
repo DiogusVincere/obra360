@@ -1,6 +1,6 @@
 import type { RouteLocationNormalized } from 'vue-router'
 import { switching } from '@/features/auth/transition'
-import { hasUnsavedEdits } from '@/shared/lib/unsavedEdits'
+import { hasOpenEdits, hasUnsavedEdits } from '@/shared/lib/unsavedEdits'
 import { reloading } from './pwa'
 
 export const LEAVE_MESSAGE = 'Sair desta tela e descartar o que não foi salvo?'
@@ -10,7 +10,7 @@ export const LEAVE_MESSAGE = 'Sair desta tela e descartar o que não foi salvo?'
  * ao trocar de dia). Na troca de identidade (Sair, outra conta, sessão vencida) não pergunta: a tela guarda o rascunho.
  */
 export function confirmLeave(to: Pick<RouteLocationNormalized, 'path'>, from: Pick<RouteLocationNormalized, 'path'>) {
-  return to.path === from.path || switching.value || !hasUnsavedEdits() || window.confirm(LEAVE_MESSAGE)
+  return to.path === from.path || switching.value || !hasOpenEdits() || window.confirm(LEAVE_MESSAGE)
 }
 
 /** Recarregar, fechar a aba ou ir a outro site: quem pergunta é o navegador. Um só para todas as telas (main.ts). */

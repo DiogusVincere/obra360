@@ -44,8 +44,9 @@ Adotar **`vite-plugin-pwa` em modo `generateSW`** (Workbox), com `registerType: 
    - avisa e pede confirmação se houver itens não enviados. A fila não se perde, mas uma troca no meio de um envio é evitada;
    - chama `updateSW(true)`, que faz `skipWaiting` e recarrega.
    Com a atualização pedida em uma aba, as outras também recarregam, exceto a que tem edição não salva registrada: ela mostra
-   um aviso e espera a pessoa salvar. O relatório aberto por link também não recarrega sozinho, porque o link só existe na memória
-   da aba: o aviso orienta a abri-lo de novo. Registram edição não salva: RDO (rascunho e adendo), FVS e não conformidades, modelos de
+   um aviso e espera a pessoa salvar. O mesmo vale para link que só existe na memória da aba (relatório
+   recebido, convite e link de relatório recém-gerados), com a orientação de reabrir ou copiar, e para a foto em preparo, até ficar
+   gravada no aparelho. Registram edição não salva: RDO (rascunho e adendo), FVS e não conformidades, modelos de
    FVS, avisos ao cliente, EAP (item, lançamento e modelos), local e descrição da foto, e-mail da entrada, cadastros (empresa, perfil, convite, cliente,
    obra, documento, responsabilidade técnica) e painel da plataforma. Escolha solta, filtro e arquivo selecionado não contam.
    O mesmo registro faz o app perguntar antes de trocar de tela, e o navegador antes de recarregar ou fechar a página

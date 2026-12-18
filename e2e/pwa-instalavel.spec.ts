@@ -80,7 +80,7 @@ test('A4b: foto privada aberta por URL assinada não entra no Cache Storage (só
     for (const u of urls) {
       const url = new URL(u)
       expect(url.origin, `${round}: ${u}`).toBe(PWA_URL)
-      expect(url.search, `${round}: ${u}`).toMatch(/^(\?__WB_REVISION__=[0-9a-f]+)?$/)
+      expect(url.search, `${round}: ${u}`).toMatch(/^(\?__WB_REVISION__=[0-9a-f]+(-[0-9a-f]+)?)?$/)
       // Cada entrada é um arquivo deste build (precache), nunca mídia ou resposta de API.
       expect(existsSync(`dist${url.pathname === '/' ? '/index.html' : url.pathname}`), `${round}: ${u}`).toBe(true)
     }

@@ -20,7 +20,7 @@ const route = vi.hoisted(() => ({ meta: {} as { portal?: boolean } }))
 const isPortal = vi.hoisted(() => ({ read: (): boolean => false }))
 vi.mock('vue-router', () => ({ useRoute: () => route }))
 vi.mock('./updatePrompt', () => ({ pendingPrompt, UNSAVED_EDITS_MESSAGE: 'Há alterações não salvas. Atualizar agora?',
-  OPEN_LINK_MESSAGE: 'Abra de novo o link. Atualizar agora?', countPendingOps: vi.fn(),
+  countPendingOps: vi.fn(),
   realCountDeps: (read: () => boolean) => { isPortal.read = read } }))
 
 import UpdateBanner from './UpdateBanner.vue'
@@ -41,7 +41,7 @@ describe('UpdateBanner', () => {
 
   it('relatório aberto por link: avisa que será preciso abrir o link de novo, e a confirmação vale para recarregar', async () => {
     const scope = effectScope()
-    scope.run(() => trackOpenLink(() => true))
+    scope.run(() => trackOpenLink(() => 'Abra de novo o link.'))
     pendingPrompt.mockResolvedValue('Abra de novo o link. Atualizar agora?')
     const w = mountIt()
     await buttonByText(w, 'Atualizar').trigger('click')
@@ -50,7 +50,7 @@ describe('UpdateBanner', () => {
     expect(performUpdate).toHaveBeenCalledWith(true)
     w.unmount()
     reloadBlocked.value = true
-    expect(mountIt().text()).toContain('abra de novo o link do relatório')
+    expect(mountIt().text()).toContain('O app foi atualizado. Abra de novo o link.')
     scope.stop()
   })
 

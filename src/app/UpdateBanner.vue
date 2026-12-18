@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { hasOpenLink, hasUnsavedEdits } from '@/shared/lib/unsavedEdits'
+import { hasUnsavedEdits, openLinkHint } from '@/shared/lib/unsavedEdits'
 import { performUpdate, reloadBlocked, reloading, reloadPage } from './pwa'
-import { countPendingOps, OPEN_LINK_MESSAGE, pendingPrompt, realCountDeps, UNSAVED_EDITS_MESSAGE } from './updatePrompt'
+import { countPendingOps, pendingPrompt, realCountDeps, UNSAVED_EDITS_MESSAGE } from './updatePrompt'
 
 type Mode = 'idle' | 'checking' | 'confirm' | 'updating'
 const route = useRoute()
@@ -37,12 +37,13 @@ async function ask(message: string) {
 }
 
 async function apply() {
-  const discard = question.value === UNSAVED_EDITS_MESSAGE
+  const discard = question.value.endsWith(UNSAVED_EDITS_MESSAGE)
+  const hint = openLinkHint()
   // Texto digitado durante a contagem ou com a pergunta dos itens pendentes aberta: ainda não foi confirmado.
   if (!discard && hasUnsavedEdits()) return ask(UNSAVED_EDITS_MESSAGE)
   mode.value = 'updating'
   try {
-    await performUpdate(discard || question.value === OPEN_LINK_MESSAGE)
+    await performUpdate(discard || (!!hint && question.value.startsWith(hint)))
   } catch {
     mode.value = 'idle'
   }
@@ -92,8 +93,7 @@ async function cancel() {
       </button>
     </template>
     <template v-else-if="reloadBlocked">
-      <span v-if="hasOpenLink()">O app foi atualizado. Ao recarregar, abra de novo o link do relatório que você recebeu.</span>
-      <span v-else>O app foi atualizado. Salve o que está editando e toque em Recarregar.</span>
+      <span>O app foi atualizado. {{ openLinkHint() || 'Salve o que está editando e toque em Recarregar.' }}</span>
       <button
         ref="reloadButton"
         type="button"

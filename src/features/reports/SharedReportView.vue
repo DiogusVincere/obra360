@@ -8,7 +8,7 @@ const route = useRoute()
 const router = useRouter()
 // O token sai da barra de endereços e do histórico assim que é lido; fica só em memória nesta aba.
 const token = ref('')
-trackOpenLink(() => !!token.value)
+trackOpenLink(() => !!token.value && 'Depois de recarregar, abra de novo o link do relatório que você recebeu.')
 const url = ref('')
 const error = ref('')
 const busy = ref(false)

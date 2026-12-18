@@ -2,7 +2,7 @@
 // /sw.js servido (o navegador vê bytes diferentes e instala um service worker novo, que fica esperando).
 import { copyFileSync, existsSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
-import { fieldScenario, signIn } from './support'
+import { addUser, fieldScenario, signIn } from './support'
 import { buildNextVersion, checkForUpdate, demoJpeg, hasWaitingWorker, outboxSnapshot, publishNewServiceWorker, PWA_URL,
   serveBuilds, waitForControlled } from './pwa-support'
 
@@ -143,6 +143,8 @@ test('A14: volta de versão com o sw.js de desligamento: a versão anterior abre
     await page.route(/127\.0\.0\.1:\d+\/(rest|auth|functions)\//, (route) => route.abort('internetdisconnected'))
     await context.setOffline(false)
     server.use('dist-e2e-volta')
+    // A versão anterior de verdade não tem PWA e não registra worker; este build simulado registraria de novo.
+    await page.addInitScript(() => { navigator.serviceWorker.register = () => Promise.reject(new Error('versão sem PWA')) })
     // Sem tocar em "Atualizar": o desligamento ativa sozinho, e a aba sem edição aberta recarrega na versão anterior.
     await page.evaluate(() => { void navigator.serviceWorker.ready.then((r) => r.update()).catch(() => undefined) })
     await expect(page).toHaveTitle('Obra360 anterior', { timeout: 20_000 })
@@ -157,7 +159,7 @@ test('A14: volta de versão com o sw.js de desligamento: a versão anterior abre
 })
 
 test('A15: outra aba atualiza: o relatório aberto por link e a EAP com a unidade digitada não recarregam', async ({ context, page }) => {
-  const s = await fieldScenario()
+  const s = await addUser(await fieldScenario(), 'engineer') // só quem gerencia inclui item na EAP
   await signIn(context, s)
   await page.goto('/')
   await waitForControlled(page)
