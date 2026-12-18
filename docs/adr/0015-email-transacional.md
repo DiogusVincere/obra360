@@ -84,6 +84,17 @@ preferências, testes pgTAP de RLS e Vitest do conteúdo).
 3. Por quanto tempo guardar o registro de envio (destinatário, data, estado)?
 4. O rodapé precisa identificar a construtora como controladora e o Obra360 como operador?
 
+## Implementação preparada (US-18, desligada)
+
+[FATO] O código da US-18 está pronto e **desligado por padrão**, sem tornar este ADR aceito: migração `20261227000100_us18_email_nova_atualizacao`
+(fila `app.email_outbox`, chave `app.email_settings.updates_enabled = false`), Edge Function `email-dispatch` e passos em
+`docs/implantacao/roteiro.md` (seção 4b). Implementa o que o ADR recomenda (fila no banco, envio por função de servidor, corpo só com
+produto, obra e link). Não implementa: resumo diário, opt-out por obra, bounce/reclamação, aviso do C-04.
+[HIPÓTESE R13] Sem resposta do produto: um e-mail por atualização publicada, só para clientes vinculados à obra, remetente pelo nome do produto.
+[HIPÓTESE] Sem purga na fila: `app.email_outbox` guarda só id do perfil, da obra e estado; prazo de retenção depende da pergunta 3 ao advogado. Atualização despublicada e republicada não reenvia (o pedido cancelado permanece).
+[RECOMENDAÇÃO] Decidir se o texto leva o nome da construtora e o motivo do aviso, para o cliente não tomar por golpe (hoje, só produto, obra e link).
+Para aceitar o ADR, o usuário decide as perguntas ao Renan e ao advogado acima e o provedor; o PR da US-18 lista as decisões.
+
 ## Pendências
 
 - Conferir na data: preços e limites de Resend, SES, Postmark e Brevo; DPA e regiões de cada um; o limite do SMTP padrão

@@ -20,7 +20,7 @@ function conflict(message: string) {
   return Object.assign(new Error(message), { status: 409 })
 }
 
-function confirmationKey(userId: string, orgId: string, projectId: string, date: string) {
+export function confirmationKey(userId: string, orgId: string, projectId: string, date: string) {
   return `${userId}:rdo-confirmed:${orgId}:${projectId}:${date}`
 }
 
