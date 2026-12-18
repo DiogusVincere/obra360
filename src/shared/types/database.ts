@@ -1384,6 +1384,23 @@ isOneToOne: false
 "duplicate_wbs_subtree":
 { Args: { "p_node": string }; Returns: string
                            },
+"email_claim_batch":
+{ Args: { "p_lease": string,"p_limit"?: number }; Returns: {
+              "organization_id": string,"outbox_id": string,"project_id": string,"project_name": string,"recipient_email": string
+            }[]
+                           },
+"email_enqueue_updates":
+{ Args: Record<PropertyKey, never>; Returns: number
+                           },
+"email_mark_failed":
+{ Args: { "p_code": string,"p_lease": string,"p_outbox": string,"p_retry": boolean }; Returns: undefined
+                           },
+"email_mark_sent":
+{ Args: { "p_lease": string,"p_outbox": string }; Returns: undefined
+                           },
+"email_start_send":
+{ Args: { "p_lease": string,"p_outbox": string }; Returns: boolean
+                           },
 "expired_project_pdf_uploads":
 { Args: Record<PropertyKey, never>; Returns: {
               "has_attachment": boolean,"id": string,"object_key": string

@@ -26,7 +26,7 @@ const vars: Record<string, string> = {
   PROJECT_PHOTO_ALLOWED_ORIGIN: 'https://app.exemplo.test',
   DATA_EXPORT_ALLOWED_ORIGIN: 'https://app.exemplo.test',
 }
-const names = ['project-pdf', 'project-photo', 'data-export', 'rdo-pdf', 'report-pdf'] as const
+const names = ['project-pdf', 'project-photo', 'data-export', 'rdo-pdf', 'report-pdf', 'email-dispatch'] as const
 type Handler = (request: Request) => Promise<Response>
 const handlers = {} as Record<(typeof names)[number], Handler>
 
@@ -50,6 +50,8 @@ const schedulerRoutes = [
   { name: 'project-photo', body: {}, query: '?action=cleanup', ok: 200 },
   { name: 'data-export', body: { action: 'cleanup' }, query: '', ok: 200 },
   { name: 'data-export', body: { action: 'continue', exportId: id }, query: '', ok: 202 },
+  // Sem segredos de e-mail: responde 200 (not_configured) a quem tem a chave.
+  { name: 'email-dispatch', body: {}, query: '', ok: 200 },
 ] as const
 
 describe.each(schedulerRoutes)('agendador: $name $body.action$query', ({ name, body, query, ok }) => {
