@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { onBeforeRouteLeave, useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useSessionStore } from '@/features/auth/session'
 import { cachedRead } from '@/features/offline/cache'
 import { classifyFailure } from '@/features/offline/errors'
@@ -114,7 +114,8 @@ function warnBeforeUnload(event: BeforeUnloadEvent) {
   event.returnValue = ''
 }
 // Sair da tela no meio da captura (link ou voltar do celular) perderia o vínculo da foto com o RDO.
-onBeforeRouteLeave(() => {
+// Guarda do próprio router (e não onBeforeRouteLeave) para não engordar o pacote compartilhado com o portal.
+const stopLeaveGuard = useRouter().beforeEach(() => {
   if (!capturing.value) return true
   notice.value = 'Aguarde a foto ser salva antes de sair desta tela.'
   return false
@@ -126,6 +127,7 @@ onMounted(() => {
 })
 onUnmounted(() => {
   stopTransitionHook()
+  stopLeaveGuard()
   window.removeEventListener('online', updateOnline)
   window.removeEventListener('offline', updateOnline)
   window.removeEventListener('beforeunload', warnBeforeUnload)

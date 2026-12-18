@@ -13,7 +13,7 @@ import { canSendPhotos } from './api'
 
 const leaveGuard = vi.hoisted(() => ({ current: null as null | (() => boolean) }))
 vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }),
-  onBeforeRouteLeave: (guard: () => boolean) => { leaveGuard.current = guard } }))
+  useRouter: () => ({ beforeEach: (guard: () => boolean) => { leaveGuard.current = guard; return () => {} } }) }))
 const sessionMock = vi.hoisted(() => ({ current: null as unknown as { user: { id: string } | null } }))
 vi.mock('@/features/auth/session', () => ({ useSessionStore: () => sessionMock.current }))
 vi.mock('@/features/projects/access', () => ({ workspaceAccess: async () => ({ staff: true, edit: true }) }))
