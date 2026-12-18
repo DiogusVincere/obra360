@@ -196,6 +196,29 @@ toda leitura do app, inclusive o portal, e precisa de medição em rede lenta.
 - **`bundle:check`** (chega com o #32)**:** o Dexie continua fora do pacote inicial e do portal.
 - Sem migração e sem mudança de RLS, logo sem pgTAP novo.
 
+## Visão mínima na página da obra (acréscimo proposto)
+
+[RECOMENDAÇÃO] A lista na tela inicial não resolve "Voltar à obra": a partir do RDO ou da EAP, a pessoa cai em `ProjectView.vue`,
+que não tem cópia. Quando a leitura falhar por rede (nunca por recusa), mostrar ali o nome da obra e os links de RDO e EAP
+vindos de `listSavedProjects`, filtrados por empresa e obra, sem formulário, indicadores ou outro dado novo. A construção
+depende do OK do usuário e de #39 e #44 na main.
+
+**Critério B9.** **Dado** a obra aberta antes com internet, **quando** a pessoa toca em "Voltar à obra" sem rede, **então** vê o
+nome da obra e chega ao RDO e à EAP em um toque.
+
+### Testes a escrever (lista, sem código)
+- [ ] `cache.spec`: obra com só RDO, só EAP e nenhuma cópia; chave do dia separada da chave da obra; cópia de 30 dias vencida;
+      cópia de outra pessoa; limpeza que falhou; obra "não encontrada" em uma das cópias.
+- [ ] `cache.spec`: perda de acesso apaga só as cópias da obra, não toca na fila e não é desfeita por leitura em curso.
+- [ ] `HomeView.spec` e `OrgHomeView.spec`: rede caída e servidor que demora 2,5 s mostram a lista; resposta tardia não navega se
+      a pessoa já saiu; 401 e 403 não mostram a lista; aparelho sem cópias mostra o erro e "Tentar de novo".
+- [ ] `HomeView.spec`: limpeza não apaga com consulta com erro, sem `uid`, sessão vencida, outra conta, modo só leitura ou lote
+      incompleto.
+- [ ] `ProjectView.spec`: falha de rede mostra a visão mínima; 403 mostra o erro; cliente não cria o banco local; obra de outra
+      empresa ou pessoa não aparece; nenhum formulário na visão mínima.
+- [ ] E2E contra o build com service worker: B1, B7 e B9 (RDO e EAP até "Voltar à obra" e de volta, sem rede).
+- [ ] Acessibilidade das duas telas novas e `bundle:check` sem subir limite (Dexie fora do pacote inicial e do portal).
+
 ## ADR
 Não precisa de ADR novo: o ADR-0003 já prevê o cache das obras atribuídas. Acrescentar a ele uma nota de implementação com a
 lista montada a partir das cópias, a limpeza por obra e o limite que resta: aparelho que não abre mais o app com rede mantém a
