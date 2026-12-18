@@ -87,7 +87,7 @@ test('Sair sem rede e a página não troca (Safari): cache e token já saíram, 
   await context.setOffline(true)
   page.on('dialog', (dialog) => void dialog.accept())
   await page.getByRole('button', { name: 'Sair' }).click()
-  const exit = page.getByText('Você saiu.').last()
+  const exit = page.getByText('Sessão encerrada.').last()
   await expect(exit).toBeVisible({ timeout: 25_000 })
 
   // Mesma página, sem recarga: a limpeza foi feita antes da navegação, não pela abertura seguinte.
@@ -117,7 +117,7 @@ test('Sair sem rede com service worker: a entrada abre do aparelho, sem a tela d
   await page.getByRole('button', { name: 'Sair' }).click()
   await expect(page.getByLabel('E-mail')).toBeVisible({ timeout: 25_000 })
   await expect(page).toHaveURL(`${PWA_URL}/entrar`)
-  await expect(page.getByText('Você saiu.')).toHaveCount(0)
+  await expect(page.getByText('Sessão encerrada.')).toHaveCount(0)
   await expect(page.getByText(s.email)).toHaveCount(0)
   expect(await cacheCount(page)).toBe(0)
   expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.endsWith('-auth-token')))).toEqual([])

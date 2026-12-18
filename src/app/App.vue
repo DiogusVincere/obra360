@@ -13,9 +13,9 @@ const route = useRoute()
 const isPortal = computed(() => route.meta.portal === true)
 const platform = ref(false)
 const overlayRef = ref<HTMLElement | null>(null)
-// Função, não computed: a rede é conferida de novo a cada tentativa.
+// "Sessão encerrada" vale para quem saiu e para sessão vencida. Função, não computed: a rede é conferida de novo a cada tentativa.
 const switchingText = () => !stuckUrl.value ? 'Trocando de conta…'
-  : (stuckUrl.value === '/entrar' ? 'Você saiu. ' : 'A conta mudou neste aparelho. ')
+  : (stuckUrl.value === '/entrar' ? 'Sessão encerrada. ' : 'A conta mudou neste aparelho. ')
     + (navigator.onLine ? 'A entrada ainda não abriu.' : 'Sem internet para abrir a entrada.')
 // O resto da tela fica inerte: o foco vai para a sobreposição, senão cai no body.
 watch(switching, async (on) => { if (on) { await nextTick(); overlayRef.value?.focus() } })
@@ -128,7 +128,8 @@ async function signOut() {
     <button
       v-if="stuckUrl"
       type="button"
-      @click="leavePage(stuckUrl)"
+      :aria-disabled="leaving"
+      @click="leaving || leavePage(stuckUrl)"
     >
       {{ leaving ? 'Tentando…' : 'Tentar novamente' }}
     </button>

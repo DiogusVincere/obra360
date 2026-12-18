@@ -9,12 +9,14 @@ export const stuckUrl = ref('')
 /** Saída em andamento: a página ainda pode ser trocada. */
 export const leaving = ref(false)
 export const STUCK_MS = 5000
+let stuckTimer: ReturnType<typeof setTimeout> | undefined
 
 /** Troca a página inteira. Se ela continuar aqui depois do prazo, o App tira a tela antiga e oferece tentar de novo. */
 export function leavePage(url: string) {
   leaving.value = true
   goTo(url)
-  setTimeout(() => { leaving.value = false; stuckUrl.value = url }, STUCK_MS)
+  clearTimeout(stuckTimer)
+  stuckTimer = setTimeout(() => { leaving.value = false; stuckUrl.value = url }, STUCK_MS)
 }
 
 /** Recebe o id de quem era o dono da aba (imutável durante a transição). */
@@ -32,6 +34,7 @@ export async function runTransitionHooks(previousUserId: string | null = null): 
 }
 
 export function resetTransitionForTests() {
+  clearTimeout(stuckTimer)
   switching.value = false
   leaving.value = false
   stuckUrl.value = ''

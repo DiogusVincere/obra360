@@ -2,7 +2,7 @@
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import { leavePage, resetTransitionForTests, STUCK_MS, switching } from '@/features/auth/transition'
+import { leavePage, resetTransitionForTests, STUCK_MS, stuckUrl, switching } from '@/features/auth/transition'
 import App from './App.vue'
 
 const goTo = vi.hoisted(() => vi.fn())
@@ -32,30 +32,45 @@ async function leaving(url: string) {
 it('a página não troca: tira a tela anterior do documento, avisa e tenta de novo sem trazê-la de volta', async () => {
   const view = await leaving('/entrar')
   const onlyExit = () => {
-    expect(view.text()).toContain('Você saiu. Sem internet para abrir a entrada.')
+    expect(view.text()).toContain('Sessão encerrada. Sem internet para abrir a entrada.')
     expect(view.html()).not.toMatch(/Obra DEMONSTRATIVO|pessoa@example\.com/)
   }
   onlyExit()
-  expect(view.get('[role="status"]').text()).toContain('Você saiu.')
+  expect(view.get('[role="status"]').text()).toContain('Sessão encerrada.')
 
   await view.get('button').trigger('click')
   expect(goTo.mock.calls).toEqual([['/entrar'], ['/entrar']])
   expect(view.get('button').text()).toBe('Tentando…')
   onlyExit()
-  await vi.advanceTimersByTimeAsync(STUCK_MS)
+  // Tocar de novo durante a tentativa não recomeça a navegação: em rede lenta, a página nunca abriria.
+  await vi.advanceTimersByTimeAsync(STUCK_MS - 1)
+  await view.get('button').trigger('click')
+  expect(goTo).toHaveBeenCalledTimes(2)
+  expect(view.get('button').attributes('aria-disabled')).toBe('true')
+  await vi.advanceTimersByTimeAsync(1)
   expect(view.get('button').text()).toBe('Tentar novamente')
   onlyExit()
 
   // Com rede, mas lenta: não culpa a internet.
   online.mockReturnValue(true)
   await view.get('button').trigger('click')
-  expect(view.text()).toContain('Você saiu. A entrada ainda não abriu.')
+  expect(view.text()).toContain('Sessão encerrada. A entrada ainda não abriu.')
   view.unmount()
+})
+
+it('nova saída durante a espera: vale só o prazo da última', async () => {
+  leavePage('/entrar')
+  await vi.advanceTimersByTimeAsync(STUCK_MS - 1)
+  leavePage('/')
+  await vi.advanceTimersByTimeAsync(STUCK_MS - 1)
+  expect(stuckUrl.value).toBe('')
+  await vi.advanceTimersByTimeAsync(1)
+  expect(stuckUrl.value).toBe('/')
 })
 
 it('outra conta assumiu o aparelho: não diz que a pessoa saiu', async () => {
   const view = await leaving('/')
   expect(view.text()).toContain('A conta mudou neste aparelho.')
-  expect(view.text()).not.toContain('Você saiu')
+  expect(view.text()).not.toContain('Sessão encerrada')
   view.unmount()
 })
