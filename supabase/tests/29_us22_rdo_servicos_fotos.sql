@@ -1,6 +1,6 @@
 -- US-22: serviços da EAP e fotos do dia no RDO (opcionais, hash, imutabilidade, idempotência e isolamento).
 begin;
-select plan(103);
+select plan(100);
 \ir _fixtures.inc
 
 create function tests.us(n int) returns uuid language sql immutable as $$
