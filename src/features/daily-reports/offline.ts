@@ -6,18 +6,21 @@ import { saveDraft, type DraftInput, type Workforce } from './api'
 
 export const RDO_DRAFT_OP = 'daily_report.upsert_draft'
 export const RDO_ENTRY_OP = 'daily_report_entry.create'
+// Rascunho com serviços ou fotos: tipo próprio para uma aba do app antigo não enviá-lo sem as listas. A versão antiga
+// não conhece o tipo, marca o envio como erro e o mantém na fila.
+export const RDO_SIDES_OP = 'daily_report.upsert_draft_sides'
 
 type DraftPayload = DraftInput & { confirmedBase?: true; started?: true }
 
 export function isRdoOp(op: OutboxOp) {
-  return op.type === RDO_DRAFT_OP || op.type === RDO_ENTRY_OP
+  return op.type === RDO_DRAFT_OP || op.type === RDO_ENTRY_OP || op.type === RDO_SIDES_OP
 }
 
 function conflict(message: string) {
   return Object.assign(new Error(message), { status: 409 })
 }
 
-function confirmationKey(userId: string, orgId: string, projectId: string, date: string) {
+export function confirmationKey(userId: string, orgId: string, projectId: string, date: string) {
   return `${userId}:rdo-confirmed:${orgId}:${projectId}:${date}`
 }
 
@@ -87,11 +90,12 @@ export function registerRdoHandlers() {
   }
   registerHandler(RDO_DRAFT_OP, save)
   registerHandler(RDO_ENTRY_OP, save)
+  registerHandler(RDO_SIDES_OP, save)
 }
 
 function draftOp(input: DraftInput, onlyNewEntries: boolean): NewOp {
   return {
-    type: onlyNewEntries ? RDO_ENTRY_OP : RDO_DRAFT_OP,
+    type: input.services || input.photos ? RDO_SIDES_OP : onlyNewEntries ? RDO_ENTRY_OP : RDO_DRAFT_OP,
     org_id: input.orgId, project_id: input.projectId, target_id: input.id,
     payload: { ...input, confirmedBase: true } satisfies DraftPayload,
     label: `RDO · ${input.date.split('-').reverse().join('/')}`,
@@ -124,8 +128,11 @@ function saveQueuedDraft(input: NewOp, userId: string) {
       || draft.id !== previous.id || draft.revision !== previous.revision) {
       throw conflict('Resolva o envio anterior do RDO antes de salvar novas alterações.')
     }
-    const updated = { ...op, type: op.type === RDO_DRAFT_OP ? op.type : input.type,
-      payload: input.payload }
+    const sides = op.type === RDO_SIDES_OP || input.type === RDO_SIDES_OP
+    const updated = { ...op, type: sides ? RDO_SIDES_OP : op.type === RDO_DRAFT_OP ? op.type : input.type,
+      // Listas ausentes no salvamento novo não apagam as que o envio pendente já levava.
+      payload: { ...(input.payload as DraftPayload), services: (input.payload as DraftPayload).services ?? previous.services,
+        photos: (input.payload as DraftPayload).photos ?? previous.photos } }
     await db.outbox.put(updated)
     return updated
   })

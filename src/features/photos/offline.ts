@@ -60,6 +60,8 @@ export type PhotoInput = {
   locationText?: string
   hiddenWork?: boolean
   visible?: boolean
+  /** Identificador da foto gerado antes (ex.: para vincular ao RDO). Sem ele, um novo é gerado. */
+  opId?: string
 }
 
 /** Salva a foto no aparelho e tenta enviar. O original fica guardado só se for serviço oculto. */
@@ -80,7 +82,7 @@ export function submitPhoto(input: PhotoInput, onSaved?: () => void): Promise<Su
   }
   const files = { display: photo.display, thumb: photo.thumb, ...(hiddenWork ? { original: photo.original } : {}) }
   return submit({
-    op_id: uuidv7(),
+    op_id: input.opId ?? uuidv7(),
     type: PHOTO_OP,
     payload,
     org_id: input.orgId,

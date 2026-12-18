@@ -206,3 +206,30 @@ test('index.ts só importa nomes que o módulo local realmente exporta', async (
     }
   }
 })
+
+test('Serviços e fotos (US-22): lista serviços, conta fotos com legenda e não leva imagem nem localização', async () => {
+  const base = {
+    report_date: '2026-11-01', closed_at: '2026-11-02T02:00:00Z', closed_by_name: 'Responsável DEMONSTRATIVO',
+    content_hash: 'a'.repeat(64), closed_by: 'autor-demonstrativo', weather_morning: 'sun', weather_afternoon: 'sun',
+    workable_morning: true, workable_afternoon: true, morning_note: null, afternoon_note: null, no_activity: false,
+    workforce: [{ role_name: 'Pedreiro DEMONSTRATIVO', own_or_third: 'own', quantity: 2 }], addenda: [],
+  } as const
+  const source: RdoPdfSource = {
+    version: 1, project_name: 'Obra DEMONSTRATIVA', project_code: 'RDO-TESTE', from: '2026-11-01', to: '2026-11-02',
+    reports: [
+      { ...base, services: [{ node_name: 'Alvenaria <térreo>', note: 'Eixo A DEMONSTRATIVO' }],
+        photos: [{ description: 'Alvenaria <térreo>', captured_at: '2026-11-01T15:00:00Z' }, { description: null, captured_at: null }] },
+      { ...base, report_date: '2026-11-02' },
+    ],
+  }
+  let html = ''
+  await renderRdoPdfV2({ async render(value) { html = value; return new Uint8Array() } }, source, 'rdo-demonstrativo',
+    '2026-11-02T02:30:00Z')
+  assert(html.includes('<h3>Serviços executados</h3>') && html.includes('Alvenaria &lt;térreo&gt;') && html.includes('Eixo A DEMONSTRATIVO'),
+    'Serviços devem vir em tabela, escapados')
+  assert(html.includes('<h3>Fotos do dia</h3>') && html.includes('2 foto(s)') && html.includes('Sem legenda'),
+    'Fotos devem vir com contagem e legenda')
+  assert(!html.includes('<img') && !/latitude|longitude/i.test(html), 'O PDF não leva imagem nem localização')
+  assert(html.split('<h3>Serviços executados</h3>').length === 2 && html.split('<h3>Fotos do dia</h3>').length === 2,
+    'RDO sem serviços ou fotos não imprime seção vazia')
+})

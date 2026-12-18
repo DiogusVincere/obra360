@@ -65,7 +65,7 @@ Resumo (33 histórias): 29 na main, 3 parciais (US-14, US-18, US-22), 1 faltando
 
 | US | Status | Critério não atendido | Teste |
 |---|---|---|---|
-| US-18 | parcial | Avisos, agendamento e publicação com a hora do servidor na main. Falta o e-mail "nova atualização", que depende do ADR-0015 (proposto) | `ProjectUpdatesView.spec.ts`; pgTAP 18, 20; E2E `avisos` |
+| US-18 | parcial | Avisos, agendamento e publicação com a hora do servidor na main. E-mail "nova atualização" pronto e desligado (fila, função `email-dispatch`, pgTAP 30); ligar depende do aceite do ADR-0015 e do domínio (R12) | `ProjectUpdatesView.spec.ts`; pgTAP 18, 20; E2E `avisos` |
 | US-19 | na main | — (capa e previsão de entrega em `PortalProjectSummaryView.vue`) | E2E `portal-cliente` (isolamento A/B); pgTAP 16 |
 | US-20 | na main | — (filtro "Serviços ocultos" em `PortalStagesView`) | E2E `portal-cliente`; `client-portal/*.spec.ts` |
 | US-21 | na main | — (inclui respostas de FVS; textos livres nunca saem) | pgTAP 23; `project-audit/rules.spec.ts`; E2E `auditoria-obra` |
@@ -74,7 +74,7 @@ Resumo (33 histórias): 29 na main, 3 parciais (US-14, US-18, US-22), 1 faltando
 
 | US | Status | Critério não atendido | Teste |
 |---|---|---|---|
-| US-22 | parcial | Na main: clima, efetivo, equipamentos, materiais, visitas, ocorrências, pendências e plano do dia seguinte. Faltam os serviços da EAP e as fotos no RDO: nenhuma coluna nem campo de tela os liga ao RDO. Escolhas de produto em R18 | pgTAP 13, 24; E2E `rdo-equipamentos`, `offline-rdo` |
+| US-22 | PR aberto (rascunho) | Na main: clima, efetivo, equipamentos, materiais, visitas, ocorrências, pendências e plano do dia seguinte. No PR: serviços da EAP e fotos do dia ligados ao RDO (opcionais para fechar [HIPÓTESE] R7). Escolhas de produto em R18 | pgTAP 13, 24, 29; E2E `rdo-equipamentos`, `offline-rdo`, `rdo-servicos-fotos` |
 | US-23 | na main | — (hash e hora do servidor na tela e no PDF) | pgTAP 13; `DailyReportView.spec.ts`; E2E `offline-rdo` |
 | US-24 | na main | — (até 31 dias; template v2 desde o #55). Render real na Cloudflare não testado; aviso legal do PDF sem revisão de advogado ou RT | pgTAP 17, `pdf.spec.ts`, `RdoPdfExport.spec.ts`; E2E `rdo-pdf-link-vencido` |
 
