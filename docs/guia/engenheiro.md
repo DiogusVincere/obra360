@@ -44,9 +44,9 @@
 ### 5. Fechar o RDO
 1. Na obra, abra "Diário de obra (RDO)" e escolha a data ("Abrir dia").
 2. Preencha clima e condição (Manhã/Tarde), efetivo (função, origem, pessoas) e "Sem atividade no dia", se for o caso.
-3. "Salvar rascunho". Depois "Fechar RDO" (precisa de internet e de rascunho salvo). Fechar registra o dia e não substitui a sua conferência.
-4. Correção posterior: "Registrar adendo". RDO fechado não se edita.
-5. "Equipamentos": toque em "Adicionar equipamento" e informe "Equipamento", "Origem" ("Próprio" ou "Locado ou de terceiro") e "Quantidade (unidades)"; "Remover equipamento" tira a linha. Pode deixar em branco. Se houver RDO anterior, o app pode copiar a lista dele: confira o que está hoje na obra. "Outras anotações" (opcionais): "Materiais recebidos", "Visitas", "Ocorrências", "Pendências" e "Plano do dia seguinte". Não escreva nomes de trabalhadores, CPF nem dados de saúde ou de acidentes.
+3. "Equipamentos": toque em "Adicionar equipamento" e informe "Equipamento", "Origem" ("Próprio" ou "Locado ou de terceiro") e "Quantidade (unidades)"; "Remover equipamento" tira a linha. Pode deixar em branco. Se houver RDO anterior, o app pode copiar a lista dele: confira o que está hoje na obra. "Outras anotações" (opcionais): "Materiais recebidos", "Visitas", "Ocorrências", "Pendências" e "Plano do dia seguinte". Não escreva nomes de trabalhadores, CPF nem dados de saúde ou de acidentes.
+4. "Salvar rascunho". Depois "Fechar RDO" (precisa de internet e de rascunho salvo). Fechar registra o dia e não substitui a sua conferência.
+5. Correção posterior: "Registrar adendo". RDO fechado não se edita.
 6. "Exportar RDOs em PDF" (só administrador e engenheiro): na tela do "Diário de obra (RDO)", escolha "Data inicial" e "Data final" (até 31 dias; só entram RDOs fechados), toque em "Gerar PDF" e depois em "Baixar PDF". Precisa de internet. O link de download vale poucos minutos; se vencer, o app gera outro ao tocar de novo. O app mostra o código de integridade (SHA-256) do arquivo.
 
 ### 6. Registrar ART, RRT e TRT
@@ -55,7 +55,7 @@
 3. "Salvar registro". Confira número e autenticidade no conselho.
 
 ### 7. Publicar ao cliente
-1. Na EAP, "Registrar fotografia agora" (registra o percentual de avanço da obra, não é foto de câmera) e "Publicar ao cliente".
+1. Na obra, abra "EAP e progresso" e vá até "Fotografias do progresso". "Registrar fotografia agora" guarda o percentual de avanço da obra naquele momento (não é foto de câmera). Depois, na lista dessa mesma parte, "Publicar ao cliente".
 2. Documentos: "Publicar versão". Fotos: "Mostrar ao cliente".
 3. Avisos por escrito: na obra, toque em "Avisos ao cliente" (administrador e engenheiro). Preencha "Tipo", "Título" e "Texto ao cliente" e, em "Quando publicar", escolha "Guardar como rascunho", "Publicar agora" ou "Agendar" (informe "Publicar em"). Rascunho e aviso agendado podem ser editados com "Editar". Depois de publicado, o aviso não se edita: use "Arquivar" e publique um aviso de correção. O app alerta se o texto parece ter CPF, CNPJ, e-mail ou telefone: revise antes de publicar. Use linguagem simples e não prometa conformidade; o aviso não substitui laudo, ART/RRT/TRT nem aceite formal.
 4. Relatórios: na obra, toque em "Relatórios PDF". Escolha "Tipo", "Início" e "Fim". Marque "Publicar no portal e permitir compartilhamento" só se o cliente puder ver e toque em "Gerar PDF". Depois de publicado, o relatório não se edita. "Criar link" pede "Validade em dias": prefira o menor prazo e envie direto à pessoa. "Revogar" cancela o link, e "Retirar do portal" tira o relatório do cliente e dos links.
@@ -63,6 +63,13 @@
 
 ### 8. Histórico interno
 - Na obra, toque em "Histórico interno": linha do tempo de auditoria, visível só para administrador e engenheiro. Inclui as respostas dos itens de FVS; textos livres, como observações e justificativas, não aparecem.
+
+## Antes de ir para área sem sinal
+1. Com internet: entre no app (na primeira vez, aceite antes o convite) e abra a obra, a tela "EAP e progresso" e o "Diário de obra (RDO)" do dia.
+2. Deixe o app aberto. Sem sinal, **não feche a aba nem recarregue**: o app ainda não abre sem internet.
+3. Não toque em "Sair".
+4. Sem sinal, não toque em "Voltar à obra" nem em "Painel". Para ir da EAP ao RDO e voltar, use o voltar/avançar do navegador.
+5. O celular pode recarregar a aba sozinho e o app não abre sem sinal: leve papel para anotar e lançar depois.
 
 ## Sem internet (modo offline)
 - Funciona sem sinal: salvar progresso e status, tirar fotos, salvar rascunho do RDO.
@@ -74,6 +81,7 @@
 - "Sair" avisa se há itens não enviados. A fila não é apagada; sai no próximo login seu.
 
 ## Se der errado
+- **"Tentar novamente":** busca de novo os dados da tela. Não reenvia o que está no aparelho (isso é "Enviar agora", ou "Tentar de novo" na lista de itens com erro).
 - **"Aprovar FVS" não aparece:** falta "Pode validar serviços" no seu cadastro (peça ao administrador), ou a execução do serviço ainda não foi finalizada, ou outra pessoa já tem a FVS em preenchimento.
 - **Item com erro de envio:** "Tentar de novo". Se repetir, anote o texto do erro e o horário e avise quem conduz o piloto.
 - **Aprovou ou reprovou por engano:** não há edição. Registre nova inspeção ("Pedir reinspeção") e anote o motivo.
@@ -87,3 +95,4 @@
 - "Serviço oculto" (fica coberto depois: armação antes de concretar, tubulação embutida, impermeabilização, fundação enterrada) guarda o original, com localização, só para administrador e engenheiro. A versão publicada ao cliente sai sem localização.
 - O cliente só vê o que foi publicado.
 - Convite: confira o e-mail e dê o papel mínimo necessário.
+- Pedido sobre os seus dados pessoais: o contato aparece em "Meu perfil" (se a empresa ainda não o divulgou no app, fale com o administrador).

@@ -5,7 +5,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 import { createPortalScenario } from './portal-scenario'
-import { admin, magicLink, requestLink, signIn } from './support'
+import { admin, magicLink, requestLink, signIn, userClient } from './support'
 
 async function expectNoSevereAxeViolations(page: Page, label: string) {
   const results = await new AxeBuilder({ page })
@@ -36,6 +36,20 @@ test('isolamento: cliente A1 não acessa obra A2 por URL direta e recebe respost
 
   await page.goto('/portal/obras/id-invalido')
   await expect(page.getByRole('heading', { name: 'Obra não encontrada' })).toBeVisible()
+
+  // PERF-03: capas antecipadas (modo covers da project-photo) seguem as mesmas regras: só a obra do próprio cliente.
+  const client = await userClient(s.clientA1)
+  const covers = async (body: object) => {
+    const { data, error } = await client.functions.invoke<{ covers: { attachmentId: string; path: string }[] }>(
+      'project-photo', { body: { covers: true, ...body } })
+    expect(error).toBeNull()
+    return data?.covers ?? []
+  }
+  const own = await covers({ projectId: s.projectA1Id })
+  expect(own).toHaveLength(1)
+  expect(own[0]?.path).toMatch(/^\/storage\/v1\/object\/sign\/org-files\/.+\/thumb\?token=/)
+  expect(await covers({ projectId: s.projectA2Id })).toEqual([])
+  expect((await covers({})).map((c) => c.attachmentId)).toEqual(own.map((c) => c.attachmentId))
 })
 
 test('itens não publicados não aparecem em resumo, etapas, galeria, linha do tempo e documentos', async ({ context, page }) => {
@@ -184,8 +198,8 @@ test('navegação por teclado: acordeão, diálogo de serviço oculto e lightbox
   await expect(firstTile).toBeFocused()
 })
 
-// Dev (vite): módulos e deps servidos um a um; build: chunk db-*.js. Qualquer um deles indica a fila da equipe.
-const offlineModule = /\/node_modules\/\.vite\/deps\/dexie|\/src\/features\/offline\/(db|sync|cache|useOutbox|SyncIndicator)\b|\/assets\/db-/i
+// Dev (vite): módulos e deps servidos um a um; build: chunk db-*.js ou offline-*.js. Qualquer um deles indica a fila da equipe.
+const offlineModule = /\/node_modules\/\.vite\/deps\/dexie|\/src\/features\/offline\/(db|sync|cache|useOutbox|SyncIndicator)\b|\/assets\/(db|offline)-/i
 const localDatabases = (page: Page) => page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name))
 
 test('cliente do login ao Sair não baixa a fila offline (Dexie) nem cria o banco local', async ({ page }) => {

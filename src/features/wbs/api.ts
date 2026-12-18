@@ -90,8 +90,8 @@ export type ProgressUpdate = {
   clientEntryId?: string | null
 }
 
-export async function updateProgress(u: ProgressUpdate): Promise<string> {
-  const { data, error, status } = await supabase.rpc('update_service_progress', {
+export async function updateProgress(u: ProgressUpdate, signal?: AbortSignal): Promise<string> {
+  const request = supabase.rpc('update_service_progress', {
     p_node: u.nodeId,
     p_percent: u.percent ?? undefined,
     p_executed_qty: u.executedQty ?? undefined,
@@ -100,14 +100,17 @@ export async function updateProgress(u: ProgressUpdate): Promise<string> {
     p_client_created_at: u.clientCreatedAt ?? undefined,
     p_client_entry_id: u.clientEntryId ?? undefined,
   })
+  const { data, error, status } = await (signal ? request.abortSignal(signal) : request)
   if (error) throw withStatus(error, status)
   return data
 }
 
-export async function changeStatus(nodeId: string, to: OpStatus, reason?: string, clientOpId?: string): Promise<void> {
-  const { error, status } = await supabase.rpc('change_service_status', {
+export async function changeStatus(nodeId: string, to: OpStatus, reason?: string, clientOpId?: string,
+  signal?: AbortSignal): Promise<void> {
+  const request = supabase.rpc('change_service_status', {
     p_node: nodeId, p_to: to, p_reason: reason || undefined, p_client_op_id: clientOpId,
   })
+  const { error, status } = await (signal ? request.abortSignal(signal) : request)
   if (error) throw withStatus(error, status)
 }
 

@@ -12,10 +12,13 @@
 ## Tarefas comuns
 
 ### 1. Entrar
-1. **Primeira vez?** Abra o link de convite que a empresa mandou e toque em "Entrar para aceitar". Depois siga os passos abaixo.
-2. Abra o app, toque em "Entrar" e digite seu e-mail.
-3. Toque em "Enviar link de acesso".
-4. Abra o e-mail no mesmo celular e toque no link.
+**Primeira vez:** o convite não entra sozinho.
+1. Abra o link de convite que a empresa mandou e toque em "Entrar para aceitar".
+2. Digite o e-mail que recebeu o convite e toque em "Enviar link de acesso".
+3. Abra o e-mail no mesmo celular e toque no link: é ele que entra.
+4. Informe o "Nome completo", aceite os documentos e toque em "Aceitar convite".
+
+**Nas próximas vezes:** toque em "Entrar", digite o e-mail, "Enviar link de acesso" e abra o link no mesmo celular.
 
 ### 2. Abrir sua obra
 1. No painel da empresa, em "Obras", toque na obra que você recebeu.
@@ -47,8 +50,15 @@ Antes de tirar: **não enquadre pessoas, documentos, telas ou placas com dados.*
 2. Confira a "Data do RDO" e toque em "Abrir dia".
 3. Preencha clima e condição de trabalho (Manhã e Tarde). Se não deu para trabalhar, escreva o motivo.
 4. Em "Efetivo", informe a função, se é equipe própria ou terceirizada e quantas pessoas. Dia parado: marque "Sem atividade no dia".
-5. Toque em "Salvar rascunho". O botão "Fechar RDO" aparece só para administrador e engenheiro.
-6. "Equipamentos": toque em "Adicionar equipamento" e informe "Equipamento", "Origem" ("Próprio" ou "Locado ou de terceiro") e "Quantidade (unidades)"; "Remover equipamento" tira a linha. Pode deixar em branco. Se houver RDO anterior, o app pode copiar a lista dele: confira o que está hoje na obra. "Outras anotações" (opcionais): "Materiais recebidos", "Visitas", "Ocorrências", "Pendências" e "Plano do dia seguinte". Não escreva nomes de trabalhadores, CPF nem dados de saúde ou de acidentes.
+5. "Equipamentos": toque em "Adicionar equipamento" e informe "Equipamento", "Origem" ("Próprio" ou "Locado ou de terceiro") e "Quantidade (unidades)"; "Remover equipamento" tira a linha. Pode deixar em branco. Se houver RDO anterior, o app pode copiar a lista dele: confira o que está hoje na obra. "Outras anotações" (opcionais): "Materiais recebidos", "Visitas", "Ocorrências", "Pendências" e "Plano do dia seguinte". Não escreva nomes de trabalhadores, CPF nem dados de saúde ou de acidentes.
+6. Toque em "Salvar rascunho". O botão "Fechar RDO" aparece só para administrador e engenheiro.
+
+## Antes de ir para área sem sinal
+1. Com internet: entre no app (na primeira vez, aceite antes o convite) e abra a obra, a tela "EAP e progresso" e o "Diário de obra (RDO)" do dia.
+2. Deixe o app aberto. Sem sinal, **não feche a aba nem recarregue**: o app ainda não abre sem internet.
+3. Não toque em "Sair".
+4. Sem sinal, não toque em "Voltar à obra" nem em "Painel". Para ir da EAP ao RDO e voltar, use o voltar/avançar do navegador.
+5. O celular pode recarregar a aba sozinho e o app não abre sem sinal: leve papel para anotar e lançar depois.
 
 ## Sem internet (modo offline)
 - Funciona sem sinal: iniciar e concluir serviço, progresso, fotos e rascunho do RDO. A tela da EAP mostra a última cópia salva e avisa que pode estar desatualizada.
@@ -59,6 +69,7 @@ Antes de tirar: **não enquadre pessoas, documentos, telas ou placas com dados.*
 - Os itens pendentes ficam no aparelho **sem proteção extra** (sem criptografia) até serem enviados. Não saia com pendências em aparelho compartilhado ou de terceiros; envie antes.
 
 ## Se der errado
+- **"Tentar novamente":** busca de novo os dados da tela. Não reenvia o que está no aparelho (isso é "Enviar agora", ou "Tentar de novo" na lista de itens com erro).
 - **Aviso "Há itens esperando envio há mais de 24 horas":** abra o app com internet hoje e toque em "Enviar agora".
 - **Aviso "Sua sessão expirou: entre de novo para enviar. Nada foi perdido.":** entre de novo com seu e-mail.
 - **Item com "erro":** toque em "Ver" e depois "Tentar de novo". Só use "Descartar" se o engenheiro mandar. No RDO, use "Ver dados locais do RDO" primeiro.
@@ -73,3 +84,4 @@ Antes de tirar: **não enquadre pessoas, documentos, telas ou placas com dados.*
 - Não fotografe pessoas, documentos, telas ou placas com dados do cliente ou de terceiros. A foto que vai ao cliente sai sem localização, mas isso não esconde quem aparece na imagem.
 - O original com localização só é guardado em foto de serviço oculto, com acesso só do administrador e do engenheiro.
 - O cliente só vê o que o administrador ou o engenheiro publicou.
+- Pedido sobre os seus dados pessoais: o contato aparece em "Meu perfil" (se a empresa ainda não o divulgou no app, fale com o administrador).

@@ -4,6 +4,17 @@ import { addUser, admin, fieldScenario, signIn, type FieldScenario } from './sup
 
 const API = /127\.0\.0\.1:\d+\/(rest|auth)\//
 
+/** Itens ainda na fila do aparelho (IndexedDB). */
+const queuedCount = () => new Promise<number>((resolve, reject) => {
+  const open = indexedDB.open('obra360-offline')
+  open.onerror = () => reject(open.error)
+  open.onsuccess = () => {
+    const count = open.result.transaction('outbox').objectStore('outbox').count()
+    count.onerror = () => reject(count.error)
+    count.onsuccess = () => { open.result.close(); resolve(count.result) }
+  }
+})
+
 async function openWbs(page: Page, s: FieldScenario) {
   await page.goto(`/org/${s.orgId}/obras/${s.projectId}/eap`)
   await page.getByRole('button', { name: 'Alvenaria DEMONSTRATIVO', exact: true }).click()
@@ -74,19 +85,43 @@ test('equipe com envio pendente abre o app pela tela inicial: o item sai uma vez
   await context.setOffline(false)
 
   const reopened = await context.newPage()
-  let sent = 0
-  reopened.on('request', (r) => { if (r.method() === 'POST' && r.url().includes('/rpc/update_service_progress')) sent++ })
+  const sent: string[] = []
+  reopened.on('request', (r) => {
+    if (r.method() === 'POST' && r.url().includes('/rpc/update_service_progress')) sent.push(r.postDataJSON().p_client_entry_id)
+  })
   await reopened.goto('/')
   const saved = async () => (await admin().from('progress_entries').select('percent_after').eq('wbs_node_id', s.nodeId))
     .data?.map((e) => Number(e.percent_after))
   await expect.poll(saved).toEqual([60])
   await expect(reopened).toHaveURL(/:\d+\/$/)
+  // O servidor grava antes de o aparelho tirar o item da fila: recarregar nesse intervalo reenviaria (mesmo op_id).
+  await expect.poll(() => reopened.evaluate(queuedCount)).toBe(0)
   // Abrir de novo não reenvia: o item saiu da fila.
   await reopened.reload()
   await expect(reopened.getByText(/Construtora .* \(DEMONSTRATIVO\)/).first()).toBeVisible()
   await reopened.waitForLoadState('networkidle')
-  expect(sent).toBe(1)
+  expect(sent).toHaveLength(1)
   expect(await saved()).toEqual([60])
+})
+
+test('resposta perdida depois de o servidor gravar: reenvia o mesmo identificador e grava uma vez só', async ({ context, page }) => {
+  const s = await fieldScenario()
+  await signIn(context, s)
+  await openWbs(page, s)
+  const sent: string[] = []
+  await page.route(/\/rpc\/update_service_progress/, async (route) => {
+    sent.push(route.request().postDataJSON().p_client_entry_id)
+    const response = await route.fetch()
+    if (sent.length === 1) await route.abort('connectionreset')
+    else await route.fulfill({ response })
+  })
+  await setProgress(page, '60')
+  await expect.poll(() => sent.length).toBe(2)
+  await expect.poll(() => page.evaluate(queuedCount)).toBe(0)
+  expect(sent[1]).toBe(sent[0])
+  const { data, error } = await admin().from('progress_entries').select('percent_after').eq('wbs_node_id', s.nodeId)
+  expect(error).toBeNull()
+  expect(data?.map((e) => Number(e.percent_after))).toEqual([60])
 })
 
 test('sessão expirada sem rede não apaga a fila', async ({ context, page }) => {

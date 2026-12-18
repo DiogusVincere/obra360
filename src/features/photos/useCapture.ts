@@ -1,10 +1,11 @@
 // Captura: prepara a foto no aparelho e coloca na fila. Usado pelo botão da linha (3 toques) e pelo painel.
 import { ref } from 'vue'
 import { errorMessage } from '@/shared/lib/errors'
+import { uuidv7 } from '@/shared/lib/uuid'
 import { preparePhoto } from './process'
 import { submitPhoto, type PhotoInput } from './offline'
 
-export type CaptureStatus = { kind: 'notice' | 'error'; text: string }
+export type CaptureStatus = { kind: 'notice' | 'error'; text: string; photoId?: string }
 
 export function useCapture() {
   const working = ref(false)
@@ -13,8 +14,9 @@ export function useCapture() {
     working.value = true
     try {
       const photo = await preparePhoto(file)
-      const result = await submitPhoto({ ...input, photo })
-      return { kind: 'notice', text: result === 'sent' ? 'Foto enviada.'
+      const opId = uuidv7()
+      const result = await submitPhoto({ ...input, photo, opId })
+      return { kind: 'notice', photoId: opId, text: result === 'sent' ? 'Foto enviada.'
         : 'Foto salva no aparelho. Será enviada quando a internet voltar (com o app aberto).' }
     } catch (err) {
       return { kind: 'error', text: errorMessage(err) }

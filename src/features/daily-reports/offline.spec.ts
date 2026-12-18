@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { db } from '@/features/offline/db'
 import { discard, enqueue, flush, freezeSubmissions, resetSyncForTests, setUserProvider } from '@/features/offline/sync'
 import { saveDraft, type DraftInput } from './api'
-import { confirmedDraft, pendingDraft, persistDraftForOwner, queueDraft, RDO_DRAFT_OP, registerRdoHandlers } from './offline'
+import { confirmedDraft, pendingDraft, persistDraftForOwner, queueDraft, RDO_DRAFT_OP, RDO_SIDES_OP, registerRdoHandlers } from './offline'
 
 vi.mock('./api', () => ({ saveDraft: vi.fn() }))
 
@@ -45,7 +45,7 @@ it('coalesce gravações offline sobre a revisão base e guarda a revisão confi
   network.onLine = true
   vi.mocked(saveDraft).mockResolvedValue(2)
   await flush({ force: true })
-  expect(saveDraft).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(newer), first?.op_id)
+  expect(saveDraft).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(newer), first?.op_id, expect.any(AbortSignal))
   expect(await stored()).toBeUndefined()
   expect(await confirmed()).toMatchObject({ ...newer, revision: 2 })
   expect(await confirmed('outra-pessoa')).toBeUndefined()
@@ -60,7 +60,7 @@ it('envia equipamentos e anotações novos e guarda a confirmação sem espaços
   await flush({ force: true })
   expect(saveDraft).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
     equipment: complete.equipment, materialsNote: ' Cimento DEMONSTRATIVO ', nextDayPlan: 'Concretar DEMONSTRATIVO',
-  }), expect.any(String))
+  }), expect.any(String), expect.any(AbortSignal))
   expect(await confirmed()).toMatchObject({ revision: 2, materialsNote: 'Cimento DEMONSTRATIVO',
     equipment: [{ id: 'eq', role_name: 'Betoneira DEMONSTRATIVA' }] })
 })
@@ -88,7 +88,7 @@ it('preserva o conteúdo e a chave de uma tentativa com resposta perdida', async
   await flush({ force: true })
   expect(saveDraft).toHaveBeenCalledTimes(2)
   expect(vi.mocked(saveDraft).mock.calls[1]).toEqual([
-    expect.objectContaining(draft), vi.mocked(saveDraft).mock.calls[0]?.[1],
+    expect.objectContaining(draft), vi.mocked(saveDraft).mock.calls[0]?.[1], expect.any(AbortSignal),
   ])
 })
 
@@ -121,4 +121,28 @@ it('troca de conta obrigatória: a edição fora da fila é guardada sob o dono 
   expect(await stored()).toMatchObject({ id: 'rdo' })
   expect(vi.mocked(saveDraft)).not.toHaveBeenCalled()
   expect((await db.outbox.toArray()).every((o) => o.user_id === 'user')).toBe(true)
+})
+
+it('rascunho com serviços ou fotos usa o tipo próprio, inclusive sobre um envio pendente antigo, sem perder as listas', async () => {
+  expect(await queueDraft(draft, false)).toBe('queued')
+  expect((await db.outbox.toArray())[0]?.type).toBe(RDO_DRAFT_OP)
+  expect(await queueDraft({ ...draft, services: [], photos: ['foto-1'] }, false)).toBe('queued')
+  expect(await db.outbox.toArray()).toMatchObject([{ type: RDO_SIDES_OP, payload: { photos: ['foto-1'] } }])
+  // Salvamento posterior sem as listas (ex.: troca de conta) não as tira do envio pendente.
+  expect(await queueDraft(newer, false)).toBe('queued')
+  expect(await db.outbox.toArray()).toMatchObject([{ type: RDO_SIDES_OP, payload: { photos: ['foto-1'] } }])
+  network.onLine = true
+  vi.mocked(saveDraft).mockResolvedValue(2)
+  await flush({ force: true })
+  expect(saveDraft).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ photos: ['foto-1'] }), expect.any(String), expect.any(AbortSignal))
+})
+
+it('app que não conhece o tipo novo mantém o envio na fila com o conteúdo, sem enviar', async () => {
+  expect(await queueDraft({ ...draft, services: [], photos: ['foto-1'] }, false)).toBe('queued')
+  resetSyncForTests()
+  setUserProvider(async () => 'user')
+  network.onLine = true
+  await flush({ force: true })
+  expect(saveDraft).not.toHaveBeenCalled()
+  expect(await db.outbox.toArray()).toMatchObject([{ type: RDO_SIDES_OP, status: 'error', payload: { photos: ['foto-1'] } }])
 })

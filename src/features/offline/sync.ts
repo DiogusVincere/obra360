@@ -9,14 +9,20 @@ import { backoffMs, classifyFailure } from './errors'
 import { noteSyncLoaded } from './lazy'
 import { expectedUser, pinUser, setExpectedUser } from '@/services/pinnedUser'
 
-export type Handler = (payload: unknown, op: OutboxOp, isCurrent: () => Promise<boolean>) => Promise<void>
+/** `signal` é cancelado quando o envio passa do limite: cada requisição do handler precisa levá-lo. */
+export type Handler = (payload: unknown, op: OutboxOp, isCurrent: () => Promise<boolean>, signal: AbortSignal) => Promise<void>
+type TimeLimit = (op: OutboxOp) => number | Promise<number>
 export type SubmitResult = 'sent' | 'queued'
 export type NewOp = Pick<OutboxOp, 'type' | 'payload' | 'org_id' | 'label'> &
   Partial<Pick<OutboxOp, 'project_id' | 'target_id' | 'op_id'>>
 
 export const STALE_MS = 24 * 60 * 60_000
+/** Limite de um envio comum (RPC). Passou disso, a requisição é cancelada e o item fica na fila. */
+export const RPC_TIMEOUT_MS = 30_000
+const SLOW_MESSAGE = 'O envio demorou demais. Ele fica neste aparelho e será tentado de novo.'
 
 const handlers = new Map<string, Handler>()
+const timeLimits = new Map<string, TimeLimit>()
 const rejections = new Map<string, unknown>()
 const notStarted = async () => null
 let currentUser: () => Promise<string | null> = notStarted
@@ -38,8 +44,10 @@ export const syncState = reactive({
 /** Tipos independentes (ex.: foto): não seguram nem são seguros por envio com erro do mesmo item. */
 const unordered = new Set<string>()
 
-export function registerHandler(type: string, handler: Handler, options: { ordered?: boolean } = {}) {
+export function registerHandler(type: string, handler: Handler, options: { ordered?: boolean; timeoutMs?: TimeLimit } = {}) {
   handlers.set(type, handler)
+  if (options.timeoutMs) timeLimits.set(type, options.timeoutMs)
+  else timeLimits.delete(type)
   if (options.ordered === false) unordered.add(type)
   else unordered.delete(type)
 }
@@ -182,8 +190,19 @@ async function drain(force: boolean) {
     }
     syncState.sending = true
     pinUser(op.user_id)
+    const controller = new AbortController()
+    let clock: ReturnType<typeof setTimeout> | undefined
     try {
-      await handler(op.payload, op, isCurrent)
+      const limit = await (timeLimits.get(op.type)?.(op) ?? RPC_TIMEOUT_MS)
+      // Cancela a requisição de verdade (signal) e, se algo não o levar (sessão, IndexedDB), não prende a fila.
+      const expired = new Promise<never>((_, reject) => {
+        clock = setTimeout(() => {
+          const reason = new DOMException(SLOW_MESSAGE, 'TimeoutError')
+          controller.abort(reason)
+          reject(reason)
+        }, limit)
+      })
+      await Promise.race([handler(op.payload, op, isCurrent, controller.signal), expired])
       // Handler que só retorna depois de ver a sessão mudar não enviou nada: não tira da fila.
       if (!await isCurrent()) return
       // Relê o status antes de tirar da fila: se outra aba marcou erro, o item fica para o usuário decidir.
@@ -197,7 +216,8 @@ async function drain(force: boolean) {
       // A sessão mudou no meio do envio: qualquer falha pode ser da corrida (ex.: 403 com o token de outra pessoa).
       // Nada é marcado nem apagado; a operação segue pendente para o dono, no próximo login dele.
       if (!await isCurrent()) return
-      const kind = classifyFailure(err)
+      const slow = controller.signal.aborted
+      const kind = slow ? 'network' : classifyFailure(err)
       if (kind === 'rejected') {
         rejections.set(op.op_id, err)
         await markError(op, messageOf(err))
@@ -210,10 +230,11 @@ async function drain(force: boolean) {
       }
       const attempts = op.attempts + 1
       const wait = backoffMs(attempts)
-      await db.outbox.update(op.op_id, { attempts, next_attempt_at: Date.now() + wait, last_error: messageOf(err) })
+      await db.outbox.update(op.op_id, { attempts, next_attempt_at: Date.now() + wait, last_error: slow ? SLOW_MESSAGE : messageOf(err) })
       schedule(wait)
       return
     } finally {
+      clearTimeout(clock)
       pinUser(null)
     }
   }
@@ -316,6 +337,7 @@ export function startSync() {
 /** Somente para testes. */
 export function resetSyncForTests() {
   handlers.clear()
+  timeLimits.clear()
   unordered.clear()
   rejections.clear()
   if (timer) clearTimeout(timer)
