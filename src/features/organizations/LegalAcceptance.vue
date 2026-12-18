@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue'
+import { config } from '@/shared/config'
+import PrivacyContact from '@/shared/ui/PrivacyContact.vue'
 import { latestLegalDocuments, type LegalDocument } from './api'
 
 const props = defineProps<{ kinds: Array<LegalDocument['kind']> }>()
@@ -52,5 +54,6 @@ watch(accepted, () => {
         Li e aceito: {{ LABELS[d.kind] }}
       </label>
     </div>
+    <PrivacyContact :email="config.privacyContactEmail" />
   </fieldset>
 </template>

@@ -24,7 +24,9 @@ process.env.E2E_SERVICE_ROLE_KEY = stack.SERVICE_ROLE_KEY
 const port = Number(process.env.E2E_PORT ?? 5183)
 // PWA-01: o service worker só existe no build; os specs pwa-*.spec.ts usam este servidor (vite preview).
 const pwaPort = Number(process.env.E2E_PWA_PORT ?? 5184)
-const viteEnv = { VITE_SUPABASE_URL: stack.API_URL ?? '', VITE_SUPABASE_ANON_KEY: stack.ANON_KEY ?? '', VITE_APP_NAME: 'Obra360' }
+const viteEnv = { VITE_SUPABASE_URL: stack.API_URL ?? '', VITE_SUPABASE_ANON_KEY: stack.ANON_KEY ?? '', VITE_APP_NAME: 'Obra360',
+  // Canal do titular (US-33): endereço reservado para exemplos (RFC 2606), DEMONSTRATIVO.
+  VITE_PRIVACY_CONTACT_EMAIL: 'lgpd@example.com' }
 
 export default defineConfig({
   testDir: 'e2e',
