@@ -262,64 +262,119 @@ preciso. Se o gateway recusar com a chave nova, acrescentar
 ## 4b. E-mail "nova atualização" (US-18, ADR-0015 **proposto**) — desligado até o domínio existir
 
 **Não ligar antes** de o usuário aceitar o ADR-0015 (decisões listadas no PR da US-18) e de existir o domínio de envio (R12).
-Enquanto isso o código pode ficar publicado: o recurso nasce desligado em dois lugares e, desligado, não envia nem quebra.
+Desligado, o recurso não envia e não quebra nada, mesmo publicado.
 
 **Padrão adotado [HIPÓTESE R13, sem resposta]:** um e-mail por atualização publicada, só para clientes ativos vinculados à
-obra, remetente pelo nome do produto (`EMAIL_APP_NAME`, vindo de configuração, nunca fixo no código). O corpo tem só o
-nome do produto, o nome da obra e o link `<EMAIL_APP_URL>/portal/obras/<obra>`, que exige login.
+obra (obra e empresa ativas), remetente pelo nome do produto (`EMAIL_APP_NAME`). O corpo tem só o nome do produto, o nome
+da obra e o link `<EMAIL_APP_URL>/portal/obras/<obra>`, que exige login.
 
-**Ordem para ligar (cada passo é desfeito pelo anterior):**
-1. **Domínio e DNS (R12):** com o dono do domínio, criar um subdomínio de envio (por exemplo `avisos.<domínio>`) no Resend e
-   publicar os registros que ele mostrar: SPF, DKIM e, no domínio, DMARC (`p=none` no início; `quarantine` depois de 30 dias
-   sem falhas). Esperar o status "verificado" no painel do provedor. Preço, limite (100/dia na camada gratuita) e região:
-   conferir na data.
-2. **Contrato:** DPA do provedor e transferência internacional resolvidos com o advogado (ADR-0015, perguntas ao advogado).
-3. **Segredos da função** (`supabase secrets set --env-file <arquivo fora do repositório>`, apagar o arquivo depois; a chave
-   nunca vai à linha de comando, ao frontend ou ao repositório):
-   `RESEND_API_KEY` (chave só de envio, restrita ao domínio), `EMAIL_FROM_ADDRESS` (por exemplo `avisos@avisos.<domínio>`),
-   `EMAIL_APP_URL` (origem do app, sem barra no fim), `EMAIL_APP_NAME`.
-4. **Agendamento** (a cada 5 minutos; é ele que faz a atualização agendada sair só na publicação real e que reenvia falhas):
-   ```sql
-   -- select cron.schedule('obra360-email-dispatch', '*/5 * * * *', $$
-   --   select net.http_post(
-   --     url := 'https://<projeto>.supabase.co/functions/v1/email-dispatch',
-   --     headers := jsonb_build_object('Authorization', 'Bearer ' ||
-   --       (select decrypted_secret from vault.decrypted_secrets where name = 'obra360_service_key')),
-   --     body := '{}'::jsonb)
-   -- $$);
-   ```
-   Sem `pg_cron`, usar o agendador externo da seção 4 com `curl -X POST "$SUPABASE_URL/functions/v1/email-dispatch"` e a
-   service key no segredo do agendador. Com a secret key nova (`sb_secret_*`), publicar a função com `--no-verify-jwt` (seção 1).
-5. **Ligar no banco** (SQL Editor, como `postgres`; só ele grava a configuração): `enabled_since` define o corte, e nada publicado
-   antes dele é enviado:
-   ```sql
-   update app.email_settings set updates_enabled = true, enabled_since = now(), daily_limit = 100;
-   ```
-6. **Conferir:** publicar uma atualização DEMONSTRATIVO numa obra com cliente DEMONSTRATIVO; em até 5 minutos chega um
-   e-mail; o `select status, count(*) from app.email_outbox group by 1;` mostra `sent`; republicar a função não reenvia.
+Os comandos `supabase ...` rodam no terminal, na pasta do projeto, depois de `supabase login` e `supabase link` (seção 0).
+"SQL Editor" é a tela do painel da Supabase. Seguir os passos em ordem.
 
-**Desligar:** `update app.email_settings set updates_enabled = false;` (a fila para na hora; o que estava pendente espera) e,
-se preciso, `select cron.unschedule('obra360-email-dispatch');`. Chave exposta: revogar no Resend e `supabase secrets set` de novo.
+### Passo 1. Domínio e DNS (R12)
+Com o dono do domínio, criar um subdomínio de envio (por exemplo `avisos.<domínio>`) no Resend e publicar os registros que
+ele mostrar (SPF e DKIM) mais o DMARC (`p=none` no início; `quarantine` depois de 30 dias sem falhas). Esperar o status
+"verificado". Preço, limite (100/dia na camada gratuita) e região: conferir na data.
 
-**Comportamento (para o suporte):**
-- Despublicar (arquivar) antes do envio cancela o pedido (`cancelled`); depois do envio não há como recolher.
-- A mesma atualização nunca gera dois pedidos para a mesma pessoa (único por atualização e pessoa); o id do pedido vai ao
-  Resend como `Idempotency-Key`.
-- Limite diário cheio vira atraso, não perda. Falha temporária tenta de novo com espera crescente, até 5 vezes; depois, `failed`.
-- A fila guarda só ids e estado, nunca endereço, título ou texto. O log da função traz contagens e códigos, sem endereço.
-- Fora do que esta entrega faz (dependem do ADR): resumo diário, opt-out por obra, bounce e reclamação, aviso do C-04.
+### Passo 2. Contrato
+Resolver com o advogado o DPA do provedor e a transferência internacional (ADR-0015, perguntas ao advogado).
 
-**Teste local com o Mailpit** (Supabase local; o Mailpit é o `local_smtp`, com a porta SMTP habilitada em `supabase/config.jsonc`,
-`"smtp_port"`): `supabase functions serve email-dispatch --env-file <arquivo>` com
-`EMAIL_PROVIDER=smtp`, `EMAIL_SMTP_URL=smtp://host.docker.internal:<smtp_port>`, `EMAIL_FROM_ADDRESS`, `EMAIL_APP_URL=http://localhost:5173`,
-`EMAIL_APP_NAME=Obra360`; ligar o recurso no banco local (passo 5), publicar e chamar a função com a service key local. A mensagem aparece na
-interface web do Mailpit (porta `local_smtp.port`).
+### Passo 3. Aplicar a migração
+```bash
+supabase db push --dry-run   # só mostra; conferir que aparece 20261227000100_us18_email_nova_atualizacao
+supabase db push
+```
 
-- RDO em PDF: as tentativas antigas (`app.daily_report_pdf_attempts`) são apagadas dentro de cada
-  preparação; não há agendamento.
-- Relatórios: nada a agendar. A reserva de geração (`app.report_pdf_leases`) é uma linha por relatório, vence em 2 minutos e sai
-  ao terminar ou falhar. O link vencido ou revogado continua registrado, mas não abre.
-- Desligar um job: `select cron.unschedule('<jobname>');`
+### Passo 4. Segredos da função
+Criar um arquivo **fora da pasta do projeto** (por exemplo `segredos-email.env` na área de trabalho) com estas linhas,
+trocando o que está entre `< >`:
+```
+RESEND_API_KEY=<chave do Resend, só de envio e restrita ao domínio>
+EMAIL_FROM_ADDRESS=avisos@avisos.<domínio>
+EMAIL_APP_URL=https://<domínio do app>
+EMAIL_APP_NAME=<nome do produto>
+```
+`EMAIL_APP_URL` é só o endereço do site (`https://...`), sem caminho; com caminho, a função não envia.
+```bash
+supabase secrets set --env-file <caminho do arquivo>
+```
+Depois **apagar o arquivo**. A chave nunca vai à linha de comando, ao frontend nem ao repositório.
+
+### Passo 5. Publicar a função
+```bash
+supabase functions deploy email-dispatch
+```
+
+### Passo 6. Chave do agendador no Vault
+A função só aceita a chave **`service_role` legada** (painel: Project Settings > API Keys; é a que começa com `eyJ`).
+A chave nova `sb_secret_*` **não funciona** aqui: a função compara com `SUPABASE_SERVICE_ROLE_KEY`, que a Supabase preenche
+com a legada [FATO: documentação da Supabase, "Environment variables", consultada em 18/12/2026], e a resposta seria 403.
+Guardar no Vault como descrito na seção 4 (tela Vault, segredo `obra360_service_key`). Se ele já existir com uma
+`sb_secret_*`, trocar o valor pela legada.
+
+### Passo 7. Agendamento (a cada 5 minutos)
+No SQL Editor, trocar `<projeto>` pelo id do projeto e rodar:
+```sql
+select cron.schedule('obra360-email-dispatch', '*/5 * * * *', $$
+  select net.http_post(
+    url := 'https://<projeto>.supabase.co/functions/v1/email-dispatch',
+    headers := jsonb_build_object('Authorization', 'Bearer ' ||
+      (select decrypted_secret from vault.decrypted_secrets where name = 'obra360_service_key')),
+    body := '{}'::jsonb)
+$$);
+```
+Sem `pg_cron`, usar o agendador externo da seção 4 (`curl -X POST "$SUPABASE_URL/functions/v1/email-dispatch"` com a mesma
+chave legada no segredo do agendador). É o agendador que faz a atualização agendada sair e que reenvia falhas.
+
+### Passo 8. Ligar
+No SQL Editor. `enabled_since` é o corte: nada publicado antes dele é enviado.
+```sql
+update app.email_settings set updates_enabled = true, enabled_since = now(), daily_limit = 100;
+```
+
+### Passo 9. Testar na hora
+1. Publicar uma atualização **DEMONSTRATIVO** numa obra DEMONSTRATIVO que tenha um cliente DEMONSTRATIVO com e-mail seu.
+2. Sem esperar o agendador, rodar no SQL Editor só o `select net.http_post(...)` do passo 7 (sem o `cron.schedule`).
+3. Alguns segundos depois: `select status_code, content from net._http_response order by created desc limit 1;`
+   - `200` com `"sent":1`: enviado;
+   - `200` com `"status":"not_configured"`: falta um segredo ou `EMAIL_APP_URL` está errado (passo 4);
+   - `403`: a chave do Vault não é a `service_role` legada (passo 6).
+4. O e-mail chega com o nome da obra e o link; rodar de novo não envia outro.
+
+### Por que não chegou?
+```sql
+select status, error_code, attempts, count(*) from app.email_outbox group by 1, 2, 3 order by 1, 2;
+```
+| `status` / `error_code` | Significado e o que fazer |
+|---|---|
+| `pending` / `http_401` ou `http_403` | Chave vencida ou domínio não verificado. Corrigir (passos 1 e 4); sai sozinho. |
+| `pending` / `http_429` | Limite do provedor. Sai quando o limite voltar. |
+| `pending` sem código | Ainda na fila, ou limite diário (`daily_limit`) atingido. |
+| `failed` / `http_4xx` | O provedor recusou o envio (endereço, por exemplo). |
+| `failed` / `result_unknown` | Não se sabe se saiu e já passaram 23 h; não é reenviado, para não duplicar. |
+| `failed` / `max_attempts` ou `http_5xx` | Falhou 5 vezes. Conferir o status do provedor. |
+| `failed` / `no_address` | O cliente não tem e-mail de login. |
+| `cancelled` | Atualização arquivada, obra ou empresa inativa, ou cliente desvinculado antes do envio. |
+
+### Desligar e religar
+- Desligar: `update app.email_settings set updates_enabled = false;` (para na hora; o pendente espera). Se preciso,
+  `select cron.unschedule('obra360-email-dispatch');`. Chave exposta: revogar no Resend e repetir o passo 4.
+- **Religar:** usar `update app.email_settings set updates_enabled = true;`. Repetir `enabled_since = now()` **pula para
+  sempre** as atualizações publicadas enquanto estava desligado. Mesmo sem repetir, só entram as das últimas 48 h.
+
+### Comportamento (para o suporte)
+- A mesma atualização nunca gera dois pedidos para a mesma pessoa; o id do pedido vai ao Resend como `Idempotency-Key`.
+- O destinatário é conferido de novo item a item, logo antes do envio. Depois de enviado não há como recolher.
+- 401, 403 e 429 interrompem o lote e não gastam tentativa. Outras falhas temporárias gastam, com espera crescente.
+- A fila guarda só ids e estado; o log da função traz contagens e códigos, sem endereço.
+- Fora desta entrega (dependem do ADR): resumo diário, opt-out por obra, bounce e reclamação, aviso do C-04.
+
+### Teste local com o Mailpit (para quem programa)
+Com o Supabase local no ar e `"smtp_port"` habilitado em `supabase/config.jsonc`:
+`supabase functions serve email-dispatch --env-file <arquivo>` com `EMAIL_PROVIDER=smtp`,
+`EMAIL_SMTP_URL=smtp://inbucket:1025`, `EMAIL_FROM_ADDRESS`, `EMAIL_APP_URL=http://localhost:5173`, `EMAIL_APP_NAME`;
+ligar no banco local (passo 8), publicar e chamar a função com a service key local. A mensagem aparece na interface web do
+Mailpit (porta `local_smtp.port`).
 
 ## 5. Ordem de aplicação das migrações
 

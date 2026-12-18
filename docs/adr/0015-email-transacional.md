@@ -92,6 +92,7 @@ preferências, testes pgTAP de RLS e Vitest do conteúdo).
 produto, obra e link). Não implementa: resumo diário, opt-out por obra, bounce/reclamação, aviso do C-04.
 [HIPÓTESE R13] Sem resposta do produto: um e-mail por atualização publicada, só para clientes vinculados à obra, remetente pelo nome do produto.
 [HIPÓTESE] Sem purga na fila: `app.email_outbox` guarda só id do perfil, da obra e estado; prazo de retenção depende da pergunta 3 ao advogado. Atualização despublicada e republicada não reenvia (o pedido cancelado permanece).
+[RECOMENDAÇÃO] Decidir se o texto leva o nome da construtora e o motivo do aviso, para o cliente não tomar por golpe (hoje, só produto, obra e link).
 Para aceitar o ADR, o usuário decide as perguntas ao Renan e ao advogado acima e o provedor; o PR da US-18 lista as decisões.
 
 ## Pendências

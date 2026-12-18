@@ -12,7 +12,8 @@ export type Claimed = {
 
 export type Message = { to: string; from: string; subject: string; text: string; html: string; idempotencyKey: string }
 
-export type SendResult = { ok: true } | { ok: false; code: string; retry: boolean }
+// stop: a recusa vale para qualquer mensagem (chave, domínio, limite); o lote para aí.
+export type SendResult = { ok: true } | { ok: false; code: string; retry: boolean; stop?: boolean }
 
 export interface EmailProvider {
   send(message: Message): Promise<SendResult>
@@ -39,7 +40,8 @@ export function buildMessage(config: EmailConfig, item: Claimed): Message {
   const lines = [`Há uma nova atualização na obra ${project}.`, `Para ver, entre no ${app}: ${link}`]
   return {
     to: item.recipient_email,
-    from: `${app} <${config.from}>`,
+    // Entre aspas: vírgula ou ponto no nome não quebram o cabeçalho.
+    from: `"${app.replace(/[\\"]/g, '\\$&')}" <${config.from}>`,
     subject: `${app}: nova atualização na obra ${project}`,
     text: lines.join('\n\n'),
     html: `<p>Há uma nova atualização na obra <strong>${escapeHtml(project)}</strong>.</p>`
@@ -49,29 +51,42 @@ export function buildMessage(config: EmailConfig, item: Claimed): Message {
   }
 }
 
+// Só a origem (https; http só no teste local com SMTP): query e fragmento são descartados; caminho ou usuário recusam.
+function appOrigin(raw: string, provider: 'resend' | 'smtp') {
+  if (!URL.canParse(raw)) return null
+  const url = new URL(raw)
+  if (url.protocol !== 'https:' && !(provider === 'smtp' && url.protocol === 'http:')) return null
+  return url.username || url.password || url.pathname !== '/' ? null : url.origin
+}
+
 // Lê a configuração dos segredos. Sem tudo configurado devolve null: a função não envia e não quebra.
 export function readConfig(env: (name: string) => string | undefined): EmailConfig | null {
   const provider = env('EMAIL_PROVIDER')?.trim() === 'smtp' ? 'smtp' : 'resend'
   const from = env('EMAIL_FROM_ADDRESS')?.trim()
-  const appUrl = env('EMAIL_APP_URL')?.trim().replace(/\/+$/, '')
+  const appUrl = appOrigin(env('EMAIL_APP_URL')?.trim() ?? '', provider)
   const appName = env('EMAIL_APP_NAME')?.trim()
   const hasKey = provider === 'smtp' ? !!env('EMAIL_SMTP_URL')?.trim() : !!env('RESEND_API_KEY')?.trim()
-  if (!hasKey || !from || !appName || !appUrl || !(provider === 'smtp' ? /^https?:\/\/[^/\s@]+$/ : /^https:\/\/[^/\s@]+$/).test(appUrl) || !/^[^\s<>@]+@[^\s<>@]+$/.test(from)) {
-    return null
-  }
+  if (!hasKey || !from || !appName || !appUrl || !/^[^\s<>@]+@[^\s<>@]+$/.test(from)) return null
   return { provider, appName, from, appUrl }
 }
 
 export type Summary = { status: 'not_configured' } | { status: 'ok'; queued: number; sent: number; failed: number }
+
+// Abaixo do limite de tempo da Edge Function; o que sobrar sai na próxima execução do agendador.
+const BUDGET_MS = 60_000
 
 export async function dispatch(config: EmailConfig | null, queue: Queue, provider: EmailProvider | null,
   limit = 20): Promise<Summary> {
   if (!config || !provider) return { status: 'not_configured' }
   const queued = await queue.enqueue()
   const lease = crypto.randomUUID()
+  const startedAt = Date.now()
   let sent = 0
   let failed = 0
-  for (const item of await queue.claim(lease, limit)) {
+  // Um por vez: o banco revalida o destinatário logo antes de cada envio, e só quem começa a ser enviado gasta tentativa.
+  for (let n = 0; n < limit && Date.now() - startedAt < BUDGET_MS; n++) {
+    const [item] = await queue.claim(lease, 1)
+    if (!item) break
     const result = await provider.send(buildMessage(config, item)).catch((): SendResult =>
       ({ ok: false, code: 'provider_unreachable', retry: true }))
     if (result.ok) {
@@ -80,6 +95,7 @@ export async function dispatch(config: EmailConfig | null, queue: Queue, provide
     } else {
       await queue.markFailed(item.outbox_id, lease, result.code, result.retry)
       failed++
+      if (result.stop) break
     }
   }
   return { status: 'ok', queued, sent, failed }

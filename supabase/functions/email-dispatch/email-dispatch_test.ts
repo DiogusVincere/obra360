@@ -12,7 +12,7 @@ function memoryQueue(rows: Claimed[]) {
   const status = new Map(rows.map((row) => [row.outbox_id, 'pending']))
   const queue: Queue = {
     enqueue: async () => 0,
-    claim: async () => rows.filter((row) => status.get(row.outbox_id) === 'pending')
+    claim: async (_lease, limit) => rows.filter((row) => status.get(row.outbox_id) === 'pending').slice(0, limit)
       .map((row) => (status.set(row.outbox_id, 'sending'), row)),
     markSent: async (id) => void status.set(id, 'sent'),
     markFailed: async (id, _lease, _code, retry) => void status.set(id, retry ? 'pending' : 'failed'),
@@ -84,8 +84,44 @@ describe('e-mail nova atualização', () => {
     expect(await new ResendProvider('chave-fake', reply(200)).send(message)).toEqual({ ok: true })
     expect(calls[0]!.init.headers).toMatchObject({ Authorization: 'Bearer chave-fake', 'Idempotency-Key': item.outbox_id })
     expect(String(calls[0]!.init.body)).not.toContain('chave-fake')
-    expect(await new ResendProvider('k', reply(429)).send(message)).toEqual({ ok: false, code: 'http_429', retry: true })
+    for (const status of [401, 403, 429]) {
+      expect(await new ResendProvider('k', reply(status)).send(message))
+        .toEqual({ ok: false, code: `http_${status}`, retry: true, stop: true })
+    }
+    expect(calls.at(-1)!.init.signal).toBeInstanceOf(AbortSignal)
+    const conflict = (name: string) => (async () => Response.json({ name }, { status: 409 })) as typeof fetch
+    expect(await new ResendProvider('k', conflict('invalid_idempotent_request')).send(message)).toEqual({ ok: true })
+    expect(await new ResendProvider('k', conflict('concurrent_idempotent_requests')).send(message))
+      .toEqual({ ok: false, code: 'http_409', retry: true })
     expect(await new ResendProvider('k', reply(502)).send(message)).toMatchObject({ retry: true })
     expect(await new ResendProvider('k', reply(422)).send(message)).toEqual({ ok: false, code: 'http_422', retry: false })
+  })
+
+  it('recusa que vale para todos interrompe o lote sem tocar nos demais', async () => {
+    const { queue, status } = memoryQueue([item, { ...item, outbox_id: 'b' }])
+    const send = vi.fn<EmailProvider['send']>(async () => ({ ok: false, code: 'http_401', retry: true, stop: true }))
+    expect(await dispatch(config, queue, { send })).toMatchObject({ sent: 0, failed: 1 })
+    expect(send).toHaveBeenCalledTimes(1)
+    expect([...status.values()]).toEqual(['pending', 'pending'])
+  })
+
+  it('reserva um por vez, logo antes de cada envio, até o limite', async () => {
+    const { queue } = memoryQueue([item, { ...item, outbox_id: 'b' }, { ...item, outbox_id: 'c' }])
+    const claim = vi.fn(queue.claim)
+    const send = vi.fn<EmailProvider['send']>(async () => ({ ok: true }))
+    expect(await dispatch(config, { ...queue, claim }, { send }, 2)).toMatchObject({ sent: 2 })
+    expect(claim.mock.calls.map((call) => call[1])).toEqual([1, 1])
+  })
+
+  it('nome do remetente vai entre aspas, com escape', () => {
+    expect(buildMessage({ ...config, appName: 'Obra, "A." \\ B' }, item).from)
+      .toBe('"Obra, \\"A.\\" \\\\ B" <avisos@exemplo.test>')
+  })
+
+  it('link montado só com a origem; caminho recusa', () => {
+    const env = (url: string) => (name: string) => ({ RESEND_API_KEY: 'k', EMAIL_FROM_ADDRESS: 'a@b.test',
+      EMAIL_APP_NAME: 'P', EMAIL_APP_URL: url })[name]
+    expect(readConfig(env('https://app.exemplo.test/?x=1#y'))?.appUrl).toBe('https://app.exemplo.test')
+    expect(readConfig(env('https://app.exemplo.test/app'))).toBeNull()
   })
 })

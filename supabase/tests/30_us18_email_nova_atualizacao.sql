@@ -1,7 +1,7 @@
 -- US-18 — Fila do e-mail "nova atualização": desligada por padrão, só publicação real, uma vez por pessoa,
 -- cancelada se despublicada, limite diário, isolamento (nenhum papel da aplicação lê ou grava) e sem endereço na fila.
 begin;
-select plan(41);
+select plan(53);
 \ir _fixtures.inc
 
 create function tests.us18(n int) returns uuid language sql immutable as $$
@@ -154,6 +154,59 @@ select is((select status from app.email_outbox where update_id = tests.us18(109)
 -- service_role também não lê nem grava as tabelas direto.
 set local role service_role;
 select throws_ok($$ select * from app.email_outbox $$, '42501', null, 'Servidor não lê a fila direto');
+reset role;
+
+-- Obra arquivada, empresa arquivada: não entra na fila e o que já entrou não sai.
+insert into public.project_updates (id, organization_id, project_id, type, title, body, published_at, author_id, created_by)
+values (tests.us18(110), tests.org('A'), tests.us18(1), 'milestone', 'Nova3', 'Texto', now(), tests.uid('eng_a'), tests.uid('eng_a'));
+update public.projects set status = 'archived' where id = tests.us18(1);
+set local role service_role;
+select is(public.email_enqueue_updates(), 0, 'Obra arquivada não entra na fila');
+reset role;
+update public.projects set status = 'planning' where id = tests.us18(1);
+set local role service_role;
+select is(public.email_enqueue_updates(), 1, 'Obra reativada entra');
+reset role;
+update public.projects set archived_at = now() where id = tests.us18(1);
+set local role service_role;
+select is((select count(*) from public.email_claim_batch(gen_random_uuid())), 0::bigint, 'Obra arquivada antes do envio não sai');
+reset role;
+select is((select status from app.email_outbox where update_id = tests.us18(110)), 'cancelled', 'Pedido da obra arquivada cancelado');
+update public.projects set archived_at = null where id = tests.us18(1);
+
+-- 401/403/429 não gastam tentativa; falha incerta gasta e marca o começo da janela de 24 h.
+insert into public.project_updates (id, organization_id, project_id, type, title, body, published_at, author_id, created_by)
+values (tests.us18(111), tests.org('A'), tests.us18(1), 'milestone', 'Nova4', 'Texto', now(), tests.uid('eng_a'), tests.uid('eng_a'));
+select set_config('tests.lease2', gen_random_uuid()::text, true);
+set local role service_role;
+select is(public.email_enqueue_updates(), 1, 'Pedido para os casos de falha');
+select is((select count(*) from public.email_claim_batch(current_setting('tests.lease2')::uuid, 1)), 1::bigint, 'Reserva de um');
+select public.email_mark_failed(tests.us18_outbox(tests.us18(111)), current_setting('tests.lease2')::uuid, 'http_401', true);
+reset role;
+select is((select status || '/' || attempts || '/' || (uncertain_at is null) from app.email_outbox where update_id = tests.us18(111)),
+  'pending/0/true', '401 volta à fila sem gastar tentativa');
+update app.email_outbox set next_attempt_at = now() where update_id = tests.us18(111);
+set local role service_role;
+select is((select count(*) from public.email_claim_batch(current_setting('tests.lease2')::uuid, 1)), 1::bigint, 'Reservado de novo');
+select public.email_mark_failed(tests.us18_outbox(tests.us18(111)), current_setting('tests.lease2')::uuid, 'http_503', true);
+reset role;
+select is((select status || '/' || attempts || '/' || (uncertain_at is not null) from app.email_outbox where update_id = tests.us18(111)),
+  'pending/1/true', '503 gasta tentativa e marca resultado incerto');
+
+-- Passadas 23 h do resultado incerto, a chave do provedor pode ter expirado: não reenvia.
+update app.email_outbox set next_attempt_at = now(), uncertain_at = now() - interval '23 hours 1 minute'
+where update_id = tests.us18(111);
+set local role service_role;
+select is((select count(*) from public.email_claim_batch(gen_random_uuid())), 0::bigint, 'Incerto antigo não é reenviado');
+reset role;
+select is((select status || '/' || error_code from app.email_outbox where update_id = tests.us18(111)),
+  'failed/result_unknown', 'Termina como resultado desconhecido');
+
+update public.organizations set archived_at = now() where id = tests.org('A');
+insert into public.project_updates (id, organization_id, project_id, type, title, body, published_at, author_id, created_by)
+values (tests.us18(112), tests.org('A'), tests.us18(1), 'milestone', 'Nova5', 'Texto', now(), tests.uid('eng_a'), tests.uid('eng_a'));
+set local role service_role;
+select is(public.email_enqueue_updates(), 0, 'Empresa arquivada não entra na fila');
 reset role;
 
 -- ---------------------------------------------------------------- isolamento: nenhum papel da aplicação
