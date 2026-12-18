@@ -66,6 +66,9 @@ describe('allPreferRefusal', () => {
     const late = new Promise((_, reject) => setTimeout(() => reject(refused), 20))
     await expect(allPreferRefusal([Promise.reject(network), late])).rejects.toEqual(refused)
   })
+  it('a recusa sai na hora, mesmo com outra consulta pendurada', async () => {
+    await expect(allPreferRefusal([new Promise(() => {}), Promise.reject(refused)])).rejects.toEqual(refused)
+  })
   it('só falhas de rede: devolve a primeira', async () => {
     await expect(allPreferRefusal([Promise.resolve(1), Promise.reject(network)])).rejects.toEqual(network)
   })

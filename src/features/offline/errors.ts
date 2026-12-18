@@ -27,15 +27,18 @@ export function classifyFailure(err: unknown, online = typeof navigator === 'und
 }
 
 /**
- * Promise.all em que a recusa do servidor (401/403, RLS) vence a falha de rede de outra consulta: espera todas e, se
- * alguma foi recusada, é essa a falha devolvida. Sem isso, uma consulta que cai antes por rede levaria a tela para a
- * cópia do aparelho mesmo com a permissão revogada na outra.
+ * Promise.all em que a recusa do servidor (401/403, RLS) vence a falha de rede de outra consulta: a recusa sai na hora,
+ * sem esperar as outras; a falha de rede só depois de todas. Sem isso, uma consulta que cai antes por rede levaria a
+ * tela para a cópia do aparelho mesmo com a permissão revogada na outra.
  */
 export async function allPreferRefusal<T extends readonly unknown[]>(promises: { [K in keyof T]: PromiseLike<T[K]> }): Promise<T> {
-  const results = await Promise.allSettled((promises as readonly PromiseLike<unknown>[]).map((p) => Promise.resolve(p)))
-  const failures = results.flatMap((r) => (r.status === 'rejected' ? [r.reason as unknown] : []))
-  if (failures.length) throw failures.find((f) => classifyFailure(f) !== 'network') ?? failures[0]
-  return results.map((r) => (r as PromiseFulfilledResult<unknown>).value) as unknown as T
+  const failures: unknown[] = []
+  const values = await Promise.all((promises as readonly PromiseLike<unknown>[]).map((p) => Promise.resolve(p).catch((err: unknown) => {
+    if (classifyFailure(err) !== 'network') throw err
+    failures.push(err)
+  })))
+  if (failures.length) throw failures[0]
+  return values as unknown as T
 }
 
 /** Espera antes da próxima tentativa: 1 s, 2 s, 4 s… até 5 min (ADR-0003). */
