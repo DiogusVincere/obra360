@@ -1,4 +1,4 @@
-// Proteção do login por link: credencial criada antes da confirmação do e-mail não vale depois dela.
+// Senha não usada sai na confirmação do e-mail; o app entra só por link.
 // Precisa da confirmação de e-mail LIGADA, como em produção; o CI liga num passo à parte (ci.yml).
 import { randomUUID } from 'node:crypto'
 import { createClient } from '@supabase/supabase-js'
@@ -29,4 +29,21 @@ test('credencial anterior à confirmação não vale depois do login pelo link',
   const later = await api.auth.signInWithPassword({ email, password })
   expect(later.data.session).toBeNull()
   expect(later.error?.code).toBe('invalid_credentials')
+})
+
+test('senha não usada é removida na confirmação por mensagem', async () => {
+  const api = createClient(process.env.E2E_SUPABASE_URL as string, process.env.E2E_ANON_KEY as string,
+    { auth: { persistSession: false } })
+  const email = `mensagem-${randomUUID().slice(0, 8)}@teste.local`
+  const password = `Teste-${randomUUID()}`
+  const since = Date.now()
+  expect((await api.auth.signUp({ email, password })).error).toBeNull()
+
+  const confirmed = await fetch(await magicLink(email, since), { redirect: 'manual' })
+  expect(confirmed.headers.get('location') ?? '').toContain('access_token=')
+
+  const later = await api.auth.signInWithPassword({ email, password })
+  // Controle do CI (sem a migração 20261230000100): prova que o teste enxerga a diferença.
+  if (process.env.E2E_SEM_GATILHO === '1') expect(later.error).toBeNull()
+  else expect(later.error?.code).toBe('invalid_credentials')
 })
