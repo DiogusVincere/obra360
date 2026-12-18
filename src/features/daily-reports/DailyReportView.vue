@@ -821,12 +821,12 @@ watch([online, () => syncState.sentCount, failedHere], () => {
             <PhotoButton
               v-if="!closed && writable && canPhoto && serviceOptions.some((option) => option.id === entry.wbs_node_id)"
               :disabled="form.photos.length + capturing >= 100"
-              @busy="onPhotoBusy"
               :org-id="orgId"
               :project-id="projectId"
               :node-id="entry.wbs_node_id"
               :node-name="entry.node_name"
               :description="entry.node_name"
+              @busy="onPhotoBusy"
               @status="onServicePhoto"
             />
             <p v-else-if="!closed && writable">
