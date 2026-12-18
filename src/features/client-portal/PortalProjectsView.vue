@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onMounted, ref } from 'vue'
 import { listPortalProjects, type PortalProjectSummary } from './api'
+import { COVER_LIST, prefetchPortalCovers } from './storage'
 import PortalBadge from './components/PortalBadge.vue'
 import PortalHeader from './components/PortalHeader.vue'
 import PortalPhotoThumb from './components/PortalPhotoThumb.vue'
@@ -27,6 +28,8 @@ const greetingName = computed(() => firstName(primaryOrg.value?.client_name))
 async function load() {
   loading.value = true
   error.value = ''
+  // Capas (LCP da lista) pedidas junto com a lista de obras, não depois (PERF-03).
+  void prefetchPortalCovers()
   try {
     projects.value = await listPortalProjects()
   } catch {
@@ -170,6 +173,7 @@ onMounted(() => {
                 :attachment-id="project.cover_photo_id"
                 :alt="`Foto recente da obra ${project.project_name}`"
                 :eager="true"
+                :cover-scope="COVER_LIST"
               />
               <div
                 v-else

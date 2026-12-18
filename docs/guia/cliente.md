@@ -47,8 +47,8 @@ No celular, o menu mostra: Resumo, Etapas, Fotos, Atualizações e Documentos. N
 3. O relatório é um registro de dados da obra. Não é laudo técnico nem aceite.
 
 ## Se der errado
-- **Tela com "Tentar novamente":** toque e espere.
-- **Sem internet, o portal não abre.** Volte quando tiver sinal.
+- **Tela com "Tentar novamente":** toque para buscar os dados de novo e espere.
+- **Sem internet, o portal não abre.** Se precisar de um documento num lugar sem sinal, baixe antes.
 - **O e-mail de acesso não chegou:** olhe a caixa de spam, confira se escreveu o e-mail certo e peça um novo link.
 - **O link não abre ou diz que venceu:** ele vale pouco tempo, só uma vez e só no aparelho em que você pediu. Peça outro link de acesso. Se for o convite, peça um novo à empresa.
 - **O link do relatório venceu:** peça um novo à empresa.
@@ -57,7 +57,7 @@ No celular, o menu mostra: Resumo, Etapas, Fotos, Atualizações e Documentos. N
 - **Dúvida técnica:** fale com o responsável técnico da obra.
 
 ## Privacidade
-- Seus dados ficam com a empresa responsável pela obra. Para pedir correção ou explicação sobre os seus dados, fale com essa empresa.
+- Seus dados ficam com a empresa responsável pela obra. Para pedir correção ou explicação sobre os seus dados, fale com essa empresa. O contato para esses pedidos aparece no rodapé do portal, quando a empresa o divulga.
 - Não passe o link de acesso a outras pessoas.
 - As fotos publicadas não têm localização. A empresa pode guardar, com acesso restrito, a foto original de serviços ocultos, com localização.
 - Se aparecer uma pessoa, documento ou placa com dados numa foto, avise a empresa para retirar.

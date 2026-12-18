@@ -6,6 +6,8 @@ const props = defineProps<{
   attachmentId: string
   alt: string
   eager?: boolean
+  /** Capa da obra: espera o pedido antecipado deste escopo (COVER_LIST ou o id da obra) em vez de pedir de novo. */
+  coverScope?: string
 }>()
 
 const src = ref<string | null>(null)
@@ -17,7 +19,7 @@ async function load(forceRefresh = false) {
   failed.value = false
   if (!forceRefresh) retried = false
   try {
-    const url = await portalStorage.getPhotoSignedUrl(props.attachmentId, 'thumb', { forceRefresh })
+    const url = await portalStorage.getPhotoSignedUrl(props.attachmentId, 'thumb', { forceRefresh, coverScope: props.coverScope })
     if (active) src.value = url
   } catch {
     if (active) {
@@ -53,6 +55,8 @@ onBeforeUnmount(() => {
     :src="src"
     :alt="alt"
     class="portal-photo-thumb"
+    width="480"
+    height="360"
     :loading="eager ? 'eager' : 'lazy'"
     :fetchpriority="eager ? 'high' : undefined"
     decoding="async"

@@ -33,7 +33,7 @@ jobs:
       - run: npm run lint
       - name: Build de produção (inclui o type-check do vue-tsc)
         run: npm run build
-      - name: Orçamento de bundle do portal (limite = medido + 10%)
+      - name: Orçamento de bundle do portal e do modo campo (tamanho medido + 10%; arquivos medido + 2)
         run: npm run bundle:check
       - run: npm test
 
@@ -114,13 +114,13 @@ jobs:
         run: npx playwright test -c playwright.build.config.ts
       - name: Cabeçalhos de segurança no build (CSP sem violação; DEPLOY-01)
         run: npx playwright test -c playwright.headers.config.ts
-      - name: Lighthouse do portal logado (build de produção; só reporta as notas)
+      - name: Lighthouse do portal e do modo campo (notas só reportam; tempo até a foto falha acima de 6,5 s)
         run: npx playwright test -c playwright.lighthouse.config.ts
       - name: Guardar relatórios do Lighthouse
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: lighthouse-portal
+          name: lighthouse
           path: lighthouse/
           retention-days: 14
           if-no-files-found: ignore
