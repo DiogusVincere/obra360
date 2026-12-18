@@ -70,6 +70,13 @@ Combine com o RT o que pode ser publicado. O app não confere o conteúdo.
 5. "Retirar do portal" tira o relatório do cliente e dos links. Não dá para desfazer.
 6. "Ciência do cliente", na tela da obra, mostra quem deu ciência de cada aviso ou relatório, e quando. Só administrador e engenheiro veem. Confirma só a leitura. Não é aprovação técnica nem aceite da obra, e não substitui laudo ou ART/RRT/TRT.
 
+## Antes de ir para área sem sinal
+1. Com internet: entre no app e abra a obra, a tela "EAP e progresso" e o "Diário de obra (RDO)" do dia.
+2. Deixe o app aberto. Sem sinal, **não feche a aba nem recarregue**: o app ainda não abre sem internet.
+3. Não toque em "Sair".
+4. Sem sinal, não toque em "Voltar à obra" nem em "Painel". Para ir da EAP ao RDO e voltar, use o voltar/avançar do navegador.
+5. O celular pode recarregar a aba sozinho e o app não abre sem sinal: leve papel para anotar e lançar depois.
+
 ## Sem internet (modo offline)
 - Funciona sem sinal: iniciar e concluir serviço, progresso, fotos e rascunho do RDO.
 - Exigem internet: fechar RDO, publicar ao cliente e gerar PDF. Fechar o RDO registra o dia e não substitui a conferência do RT.
@@ -81,6 +88,7 @@ Combine com o RT o que pode ser publicado. O app não confere o conteúdo.
 - Os itens pendentes ficam no aparelho **sem proteção extra** (sem criptografia) até serem enviados. Não saia com pendências em aparelho compartilhado ou de terceiros; envie antes.
 
 ## Se der errado
+- **"Tentar novamente":** busca de novo os dados da tela. Não reenvia o que está no aparelho (isso é "Enviar agora", ou "Tentar de novo" na lista de itens com erro).
 - **Link de acesso não chegou:** olhe a caixa de spam, confira se o e-mail está certo e peça um novo link.
 - **Link de acesso ou convite não abre:** ele vale pouco tempo e só uma vez, e precisa abrir no mesmo aparelho. Peça outro. Para convite, gere um novo em "Equipe e clientes".
 - **Enviou convite para o e-mail errado:** use "Cancelar convite" e gere outro.
@@ -97,3 +105,4 @@ Combine com o RT o que pode ser publicado. O app não confere o conteúdo.
 - O cliente só vê o que foi publicado.
 - Convite e link de acesso são pessoais. Não publique em grupos.
 - Dê a cada pessoa só o papel de que precisa.
+- Pedido sobre os seus dados pessoais: o contato aparece em "Meu perfil" (se a empresa ainda não o divulgou no app, peça a quem implanta o app para configurá-lo antes do piloto).

@@ -47,8 +47,17 @@ await session.init()
 void sessionCache.afterInit(session.session)
 // Fila offline (ADR-0003) só para a equipe: ligada antes de abrir a primeira tela da obra, para os handlers estarem
 // registrados quando a tela montar (PERF-02a: o cliente não baixa o Dexie, nem passando pelo login).
-const stopGuard = router.beforeResolve(queueForRoute)
-import.meta.hot?.dispose(() => stopGuard())
+// Também as fontes Barlow: o portal fica com a fonte do sistema e não baixa webfont (PERF-02b).
+// PERF-04: o download da fila começa já no início da navegação, junto com o chunk da tela (antes era uma 3ª onda
+// de JavaScript, só depois de a tela carregar), pela mesma regra de rotas. O beforeResolve abaixo continua esperando por ela (com limite).
+const stopEarly = router.beforeEach((to) => { void queueForRoute(to) })
+const stopGuard = router.beforeResolve(async (to) => {
+  if (to.meta.portal === true) return
+  // Sem rede a tela fica com a fonte do sistema; a próxima navegação tenta de novo.
+  void import('./shared/ui/fonts.css').catch(() => undefined)
+  await queueForRoute(to)
+})
+import.meta.hot?.dispose(() => { stopEarly(); stopGuard() })
 app.use(router)
 // Código de uma rota que não baixa: com tela aberta, só avisa; na primeira rota da abertura, esta é a tela de falha.
 // Antes de esperar a primeira rota: a falha dela acontece durante a espera abaixo.

@@ -25,8 +25,8 @@ jobs:
         browser: [chromium, webkit]
         # O app de cada PR, com a mesma conferência: assim cada falha tem dono.
         alvo:
-          - { pr: 39, sha: 639db2b4891fee5cbc390404de0c4df574578d64 }
-          - { pr: 99, sha: 7d43712be4916b228525dbf8123c1d73722ca2e2 }
+          - { pr: 39, sha: 196facee5074b4eabc7ed831cde0ed0cfa7013fa }
+          - { pr: 99, sha: 051858816c0bac95bcfd2f6c9e4e562b8f29528d }
     env:
       E2E_PORT: 5183
       E2E_BROWSER: ${{ matrix.browser }}

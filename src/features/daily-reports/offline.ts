@@ -41,7 +41,7 @@ export function keptAddendum(ownerId: string, reportId: string) {
 }
 
 export function registerRdoHandlers() {
-  const save: Handler = async (_payload, op, isCurrent) => {
+  const save: Handler = async (_payload, op, isCurrent, signal) => {
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       throw Object.assign(new Error('Sem conexão'), { status: 0 })
     }
@@ -59,7 +59,7 @@ export function registerRdoHandlers() {
     if (!payload) return
     if (!await isCurrent()) throw Object.assign(new Error('Sessão alterada.'), { status: 401 })
     try {
-      const revision = await saveDraft(payload, op.op_id)
+      const revision = await saveDraft(payload, op.op_id, signal)
       if (!await isCurrent()) return
       const key = confirmationKey(op.user_id, payload.orgId, payload.projectId, payload.date)
       await db.transaction('rw', db.cache, async () => {
