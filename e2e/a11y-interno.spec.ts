@@ -6,6 +6,8 @@ import { expect, test, type Page } from '@playwright/test'
 import { addUser, admin, fieldScenario, signIn, type FieldScenario } from './support'
 
 async function expectNoSevereAxeViolations(page: Page, label: string) {
+  // Botão recém-liberado muda de cor em 120 ms (base.css): medir no meio da transição dá um contraste que não existe.
+  await page.waitForFunction(() => !document.getAnimations().some((a) => a instanceof CSSTransition))
   const results = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
     .analyze()
@@ -95,6 +97,7 @@ test('telas de campo da equipe: 0 violações WCAG serious/critical no celular',
   // A partir daqui o usuário é engenheiro: a tela da obra passa a ter a trilha de ciência.
   await page.goto(base)
   await expect(page.getByText('Nenhum aviso ou relatório publicado.')).toBeVisible()
+  await expect(page.getByText('Nenhum documento encontrado.')).toBeVisible()
   await expectNoSevereAxeViolations(page, 'obra (engenheiro)')
 
   await page.goto(`${base}/qualidade`)
