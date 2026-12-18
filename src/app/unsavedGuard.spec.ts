@@ -12,8 +12,9 @@ vi.mock('@/features/projects/access', () => ({ workspaceAccess: async () => ({ s
 vi.mock('@/features/daily-reports/RdoPdfExport.vue', () => ({ default: { render: () => null } }))
 vi.mock('@/features/daily-reports/api', () => ({
   addAddendum: vi.fn(), closeReport: vi.fn(), listReportDates: async () => [],
+  canSendPhotos: async () => true, listServiceOptions: async () => [],
   readProject: async () => ({ name: 'Obra DEMONSTRATIVA', status: 'in_progress', archived_at: null }),
-  readReport: async () => ({ report: null, workforce: [], equipment: [], addenda: [], suggestedFrom: null }),
+  readReport: async () => ({ report: null, workforce: [], equipment: [], services: [], photos: [], addenda: [], suggestedFrom: null }),
 }))
 vi.mock('@/services/supabase', () => {
   const list: object = new Proxy({}, {

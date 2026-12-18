@@ -23,6 +23,9 @@ banco e agendamentos dependem das migrações:
 9. Frontend (seção 5b).
 10. Checklist (seção 6).
 
+A **primeira publicação** do app tem de incluir a US-22 (serviços da EAP e fotos no RDO, PR #94): uma aba de uma versão
+anterior não envia nem mostra essas listas e pode fechar o RDO sem que a pessoa as veja.
+
 ### Pré-requisitos
 - Git, **Node 22** e Supabase CLI instalados; conta na Supabase e na Cloudflare. Conferir com `git --version` e
   `node --version` (tem de começar com `v22`).
@@ -95,6 +98,7 @@ consultada em 18/12/2026].
 | `rdo-pdf` | false | navegador (sessão do usuário) |
 | `report-pdf` | false | navegador (sessão); `shared`: qualquer pessoa com o link (token de 64 caracteres, validade e limite no banco) |
 | `data-export` | false | navegador (sessão de admin); `continue` (a própria função) e `cleanup` (agendador): chave de servidor |
+| `email-dispatch` | false | só o agendador (chave de servidor); sem CORS, o navegador nunca chama (US-18, ADR-0015 proposto) |
 
 **Chave de servidor nas chamadas de agendador:**
 - chave nova (`sb_secret_*`): cabeçalho `apikey`;
@@ -109,6 +113,7 @@ supabase functions deploy project-photo --no-verify-jwt
 supabase functions deploy rdo-pdf --no-verify-jwt
 supabase functions deploy report-pdf --no-verify-jwt
 supabase functions deploy data-export --no-verify-jwt
+supabase functions deploy email-dispatch --no-verify-jwt   # US-18: pode ser publicada antes do domínio; sem segredos, não envia
 ```
 
 **PERF-03 (#34): publicar a Edge Function `project-photo` junto com o front.** O portal passa a pedir as
@@ -128,6 +133,7 @@ e cada miniatura cai no pedido normal. Mas aí o ganho de LCP some. Publicar a f
 | `rdo-pdf` | `APP_NAME` (nome do produto no PDF), `PROJECT_PDF_ALLOWED_ORIGIN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` |
 | `report-pdf` | `PROJECT_PDF_ALLOWED_ORIGIN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` |
 | `data-export` | `DATA_EXPORT_ALLOWED_ORIGIN` |
+| `email-dispatch` | `RESEND_API_KEY`, `EMAIL_FROM_ADDRESS`, `EMAIL_APP_URL`, `EMAIL_APP_NAME` (seção 4b). Local: `EMAIL_PROVIDER=smtp` e `EMAIL_SMTP_URL` no lugar da chave |
 
 Exemplo (valores fictícios; cada comando grava no projeto ligado):
 
@@ -277,6 +283,124 @@ Os blocos usam a chave nova (cabeçalho `apikey`). Com a chave antiga, trocar, e
   ao terminar ou falhar. O link vencido ou revogado continua registrado, mas não abre.
 - Desligar um job: `select cron.unschedule('obra360-cleanup-project-pdf');`
 
+## 4b. E-mail "nova atualização" (US-18, ADR-0015 **proposto**) — desligado até o domínio existir
+
+**Não ligar antes** de o usuário aceitar o ADR-0015 (decisões listadas no PR da US-18) e de existir o domínio de envio (R12).
+Desligado, o recurso não envia e não quebra nada, mesmo publicado.
+
+**Padrão adotado [HIPÓTESE R13, sem resposta]:** um e-mail por atualização publicada, só para clientes ativos vinculados à
+obra (obra e empresa ativas), remetente pelo nome do produto (`EMAIL_APP_NAME`). O corpo tem só o nome do produto, o nome
+da obra e o link `<EMAIL_APP_URL>/portal/obras/<obra>`, que exige login.
+
+Os comandos `supabase ...` rodam no terminal, na pasta do projeto, depois de `supabase login` e `supabase link` (seção 0).
+"SQL Editor" é a tela do painel da Supabase. Seguir os passos em ordem.
+
+### Passo 1. Domínio e DNS (R12)
+Com o dono do domínio, criar um subdomínio de envio (por exemplo `avisos.<domínio>`) no Resend e publicar os registros que
+ele mostrar (SPF e DKIM) mais o DMARC (`p=none` no início; `quarantine` depois de 30 dias sem falhas). Esperar o status
+"verificado". Preço, limite (100/dia na camada gratuita) e região: conferir na data.
+
+### Passo 2. Contrato
+Resolver com o advogado o DPA do provedor e a transferência internacional (ADR-0015, perguntas ao advogado).
+
+### Passo 3. Aplicar a migração
+```bash
+supabase db push --dry-run   # só mostra; conferir que aparece 20261227000100_us18_email_nova_atualizacao
+supabase db push
+```
+
+### Passo 4. Segredos da função
+Criar um arquivo **fora da pasta do projeto** (por exemplo `segredos-email.env` na área de trabalho) com estas linhas,
+trocando o que está entre `< >`:
+```
+RESEND_API_KEY=<chave do Resend, só de envio e restrita ao domínio>
+EMAIL_FROM_ADDRESS=avisos@avisos.<domínio>
+EMAIL_APP_URL=https://<domínio do app>
+EMAIL_APP_NAME=<nome do produto>
+```
+`EMAIL_APP_URL` é só o endereço do site (`https://...`), sem caminho; com caminho, a função não envia.
+```bash
+supabase secrets set --env-file <caminho do arquivo>
+```
+Depois **apagar o arquivo**. A chave nunca vai à linha de comando, ao frontend nem ao repositório.
+
+### Passo 5. Publicar a função
+```bash
+supabase functions deploy email-dispatch --no-verify-jwt
+```
+
+### Passo 6. Chave do agendador no Vault
+Guardar no Vault a chave de servidor como descrito na seção 4 (tela Vault, segredo `obra360_service_key`): a secret key nova
+(`sb_secret_*`) vai no cabeçalho `apikey`; a `service_role` antiga, no `Authorization: Bearer`.
+
+### Passo 7. Agendamento (a cada 5 minutos)
+No SQL Editor, trocar `SEUPROJETO` pelo id do projeto e rodar:
+```sql
+select cron.schedule('obra360-email-dispatch', '*/5 * * * *', $$
+  select net.http_post(
+    url := 'https://SEUPROJETO.supabase.co/functions/v1/email-dispatch',
+    headers := jsonb_build_object('apikey',
+      (select decrypted_secret from vault.decrypted_secrets where name = 'obra360_service_key')),
+    body := '{}'::jsonb)
+$$);
+```
+Com a chave antiga, trocar por `jsonb_build_object('Authorization', 'Bearer ' || (select ...))`.
+Sem `pg_cron`, usar o agendador externo da seção 4 (`curl -X POST "$SUPABASE_URL/functions/v1/email-dispatch"` com o mesmo
+cabeçalho e a chave no segredo do agendador). É o agendador que faz a atualização agendada sair e que reenvia falhas.
+
+### Passo 8. Ligar
+**Só ligar com o remetente definitivo já verificado** (passo 1): aviso recusado com o remetente de teste não volta sozinho.
+No SQL Editor. `enabled_since` é o corte: nada publicado antes dele é enviado.
+```sql
+update app.email_settings set updates_enabled = true, enabled_since = now(), daily_limit = 100;
+```
+
+### Passo 9. Testar na hora
+1. Publicar uma atualização **DEMONSTRATIVO** numa obra DEMONSTRATIVO que tenha um cliente DEMONSTRATIVO com e-mail seu.
+2. Sem esperar o agendador, rodar no SQL Editor só o `select net.http_post(...)` do passo 7 (sem o `cron.schedule`).
+3. Alguns segundos depois: `select status_code, content from net._http_response order by created desc limit 1;`
+   - `200` com `"sent":1`: enviado;
+   - `200` com `"status":"not_configured"`: falta um segredo ou `EMAIL_APP_URL` está errado (passo 4);
+   - `403`: chave errada no Vault ou no cabeçalho errado (passo 6).
+4. O e-mail chega com o nome da obra e o link; rodar de novo não envia outro.
+
+### Por que não chegou?
+```sql
+select status, error_code, attempts, count(*) from app.email_outbox group by 1, 2, 3 order by 1, 2;
+```
+| `status` / `error_code` | Significado e o que fazer |
+|---|---|
+| `pending` / `http_401` ou `http_403` | Chave vencida ou domínio não verificado. Corrigir (passos 1 e 4); sai sozinho. |
+| `pending` / `http_429` | Limite do provedor. Sai quando o limite voltar. |
+| `pending` sem código | Ainda na fila, ou limite diário (`daily_limit`) atingido. |
+| `failed` / `http_4xx` | O provedor recusou o envio (endereço, por exemplo). |
+| `failed` / `result_unknown` | Não se sabe se saiu e já passaram 23 h; não é reenviado, para não duplicar. |
+| `failed` / `max_attempts` ou `http_5xx` | Falhou 5 vezes. Conferir o status do provedor. |
+| `failed` / `recipient_not_allowed` | Remetente de teste do Resend: só envia ao próprio dono da conta. Verificar o domínio. |
+| `failed` / `idempotency_mismatch` | O endereço ou o nome da obra mudou entre duas tentativas. Não se sabe se o primeiro saiu; conferir no painel do Resend. |
+| `failed` / `no_address` | O cliente não tem e-mail de login. |
+| `cancelled` | Atualização arquivada, obra ou empresa inativa, ou cliente desvinculado antes do envio. |
+
+### Desligar e religar
+- Desligar: `update app.email_settings set updates_enabled = false;` (para na hora; o pendente espera). Se preciso,
+  `select cron.unschedule('obra360-email-dispatch');`. Chave exposta: revogar no Resend e repetir o passo 4.
+- **Religar:** usar `update app.email_settings set updates_enabled = true;`. Repetir `enabled_since = now()` **pula para
+  sempre** as atualizações publicadas enquanto estava desligado. Mesmo sem repetir, só entram as das últimas 48 h.
+
+### Comportamento (para o suporte)
+- A mesma atualização nunca gera dois pedidos para a mesma pessoa; o id do pedido vai ao Resend como `Idempotency-Key`.
+- O destinatário é conferido de novo item a item, logo antes do envio. Depois de enviado não há como recolher.
+- 401, 403 e 429 interrompem o lote e não gastam tentativa. Outras falhas temporárias gastam, com espera crescente.
+- A fila guarda só ids e estado; o log da função traz contagens e códigos, sem endereço.
+- Fora desta entrega (dependem do ADR): resumo diário, opt-out por obra, bounce e reclamação, aviso do C-04.
+
+### Teste local com o Mailpit (para quem programa)
+Com o Supabase local no ar e `"smtp_port"` habilitado em `supabase/config.jsonc`:
+`supabase functions serve email-dispatch --env-file <arquivo>` com `EMAIL_PROVIDER=smtp`,
+`EMAIL_SMTP_URL=smtp://inbucket:1025`, `EMAIL_FROM_ADDRESS`, `EMAIL_APP_URL=http://localhost:5173`, `EMAIL_APP_NAME`;
+ligar no banco local (passo 8), publicar e chamar a função com a service key local. A mensagem aparece na interface web do
+Mailpit (porta `local_smtp.port`).
+
 ## 5. Ordem de aplicação das migrações
 
 Aplicar em ordem de nome (é a ordem do `supabase db push`). Cada uma tem a reversão no próprio cabeçalho ou no doc
@@ -296,6 +420,8 @@ de delegação do módulo.
    → `20261222000100_i5_sincronia_fvs_nc`
 10. `20261223000100_c03_relatorios_ciencia` → `20261223000200_c03_exportacao` (a segunda inclui as tabelas do C-03 na lista de
     exportação do C-04) → `20261224000100_trilha_ciencia_leitura` → `20261225000100_trilha_ciencia_papeis`
+11. `20261226000100_us22_rdo_servicos_fotos` → `20261227000100_us18_email_nova_atualizacao` (a segunda cria a fila
+    desligada; sem efeito até a seção 4b)
 
 Antes de aplicar em produção:
 1. **Homologação primeiro:**
@@ -411,6 +537,7 @@ Usar uma empresa e uma obra **DEMONSTRATIVO**, nunca dados de cliente real.
   - A resposta HTTP das limpezas fica em
     `select id, status_code, content from net._http_response order by created desc limit 10;`, que deve vir com 200.
   - Os logs de cada função ficam no painel, em Edge Functions > (a função) > Logs.
+- [ ] **E-mail "nova atualização"** (só depois da seção 4b): a atualização DEMONSTRATIVO publicada gera um e-mail só com o nome da obra e o link; a mesma atualização não gera um segundo.
 - [ ] **Isolamento**: com um usuário da empresa B, nenhuma obra, foto ou exportação da empresa A aparece.
 
 ## 7. Reversão
@@ -472,7 +599,7 @@ Antes de qualquer comando abaixo, conferir o projeto ligado (seção 0).
   - egress e armazenamento;
   - limite de e-mails da autenticação.
 - Agendar a rotina externa `cleanup` da exportação (seção 4), obrigatória.
-- Provedor de e-mail (avisos ao cliente e exportação pronta) ainda não existe: fora deste roteiro.
+- E-mail "nova atualização" (US-18): código pronto e desligado; ligar depende do aceite do ADR-0015 e do domínio (seção 4b). O aviso do C-04 e os e-mails de autenticação (SMTP próprio) continuam fora.
 - E-mail do canal do titular LGPD (`VITE_PRIVACY_CONTACT_EMAIL`, seção 2): ainda não decidido (R12). Sem ele, o app
   mostra só um texto neutro; definir antes do uso com cliente real e conferir na tela de aceite, no perfil e no portal.
   O app só mostra o contato: não registra nem encaminha pedidos. Antes de publicar, validar com o advogado:
