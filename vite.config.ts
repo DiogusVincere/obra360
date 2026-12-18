@@ -23,12 +23,13 @@ export default defineConfig({
             // callbackFailure já vão na entrada; no grupo deixam de ser arquivos próprios (ensaio: entrada 13 → 11). pinnedUser
             // também (já vai no index via supabase): com o readOnlyMode (#52) no núcleo, separado formava ciclo entre chunks.
             { name: 'nucleo', priority: 2,
-              test: /src[\\/]features[\\/]offline[\\/](names|rawDb|lazy|cleanupBarrier|sessionCache)\.ts|src[\\/]shared[\\/]lib[\\/](abort|unsavedEdits)\.ts|src[\\/]features[\\/]auth[\\/]callbackFailure\.ts|src[\\/]services[\\/]pinnedUser\.ts|vite\/preload-helper|plugin-vue:export-helper/ },
+              test: /src[\\/]features[\\/]offline[\\/](rawDb|lazy|cleanupBarrier|sessionCache|readOnlyMode)\.ts|src[\\/]shared[\\/]lib[\\/](abort|unsavedEdits)\.ts|src[\\/]features[\\/]auth[\\/]callbackFailure\.ts|src[\\/]services[\\/]pinnedUser\.ts|vite\/preload-helper|plugin-vue:export-helper/ },
             // Fila offline + Dexie: só as telas da equipe baixam (o portal não importa nada daqui; o bundle-budget confere).
             // Inclui as APIs das telas de campo: os handlers da fila (features/*/offline.ts) já as importam, então vêm junto
             // com este chunk em toda tela da equipe. Separadas, eram arquivos a mais na 2ª leva (ensaio #31: 17 > 16).
+            // Sem ponto no nome: o script de um .vue chega como "X.vue?…lang.ts" e levaria a faixa do App (e o Dexie) ao portal.
             { name: 'offline', priority: 1,
-              test: /src[\\/]features[\\/]offline[\\/][^\\/]+\.ts|src[\\/]features[\\/][^\\/]+[\\/]offline\.ts|src[\\/]shared[\\/]lib[\\/]uuid\.ts|src[\\/]features[\\/](wbs|photos|daily-reports)[\\/](api|pending)\.ts|node_modules[\\/](dexie|uuid)[\\/]/ },
+              test: /src[\\/]features[\\/]offline[\\/][^\\/.]+\.ts|src[\\/]features[\\/][^\\/]+[\\/]offline\.ts|src[\\/]shared[\\/]lib[\\/]uuid\.ts|src[\\/]features[\\/](wbs|photos|daily-reports)[\\/](api|pending)\.ts|node_modules[\\/](dexie|uuid)[\\/]/ },
           ],
         },
       },

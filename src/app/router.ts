@@ -1,7 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import { loginRedirect } from '@/features/auth/loginRedirect'
+import { authGuard } from '@/features/auth/guard'
+import { readOnlyOffline } from '@/features/offline/readOnlyMode'
 import { useSessionStore } from '@/features/auth/session'
-import { isPlatformAdmin } from '@/features/platform/api'
 
 export const router = createRouter({
   history: createWebHistory(),
@@ -81,9 +81,12 @@ export const router = createRouter({
 
 router.beforeEach(async (to) => {
   const session = useSessionStore()
-  if (!to.meta.public && !session.user) {
-    return loginRedirect(to.path)
+  const decision = authGuard(to, session.user, readOnlyOffline.value)
+  if (decision !== true) return decision
+  if (to.meta.platform) {
+    // Fora da entrada do app, para não pesar no portal. Arquivo que não baixa conta como "não é administrador".
+    const admin = await import('@/features/platform/api').then((m) => m.isPlatformAdmin()).catch(() => false)
+    if (!admin) return { path: '/' }
   }
-  if (to.meta.platform && !(await isPlatformAdmin())) return { path: '/' }
   return true
 })

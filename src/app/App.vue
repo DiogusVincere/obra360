@@ -1,8 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { isPlatformAdmin } from '@/features/platform/api'
-import AnnouncementsBar from '@/shared/ui/AnnouncementsBar.vue'
 import { useSessionStore } from '@/features/auth/session'
 import { config } from '@/shared/config'
 import { pendingOpsCount, queueStarted } from '@/features/offline/lazy'
@@ -23,12 +21,16 @@ let platformRequest = 0
 watch([() => session.user?.id, isPortal, () => route.matched.length > 0], async ([uid, portal, resolved]) => {
   const request = ++platformRequest
   if (!uid || portal || !resolved) { platform.value = false; return }
-  const admin = await isPlatformAdmin().catch(() => false)
+  const admin = await import('@/features/platform/api').then((m) => m.isPlatformAdmin()).catch(() => false)
   if (request === platformRequest) platform.value = admin
 }, { immediate: true })
 
-// Indicador da fila só depois de ela ser ligada (lazy.ts) e fora do portal: o cliente não baixa o Dexie (PERF-02a).
+// Indicador da fila (e faixa de só leitura) só depois de ela ser ligada (lazy.ts) e fora do portal: o cliente não baixa
+// o Dexie (PERF-02a).
 const SyncIndicator = defineAsyncComponent(() => import('@/features/offline/SyncIndicator.vue'))
+const ReadOnlyBanner = defineAsyncComponent(() => import('@/features/offline/ReadOnlyBanner.vue'))
+// Fora da entrada do app, para não pesar no portal (limite em bundle-budget.json).
+const AnnouncementsBar = defineAsyncComponent(() => import('@/shared/ui/AnnouncementsBar.vue'))
 const signingOut = ref(false)
 async function signOut() {
   if (signingOut.value) return
@@ -97,6 +99,7 @@ async function signOut() {
       </div>
     </header>
     <!-- route.matched: com a rota ainda vazia não se sabe se é portal; nada da equipe monta antes disso (PERF-02a). -->
+    <ReadOnlyBanner v-if="(queueStarted || session.readOnly) && route.matched.length && !isPortal" />
     <SyncIndicator v-if="queueStarted && route.matched.length && !isPortal" />
     <AnnouncementsBar v-if="route.matched.length && !isPortal" />
     <RouterView />

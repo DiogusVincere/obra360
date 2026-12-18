@@ -2,12 +2,21 @@
 import { isTabCondemned } from '@/services/pinnedUser'
 import { db } from './db'
 import { classifyFailure } from './errors'
+import { readOnlyIdentity, readOnlyOffline } from './readOnlyMode'
 
 /** Cache de leitura vale 30 dias; depois disso a tela pede conexão (minimização de dados no aparelho). */
 import { noteCacheLoaded } from './lazy'
 import { CACHE_TTL_MS, cacheUntrusted } from './rawDb'
 
 export { CACHE_TTL_MS }
+
+/** Sem cópia deste dado no aparelho (modo só leitura). O nome faz `classifyFailure` tratá-lo como falta de rede. */
+export class NoLocalCopyError extends Error {
+  constructor() {
+    super('Sem cópia neste aparelho. Conecte-se e entre de novo para carregar.')
+    this.name = 'NetworkError'
+  }
+}
 
 export type Cached<T> = { value: T; fromCache: boolean; savedAt: string | null }
 
@@ -65,7 +74,7 @@ async function readCopy<T>(userId: string, key: string, unpack: (v: unknown) => 
   // em andamento (login, logout) não conta: a cópia do usuário atual vale.
   if (cacheUntrusted()) return null
   const hit = await db.cache.get(`${userId}:${key}`)
-  if (!hit || Date.now() - Date.parse(hit.saved_at) > CACHE_TTL_MS) return null
+  if (!hit || hit.user_id !== userId || Date.now() - Date.parse(hit.saved_at) > CACHE_TTL_MS) return null
   return { value: unpack(hit.value), fromCache: true, savedAt: hit.saved_at }
 }
 
@@ -78,6 +87,13 @@ async function readCopy<T>(userId: string, key: string, unpack: (v: unknown) => 
 export async function cachedRead<T>(key: string, userId: string | null, fetcher: (signal: AbortSignal) => Promise<T>,
   pack: (v: T) => unknown = (v) => v, unpack: (v: unknown) => T = (v) => v as T,
   { force = false, timeoutMs = CACHE_READ_TIMEOUT_MS, onLateRefusal, onLateValue, signal }: CachedReadOptions = {}): Promise<Cached<T>> {
+  // Modo só leitura (sem rede e login vencido): não toca a rede (o supabase-js seguraria a chamada pela renovação da
+  // sessão); só o dono congelado lê a cópia dele, ou sabe com clareza que não há cópia. Troca de dono no meio recusa.
+  if (readOnlyOffline.value && userId) {
+    const copy = readOnlyIdentity.value?.uid === userId ? await readCopy(userId, key, unpack) : null
+    if (!copy || readOnlyIdentity.value?.uid !== userId) throw new NoLocalCopyError()
+    return copy
+  }
   const fullKey = `${userId}:${key}`
   const id = ++sequence
   const outdated = () => (answered.get(fullKey) ?? 0) > id
@@ -105,7 +121,7 @@ export async function cachedRead<T>(key: string, userId: string | null, fetcher:
   if (signal?.aborted) abort()
   const limit = setTimeout(abort, BACKGROUND_READ_LIMIT_MS)
   // Aba encerrada (saída ou troca de conta): a leitura que começa depois da limpeza não devolve a cópia ao aparelho.
-  const current = () => !isTabCondemned() && epoch === cacheEpoch && !read.invalid && (!userId || latest.get(fullKey) === id)
+  const current = () => !isTabCondemned() && !readOnlyOffline.value && epoch === cacheEpoch && !read.invalid && (!userId || latest.get(fullKey) === id)
   // Pela fila de microtarefas: um erro síncrono do fetcher vira rejeição e passa pela mesma regra (rede x recusa).
   const live = Promise.resolve().then(() => fetcher(controller.signal)).then(async (value) => {
     answered.set(fullKey, Math.max(id, answered.get(fullKey) ?? 0))
@@ -177,6 +193,14 @@ export async function pruneCache(currentUserId: string, now = Date.now()) {
 /** Quantos envios pendentes de outras pessoas estão guardados neste aparelho. */
 export async function foreignPendingCount(currentUserId: string): Promise<number> {
   return db.outbox.filter((o) => o.user_id !== currentUserId).count()
+}
+
+/** Donos (uid) das leituras guardadas no aparelho; o modo só leitura só vale se for um único dono, o da sessão vencida. */
+export async function cacheOwners(): Promise<string[]> {
+  const owners = (await db.cache.orderBy('user_id').uniqueKeys()).map(String)
+  // Registro sem user_id não aparece no índice: conta como dono desconhecido (recusa o modo só leitura).
+  if (await db.cache.filter((c) => typeof c.user_id !== 'string' || !c.user_id).count() > 0) owners.push('')
+  return owners
 }
 
 // Limpezas de sessão (lazy.ts) passam por aqui quando este módulo já está na aba: só ele cancela as leituras em curso.

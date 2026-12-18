@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { readOnlyOffline } from '@/features/offline/readOnlyMode'
 import { computed, nextTick, onScopeDispose, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { supabase } from '@/services/supabase'
@@ -817,7 +818,8 @@ onScopeDispose(() => {
                   v-model="progressForm.value"
                   inputmode="decimal"
                   required
-                  :disabled="busy"
+                  :disabled="readOnlyOffline || busy"
+                  :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                 >
               </label>
               <label
@@ -829,12 +831,14 @@ onScopeDispose(() => {
                   v-model="progressForm.justification"
                   required
                   maxlength="1000"
-                  :disabled="busy"
+                  :disabled="readOnlyOffline || busy"
+                  :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                 >
               </label>
               <button
                 type="submit"
-                :disabled="busy"
+                :disabled="readOnlyOffline || busy"
+                :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
               >
                 Salvar progresso
               </button>
@@ -866,7 +870,8 @@ onScopeDispose(() => {
                 :class="{ 'button-secondary': t.to !== 'finished' && t.to !== 'in_progress' }"
                 type="button"
                 :data-transition="t.to"
-                :disabled="busy"
+                :disabled="readOnlyOffline || busy"
+                :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                 @click="applyStatus(t)"
               >
                 {{ t.label }}
@@ -887,7 +892,8 @@ onScopeDispose(() => {
               </p>
               <button
                 type="button"
-                :disabled="busy"
+                :disabled="readOnlyOffline || busy"
+                :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                 @click="applyStatus(confirming, true)"
               >
                 {{ finishConfirmation(selected.name, selected.requires_inspection).confirm }}
@@ -938,7 +944,8 @@ onScopeDispose(() => {
                 <button
                   class="button-secondary"
                   type="submit"
-                  :disabled="busy || offline"
+                  :disabled="readOnlyOffline || busy || offline"
+                  :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                   :title="offline ? NEEDS_NETWORK : undefined"
                 >
                   Salvar nome e local
@@ -967,7 +974,8 @@ onScopeDispose(() => {
                 <button
                   class="button-secondary"
                   type="submit"
-                  :disabled="busy || offline"
+                  :disabled="readOnlyOffline || busy || offline"
+                  :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                   :title="offline ? NEEDS_NETWORK : undefined"
                 >
                   Salvar peso
@@ -1000,7 +1008,8 @@ onScopeDispose(() => {
                   v-if="selected.measurement_method === 'quantity'"
                   class="button-secondary"
                   type="submit"
-                  :disabled="busy || offline"
+                  :disabled="readOnlyOffline || busy || offline"
+                  :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                   :title="offline ? NEEDS_NETWORK : undefined"
                 >
                   Salvar planejado
@@ -1008,7 +1017,8 @@ onScopeDispose(() => {
                 <button
                   class="button-secondary"
                   type="button"
-                  :disabled="busy || offline"
+                  :disabled="readOnlyOffline || busy || offline"
+                  :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                   :title="offline ? NEEDS_NETWORK : undefined"
                   @click="toggleInspection"
                 >
@@ -1019,7 +1029,8 @@ onScopeDispose(() => {
                 <button
                   class="button-secondary"
                   type="button"
-                  :disabled="busy || offline"
+                  :disabled="readOnlyOffline || busy || offline"
+                  :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                   :title="offline ? NEEDS_NETWORK : undefined"
                   @click="runOnline(() => updateNode(orgId, selected!.id, { active: !selected!.active }), selected.active ? 'Item inativado.' : 'Item reativado.')"
                 >
@@ -1028,7 +1039,8 @@ onScopeDispose(() => {
                 <button
                   class="button-secondary"
                   type="button"
-                  :disabled="busy || offline"
+                  :disabled="readOnlyOffline || busy || offline"
+                  :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                   :title="offline ? NEEDS_NETWORK : undefined"
                   @click="toggleVisibility"
                 >
@@ -1037,7 +1049,8 @@ onScopeDispose(() => {
                 <button
                   class="button-secondary"
                   type="button"
-                  :disabled="busy || offline"
+                  :disabled="readOnlyOffline || busy || offline"
+                  :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                   :title="offline ? NEEDS_NETWORK : undefined"
                   aria-label="Subir uma posição"
                   @click="moveBy(-1)"
@@ -1047,7 +1060,8 @@ onScopeDispose(() => {
                 <button
                   class="button-secondary"
                   type="button"
-                  :disabled="busy || offline"
+                  :disabled="readOnlyOffline || busy || offline"
+                  :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                   :title="offline ? NEEDS_NETWORK : undefined"
                   aria-label="Descer uma posição"
                   @click="moveBy(1)"
@@ -1057,7 +1071,8 @@ onScopeDispose(() => {
                 <button
                   class="button-secondary"
                   type="button"
-                  :disabled="busy || offline"
+                  :disabled="readOnlyOffline || busy || offline"
+                  :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                   :title="offline ? NEEDS_NETWORK : undefined"
                   @click="runOnline(() => duplicateSubtree(selected!.id), 'Item duplicado.')"
                 >
@@ -1067,7 +1082,8 @@ onScopeDispose(() => {
                   v-if="selected.kind === 'service' && selected.op_status === 'not_started' && Number(selected.percent) === 0"
                   class="button-secondary"
                   type="button"
-                  :disabled="busy || offline"
+                  :disabled="readOnlyOffline || busy || offline"
+                  :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                   :title="offline ? NEEDS_NETWORK : undefined"
                   @click="runOnline(() => convertToGroup(selected!.id), 'Serviço convertido em grupo.')"
                 >
@@ -1182,7 +1198,8 @@ onScopeDispose(() => {
         </label>
         <button
           type="submit"
-          :disabled="busy || offline"
+          :disabled="readOnlyOffline || busy || offline"
+          :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
           :title="offline ? NEEDS_NETWORK : undefined"
         >
           Incluir
@@ -1204,7 +1221,8 @@ onScopeDispose(() => {
           <button
             class="button-secondary"
             type="button"
-            :disabled="busy || offline"
+            :disabled="readOnlyOffline || busy || offline"
+            :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
             :title="offline ? NEEDS_NETWORK : undefined"
             @click="runOnline(() => takeSnapshot(projectId), 'Fotografia registrada.')"
           >
@@ -1236,7 +1254,8 @@ onScopeDispose(() => {
                 v-else
                 class="button-secondary"
                 type="button"
-                :disabled="busy || offline"
+                :disabled="readOnlyOffline || busy || offline"
+                :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                 :title="offline ? NEEDS_NETWORK : undefined"
                 @click="runOnline(() => publishSnapshot(s.id), 'Fotografia publicada para o cliente.')"
               >

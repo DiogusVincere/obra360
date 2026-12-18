@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Fotos do serviço selecionado: captura com local/descrição/serviço oculto (US-15/16), galeria e escolha do que
 // o cliente vê (US-17). Fotos ainda no aparelho aparecem com a etiqueta "salvo no aparelho".
+import { READ_ONLY_REASON, readOnlyOffline } from '@/features/offline/readOnlyMode'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useSessionStore } from '@/features/auth/session'
 import { syncState } from '@/features/offline/sync'
@@ -191,7 +192,8 @@ async function toggleVisible(photo: ServicePhoto) {
       </label>
       <button
         type="submit"
-        :disabled="working"
+        :disabled="working || readOnlyOffline"
+        :title="readOnlyOffline ? READ_ONLY_REASON : undefined"
       >
         {{ working ? 'Salvando foto…' : 'Tirar foto' }}
       </button>

@@ -5,6 +5,7 @@ import { db } from '@/features/offline/db'
 import { syncState } from '@/features/offline/sync'
 import { addAddendum, closeReport, readReport, type Addendum, type Report } from './api'
 import { reactive } from 'vue'
+import { enterReadOnly, leaveReadOnly } from '@/features/offline/readOnlyMode'
 import { resetTransitionForTests, runTransitionHooks, switching } from '@/features/auth/transition'
 import DailyReportView from './DailyReportView.vue'
 import PhotoButton from '@/features/photos/PhotoButton.vue'
@@ -54,6 +55,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   view?.unmount()
+  leaveReadOnly()
   vi.restoreAllMocks()
 })
 
@@ -237,6 +239,21 @@ it('troca de conta ou saída: o adendo não enviado é guardado sob o dono e vol
   view.unmount()
   await open(snapshot(closed))
   await vi.waitFor(() => expect(view.get<HTMLTextAreaElement>('textarea[maxlength="4000"]').element.value).toBe('Adendo DEMONSTRATIVO'))
+})
+
+it('recarga da página: adendo já guardado no aparelho não pergunta; texto novo pergunta', async () => {
+  const asks = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
+  await open(snapshot(closed))
+  const field = () => view.get<HTMLTextAreaElement>('textarea[maxlength="4000"]')
+  await field().setValue('Adendo DEMONSTRATIVO')
+  expect(asks()).toBe(true)
+  await runTransitionHooks('user')
+  view.unmount()
+  await open(snapshot(closed))
+  await vi.waitFor(() => expect(field().element.value).toBe('Adendo DEMONSTRATIVO'))
+  expect(asks()).toBe(false)
+  await field().setValue('Adendo DEMONSTRATIVO com mais texto')
+  expect(asks()).toBe(true)
 })
 
 it('ignora a sugestão de efetivo de um RDO anterior à véspera', async () => {
@@ -771,4 +788,24 @@ it('lista de serviços que chega com a câmera aberta: o serviço inativo trava 
   photo.vm.$emit('status', { kind: 'notice', text: 'ok', photoId: 'foto-1' })
   await flushPromises()
   expect(view.get('[data-testid="rdo-fotos"]').text()).toContain('1 foto(s)')
+})
+
+it.each([
+  ['com a cópia da lista de serviços', true],
+  ['sem a cópia da lista de serviços', false],
+])('somente leitura %s: serviços e fotos aparecem, sem nada para editar', async (_nome, withOptions) => {
+  await open({ ...snapshot(draft), services: [withService], photos: ['f1'] })
+  await vi.waitFor(async () => expect(await db.cache.count()).toBe(3))
+  view.unmount()
+  if (!withOptions) await db.cache.delete('user:rdo:services:org:obra')
+  enterReadOnly({ uid: 'user', email: null, expiresAtMs: Date.now() - 1, iatMs: null })
+  view = mount(DailyReportView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
+  await vi.waitFor(() => expect(view.text()).toContain('Alvenaria DEMONSTRATIVA'))
+  await flushPromises()
+  expect(view.get('[data-testid="rdo-fotos"]').text()).toContain('1 foto(s)')
+  expect(view.find('p.error[role="alert"]').exists()).toBe(false)
+  expect(view.findAllComponents(PhotoButton)).toHaveLength(0)
+  const labels = view.findAll('button').map((item) => item.text())
+  for (const label of ['Remover serviço', 'Adicionar serviço', 'Desvincular', 'Salvar rascunho', 'Fechar RDO']) expect(labels).not.toContain(label)
+  expect(view.get('input[placeholder^="Ex.: 3º"]').element.closest('fieldset')!.disabled).toBe(true)
 })

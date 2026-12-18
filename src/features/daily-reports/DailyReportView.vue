@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { readOnlyOffline } from '@/features/offline/readOnlyMode'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useSessionStore } from '@/features/auth/session'
-import { cachedRead } from '@/features/offline/cache'
+import { cachedRead, NoLocalCopyError } from '@/features/offline/cache'
 import { allPreferRefusal, classifyFailure } from '@/features/offline/errors'
 import { discard, syncState } from '@/features/offline/sync'
 import { useOutbox } from '@/features/offline/useOutbox'
@@ -110,7 +111,7 @@ const rejectedDraft = computed(() => failedHere.value?.payload as DraftInput | u
 const refusedPhotos = computed(() => failed.value.filter((op) => form.value.photos.includes(op.op_id))
   .map((op) => ({ number: form.value.photos.indexOf(op.op_id) + 1, reason: op.last_error })))
 const writable = computed(() => !!project.value && !project.value.archived_at
-  && !['archived', 'cancelled'].includes(project.value.status))
+  && !['archived', 'cancelled'].includes(project.value.status) && !readOnlyOffline.value)
 let loadRequest = 0
 
 function updateOnline() { online.value = navigator.onLine }
@@ -120,7 +121,9 @@ function readOverNetwork<T>(read: () => Promise<T>, force = false): Promise<T> {
 }
 // Edições ainda fora da fila: se a aba for recarregada (troca de conta, sessão vencida), o navegador pergunta antes.
 function warnBeforeUnload(event: BeforeUnloadEvent) {
-  if (switching.value || (!dirty.value && !addendum.value && !capturing.value)) return
+  // Adendo igual ao guardado no aparelho volta sozinho depois da recarga: não há o que perder.
+  const unsaved = addendum.value && !(ownerId && report.value && addendum.value === keptAddendum(ownerId, report.value.id))
+  if (switching.value || (!dirty.value && !unsaved && !capturing.value)) return
   event.preventDefault()
   event.returnValue = ''
 }
@@ -248,7 +251,7 @@ async function load(requireFresh = false, force = false, keepEdits = false) {
       undefined, undefined, options),
       cachedRead(`rdo:${orgId}:${projectId}:${selected}`, userId, (s) => readOverNetwork(() =>
         readReport(orgId, projectId, selected, s), force), undefined, undefined, options).catch((err: unknown) => {
-        if (requireFresh || classifyFailure(err) !== 'network') throw err
+        if (requireFresh || err instanceof NoLocalCopyError || classifyFailure(err) !== 'network') throw err
         return { fromCache: true, savedAt: null, value: { report: null, workforce: [], equipment: [], services: [] as ReportService[], photos: [] as string[], addenda: [], suggestedFrom: null } }
       }),
     ])
@@ -657,7 +660,8 @@ watch([online, () => syncState.sentCount, failedHere], () => {
         ></label>
         <button
           class="button-secondary"
-          :disabled="busy || capturing > 0"
+          :disabled="readOnlyOffline || busy || capturing > 0"
+          :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
         >
           Abrir dia
         </button>
@@ -678,7 +682,8 @@ watch([online, () => syncState.sentCount, failedHere], () => {
           <button
             type="button"
             class="button-secondary"
-            :disabled="busy || item.report_date === date"
+            :disabled="readOnlyOffline || busy || item.report_date === date"
+            :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
             @click="chooseDay(item.report_date)"
           >
             Abrir
@@ -769,7 +774,8 @@ watch([online, () => syncState.sentCount, failedHere], () => {
         <button
           type="button"
           class="button-secondary"
-          :disabled="busy || loading"
+          :disabled="readOnlyOffline || busy || loading"
+          :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
           @click="discardDraft"
         >
           Descartar dados locais
@@ -1061,14 +1067,18 @@ watch([online, () => syncState.sentCount, failedHere], () => {
           v-if="!closed && writable"
           class="actions"
         >
-          <button :disabled="busy || loading || refreshRequired || !!failedHere || capturing > 0">
+          <button
+            :disabled="readOnlyOffline || busy || loading || refreshRequired || !!failedHere || capturing > 0"
+            :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
+          >
             Salvar rascunho
           </button>
           <button
             v-if="report && canManage"
             type="button"
             class="button-secondary"
-            :disabled="busy || loading || refreshRequired || !online || dirty || queuedHere || !!failedHere || capturing > 0"
+            :disabled="readOnlyOffline || busy || loading || refreshRequired || !online || dirty || queuedHere || !!failedHere || capturing > 0"
+            :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
             @click="close"
           >
             Fechar RDO
@@ -1111,11 +1121,15 @@ watch([online, () => syncState.sentCount, failedHere], () => {
           <p>O adendo registra uma assinatura eletrônica simples com autoria, data e hora do servidor e hash SHA-256.</p>
           <label>Texto do adendo <textarea
             v-model="addendum"
-            :disabled="busy || loading || refreshRequired"
+            :disabled="readOnlyOffline || busy || loading || refreshRequired"
+            :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
             maxlength="4000"
             required
           /></label>
-          <button :disabled="busy || loading || refreshRequired || !online">
+          <button
+            :disabled="readOnlyOffline || busy || loading || refreshRequired || !online"
+            :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
+          >
             Registrar adendo
           </button>
         </form>
