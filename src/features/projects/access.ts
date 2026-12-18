@@ -1,3 +1,4 @@
+import { AuthSessionMissingError } from '@supabase/supabase-js'
 import { supabase } from '@/services/supabase'
 
 export async function workspaceAccess(orgId: string) {
@@ -6,7 +7,8 @@ export async function workspaceAccess(orgId: string) {
   const { data: { session }, error: sessionError } = await supabase.auth.getSession()
   if (sessionError) throw sessionError
   const user = session?.user
-  if (!user) return { staff: false, edit: false, manageUsers: false }
+  // Sessão que sumiu (saída em outra aba) é falha da leitura, como no getUser: "sem permissão" iria para a cópia.
+  if (!user) throw new AuthSessionMissingError()
   const { data, error } = await supabase.from('organization_members').select('role, can_manage_users, organizations!inner(id)')
     .eq('organization_id', orgId).eq('profile_id', user.id).eq('status', 'active')
     // Sem nova tentativa automática do supabase-js (1 s, 2 s, 4 s em GET): sem rede, falha na hora e a tela usa a
