@@ -411,7 +411,14 @@ it('rede lenta com edição aberta: login vencido avisa e mantém o texto; permi
     await note.setValue('digitado')
     refuse(Object.assign(new Error('recusado'), err))
     await vi.waitFor(() => expect(view.find('[role="alert"]').exists()).toBe(true))
-    expect(view.findAll('textarea').some((t) => t.element.value === 'digitado')).toBe(kept)
+    const typed = () => view.findAll('textarea').some((t) => t.element.value === 'digitado')
+    expect(typed()).toBe(kept)
+    if (!kept) continue
+    // "Tentar de novo" com o login ainda vencido também não apaga o texto.
+    vi.mocked(readReport).mockRejectedValue(Object.assign(new Error('login ainda vencido'), err))
+    await button('Tentar de novo').trigger('click')
+    await vi.waitFor(() => expect(view.find('[role="alert"]').text()).toContain('login ainda vencido'))
+    expect(typed()).toBe(true)
   }
 }, 20_000)
 

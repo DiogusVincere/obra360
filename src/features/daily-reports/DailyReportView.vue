@@ -146,6 +146,8 @@ function resetAddendum() {
   addendumId.value = uuidv7()
 }
 
+/** Login vencido com texto digitado: a tela fica, para o rascunho poder ser guardado. Permissão negada sempre limpa. */
+const keepsTyped = (err: unknown) => dirty.value && classifyFailure(err) === 'session'
 /** Recusa do servidor (401/403) que chega depois de a tela usar a cópia: sai do dado guardado e mostra o erro. */
 function lateRefusal(request: number) {
   return (err: unknown) => {
@@ -154,8 +156,7 @@ function lateRefusal(request: number) {
     loadRequest++
     loading.value = false
     error.value = errorMessage(err)
-    // Login vencido com texto digitado: a tela fica, para o rascunho poder ser guardado. Permissão negada sempre limpa.
-    if (dirty.value && classifyFailure(err) === 'session') return
+    if (keepsTyped(err)) return
     project.value = null
     report.value = null
     fromCache.value = false
@@ -273,7 +274,7 @@ async function load(requireFresh = false, force = false, keepEdits = false) {
       }
       else {
         error.value = errorMessage(err)
-        if (classifyFailure(err) !== 'network') {
+        if (classifyFailure(err) !== 'network' && !keepsTyped(err)) {
           project.value = null
           report.value = null
           fromCache.value = false
