@@ -34,7 +34,8 @@ $$;
 create function tests.ac_accept(p_who text) returns uuid language sql as $$
   select public.accept_invitation((select token from invite where who = p_who), (select tp from docs), 'Pessoa Demonstrativa')
 $$;
-create function tests.ac_reads(p_project int) returns boolean language sql as $$
+-- A função não tem grant para o app (as políticas e RPCs a usam): o auxiliar roda como dono, com o usuário do login.
+create function tests.ac_reads(p_project int) returns boolean language sql security definer as $$
   select app.can_read_project_client(tests.org('A'), ('32000000-0000-7000-8000-00000000000' || p_project)::uuid)
 $$;
 create function tests.ac_active_projects() returns bigint language sql as $$
