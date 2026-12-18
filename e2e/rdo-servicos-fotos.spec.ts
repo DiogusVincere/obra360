@@ -2,7 +2,7 @@
 // Foto do serviço no campo: toque em "Foto" na linha do serviço (1), disparo da câmera (2) e confirmação do aparelho (3).
 import { expect, test, type Page } from '@playwright/test'
 import { withExif } from '../src/features/photos/exif.fixture'
-import { admin, fieldScenario, signIn, type FieldScenario } from './support'
+import { admin, fieldScenario, signIn, userClient, type FieldScenario } from './support'
 
 const rdoPath = (s: FieldScenario) => `/org/${s.orgId}/obras/${s.projectId}/rdo`
 
@@ -23,11 +23,12 @@ async function cameraJpeg(page: Page, seed: number) {
 }
 
 async function serverState(s: FieldScenario) {
-  const db = admin()
+  // As tabelas do RDO só se leem como equipe da obra (a chave de serviço não tem acesso).
+  const user = await userClient(s)
   const [services, photos, attachments] = await Promise.all([
-    db.from('daily_report_services').select('wbs_node_id, node_name, note').eq('project_id', s.projectId),
-    db.from('daily_report_photos').select('attachment_id').eq('project_id', s.projectId),
-    db.from('attachments').select('id, upload_status').eq('project_id', s.projectId).eq('kind', 'photo'),
+    user.from('daily_report_services').select('wbs_node_id, node_name, note').eq('project_id', s.projectId),
+    user.from('daily_report_photos').select('attachment_id').eq('project_id', s.projectId),
+    admin().from('attachments').select('id, upload_status').eq('project_id', s.projectId).eq('kind', 'photo'),
   ])
   for (const result of [services, photos, attachments]) if (result.error) throw result.error
   return { services: services.data!, photos: photos.data!, attachments: attachments.data! }

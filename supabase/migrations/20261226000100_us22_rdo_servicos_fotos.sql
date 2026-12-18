@@ -10,7 +10,7 @@
 --   2. Remover public.save_daily_report_draft com 22 parâmetros (os 20 anteriores mais jsonb, jsonb).
 --   3. Recriar, a partir de 20261220000100_us22_rdo_equipamentos.sql, public.save_daily_report_draft (20 parâmetros),
 --      seus grants, app.rdo_close_payload e public.close_daily_report.
---   4. Remover as tabelas public.daily_report_photos e public.daily_report_services e as funções
+--   4. Apagar as duas linhas de app.data_export_tables e remover as tabelas public.daily_report_photos e public.daily_report_services e as funções
 --      app.rdo_guard_photo() e app.rdo_guard_service().
 --
 -- Fotos: o identificador da foto nasce no aparelho e a foto sobe pela fila offline (attachment.upload), em ordem
@@ -113,6 +113,11 @@ $$;
 create trigger guard_photo before insert on public.daily_report_photos
   for each row execute function app.rdo_guard_photo();
 revoke execute on function app.rdo_guard_service(), app.rdo_guard_photo() from public, anon, authenticated;
+
+-- Exportação da empresa (C-04): as duas tabelas saem junto com o RDO (sem coluna sensível além do que o RDO já exporta).
+insert into app.data_export_tables (table_name, scope, excluded_columns, included_columns, position) values
+  ('daily_report_services', 'organization_id', '{}', '{}', 245),
+  ('daily_report_photos', 'organization_id', '{}', '{}', 246);
 
 create or replace function app.rdo_close_payload(p_report public.daily_reports, p_closed_at timestamptz, p_closed_by uuid)
 returns jsonb language sql stable set search_path = '' as $$

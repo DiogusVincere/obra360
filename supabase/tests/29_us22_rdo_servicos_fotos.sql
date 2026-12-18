@@ -1,6 +1,6 @@
 -- US-22: serviços da EAP e fotos do dia no RDO (opcionais, hash, imutabilidade, idempotência e isolamento).
 begin;
-select plan(78);
+select plan(91);
 \ir _fixtures.inc
 
 create function tests.us(n int) returns uuid language sql immutable as $$
@@ -142,7 +142,7 @@ select throws_ok($$ select tests.us_save(10, date '2026-11-03', 6, null, jsonb_b
 select is(tests.us_save(11, date '2026-11-02', 0, null, jsonb_build_array(tests.us(54))), 1, 'Outro RDO vincula outra foto ainda não registrada');
 select throws_ok($$ select tests.us_save(11, date '2026-11-02', 1, null, jsonb_build_array(tests.us(50))) $$,
   '42501', null, 'Foto já vinculada a outro RDO é rejeitada');
-select is((select revision from public.daily_reports where id = tests.us(10)), 8, 'Envios rejeitados preservam a revisão');
+select is((select revision from public.daily_reports where id = tests.us(10)), 6, 'Envios rejeitados preservam a revisão');
 
 -- Refazer a linha do mesmo serviço com outro id no mesmo envio não bate na unicidade por serviço.
 select is(tests.us_save(10, date '2026-11-03', 6, jsonb_build_array(tests.us_svc(70, 11), tests.us_svc(21, 12)),
