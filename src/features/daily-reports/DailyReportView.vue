@@ -107,7 +107,9 @@ function readOverNetwork<T>(read: () => Promise<T>, force = false): Promise<T> {
 }
 // Edições ainda fora da fila: se a aba for recarregada (troca de conta, sessão vencida), o navegador pergunta antes.
 function warnBeforeUnload(event: BeforeUnloadEvent) {
-  if (switching.value || (!dirty.value && !addendum.value)) return
+  // Adendo igual ao guardado no aparelho volta sozinho depois da recarga: não há o que perder.
+  const unsaved = addendum.value && !(ownerId && report.value && addendum.value === keptAddendum(ownerId, report.value.id))
+  if (switching.value || (!dirty.value && !unsaved)) return
   event.preventDefault()
   event.returnValue = ''
 }

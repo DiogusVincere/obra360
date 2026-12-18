@@ -231,6 +231,21 @@ it('troca de conta ou saída: o adendo não enviado é guardado sob o dono e vol
   await vi.waitFor(() => expect(view.get<HTMLTextAreaElement>('textarea[maxlength="4000"]').element.value).toBe('Adendo DEMONSTRATIVO'))
 })
 
+it('recarga da página: adendo já guardado no aparelho não pergunta; texto novo pergunta', async () => {
+  const asks = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
+  await open(snapshot(closed))
+  const field = () => view.get<HTMLTextAreaElement>('textarea[maxlength="4000"]')
+  await field().setValue('Adendo DEMONSTRATIVO')
+  expect(asks()).toBe(true)
+  await runTransitionHooks('user')
+  view.unmount()
+  await open(snapshot(closed))
+  await vi.waitFor(() => expect(field().element.value).toBe('Adendo DEMONSTRATIVO'))
+  expect(asks()).toBe(false)
+  await field().setValue('Adendo DEMONSTRATIVO com mais texto')
+  expect(asks()).toBe(true)
+})
+
 it('ignora a sugestão de efetivo de um RDO anterior à véspera', async () => {
   await open({
     report: null,
