@@ -3,10 +3,11 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { db } from '@/features/offline/db'
 import { syncState } from '@/features/offline/sync'
-import { listSnapshots, updateNode } from './api'
+import { listSnapshots } from './api'
 import WbsView from './WbsView.vue'
 
-const answers = vi.hoisted(() => ({ link: null as unknown, name: 'Alvenaria DEMONSTRATIVO', wait: null as Promise<void> | null, edit: false }))
+const START = vi.hoisted(() => ({ name: 'Alvenaria DEMONSTRATIVO', weight: 1, percent: 10 }))
+const answers = vi.hoisted(() => ({ link: null as unknown, wait: null as Promise<void> | null, edit: false, ...START }))
 vi.mock('@/services/supabase', () => {
   const query = (answer: () => unknown) => {
     const chain: Record<string, unknown> = {}
@@ -23,6 +24,9 @@ vi.mock('@/services/supabase', () => {
 })
 vi.mock('@/shared/config', () => ({ config: { supabaseUrl: 'http://127.0.0.1:54321' } }))
 vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }) }))
+vi.mock('@/features/offline/sync', async (original) => ({
+  ...await original<typeof import('@/features/offline/sync')>(), submit: async () => 'sent',
+}))
 vi.mock('@/features/auth/session', () => ({ useSessionStore: () => ({ user: { id: 'user' } }) }))
 vi.mock('@/features/projects/access', () => ({ workspaceAccess: async () => ({ staff: true, edit: answers.edit, manageUsers: false }) }))
 vi.mock('./api', async (original) => ({
@@ -30,11 +34,12 @@ vi.mock('./api', async (original) => ({
   listWbs: async () => {
     await answers.wait
     return [{ id: 'servico', parent_id: null, kind: 'service', name: answers.name, position: 1,
-      weight: 1, op_status: 'in_progress', active: true, quality_status: 'not_applicable' }]
+      weight: answers.weight, percent: answers.percent, measurement_method: 'percent', op_status: 'in_progress', active: true, quality_status: 'not_applicable' }]
   },
   getProgress: async () => ({ project: { physical: null, validated: null, weightsDefaulted: false }, byNode: new Map() }),
   listSnapshots: vi.fn(async () => []),
-  updateNode: vi.fn(async () => undefined),
+  updateNode: async () => undefined,
+  setWeight: async () => undefined,
 }))
 
 const ALLOWED = { data: { can_update_services: true, can_publish: false }, error: null }
@@ -43,7 +48,7 @@ let view: VueWrapper
 beforeEach(async () => {
   answers.wait = null
   answers.edit = false
-  answers.name = 'Alvenaria DEMONSTRATIVO'
+  Object.assign(answers, START)
   await db.cache.clear()
 })
 afterEach(() => view?.unmount())
@@ -100,37 +105,42 @@ it('rede lenta: EAP recusada (403) não volta à tela quando as permissões cheg
   expect(view.text()).not.toContain('Alvenaria')
 }, 15_000)
 
-/** Abre o item, renomeia e salva com a releitura presa em `wait`; devolve o campo do nome. */
-async function rename(wait: () => Promise<void>) {
+/** Muda um campo do item e salva com a releitura presa em `wait`; devolve o campo. */
+async function change(label: string, value: string, wait: () => Promise<void>) {
   answers.edit = true
   await open(ALLOWED)
   await vi.waitFor(async () => expect(await db.cache.count()).toBe(2))
   await view.get('#wbs-item-servico').trigger('click')
-  const field = () => view.findAll('input').find((i) => /^Alvenaria/.test(i.element.value))!
-  await field().setValue('Alvenaria renomeada')
+  const field = (text = label) => view.findAll('label').filter((l) => l.text().startsWith(text)).map((l) => l.find('input')).find((i) => i.exists())!
+  await field().setValue(value)
+  if (label === 'Peso') await field('Motivo da mudança').setValue('motivo')
   answers.wait = wait()
   await view.findAll('form').find((f) => f.element.contains(field().element))!.trigger('submit')
-  expect(updateNode).toHaveBeenCalled()
   return field
 }
 
-it('salvar com a releitura lenta: o campo não volta ao valor antigo da cópia e acompanha a resposta', async () => {
+it.each([
+  { label: 'Nome', value: 'Alvenaria renomeada', done: 'Nome atualizado.' },
+  { label: 'Peso', value: '7', done: 'Peso atualizado.' },
+  { label: 'Percentual executado', value: '60', done: 'Progresso salvo.' },
+])('salvar $label com a releitura lenta ou sem rede: o campo não volta ao valor antigo da cópia', async ({ label, value, done }) => {
   let arrive!: () => void
-  const field = await rename(() => new Promise((resolve) => { arrive = resolve }))
+  let field = await change(label, value, () => new Promise((resolve) => { arrive = resolve }))
   await new Promise((resolve) => setTimeout(resolve, 2_800))
-  expect(field().element.value).toBe('Alvenaria renomeada')
-  expect(view.text()).not.toContain('Nome atualizado.')
-  answers.name = 'Alvenaria renomeada'
+  expect(field().element.value).toBe(value)
+  expect(view.text()).not.toContain(done)
+  Object.assign(answers, { name: 'Alvenaria renomeada', weight: 7, percent: 60 })
   arrive()
-  await vi.waitFor(() => expect(view.text()).toContain('Nome atualizado.'))
-  expect(field().element.value).toBe('Alvenaria renomeada')
-}, 15_000)
+  await vi.waitFor(() => expect(view.text()).toContain(done))
+  expect(field().element.value).toBe(value)
 
-it('salvar e a rede cair na releitura: o campo fica com o que foi gravado, não com a cópia antiga', async () => {
-  const field = await rename(() => Promise.reject(new TypeError('Failed to fetch')))
-  await vi.waitFor(() => expect(view.text()).toContain('Nome atualizado.'))
-  expect(field().element.value).toBe('Alvenaria renomeada')
-})
+  Object.assign(answers, START)
+  await db.cache.clear()
+  answers.wait = null
+  field = await change(label, value, () => Promise.reject(new TypeError('Failed to fetch')))
+  await vi.waitFor(() => expect(view.text()).toContain(done))
+  expect(field().element.value).toBe(value)
+}, 15_000)
 
 it('lista de fotografias de progresso: a resposta antiga não cobre a mais nova', async () => {
   const shot = (id: string, physical: number) => ({ id, kind: 'manual', taken_at: '2026-12-01T12:00:00Z', published: false,
