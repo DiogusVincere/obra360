@@ -65,7 +65,7 @@ Resumo (33 histórias): 29 na main, 3 parciais (US-14, US-18, US-22), 1 faltando
 
 | US | Status | Critério não atendido | Teste |
 |---|---|---|---|
-| US-18 | parcial | Avisos, agendamento e publicação com a hora do servidor na main. E-mail "nova atualização" pronto e desligado (fila, função `email-dispatch`, pgTAP 29); ligar depende do aceite do ADR-0015 e do domínio (R12) | `ProjectUpdatesView.spec.ts`; pgTAP 18, 20; E2E `avisos` |
+| US-18 | parcial | Avisos, agendamento e publicação com a hora do servidor na main. E-mail "nova atualização" pronto e desligado (fila, função `email-dispatch`, pgTAP 30); ligar depende do aceite do ADR-0015 e do domínio (R12) | `ProjectUpdatesView.spec.ts`; pgTAP 18, 20; E2E `avisos` |
 | US-19 | na main | — (capa e previsão de entrega em `PortalProjectSummaryView.vue`) | E2E `portal-cliente` (isolamento A/B); pgTAP 16 |
 | US-20 | na main | — (filtro "Serviços ocultos" em `PortalStagesView`) | E2E `portal-cliente`; `client-portal/*.spec.ts` |
 | US-21 | na main | — (inclui respostas de FVS; textos livres nunca saem) | pgTAP 23; `project-audit/rules.spec.ts`; E2E `auditoria-obra` |

@@ -1,6 +1,6 @@
 // @vitest-environment node
 // US-18: publicar → entrar na fila → enviar uma vez. A fila real (RLS, idempotência, cancelamento) é coberta no pgTAP
-// 29_us18_email_nova_atualizacao.sql; aqui, o fluxo da função com uma fila em memória que repete a regra do banco.
+// 30_us18_email_nova_atualizacao.sql; aqui, o fluxo da função com uma fila em memória que repete a regra do banco.
 import { describe, expect, it, vi } from 'vitest'
 import { buildMessage, dispatch, readConfig, type Claimed, type EmailConfig, type EmailProvider, type Queue } from './dispatch.ts'
 import { ResendProvider } from './providers.ts'

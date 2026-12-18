@@ -337,7 +337,7 @@ de delegação do módulo.
    → `20261222000100_i5_sincronia_fvs_nc`
 10. `20261223000100_c03_relatorios_ciencia` → `20261223000200_c03_exportacao` (a segunda inclui as tabelas do C-03 na lista de
     exportação do C-04) → `20261224000100_trilha_ciencia_leitura` → `20261225000100_trilha_ciencia_papeis`
-11. `20261226000100_us18_email_nova_atualizacao` (cria a fila desligada; sem efeito até a seção 4b)
+11. `20261227000100_us18_email_nova_atualizacao` (cria a fila desligada; sem efeito até a seção 4b)
 
 Antes de aplicar em produção:
 1. **Homologação primeiro:**

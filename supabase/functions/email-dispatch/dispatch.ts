@@ -18,7 +18,7 @@ export interface EmailProvider {
   send(message: Message): Promise<SendResult>
 }
 
-// A fila no banco: as quatro funções da migração 20261226000100, todas só do service_role.
+// A fila no banco: as quatro funções da migração 20261227000100, todas só do service_role.
 export interface Queue {
   enqueue(): Promise<number>
   claim(lease: string, limit: number): Promise<Claimed[]>

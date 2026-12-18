@@ -86,7 +86,7 @@ preferências, testes pgTAP de RLS e Vitest do conteúdo).
 
 ## Implementação preparada (US-18, desligada)
 
-[FATO] O código da US-18 está pronto e **desligado por padrão**, sem tornar este ADR aceito: migração `20261226000100_us18_email_nova_atualizacao`
+[FATO] O código da US-18 está pronto e **desligado por padrão**, sem tornar este ADR aceito: migração `20261227000100_us18_email_nova_atualizacao`
 (fila `app.email_outbox`, chave `app.email_settings.updates_enabled = false`), Edge Function `email-dispatch` e passos em
 `docs/implantacao/roteiro.md` (seção 4b). Implementa o que o ADR recomenda (fila no banco, envio por função de servidor, corpo só com
 produto, obra e link). Não implementa: resumo diário, opt-out por obra, bounce/reclamação, aviso do C-04.
