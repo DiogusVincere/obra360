@@ -44,8 +44,9 @@ Adotar **`vite-plugin-pwa` em modo `generateSW`** (Workbox), com `registerType: 
    - avisa e pede confirmação se houver itens não enviados. A fila não se perde, mas uma troca no meio de um envio é evitada;
    - chama `updateSW(true)`, que faz `skipWaiting` e recarrega.
    Com a atualização pedida em uma aba, as outras também recarregam, exceto a que tem edição não salva registrada: ela mostra
-   um aviso e espera a pessoa salvar. Registram edição não salva: RDO (rascunho e adendo), FVS e não conformidades, modelos de
-   FVS, avisos ao cliente, EAP (item, lançamento e modelos), local e descrição da foto, cadastros (empresa, perfil, convite, cliente,
+   um aviso e espera a pessoa salvar. O relatório aberto por link também não recarrega sozinho, porque o link só existe na memória
+   da aba: o aviso orienta a abri-lo de novo. Registram edição não salva: RDO (rascunho e adendo), FVS e não conformidades, modelos de
+   FVS, avisos ao cliente, EAP (item, lançamento e modelos), local e descrição da foto, e-mail da entrada, cadastros (empresa, perfil, convite, cliente,
    obra, documento, responsabilidade técnica) e painel da plataforma. Escolha solta, filtro e arquivo selecionado não contam.
    O mesmo registro faz o app perguntar antes de trocar de tela, e o navegador antes de recarregar ou fechar a página
    (`src/app/unsavedGuard.ts`), exceto no Sair, na troca de conta e na sessão vencida, em que o RDO guarda o rascunho.
@@ -61,6 +62,9 @@ Adotar **`vite-plugin-pwa` em modo `generateSW`** (Workbox), com `registerType: 
    mais 5 s e um momento ocioso (no máximo outros 5 s). O precache disputava a rede lenta com a primeira tela e atrasava o
    botão de foto. Com o service worker já instalado, o registro é imediato, para o aviso de versão nova aparecer logo. A
    consequência é que fechar o app antes desse prazo, no primeiro acesso, deixa a instalação para o acesso seguinte.
+   **Cabeçalhos:** a cópia do `index.html` no precache leva a CSP junto. A revisão dela inclui o hash do `public/_headers`, então
+   um deploy que muda só os cabeçalhos também aparece como versão nova.
+   **Desligamento:** voltar para uma versão sem PWA exige publicar `scripts/sw-desligamento.js` como `/sw.js` (roteiro, seção 7).
 6. **Chunk velho.** Enquanto a pessoa não atualiza, o service worker antigo serve o `index.html` e os chunks antigos
    de forma consistente, porque estão todos no precache. Para os casos residuais (aba aberta antes da instalação, navegador
    sem service worker), vale o tratamento de

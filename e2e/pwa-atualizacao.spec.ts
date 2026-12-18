@@ -1,6 +1,6 @@
 // PWA-01 A5 e A6: nova versão sob controle da pessoa. O "build N+1" é simulado trocando um caractere do
 // /sw.js servido (o navegador vê bytes diferentes e instala um service worker novo, que fica esperando).
-import { existsSync } from 'node:fs'
+import { copyFileSync, existsSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
 import { fieldScenario, signIn } from './support'
 import { buildNextVersion, checkForUpdate, demoJpeg, hasWaitingWorker, outboxSnapshot, publishNewServiceWorker, PWA_URL,
@@ -119,6 +119,106 @@ test('A11: deploy real (2º build): a fila sai igual da atualização, com ids, 
     await expect(page.getByTestId('sync-indicator')).toContainText('2 itens salvos no aparelho')
     expect(await outboxSnapshot(page)).toEqual(before)
   } finally {
+    await server.close()
+  }
+})
+
+test('A14: volta de versão com o sw.js de desligamento: a versão anterior abre da rede e a fila fica intacta', async ({ context, page }) => {
+  test.setTimeout(300_000)
+  // A versão anterior é simulada por outro build; o que importa é o /sw.js publicado com ele.
+  buildNextVersion('dist-e2e-volta', 'Obra360 anterior')
+  copyFileSync('scripts/sw-desligamento.js', 'dist-e2e-volta/sw.js')
+  const server = await serveBuilds(Number(process.env.E2E_PWA_DEPLOY_PORT ?? 5186), 'dist')
+  try {
+    const s = await fieldScenario()
+    await signIn(context, s)
+    await page.goto(`${server.url}/org/${s.orgId}/obras/${s.projectId}/eap`)
+    await waitForControlled(page)
+    await page.getByRole('button', { name: 'Alvenaria DEMONSTRATIVO', exact: true }).click()
+    await context.setOffline(true)
+    await setProgress(page, '45')
+    await expect(page.getByTestId('sync-indicator')).toContainText('1 item salvo no aparelho')
+    const before = await outboxSnapshot(page)
+
+    await page.route(/127\.0\.0\.1:\d+\/(rest|auth|functions)\//, (route) => route.abort('internetdisconnected'))
+    await context.setOffline(false)
+    server.use('dist-e2e-volta')
+    // Sem tocar em "Atualizar": o desligamento ativa sozinho, e a aba sem edição aberta recarrega na versão anterior.
+    await page.evaluate(() => { void navigator.serviceWorker.ready.then((r) => r.update()).catch(() => undefined) })
+    await expect(page).toHaveTitle('Obra360 anterior', { timeout: 20_000 })
+    await expect(page.getByTestId('sync-indicator')).toContainText('1 item salvo no aparelho')
+    expect(await outboxSnapshot(page)).toEqual(before)
+    await page.reload()
+    await expect(page).toHaveTitle('Obra360 anterior')
+    await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(false)
+  } finally {
+    await server.close()
+  }
+})
+
+test('A15: outra aba atualiza: o relatório aberto por link e a EAP com a unidade digitada não recarregam', async ({ context, page }) => {
+  const s = await fieldScenario()
+  await signIn(context, s)
+  await page.goto('/')
+  await waitForControlled(page)
+
+  const token = 'a'.repeat(64)
+  const report = await context.newPage()
+  await report.goto(`/relatorio#${token}`)
+  await expect(report).toHaveURL(/\/relatorio$/)
+  const wbs = await context.newPage()
+  await wbs.goto(`/org/${s.orgId}/obras/${s.projectId}/eap`)
+  const unit = wbs.getByLabel('Unidade (opcional)')
+  await unit.fill('m²')
+
+  restore = publishNewServiceWorker()
+  await checkForUpdate(page)
+  await page.getByRole('button', { name: 'Atualizar', exact: true }).click()
+
+  await expect(report.getByText('abra de novo o link do relatório')).toBeVisible()
+  await expect(wbs.getByText('Salve o que está editando')).toBeVisible()
+  await expect(unit).toHaveValue('m²')
+  // O link segue na memória da aba: o pedido sai com o token.
+  const asked = report.waitForRequest((r) => !!r.postData()?.includes(token))
+  await report.getByRole('button', { name: 'Acessar relatório' }).click()
+  await asked
+})
+
+test('A16: aba antiga com edição aberta depois de um deploy: aviso de tela que não baixou, e nada se perde antes da escolha', async ({ browser }) => {
+  test.setTimeout(300_000)
+  buildNextVersion('dist-e2e-n1', 'Obra360 N+1')
+  const server = await serveBuilds(Number(process.env.E2E_PWA_DEPLOY_PORT ?? 5186), 'dist')
+  // Sem service worker (1ª visita ou navegador que o recusa): os arquivos da versão antiga já não existem no servidor.
+  const context = await browser.newContext({ serviceWorkers: 'block' })
+  try {
+    const page = await context.newPage()
+    const s = await fieldScenario()
+    await signIn(context, s)
+    await page.goto(`${server.url}/org/${s.orgId}/obras/${s.projectId}/rdo`)
+    const note = page.getByLabel('Ocorrências')
+    await note.fill('Chuva DEMONSTRATIVO')
+    server.use('dist-e2e-n1')
+
+    const missing: string[] = []
+    page.on('response', (r) => { if (r.status() === 404) missing.push(r.url()) })
+    const asked: string[] = []
+    page.on('dialog', (dialog) => {
+      asked.push(dialog.type())
+      // Aceita trocar de tela (a outra não baixa) e desiste de recarregar.
+      void (dialog.type() === 'beforeunload' ? dialog.dismiss() : dialog.accept())
+    })
+    await page.getByRole('link', { name: 'Meu perfil' }).click()
+    const reload = page.getByRole('button', { name: 'Recarregar a página' })
+    await expect(reload).toBeVisible()
+    expect(missing.length).toBeGreaterThan(0)
+    await expect(note).toHaveValue('Chuva DEMONSTRATIVO')
+
+    await reload.click()
+    await expect.poll(() => asked).toEqual(['confirm', 'beforeunload'])
+    await expect(note).toHaveValue('Chuva DEMONSTRATIVO')
+    await expect(page).toHaveTitle('Obra360')
+  } finally {
+    await context.close()
     await server.close()
   }
 })

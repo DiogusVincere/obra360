@@ -1,6 +1,6 @@
 // PWA (ADR-0016): registro do service worker e aviso de nova versão. Código de tela que não baixa: loadFailure.ts.
 import { ref } from 'vue'
-import { hasUnsavedEdits } from '@/shared/lib/unsavedEdits'
+import { hasOpenLink, hasUnsavedEdits } from '@/shared/lib/unsavedEdits'
 
 /** Há versão nova instalada e esperando a pessoa tocar em "Atualizar". */
 export const needRefresh = ref(false)
@@ -50,9 +50,9 @@ function askToReload() {
 /**
  * A versão nova assumiu o controle (em TODAS as abas abertas). Recarrega a aba em que a pessoa confirmou o
  * descarte e as abas sem edição aberta (o precache antigo foi apagado: ficar na versão velha quebraria a próxima
- * tela). Aba com edição não salva não recarrega: mostra o aviso e espera a pessoa salvar.
+ * tela). Aba com edição não salva ou relatório aberto por link não recarrega: mostra o aviso e espera a pessoa.
  */
-export function handleNeedReload(reload: () => void = () => location.reload(), unsaved: () => boolean = hasUnsavedEdits) {
+export function handleNeedReload(reload: () => void = () => location.reload(), unsaved: () => boolean = () => hasUnsavedEdits() || hasOpenLink()) {
   if (discardConfirmed || !unsaved()) {
     // Se a página não sair, a versão nova já está ativa: só resta oferecer "Recarregar".
     holdScreen(askToReload)

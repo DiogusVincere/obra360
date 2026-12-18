@@ -1,7 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { effectScope } from 'vue'
-import { trackUnsavedEdits } from '@/shared/lib/unsavedEdits'
+import { trackOpenLink, trackUnsavedEdits } from '@/shared/lib/unsavedEdits'
 
 const pendingPrompt = vi.hoisted(() => vi.fn())
 const performUpdate = vi.hoisted(() => vi.fn())
@@ -16,7 +16,12 @@ vi.mock('./pwa', async () => {
   }
   return { performUpdate, reloadBlocked: share(reloadBlocked), reloading: share(reloading), reloadPage: vi.fn() }
 })
-vi.mock('./updatePrompt', () => ({ pendingPrompt, UNSAVED_EDITS_MESSAGE: 'Há alterações não salvas. Atualizar agora?' }))
+const route = vi.hoisted(() => ({ meta: {} as { portal?: boolean } }))
+const isPortal = vi.hoisted(() => ({ read: (): boolean => false }))
+vi.mock('vue-router', () => ({ useRoute: () => route }))
+vi.mock('./updatePrompt', () => ({ pendingPrompt, UNSAVED_EDITS_MESSAGE: 'Há alterações não salvas. Atualizar agora?',
+  OPEN_LINK_MESSAGE: 'Abra de novo o link. Atualizar agora?', countPendingOps: vi.fn(),
+  realCountDeps: (read: () => boolean) => { isPortal.read = read } }))
 
 import UpdateBanner from './UpdateBanner.vue'
 
@@ -32,6 +37,30 @@ describe('UpdateBanner', () => {
     expect(w.text()).toContain('Salve o que está editando')
     expect(buttonByText(w, 'Recarregar')).toBeTruthy()
     expect(w.findAll('button').some((b) => b.text() === 'Atualizar')).toBe(false)
+  })
+
+  it('relatório aberto por link: avisa que será preciso abrir o link de novo, e a confirmação vale para recarregar', async () => {
+    const scope = effectScope()
+    scope.run(() => trackOpenLink(() => true))
+    pendingPrompt.mockResolvedValue('Abra de novo o link. Atualizar agora?')
+    const w = mountIt()
+    await buttonByText(w, 'Atualizar').trigger('click')
+    await flushPromises()
+    await buttonByText(w, 'Atualizar agora').trigger('click')
+    expect(performUpdate).toHaveBeenCalledWith(true)
+    w.unmount()
+    reloadBlocked.value = true
+    expect(mountIt().text()).toContain('abra de novo o link do relatório')
+    scope.stop()
+  })
+
+  it('portal decidido pela rota (o endereço pode vir como /Portal/obras)', async () => {
+    pendingPrompt.mockImplementation(async (deps: { countPending: () => unknown }) => { deps.countPending(); return null })
+    route.meta = { portal: true }
+    await buttonByText(mountIt(), 'Atualizar').trigger('click')
+    expect(isPortal.read()).toBe(true)
+    route.meta = {}
+    expect(isPortal.read()).toBe(false)
   })
 
   it('outra aba atualiza com a pergunta aberta aqui: a pergunta fecha e o foco vai para Recarregar', async () => {

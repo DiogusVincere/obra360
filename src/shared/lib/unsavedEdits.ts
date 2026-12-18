@@ -17,6 +17,15 @@ export function trackUnsavedForm(read: () => unknown, isOpen: () => boolean = ()
   return () => { saved = JSON.stringify(read()) }
 }
 
+const links = new Set<() => boolean>()
+
+/** Tela aberta por um link que só existe na memória da aba (relatório): a atualização do app não a recarrega sozinha. */
+export function trackOpenLink(isOpen: () => boolean) {
+  links.add(isOpen)
+  onScopeDispose(() => links.delete(isOpen))
+}
+export const hasOpenLink = () => [...links].some((isOpen) => isOpen())
+
 export function hasUnsavedEdits(): boolean {
   for (const isDirty of sources) {
     try { if (isDirty()) return true } catch { /* tela com erro: não conta */ }

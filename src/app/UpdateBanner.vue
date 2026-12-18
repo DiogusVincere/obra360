@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue'
-import { hasUnsavedEdits } from '@/shared/lib/unsavedEdits'
+import { useRoute } from 'vue-router'
+import { hasOpenLink, hasUnsavedEdits } from '@/shared/lib/unsavedEdits'
 import { performUpdate, reloadBlocked, reloading, reloadPage } from './pwa'
-import { pendingPrompt, UNSAVED_EDITS_MESSAGE } from './updatePrompt'
+import { countPendingOps, OPEN_LINK_MESSAGE, pendingPrompt, realCountDeps, UNSAVED_EDITS_MESSAGE } from './updatePrompt'
 
 type Mode = 'idle' | 'checking' | 'confirm' | 'updating'
+const route = useRoute()
 const mode = ref<Mode>('idle')
 const question = ref('')
 const updateButton = ref<HTMLButtonElement | null>(null)
@@ -40,7 +42,7 @@ async function apply() {
   if (!discard && hasUnsavedEdits()) return ask(UNSAVED_EDITS_MESSAGE)
   mode.value = 'updating'
   try {
-    await performUpdate(discard)
+    await performUpdate(discard || question.value === OPEN_LINK_MESSAGE)
   } catch {
     mode.value = 'idle'
   }
@@ -50,7 +52,8 @@ async function onUpdate() {
   if (mode.value !== 'idle') return
   mode.value = 'checking'
   question.value = ''
-  const message = await pendingPrompt()
+  // Pela rota, não pelo endereço: o roteador aceita /Portal/obras, e ali a contagem também não pode aparecer.
+  const message = await pendingPrompt({ countPending: () => countPendingOps(realCountDeps(() => route.meta.portal === true)) })
   if (reloadBlocked.value) return
   return message === null ? apply() : ask(message)
 }
@@ -89,7 +92,8 @@ async function cancel() {
       </button>
     </template>
     <template v-else-if="reloadBlocked">
-      <span>O app foi atualizado. Salve o que está editando e toque em Recarregar.</span>
+      <span v-if="hasOpenLink()">O app foi atualizado. Ao recarregar, abra de novo o link do relatório que você recebeu.</span>
+      <span v-else>O app foi atualizado. Salve o que está editando e toque em Recarregar.</span>
       <button
         ref="reloadButton"
         type="button"

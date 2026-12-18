@@ -6,6 +6,7 @@ import { acceptInvitation, getInvitation, getMyProfile } from './api'
 import { validateFullName } from './rules'
 import { useSessionStore } from '@/features/auth/session'
 import { errorMessage } from '@/shared/lib/errors'
+import { trackUnsavedForm } from '@/shared/lib/unsavedEdits'
 import { saveNext } from '@/features/auth/next'
 import { ROLE_LABELS } from '@/shared/lib/format'
 import PageStamp from '@/shared/ui/PageStamp.vue'
@@ -16,6 +17,7 @@ const session = useSessionStore()
 const info = ref<Awaited<ReturnType<typeof getInvitation>>>(null)
 const documentIds = ref<string[] | null>(null)
 const fullName = ref('')
+const nameSaved = trackUnsavedForm(() => fullName.value)
 const error = ref('')
 const loading = ref(true)
 const submitting = ref(false)
@@ -39,6 +41,7 @@ onMounted(async () => {
     info.value = await getInvitation(props.token)
     // Se a pessoa já tem nome no perfil, ele vem preenchido.
     if (session.user) fullName.value = (await getMyProfile(session.user.id).catch(() => null))?.full_name ?? ''
+    nameSaved()
   } catch (e) {
     error.value = errorMessage(e)
   } finally {
@@ -57,6 +60,7 @@ async function accept() {
   submitting.value = true
   try {
     const orgId = await acceptInvitation(props.token, documentIds.value, name.value)
+    nameSaved()
     await router.replace(`/org/${orgId}`)
   } catch (e) {
     await fail(errorMessage(e))

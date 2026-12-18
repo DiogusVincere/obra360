@@ -2,7 +2,7 @@
 import { computed, nextTick, onScopeDispose, ref, watch } from 'vue'
 import { supabase } from '@/services/supabase'
 import { errorMessage } from '@/shared/lib/errors'
-import { trackUnsavedEdits } from '@/shared/lib/unsavedEdits'
+import { trackUnsavedEdits, trackUnsavedForm } from '@/shared/lib/unsavedEdits'
 import { formatDate, formatDateTime } from '@/shared/lib/format'
 import { workspaceAccess } from '@/features/projects/access'
 import PageStamp from '@/shared/ui/PageStamp.vue'
@@ -238,9 +238,10 @@ const typed = (): typeof synced => ({
   progress: progressForm.value.value, weight: weightForm.value.value, planned: planForm.value.planned,
   name: editForm.value.name, parentId: editForm.value.parentId,
 })
-trackUnsavedEdits(() => !!newNode.value.name.trim() || (!!selectedId.value
+const newNodeSaved = trackUnsavedForm(() => [newNode.value.name, newNode.value.weight, newNode.value.unit, newNode.value.plannedQty])
+trackUnsavedEdits(() => !!selectedId.value
   && (JSON.stringify(typed()) !== JSON.stringify(synced)
-    || [progressForm.value.justification, statusReason.value, weightForm.value.reason, planForm.value.reason].some((text) => !!text.trim()))))
+    || [progressForm.value.justification, statusReason.value, weightForm.value.reason, planForm.value.reason].some((text) => !!text.trim())))
 
 function syncValues(node: WbsRow, force = false) {
   const next = {
@@ -469,7 +470,9 @@ async function addNode() {
         }
       : {}),
   }), 'Item incluído na EAP.')
-  if (ok) newNode.value = { ...newNode.value, name: '', plannedQty: '' }
+  if (!ok) return
+  newNode.value = { ...newNode.value, name: '', plannedQty: '' }
+  newNodeSaved()
 }
 
 const formatNumber = (v: number | string | null) =>

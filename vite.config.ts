@@ -1,9 +1,10 @@
+import { readFileSync } from 'node:fs'
 import { fileURLToPath, URL } from 'node:url'
 import { loadEnv } from 'vite'
 import { defineConfig } from 'vitest/config'
 import vue from '@vitejs/plugin-vue'
 import { VitePWA } from 'vite-plugin-pwa'
-import { securityHeaders } from './scripts/security-headers'
+import { headersInRevision, securityHeaders } from './scripts/security-headers'
 
 const THEME = '#1b4332'
 
@@ -38,6 +39,9 @@ export default defineConfig(({ mode }) => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+          manifestTransforms: [(entries) => ({
+            manifest: headersInRevision(entries, readFileSync(new URL('./public/_headers', import.meta.url), 'utf8')), warnings: [],
+          })],
           // Inclui o portal, que não funciona offline: sem os chunks dele aqui, ele quebra depois de um deploy (ADR-0016).
           navigateFallback: 'index.html',
           // /convite/:token vai sempre à rede: o token do convite não passa pelo fallback do service worker.

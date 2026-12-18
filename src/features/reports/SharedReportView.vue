@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { trackOpenLink } from '@/shared/lib/unsavedEdits'
 import { reportError, reportStorage } from './api'
 
 const route = useRoute()
 const router = useRouter()
 // O token sai da barra de endereços e do histórico assim que é lido; fica só em memória nesta aba.
 const token = ref('')
+trackOpenLink(() => !!token.value)
 const url = ref('')
 const error = ref('')
 const busy = ref(false)
