@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { supabase } from '@/services/supabase'
 import { errorMessage } from '@/shared/lib/errors'
+import { trackUnsavedEdits, trackUnsavedForm } from '@/shared/lib/unsavedEdits'
 import { formatDate, formatDateTime } from '@/shared/lib/format'
 import { uuidv7 } from '@/shared/lib/uuid'
 import PageStamp from '@/shared/ui/PageStamp.vue'
@@ -75,6 +76,19 @@ const emptyNc = (): NcInput => ({
 const ncForm = ref<NcInput>(emptyNc())
 const ncRequestId = ref(uuidv7())
 const showNcForm = ref(false)
+
+// answerOf() cria respostas vazias ao desenhar a ficha: só as preenchidas contam.
+const markAnswersSaved = trackUnsavedForm(
+  () => [notes.value, Object.entries(answers.value).filter(([, a]) => a.answer || a.justification)], () => !!activeId.value)
+const ncEditable = (nc: NcRow) => !['closed', 'cancelled'].includes(nc.status)
+const markNcEditSaved = trackUnsavedForm(() => ncEdit.value,
+  () => ncs.value.some((nc) => nc.id === editingNcId.value && ncEditable(nc)))
+const markNcFormSaved = trackUnsavedForm(() => ncForm.value)
+trackUnsavedEdits(() => (!!activeId.value && !!reason.value.trim())
+  // Só campos que ainda estão na tela: outra pessoa pode ter mudado o serviço ou encerrado a NC depois da digitação.
+  || services.value.some((s) => ['rejected', 'in_correction'].includes(s.quality_status ?? '') && !!qualityReason.value[s.id]?.trim())
+  || ncs.value.some((nc) => (!!ncReason.value[nc.id]?.trim() && stepsForNc(nc).length > 0)
+    || (ncEditable(nc) && (ncAction.value[nc.id] ?? nc.corrective_action ?? '') !== (nc.corrective_action ?? ''))))
 
 const published = computed(() => templates.value.filter((t) => !t.archived_at && versionsOf(t).published))
 const nodeName = (id: string | null) => services.value.find((s) => s.id === id)?.name ?? '—'
@@ -219,6 +233,7 @@ function openInspection(ins: Inspection) {
   activeId.value = ins.id
   answers.value = Object.fromEntries(ins.answers.map((a) => [a.item_id, { answer: a.answer, justification: a.justification ?? '' }]))
   notes.value = ins.notes ?? ''
+  markAnswersSaved()
   reason.value = ''
   severity.value = 'medium'
 }
@@ -240,7 +255,7 @@ function answerOf(itemId: string): AnswerDraft {
 
 async function save() {
   const ins = active.value
-  if (ins) await run(() => saveAnswers(ins.id, answers.value, notes.value), 'Respostas salvas.')
+  if (ins && await run(() => saveAnswers(ins.id, answers.value, notes.value), 'Respostas salvas.')) markAnswersSaved()
 }
 
 async function openHistory(ins: Inspection) {
@@ -327,7 +342,9 @@ async function discard() {
 }
 
 async function moveQuality(node: ServiceRow, to: 'in_correction' | 'awaiting_reinspection') {
-  await run(() => changeQualityStatus(node.id, to, qualityReason.value[node.id] ?? ''), `Serviço: ${qualityLabels[to]}.`)
+  if (await run(() => changeQualityStatus(node.id, to, qualityReason.value[node.id] ?? ''), `Serviço: ${qualityLabels[to]}.`)) {
+    delete qualityReason.value[node.id]
+  }
 }
 
 function startEditNc(nc: NcRow) {
@@ -342,6 +359,7 @@ function startEditNc(nc: NcRow) {
     due_on: nc.due_on ?? '',
     visible_to_client: nc.visible_to_client,
   }
+  markNcEditSaved()
 }
 
 async function saveEditNc(nc: NcRow) {
@@ -417,6 +435,7 @@ async function createNc() {
   if (!ncForm.value.title.trim()) { error.value = 'Informe o título da NC.'; return }
   if (await run(() => createNonconformity(props.projectId, ncForm.value, ncRequestId.value), 'NC registrada.')) {
     ncForm.value = emptyNc()
+    markNcFormSaved()
     ncRequestId.value = uuidv7()
     showNcForm.value = false
   }
@@ -567,7 +586,10 @@ async function createNc() {
               </button>
               <template v-if="open && (access.manager || access.field) && ['rejected', 'in_correction'].includes(s.quality_status ?? '')">
                 <div>
-                  <label>Observação (opcional) <input v-model="qualityReason[s.id]"></label>
+                  <label>Observação (opcional) <input
+                    v-model="qualityReason[s.id]"
+                    :disabled="busy"
+                  ></label>
                   <p class="hint">
                     {{ LGPD_FIELD_HINT }}
                   </p>
@@ -1026,6 +1048,7 @@ async function createNc() {
                   <label>Ação corretiva
                     <input
                       :value="ncAction[nc.id] ?? nc.corrective_action ?? ''"
+                      :disabled="busy"
                       @input="ncAction[nc.id] = ($event.target as HTMLInputElement).value"
                     >
                     <button
@@ -1060,7 +1083,10 @@ async function createNc() {
               >{{ ncLabels[nc.status] }}</span>
               <template v-if="open && stepsForNc(nc).length">
                 <div>
-                  <label>Motivo <input v-model="ncReason[nc.id]"></label>
+                  <label>Motivo <input
+                    v-model="ncReason[nc.id]"
+                    :disabled="busy"
+                  ></label>
                   <p class="hint">
                     {{ LGPD_FIELD_HINT }}
                   </p>

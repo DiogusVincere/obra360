@@ -6,6 +6,7 @@ import {
 } from './api'
 import { latestLegalDocuments, type LegalDocument } from '@/features/organizations/api'
 import { errorMessage } from '@/shared/lib/errors'
+import { trackUnsavedEdits } from '@/shared/lib/unsavedEdits'
 import { formatDate, formatDateTime } from '@/shared/lib/format'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 
@@ -110,6 +111,8 @@ function announcementStatus(a: Announcement): string {
 
 // ---------------------------------------------------------------- documentos legais
 const doc = ref({ kind: 'terms' as LegalKind, version: '', content: '', isDraft: false })
+trackUnsavedEdits(() => [suspending.value && reason.value, ann.value.title, ann.value.body, doc.value.version, doc.value.content]
+  .some((text) => !!text?.trim()))
 async function publishDoc() {
   if (!window.confirm(`Publicar ${LEGAL_LABELS[doc.value.kind]} versão ${doc.value.version}? Novos cadastros e convites passam a exigir o aceite desta versão.`)) return
   try {

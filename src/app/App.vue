@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { isPlatformAdmin } from '@/features/platform/api'
+import { loadUpdateBanner, needRefresh, reloadBlocked, reloading } from './pwa'
 import { useSessionStore } from '@/features/auth/session'
 import { config } from '@/shared/config'
 import { pendingOpsCount, queueStarted } from '@/features/offline/lazy'
@@ -22,7 +22,7 @@ let platformRequest = 0
 watch([() => session.user?.id, isPortal, () => route.matched.length > 0], async ([uid, portal, resolved]) => {
   const request = ++platformRequest
   if (!uid || portal || !resolved) { platform.value = false; return }
-  const admin = await isPlatformAdmin().catch(() => false)
+  const admin = await import('@/features/platform/api').then((m) => m.isPlatformAdmin()).catch(() => false)
   if (request === platformRequest) platform.value = admin
 }, { immediate: true })
 
@@ -30,6 +30,7 @@ watch([() => session.user?.id, isPortal, () => route.matched.length > 0], async 
 const SyncIndicator = defineAsyncComponent(() => import('@/features/offline/SyncIndicator.vue'))
 // Fora da entrada do app, para não pesar no portal (limite em bundle-budget.json).
 const AnnouncementsBar = defineAsyncComponent(() => import('@/shared/ui/AnnouncementsBar.vue'))
+const UpdateBanner = defineAsyncComponent(loadUpdateBanner)
 const signingOut = ref(false)
 async function signOut() {
   if (signingOut.value) return
@@ -53,7 +54,7 @@ async function signOut() {
 
 <template>
   <div
-    :inert="switching || undefined"
+    :inert="switching || reloading || undefined"
     :aria-hidden="switching || undefined"
     :class="{ 'app-switching': switching }"
   >
@@ -97,10 +98,12 @@ async function signOut() {
         </button>
       </div>
     </header>
+    <UpdateBanner v-if="needRefresh || reloadBlocked" />
     <!-- route.matched: com a rota ainda vazia não se sabe se é portal; nada da equipe monta antes disso (PERF-02a). -->
     <SyncIndicator v-if="queueStarted && route.matched.length && !isPortal" />
     <AnnouncementsBar v-if="route.matched.length && !isPortal" />
-    <RouterView />
+    <!-- Outra empresa ou obra é outra tela: sem a chave, o texto digitado em uma passaria para a outra. -->
+    <RouterView :key="`${route.params.orgId}/${route.params.projectId}`" />
   </div>
   <div
     class="sr-only"
@@ -108,7 +111,7 @@ async function signOut() {
     aria-live="assertive"
     aria-atomic="true"
   >
-    {{ switching ? 'Trocando de conta…' : '' }}
+    {{ switching ? 'Trocando de conta…' : reloading ? 'Atualizando o app…' : '' }}
   </div>
   <div
     v-if="switching"

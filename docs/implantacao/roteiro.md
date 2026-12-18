@@ -149,7 +149,10 @@ O token não deve ir na linha de comando, porque fica no histórico do terminal.
 Frontend (build):
 - `VITE_SUPABASE_URL`;
 - `VITE_SUPABASE_ANON_KEY` (chave pública);
-- `VITE_APP_NAME` (o nome do produto é configuração, por risco de marca).
+- `VITE_APP_NAME` (o nome do produto é configuração, por risco de marca);
+- `VITE_PRIVACY_CONTACT_EMAIL`: e-mail do canal do titular LGPD (US-33), exibido no aceite dos termos, no perfil e no
+  rodapé do portal. Sem valor, as telas dizem que o e-mail ainda não foi divulgado. **Definir antes do uso com cliente
+  real** (pendência R12). Deve ser o mesmo e-mail que consta na política de privacidade publicada.
 
 **Toda variável `VITE_*` é pública:** vai em texto aberto no JavaScript que o navegador baixa. Nunca pôr segredo nelas,
 nem a service key, nem token da Cloudflare.
@@ -397,6 +400,18 @@ Antes de qualquer comando abaixo, conferir o projeto ligado (seção 0).
 - **Frontend**: publicar de novo o build anterior (o app não guarda estado no servidor do frontend). No Workers:
   `npx wrangler rollback`, ou `wrangler deploy` a partir do commit anterior. Se uma CSP nova bloquear algo, reverter
   o `public/_headers` e refazer o build.
+  - **Voltar para uma versão anterior ao PWA (#39):** não usar `wrangler rollback` nem publicar o build puro. Sem `/sw.js` no
+    servidor, o service worker já instalado continua servindo a versão ruim nos aparelhos. Passos:
+    1. gerar o build do commit anterior;
+    2. copiar `scripts/sw-desligamento.js` (do commit atual) para `dist/sw.js`;
+    3. `wrangler deploy` e conferir com `curl -s https://<domínio>/sw.js` que o arquivo publicado é o de desligamento.
+
+    Ao abrir ou voltar ao app, o aparelho troca o worker antigo por este, que apaga o código guardado e se remove. A aba sem
+    edição aberta recarrega sozinha; se a versão ruim nem abrir, a abertura seguinte já vem da rede. A fila de envios
+    (IndexedDB) não é tocada. Manter esse `/sw.js` em todo deploy até publicar de novo uma versão com PWA, que o substitui:
+    aparelhos que ficaram sem abrir o app ainda têm o worker antigo.
+  - **Voltar para outra versão com PWA:** publicar normalmente; o `/sw.js` dela aparece como "Nova versão disponível". Se a versão
+    ruim não chegar a mostrar o aviso, publicar antes o de desligamento, como acima.
 - **Edge Functions**: `supabase functions deploy <nome>` a partir do commit anterior. Remover uma função nova:
   `supabase functions delete <nome>` (os dados no banco ficam).
 - **Banco**: não há "down" automático. Cada migração documenta a reversão (cabeçalho do arquivo ou
@@ -425,6 +440,14 @@ Antes de qualquer comando abaixo, conferir o projeto ligado (seção 0).
 - Agendar a rotina externa `cleanup` da exportação (seção 4), obrigatória.
 - Criar o `supabase/config.toml` com o `verify_jwt` de cada função, depois de decidir (seção 1).
 - Provedor de e-mail (avisos ao cliente e exportação pronta) ainda não existe: fora deste roteiro.
+- E-mail do canal do titular LGPD (`VITE_PRIVACY_CONTACT_EMAIL`, seção 2): ainda não decidido (R12). Sem ele, o app
+  mostra só um texto neutro; definir antes do uso com cliente real e conferir na tela de aceite, no perfil e no portal.
+  O app só mostra o contato: não registra nem encaminha pedidos. Antes de publicar, validar com o advogado:
+  - quem responde: a construtora (controladora) ou a plataforma, que encaminha a ela; o texto ao titular deve dizer isso;
+  - responsável pelo canal (encarregado), prazo interno de resposta e onde fica o histórico dos pedidos;
+  - caixa funcional e monitorada (ex.: `privacidade@<domínio>`), nunca um e-mail pessoal: o valor fica público no app;
+  - o mesmo e-mail dentro do texto versionado da política de privacidade (o que a pessoa aceita é o documento);
+  - pedido de exclusão: evidências técnicas têm retenção mínima de 5 anos após a entrega (ADR-0004).
 
 ## Próximo passo
 

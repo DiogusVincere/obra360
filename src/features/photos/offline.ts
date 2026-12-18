@@ -1,7 +1,7 @@
 // Fotos pela fila offline (US-15): a foto fica no aparelho (IndexedDB) até o servidor confirmar.
 // O id da foto é o op_id da fila; reenviar a mesma foto confirma o registro existente (sem duplicar).
 import { db } from '@/features/offline/db'
-import { registerHandler, submit, type SubmitResult } from '@/features/offline/sync'
+import { enqueue, registerHandler, submit, type SubmitResult } from '@/features/offline/sync'
 import { uuidv7 } from '@/shared/lib/uuid'
 import { photoStorage } from './api'
 import type { PreparedPhoto } from './process'
@@ -51,7 +51,8 @@ export type PhotoInput = {
 }
 
 /** Salva a foto no aparelho e tenta enviar. O original fica guardado só se for serviço oculto. */
-export function submitPhoto(input: PhotoInput): Promise<SubmitResult> {
+/** `onSaved`: a foto já está no aparelho (antes do envio). */
+export function submitPhoto(input: PhotoInput, onSaved?: () => void): Promise<SubmitResult> {
   const { photo } = input
   const hiddenWork = !!input.hiddenWork
   const payload: PhotoPayload = {
@@ -74,7 +75,11 @@ export function submitPhoto(input: PhotoInput): Promise<SubmitResult> {
     project_id: input.projectId,
     target_id: input.nodeId,
     label: `Foto: ${input.nodeName}${hiddenWork ? ' (serviço oculto)' : ''}`,
-  }, files)
+  }, files, { save: async (...args) => {
+    const op = await enqueue(...args)
+    onSaved?.()
+    return op
+  } })
 }
 
 /** Miniatura de uma foto ainda no aparelho (para mostrar antes do envio). */

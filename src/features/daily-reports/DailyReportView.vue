@@ -9,6 +9,7 @@ import { useOutbox } from '@/features/offline/useOutbox'
 import { workspaceAccess } from '@/features/projects/access'
 import { errorMessage } from '@/shared/lib/errors'
 import { formatDateTime } from '@/shared/lib/format'
+import { trackUnsavedEdits } from '@/shared/lib/unsavedEdits'
 import { uuidv7 } from '@/shared/lib/uuid'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 import RdoPdfExport from './RdoPdfExport.vue'
@@ -65,6 +66,9 @@ const form = ref({
 })
 const saved = ref('')
 const dirty = computed(() => JSON.stringify(form.value) !== saved.value)
+// Segura a recarga do app (pwa.ts) e faz a troca de tela perguntar (unsavedGuard.ts). Sem obra carregada ou com a gravação
+// já confirmada à espera da releitura, "dirty" não é texto a perder.
+trackUnsavedEdits(() => (dirty.value && !!project.value && !closed.value && !refreshRequired.value) || !!addendum.value.trim())
 const conflictingWorkforce = computed(() => form.value.noActivity && form.value.workforce.some((entry) => entry.quantity > 0))
 const closed = computed(() => report.value?.status === 'closed')
 const canManage = ref(false)
@@ -95,22 +99,14 @@ function readOverNetwork<T>(read: () => Promise<T>) {
   if (!navigator.onLine) throw Object.assign(new Error('Sem conexão'), { status: 0 })
   return read()
 }
-// Edições ainda fora da fila: se a aba for recarregada (troca de conta, sessão vencida), o navegador pergunta antes.
-function warnBeforeUnload(event: BeforeUnloadEvent) {
-  if (switching.value || (!dirty.value && !addendum.value)) return
-  event.preventDefault()
-  event.returnValue = ''
-}
 onMounted(() => {
   window.addEventListener('online', updateOnline)
   window.addEventListener('offline', updateOnline)
-  window.addEventListener('beforeunload', warnBeforeUnload)
 })
 onUnmounted(() => {
   stopTransitionHook()
   window.removeEventListener('online', updateOnline)
   window.removeEventListener('offline', updateOnline)
-  window.removeEventListener('beforeunload', warnBeforeUnload)
 })
 
 function applyDraft(input: DraftInput, base: Pick<DraftInput, 'id' | 'revision'> = input) {

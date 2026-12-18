@@ -3,6 +3,7 @@ import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useSessionStore } from './session'
 import { errorMessage } from '@/shared/lib/errors'
+import { trackUnsavedEdits } from '@/shared/lib/unsavedEdits'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 
 const route = useRoute()
@@ -10,6 +11,7 @@ const router = useRouter()
 const store = useSessionStore()
 const email = ref('')
 const sent = ref(false)
+trackUnsavedEdits(() => !sent.value && !!email.value.trim())
 const error = ref('')
 const loading = ref(false)
 
