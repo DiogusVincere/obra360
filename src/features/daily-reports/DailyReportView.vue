@@ -13,7 +13,7 @@ import { uuidv7 } from '@/shared/lib/uuid'
 import PhotoButton from '@/features/photos/PhotoButton.vue'
 import type { CaptureStatus } from '@/features/photos/useCapture'
 import PageStamp from '@/shared/ui/PageStamp.vue'
-import RdoPdfExport from './RdoPdfExport.vue'
+import LazyRdoPdfExport from './LazyRdoPdfExport.vue'
 import { addAddendum, canSendPhotos, closeReport, listReportDates, listServiceOptions, readProject, readReport } from './api'
 import { confirmedDraft, keepAddendum, keptAddendum, matchesRdo, pendingDraft, persistDraftForOwner, queueDraft } from './offline'
 import { onIdentityTransition, switching } from '@/features/auth/transition'
@@ -53,6 +53,8 @@ const pickedService = ref('')
 // Cópia local ou do app anterior sem as listas: não se sabe o que o servidor tem, então elas não são enviadas.
 const sidesKnown = ref(true)
 const canPhoto = ref(false)
+// Lista de serviços que não carregou não esconde o botão de foto: o servidor decide no envio.
+const optionsKnown = ref(false)
 const capturing = ref(0)
 // Houve serviço ou foto no carregamento: enviar lista vazia então significa remover.
 let loadedSides = false
@@ -172,7 +174,8 @@ async function load(requireFresh = false) {
     const [workspace, day, options] = await Promise.all([
       cachedRead(`rdo:${orgId}:${projectId}`, userId, () => readOverNetwork(() =>
         Promise.all([readProject(orgId, projectId), workspaceAccess(orgId), listReportDates(orgId, projectId),
-          canSendPhotos(orgId, projectId, userId)]))),
+          // Falha só nesta leitura não derruba o RDO: fica "não se sabe" (null), e o servidor decide no envio.
+          canSendPhotos(orgId, projectId, userId).catch(() => null)]))),
       cachedRead(`rdo:${orgId}:${projectId}:${selected}`, userId, () => readOverNetwork(() =>
         readReport(orgId, projectId, selected))).catch((err: unknown) => {
         if (requireFresh || classifyFailure(err) !== 'network') throw err
@@ -180,7 +183,7 @@ async function load(requireFresh = false) {
       }),
       // A lista de serviços é um apoio: sem ela (offline sem cache) o RDO continua editável.
       cachedRead(`rdo:services:${orgId}:${projectId}`, userId, () => readOverNetwork(() =>
-        listServiceOptions(orgId, projectId))).catch(() => ({ fromCache: true, value: [] as ServiceOption[] })),
+        listServiceOptions(orgId, projectId))).catch(() => ({ fromCache: true, value: null as ServiceOption[] | null })),
     ])
     if (requireFresh && (workspace.fromCache || day.fromCache)) {
       throw Object.assign(new Error('Conexão indisponível.'), { status: 0 })
@@ -195,10 +198,11 @@ async function load(requireFresh = false) {
     if (requireFresh && awaitedWrite && !awaitedWrite.landed(data)) throw new Error('A releitura ainda não mostra a gravação.')
     project.value = projectRow
     canManage.value = access.edit
-    canPhoto.value = access.edit || !!member
+    canPhoto.value = access.edit || member !== false
     report.value = data.report
     reportDates.value = dates
-    serviceOptions.value = options.value
+    serviceOptions.value = options.value ?? []
+    optionsKnown.value = options.value !== null
     addenda.value = data.addenda
     if (data.report && !addendum.value) addendum.value = keptAddendum(userId, data.report.id)
     const source = data.suggestedFrom
@@ -509,7 +513,7 @@ watch([online, () => syncState.sentCount, failedHere], () => {
       Carregando RDO…
     </p>
     <template v-if="project">
-      <RdoPdfExport
+      <LazyRdoPdfExport
         v-if="canManage && writable"
         :key="`${orgId}/${projectId}`"
         :org-id="orgId"
@@ -829,7 +833,7 @@ watch([online, () => syncState.sentCount, failedHere], () => {
               placeholder="Ex.: 3º pavimento, armação e fôrma da laje"
             ></label>
             <PhotoButton
-              v-if="!closed && writable && canPhoto && serviceOptions.some((option) => option.id === entry.wbs_node_id)"
+              v-if="!closed && writable && canPhoto && (!optionsKnown || serviceOptions.some((option) => option.id === entry.wbs_node_id))"
               :disabled="form.photos.length + capturing >= 100"
               :org-id="orgId"
               :project-id="projectId"

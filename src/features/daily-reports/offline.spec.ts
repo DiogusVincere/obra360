@@ -134,7 +134,7 @@ it('rascunho com serviços ou fotos usa o tipo próprio, inclusive sobre um envi
   network.onLine = true
   vi.mocked(saveDraft).mockResolvedValue(2)
   await flush({ force: true })
-  expect(saveDraft).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ photos: ['foto-1'] }), expect.any(String))
+  expect(saveDraft).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ photos: ['foto-1'] }), expect.any(String), expect.any(AbortSignal))
 })
 
 it('app que não conhece o tipo novo mantém o envio na fila com o conteúdo, sem enviar', async () => {

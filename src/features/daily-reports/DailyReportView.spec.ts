@@ -9,7 +9,7 @@ import { resetTransitionForTests, runTransitionHooks, switching } from '@/featur
 import DailyReportView from './DailyReportView.vue'
 import PhotoButton from '@/features/photos/PhotoButton.vue'
 import { queueDraft } from './offline'
-import { canSendPhotos } from './api'
+import { canSendPhotos, listServiceOptions } from './api'
 
 const leaveGuard = vi.hoisted(() => ({ current: null as null | (() => boolean) }))
 vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }),
@@ -18,7 +18,7 @@ const sessionMock = vi.hoisted(() => ({ current: null as unknown as { user: { id
 vi.mock('@/features/auth/session', () => ({ useSessionStore: () => sessionMock.current }))
 vi.mock('@/features/projects/access', () => ({ workspaceAccess: async () => ({ staff: true, edit: true }) }))
 // A exportação em PDF tem teste próprio; aqui fica fora da tela.
-vi.mock('./RdoPdfExport.vue', () => ({ default: { render: () => null } }))
+vi.mock('./LazyRdoPdfExport.vue', () => ({ default: { render: () => null } }))
 vi.mock('./offline', async (original) => ({
   ...await original<typeof import('./offline')>(), queueDraft: vi.fn(),
 }))
@@ -27,7 +27,7 @@ vi.mock('./api', () => ({
   canSendPhotos: vi.fn(),
   readProject: async () => ({ name: 'Obra DEMONSTRATIVA', status: 'in_progress', archived_at: null }),
   listReportDates: async () => [],
-  listServiceOptions: async () => [{ id: 'node', name: 'Alvenaria DEMONSTRATIVA' }],
+  listServiceOptions: vi.fn(),
 }))
 
 const draft = { id: 'rdo', revision: 1, status: 'draft' } as Report
@@ -39,6 +39,7 @@ let view: VueWrapper
 beforeEach(async () => {
   vi.resetAllMocks()
   vi.mocked(canSendPhotos).mockResolvedValue(true)
+  vi.mocked(listServiceOptions).mockResolvedValue([{ id: 'node', name: 'Alvenaria DEMONSTRATIVA' }])
   resetTransitionForTests()
   sessionMock.current = reactive({ user: { id: 'user' } as { id: string } | null })
   localStorage.clear()
@@ -446,4 +447,15 @@ it('durante a captura não deixa sair da tela nem recarregar sem aviso', async (
   view.getComponent(PhotoButton).vm.$emit('busy', false)
   await flushPromises()
   expect(leaveGuard.current?.()).toBe(true)
+})
+
+it.each([
+  ['a permissão de foto', () => vi.mocked(canSendPhotos).mockRejectedValue(new TypeError('Failed to fetch'))],
+  ['a lista de serviços', () => vi.mocked(listServiceOptions).mockRejectedValue(new TypeError('Failed to fetch'))],
+])('falha ao ler %s não derruba a tela do RDO e a câmera continua disponível', async (_nome, fail) => {
+  fail()
+  await open({ ...snapshot(draft), services: [withService] })
+  expect(view.find('p.error[role="alert"]').exists()).toBe(false)
+  expect(view.findAllComponents(PhotoButton)).toHaveLength(1)
+  expect(button('Salvar rascunho').exists()).toBe(true)
 })
