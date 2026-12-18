@@ -6,7 +6,7 @@
 // - POST JSON { attachmentId, variant }: URL assinada de 5 min, se o banco disser que a pessoa pode abrir.
 // - POST ?action=cleanup (service key): remove objetos de reservas não concluídas há mais de 7 dias.
 import { createClient } from 'npm:@supabase/supabase-js@2'
-import { timingSafeEqual } from 'node:crypto'
+import { isSchedulerCall, publicKey, serverKey } from '../_shared/server-key.ts'
 import { detectImage, hasMetadata, imageSize, sha256Hex } from '../_shared/image.ts'
 
 // Uma ou mais origens exatas, separadas por vírgula (ex.: app e ambiente de teste local).
@@ -25,7 +25,6 @@ const maxRequest = maxFile + maxDisplay + maxThumb + 65536
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const hex64 = /^[0-9a-f]{64}$/
 const isoTime = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:\d{2})$/
-const encoder = new TextEncoder()
 
 function corsHeaders(request: Request): Record<string, string> {
   const origin = request.headers.get('Origin')
@@ -97,16 +96,13 @@ Deno.serve(async (request) => {
   if (request.method !== 'POST') return fail('Método inválido', 405)
 
   const url = Deno.env.get('SUPABASE_URL')!
-  const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
+  const serviceKey = serverKey()
   const token = request.headers.get('Authorization')?.match(/^Bearer (.+)$/i)?.[1]
-  if (!token) return fail('Entre para enviar fotos', 401)
   const server = createClient(url, serviceKey, { auth: { persistSession: false } })
   const bucket = server.storage.from('org-files')
 
   if (new URL(request.url).searchParams.get('action') === 'cleanup') {
-    const credential = encoder.encode(token)
-    const expected = encoder.encode(serviceKey)
-    if (credential.length !== expected.length || !timingSafeEqual(credential, expected)) {
+    if (!isSchedulerCall(request)) {
       return fail('Sem permissão para limpar envios pendentes', 403)
     }
     const { data: expired, error } = await server.rpc('expired_project_photo_uploads')
@@ -123,10 +119,11 @@ Deno.serve(async (request) => {
     return response({ cleared }, cleared === expired.length ? 200 : 502)
   }
 
+  if (!token) return fail('Entre para enviar fotos', 401)
   const blocked = originFailure()
   if (blocked) return blocked
 
-  const caller = createClient(url, Deno.env.get('SUPABASE_ANON_KEY')!, {
+  const caller = createClient(url, publicKey(), {
     global: { headers: { Authorization: `Bearer ${token}` } },
     auth: { persistSession: false },
   })
@@ -136,6 +133,31 @@ Deno.serve(async (request) => {
   // Abrir: o banco decide a chave conforme o papel (original só admin/engenheiro; cliente só display publicada).
   if (request.headers.get('Content-Type')?.startsWith('application/json')) {
     const input = await request.json().catch(() => null)
+    // PERF-03: capas do portal pedidas em paralelo com os dados da obra. As obras vêm das RPCs do portal (só o que
+    // o cliente vê) e a chave de cada miniatura vem de photo_object_key como quem chamou: a permissão fica no banco.
+    if (input?.covers === true) {
+      const projectId = input.projectId
+      if (projectId !== undefined && (typeof projectId !== 'string' || !uuid.test(projectId))) return fail('Obra inválida', 400)
+      const { data: rows, error } = projectId
+        ? await caller.rpc('portal_get_project', { p_project: projectId })
+        : await caller.rpc('portal_list_projects')
+      if (error) return fail('Obras indisponíveis', 502)
+      const ids = [...new Set(((rows ?? []) as { cover_photo_id: string | null }[])
+        .map((row) => row.cover_photo_id).filter((id): id is string => !!id && uuid.test(id)))].slice(0, 12)
+      const covers = (await Promise.all(ids.map(async (attachmentId) => {
+        const { data: key, error: keyError } = await caller.rpc('photo_object_key', { p_attachment: attachmentId, p_variant: 'thumb' })
+        if (keyError) console.error('capa sem chave', attachmentId, keyError.code)
+        if (!key) return null
+        const { data, error } = await bucket.createSignedUrl(key, 300)
+        if (error) {
+          console.error('capa sem URL assinada', attachmentId, error.message)
+          return null
+        }
+        const signed = new URL(data.signedUrl)
+        return { attachmentId, path: signed.pathname + signed.search }
+      }))).filter((cover) => cover !== null)
+      return response({ covers })
+    }
     const variant = input?.variant
     if (typeof input?.attachmentId !== 'string' || !uuid.test(input.attachmentId)
       || !['display', 'thumb', 'original'].includes(variant)) return fail('Foto inválida', 400)

@@ -1,5 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
-import { timingSafeEqual } from 'node:crypto'
+import { isSchedulerCall, publicKey, serverKey } from '../_shared/server-key.ts'
 
 const configuredOrigin = Deno.env.get('PROJECT_PDF_ALLOWED_ORIGIN')?.trim()
 const allowedOrigin = configuredOrigin && URL.canParse(configuredOrigin) &&
@@ -18,7 +18,6 @@ const categories = new Set([
 ])
 const response = (data: object, status = 200) => Response.json(data, { status, headers })
 const fail = (message: string, status: number) => response({ message }, status)
-const encoder = new TextEncoder()
 
 function uploadFailure(error?: { code: string; message: string } | null) {
   if (error?.code === 'P0429') return fail('Limite de envios atingido. Tente mais tarde.', 429)
@@ -59,16 +58,13 @@ Deno.serve(async (request) => {
   if (request.method !== 'POST') return fail('Método inválido', 405)
 
   const url = Deno.env.get('SUPABASE_URL')!
-  const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
+  const serviceKey = serverKey()
   const token = request.headers.get('Authorization')?.match(/^Bearer (.+)$/i)?.[1]
-  if (!token) return fail('Entre para acessar documentos', 401)
   const server = createClient(url, serviceKey, { auth: { persistSession: false } })
   const bucket = server.storage.from('org-files')
 
   if (new URL(request.url).searchParams.get('action') === 'cleanup') {
-    const credential = encoder.encode(token)
-    const expected = encoder.encode(serviceKey)
-    if (credential.length !== expected.length || !timingSafeEqual(credential, expected)) {
+    if (!isSchedulerCall(request)) {
       return fail('Sem permissão para limpar envios pendentes', 403)
     }
     const { data: expired, error } = await server.rpc('expired_project_pdf_uploads')
@@ -85,10 +81,11 @@ Deno.serve(async (request) => {
     return response({ cleared }, cleared === expired.length ? 200 : 502)
   }
 
+  if (!token) return fail('Entre para acessar documentos', 401)
   const originFailure = browserOriginFailure(request)
   if (originFailure) return originFailure
 
-  const caller = createClient(url, Deno.env.get('SUPABASE_ANON_KEY')!, {
+  const caller = createClient(url, publicKey(), {
     global: { headers: { Authorization: `Bearer ${token}` } },
     auth: { persistSession: false },
   })

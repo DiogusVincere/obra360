@@ -1,9 +1,8 @@
 # Roteiro de implantação (Supabase + frontend)
 
-Data: 12/12/2026 · Base: `origin/main` em `be8052c`.
-- RDO em PDF (#12), relatórios, ciência e links (#21), exportação dos dados (#22) e cabeçalhos com CSP (#45) já estão na main.
-- Ainda abertos: #34 (PERF-03, capas do portal) e #39 (PWA).
-- Itens marcados **[PR #N]** só valem depois do merge desse PR.
+Data: 18/12/2026 · Base: `origin/main` em `be8052c`.
+- RDO em PDF (#12), relatórios, ciência e links (#21), exportação dos dados (#22), cabeçalhos com CSP (#45), capas do portal (#34) e
+  PWA (#39) já estão na main.
 
 Preços, limites e planos de fornecedor (Supabase, Cloudflare): **conferir na data**. Este roteiro lista só nomes de
 variáveis e segredos, nunca valores; os valores ficam no cofre do ambiente.
@@ -25,8 +24,19 @@ banco e agendamentos dependem das migrações:
 10. Checklist (seção 6).
 
 ### Pré-requisitos
-- Supabase CLI e Node instalados; conta na Supabase e na Cloudflare.
-- `supabase login` e `supabase link --project-ref <id do projeto>`.
+- Git, **Node 22** e Supabase CLI instalados; conta na Supabase e na Cloudflare. Conferir com `git --version` e
+  `node --version` (tem de começar com `v22`).
+- **Docker** em execução, se for preciso fazer dump do banco (`supabase db dump`, seção 5).
+- **Obter a revisão aprovada** (a que foi revisada e passou no CI), não a ponta de um branch qualquer. `a1b2c3d` abaixo é
+  um exemplo: usar o identificador do commit aprovado.
+  ```bash
+  git clone https://github.com/DiogusVincere/obra360.git
+  cd obra360
+  git checkout a1b2c3d
+  npm ci
+  ```
+- `supabase login` e `supabase link --project-ref SEUPROJETO` (trocar `SEUPROJETO` pelo id do projeto, aqui e nos demais
+  exemplos).
 - `npx wrangler login`, ou o token de deploy da seção 5b.
 - **Antes de todo comando que altera o ambiente** (`supabase db push`, `supabase functions deploy`, `supabase
   functions delete`, `supabase secrets set` e `supabase secrets unset`):
@@ -51,8 +61,10 @@ banco e agendamentos dependem das migrações:
 ### Autenticação (painel da Supabase, Authentication)
 - **URL Configuration:**
   - `Site URL` = origem do frontend (ex.: `https://app.exemplo.com.br`);
-  - em `Redirect URLs`, incluir `https://<domínio>/auth/callback`;
+  - em `Redirect URLs`, incluir `https://app.exemplo.com.br/auth/callback`;
   - sem isso, os links de login e de convite apontam para `localhost`.
+- **O convite não é enviado por e-mail pelo sistema:** a tela de membros gera um link, que o administrador copia e envia
+  à mão (mensagem ou e-mail dele).
 - **SMTP próprio:** configurar em Authentication > Emails. O envio padrão da Supabase tem limite baixo e não serve para
   produção (limite: conferir na data).
 - Usando primeiro a origem temporária (`*.workers.dev`), cadastrar a origem temporária e trocá-la quando o domínio
@@ -70,55 +82,50 @@ banco e agendamentos dependem das migrações:
 
 ## 1. Edge Functions
 
-Não há `supabase/config.toml` no repositório, então todas as funções sobem com o padrão `verify_jwt = true`: o
-gateway só aceita requisição com JWT válido (sessão do usuário, chave anon ou service key legada). Todas as funções
-validam o token e a origem por conta própria.
+O `verify_jwt` de cada função está em `supabase/config.jsonc` e é **falso em todas**: o gateway só entende as chaves antigas
+(JWT). Quem autoriza é o código de cada função (`supabase/functions/_shared/server-key.ts` e a sessão do usuário). Vale para
+as chaves antigas (`anon`, `service_role`, descontinuadas no começo de 2027) e para as novas (`sb_publishable_*`,
+`sb_secret_*`), que funcionam juntas [FATO: documentação da Supabase, "Migrating to publishable and secret API keys",
+consultada em 18/12/2026].
 
-| Função | Origem | verify_jwt | Ações | Quem chama |
-|---|---|---|---|---|
-| `project-pdf` | main | true (padrão) | upload multipart, abrir/baixar (JSON), `?action=cleanup` | navegador (sessão); cron (service key) |
-| `project-photo` | main | true (padrão) | envio, abrir variante, `?action=cleanup` | navegador (sessão); cron (service key) |
-| `rdo-pdf` | main | true (padrão) | preparar, renderizar e finalizar PDF de RDO | navegador (sessão) |
-| `report-pdf` | main | true (padrão) | gerar/abrir relatório; `shared` (link compartilhado por token) | navegador (sessão); portal por link (chave anon) |
-| `data-export` | main | true (padrão) | `request`, `links`, `continue`, `cleanup` | navegador (sessão admin); a própria função e o cron (service key) |
+| Função | verify_jwt | Quem chama e como é autorizado |
+|---|---|---|
+| `project-pdf` | false | navegador (sessão do usuário); `?action=cleanup`: agendador (chave de servidor) |
+| `project-photo` | false | navegador (sessão do usuário); `?action=cleanup`: agendador (chave de servidor) |
+| `rdo-pdf` | false | navegador (sessão do usuário) |
+| `report-pdf` | false | navegador (sessão); `shared`: qualquer pessoa com o link (token de 64 caracteres, validade e limite no banco) |
+| `data-export` | false | navegador (sessão de admin); `continue` (a própria função) e `cleanup` (agendador): chave de servidor |
 
-[HIPÓTESE] Se o projeto usar as chaves novas (`sb_publishable_*` / `sb_secret_*`, que não são JWT), o gateway com
-`verify_jwt = true` recusa as chamadas feitas só com a chave: a continuação do `data-export`, os crons de limpeza e o
-link compartilhado do `report-pdf`. Nesse caso, publicar essas funções com `--no-verify-jwt` (elas já validam token e
-origem) e conferir na data o comportamento do gateway.
+**Chave de servidor nas chamadas de agendador:**
+- chave nova (`sb_secret_*`): cabeçalho `apikey`;
+- chave antiga (`service_role`, começa com `eyJ`): cabeçalho `Authorization: Bearer`;
+- uma no lugar da outra é recusada (403).
 
-Cuidados com `--no-verify-jwt`:
-- **Toda nova publicação da função precisa repetir a flag.** Uma publicação sem ela volta silenciosamente para
-  `verify_jwt = true`, e os crons e o link compartilhado deixam de funcionar.
-- Fixar a escolha num `supabase/config.toml` versionado (`[functions.<nome>] verify_jwt = false`) evita esse erro e fica
-  registrado em revisão.
-- Desligar a checagem do gateway não abre a função: cada uma continua validando token, papel e origem no próprio código.
-  Só desligar nas funções que precisam e registrar quais.
-
-Publicação (uma por função):
+Publicação (o comando completo, com a flag, funciona mesmo se o arquivo de configuração não for lido):
 
 ```bash
-supabase functions deploy project-pdf
-supabase functions deploy project-photo
-supabase functions deploy rdo-pdf
-supabase functions deploy report-pdf
-supabase functions deploy data-export
+supabase functions deploy project-pdf --no-verify-jwt
+supabase functions deploy project-photo --no-verify-jwt
+supabase functions deploy rdo-pdf --no-verify-jwt
+supabase functions deploy report-pdf --no-verify-jwt
+supabase functions deploy data-export --no-verify-jwt
 ```
 
-**[PR #34] PERF-03: publicar a Edge Function `project-photo` junto com o front.** O portal passa a pedir as
+**PERF-03 (#34): publicar a Edge Function `project-photo` junto com o front.** O portal passa a pedir as
 capas pelo modo `{ covers: true }` da função. Front novo com a função antiga não quebra a tela: o pedido de capas falha,
 e cada miniatura cai no pedido normal. Mas aí o ganho de LCP some. Publicar a função antes, ou no mesmo deploy do front.
 
 ## 2. Variáveis e segredos por função
 
-`SUPABASE_URL`, `SUPABASE_ANON_KEY` e `SUPABASE_SERVICE_ROLE_KEY` são injetadas pela plataforma em todas as funções.
+`SUPABASE_URL`, as chaves antigas (`SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`) e as novas (`SUPABASE_PUBLISHABLE_KEYS`,
+`SUPABASE_SECRET_KEYS`, em JSON por nome; o sistema usa a `default` e, sem ela, outra do mesmo JSON) são injetadas pela plataforma em todas as funções.
 `service_role` nunca vai para o frontend.
 
 | Função | Segredos a configurar (`supabase secrets set`) |
 |---|---|
 | `project-pdf` | `PROJECT_PDF_ALLOWED_ORIGIN` |
 | `project-photo` | `PROJECT_PHOTO_ALLOWED_ORIGIN` |
-| `rdo-pdf` | `PROJECT_PDF_ALLOWED_ORIGIN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` |
+| `rdo-pdf` | `APP_NAME` (nome do produto no PDF), `PROJECT_PDF_ALLOWED_ORIGIN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` |
 | `report-pdf` | `PROJECT_PDF_ALLOWED_ORIGIN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` |
 | `data-export` | `DATA_EXPORT_ALLOWED_ORIGIN` |
 
@@ -127,16 +134,23 @@ Exemplo (valores fictícios; cada comando grava no projeto ligado):
 ```bash
 supabase secrets set PROJECT_PDF_ALLOWED_ORIGIN=https://app.exemplo.com.br
 supabase secrets set PROJECT_PHOTO_ALLOWED_ORIGIN=https://app.exemplo.com.br
+supabase secrets set DATA_EXPORT_ALLOWED_ORIGIN=https://app.exemplo.com.br
+supabase secrets set APP_NAME=Obra360
 supabase secrets list   # mostra só os nomes
 ```
 
 O token não deve ir na linha de comando, porque fica no histórico do terminal. Usar
-`supabase secrets set --env-file <arquivo>`, com um arquivo fora do repositório, e apagar o arquivo em seguida.
+`supabase secrets set --env-file ../segredos.env`, com um arquivo fora do repositório, e apagar o arquivo em seguida.
+Formato do arquivo (valores fictícios):
+```
+CLOUDFLARE_ACCOUNT_ID=0123456789abcdef0123456789abcdef
+CLOUDFLARE_API_TOKEN=token-ficticio-so-browser-rendering
+```
 
 - `*_ALLOWED_ORIGIN`:
   - É a origem exata do frontend, por exemplo `https://app.exemplo.com.br`, sem barra no fim. Sem ela, a função
     responde 503 ao navegador.
-  - Testando antes do domínio próprio, usar a origem temporária (`https://<nome>.<conta>.workers.dev`). Ao virar o DNS,
+  - Testando antes do domínio próprio, usar a origem temporária (`https://obra360.suaconta.workers.dev`). Ao virar o DNS,
     trocar **todas** as origens para o domínio próprio, senão todas as funções respondem 503.
 - `rdo-pdf` e `report-pdf` usam `PROJECT_PDF_ALLOWED_ORIGIN` de propósito: as duas geram PDF para a mesma origem do
   frontend.
@@ -174,8 +188,10 @@ com `public = false`). O limite global de upload do projeto precisa ser de pelo 
 ## 4. Agendamentos
 
 A migração `m03_eap_progresso` tenta criar o snapshot semanal com `pg_cron` e segue com aviso se a extensão não
-existir. **Conferir na data se o plano do projeto tem `pg_cron` e `pg_net`.** Sem eles, usar um agendador externo
-(por exemplo GitHub Actions agendado) com as mesmas chamadas HTTP.
+existir. **Conferir na data se o plano do projeto tem `pg_cron` e `pg_net`.** Sem eles:
+- as limpezas (chamadas HTTP) podem ir para um agendador externo, por exemplo GitHub Actions agendado;
+- o **snapshot semanal de progresso** (base do relatório semanal) **não tem alternativa HTTP**: exige `pg_cron` ou um SQL
+  agendado fora do banco, com conexão direta, que rode `select app.take_weekly_progress_snapshots();` toda semana.
 
 **Primeiro passo, antes das migrações:** em Database > Extensions, habilitar `pg_cron`, `pg_net` e `supabase_vault`
 (Vault). Sem elas, as migrações seguem com aviso e os comandos abaixo falham.
@@ -183,35 +199,33 @@ existir. **Conferir na data se o plano do projeto tem `pg_cron` e `pg_net`.** Se
 Conferir o que já existe: `select jobname, schedule, command from cron.job;`
 
 **A service key no Vault:**
-- **De onde tirar:** painel do projeto, Project Settings > API Keys. É a chave `service_role` (legada) ou uma secret key
-  (`sb_secret_*`).
+- **De onde tirar:** painel do projeto, Project Settings > API Keys. Preferir a secret key nova
+  (`sb_secret_*`, nome `default`); a `service_role` antiga também funciona até ser descontinuada, mudando o cabeçalho (ver
+  abaixo).
 - **Como guardar:** pela tela do Vault (Integrations > Vault, ou Database > Vault; conferir na data), criando o segredo
   `obra360_service_key`. Assim a chave não passa pelo SQL Editor nem fica no histórico de queries.
-  - Se for preciso usar o SQL Editor, rodar `select vault.create_secret('<service key>', 'obra360_service_key');`
-    numa aba nova, **sem salvar a query**, e fechar a aba em seguida.
+  - Usar só a tela do Vault: o SQL Editor pode guardar a chave no histórico. Se ela for colada em SQL, trocar a chave.
   - Nunca colar a chave em arquivo do repositório, issue ou conversa.
-- **Rotação** (chave exposta ou troca periódica):
-  1. Gerar a chave nova no painel.
-  2. Atualizar o Vault pela tela, ou com
-     `select vault.update_secret((select id from vault.secrets where name = 'obra360_service_key'), '<chave nova>');`
-     com o mesmo cuidado de não salvar a query.
-  3. Revogar a antiga.
-  4. Conferir em `net._http_response` que as limpezas seguintes respondem 200.
+- **Rotação** (chave exposta ou troca periódica), nesta ordem, para nada parar:
+  1. No painel, criar uma **segunda** secret key com outro nome (as funções aceitam qualquer secret key do projeto).
+  2. Trocar o valor de `obra360_service_key` na tela do Vault.
+  3. Trocar o segredo do **agendador externo** (limpeza do `data-export`).
+  4. Conferir que as limpezas seguintes respondem 200 (`net._http_response` e o log do agendador externo).
+  5. Só então apagar a chave antiga. Ensaiar antes em homologação.
   - Com a chave legada, a troca passa pelo segredo JWT do projeto, que também troca a chave anon. Nesse caso é
     preciso refazer o build do frontend (seção 5b). Conferir na data.
-- **Chave nova e gateway:** a secret key (`sb_secret_*`) não é JWT. Com ela, as funções chamadas pelo cron precisam de
-  `--no-verify-jwt` (seção 1).
+- **Troca da chave antiga pela nova:** atualizar o segredo do Vault e o do agendador externo e, na mesma hora, recriar os jobs com o cabeçalho
+  `apikey` (o `cron.schedule` com o mesmo nome substitui o job).
 
 **Como usar os blocos abaixo:**
 - os comandos estão comentados com `--`;
 - tirar o `--` só das linhas do job que vai ser criado e rodar no SQL Editor;
-- trocar `<projeto>` pelo id do projeto;
+- trocar `SEUPROJETO` pelo id do projeto;
 - o snapshot semanal só precisa ser criado se `cron.job` ainda não tiver `obra360-weekly-progress-snapshots`, porque a
   migração `m03_eap_progresso` já o cria quando o `pg_cron` existe.
 
-As chamadas de `project-pdf` e `project-photo` não mandam o cabeçalho `apikey`, porque com a chave legada ele não é
-preciso. Se o gateway recusar com a chave nova, acrescentar
-`'apikey', (select decrypted_secret from vault.decrypted_secrets where name = 'obra360_service_key')` nas duas.
+Os blocos usam a chave nova (cabeçalho `apikey`). Com a chave antiga, trocar, em cada job,
+`jsonb_build_object('apikey', (select ...))` por `jsonb_build_object('Authorization', 'Bearer ' || (select ...))`.
 
 ```sql
 -- Snapshot semanal de progresso (main): domingo 23h em America/Sao_Paulo = segunda 02h UTC.
@@ -223,8 +237,8 @@ preciso. Se o gateway recusar com a chave nova, acrescentar
 -- Limpeza de PDFs com envio não concluído (main), diária às 03h UTC.
 -- select cron.schedule('obra360-cleanup-project-pdf', '0 3 * * *', $$
 --   select net.http_post(
---     url := 'https://<projeto>.supabase.co/functions/v1/project-pdf?action=cleanup',
---     headers := jsonb_build_object('Authorization', 'Bearer ' ||
+--     url := 'https://SEUPROJETO.supabase.co/functions/v1/project-pdf?action=cleanup',
+--     headers := jsonb_build_object('apikey',
 --       (select decrypted_secret from vault.decrypted_secrets where name = 'obra360_service_key')),
 --     body := '{}'::jsonb)
 -- $$);
@@ -232,8 +246,8 @@ preciso. Se o gateway recusar com a chave nova, acrescentar
 -- Limpeza de fotos com envio não concluído há 7 dias (main), diária às 03h10 UTC.
 -- select cron.schedule('obra360-cleanup-project-photo', '10 3 * * *', $$
 --   select net.http_post(
---     url := 'https://<projeto>.supabase.co/functions/v1/project-photo?action=cleanup',
---     headers := jsonb_build_object('Authorization', 'Bearer ' ||
+--     url := 'https://SEUPROJETO.supabase.co/functions/v1/project-photo?action=cleanup',
+--     headers := jsonb_build_object('apikey',
 --       (select decrypted_secret from vault.decrypted_secrets where name = 'obra360_service_key')),
 --     body := '{}'::jsonb)
 -- $$);
@@ -246,7 +260,8 @@ preciso. Se o gateway recusar com a chave nova, acrescentar
 - **Quando:** uma vez por dia, por exemplo às 03:00 UTC, com o agendador fora do banco (por exemplo, um GitHub Actions
   agendado).
 - **Chamada:**
-  `curl -fsS -X POST "$SUPABASE_URL/functions/v1/data-export" -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" -H "Content-Type: application/json" -d '{"action":"cleanup"}'`.
+  `curl -fsS -X POST "$SUPABASE_URL/functions/v1/data-export" -H "apikey: $SUPABASE_SECRET_KEY" -H "Content-Type: application/json" -d '{"action":"cleanup"}'`
+  (com a chave antiga: `-H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY"` no lugar do `apikey`).
 - **Respostas:**
   - 200 quando tudo foi limpo;
   - 502 enquanto restar lote pendente: repetir a cada 5 min, até 12 vezes, até vir 200;
@@ -260,7 +275,7 @@ preciso. Se o gateway recusar com a chave nova, acrescentar
   preparação; não há agendamento.
 - Relatórios: nada a agendar. A reserva de geração (`app.report_pdf_leases`) é uma linha por relatório, vence em 2 minutos e sai
   ao terminar ou falhar. O link vencido ou revogado continua registrado, mas não abre.
-- Desligar um job: `select cron.unschedule('<jobname>');`
+- Desligar um job: `select cron.unschedule('obra360-cleanup-project-pdf');`
 
 ## 5. Ordem de aplicação das migrações
 
@@ -284,14 +299,16 @@ de delegação do módulo.
 
 Antes de aplicar em produção:
 1. **Homologação primeiro:**
-   - aplicar as mesmas migrações num projeto de homologação;
-   - rodar o pgTAP (`supabase test db`), os testes do banco.
+   - aplicar as mesmas migrações num projeto de homologação e rodar o checklist da seção 6;
+   - os testes do banco (pgTAP) já rodam no CI da revisão aprovada; `supabase test db` sem flag usa só o banco local.
 2. **Conferir o projeto ligado** (seção 0) e rodar `supabase db push --dry-run`. Ele lista as migrações que vão entrar.
 3. **Backup:**
    - Com PITR ou backups diários do plano: anotar o horário antes do push (plano e retenção: conferir na data).
-   - Sem eles: `supabase db dump -f <arquivo>.sql` (estrutura) e `supabase db dump --data-only -f <arquivo>-dados.sql`
+   - Sem eles: `supabase db dump -f ../copia.sql` (estrutura) e `supabase db dump --data-only -f ../copia-dados.sql`
      (dados).
    - O dump tem dado pessoal: tratar como descrito na seção 0.
+   - **O dump não inclui os arquivos do Storage** (fotos, PDFs, ZIPs): só o registro deles no banco. Copiar os arquivos à
+     parte e testar a restauração em homologação.
 4. **Aplicar:** `supabase db push`.
 
 Se o `db push` falhar no meio:
@@ -304,7 +321,7 @@ Restauração:
 - Sem o painel: com `psql` e o arquivo do dump, num banco limpo. Conferir antes em homologação.
 
 Depois de reverter uma migração à mão (seção 7), alinhar o histórico com
-`supabase migration repair --status reverted <versão>`.
+`supabase migration repair --status reverted 20261225000100` (exemplo: a versão da migração revertida).
 
 ## 5b. Frontend estático e cabeçalhos de segurança **[DEPLOY-01]**
 
@@ -318,9 +335,11 @@ próprio, e `not_found_handling = "404-page"` (página própria em `public/404.h
 
 1. Build com as variáveis **do ambiente de destino** (todas públicas; ver seção 2):
    - Linux, macOS ou Git Bash:
-     `VITE_SUPABASE_URL=https://<projeto>.supabase.co VITE_SUPABASE_ANON_KEY=<chave pública> VITE_APP_NAME=<nome> npm run build`.
+     `VITE_SUPABASE_URL=https://SEUPROJETO.supabase.co VITE_SUPABASE_ANON_KEY=sb_publishable_EXEMPLO VITE_APP_NAME=Obra360 VITE_PRIVACY_CONTACT_EMAIL=privacidade@exemplo.com.br npm run build`.
    - Windows PowerShell:
-     `$env:VITE_SUPABASE_URL='https://<projeto>.supabase.co'; $env:VITE_SUPABASE_ANON_KEY='<chave pública>'; $env:VITE_APP_NAME='<nome>'; npm run build`.
+     `$env:VITE_SUPABASE_URL='https://SEUPROJETO.supabase.co'; $env:VITE_SUPABASE_ANON_KEY='sb_publishable_EXEMPLO'; $env:VITE_APP_NAME='Obra360'; $env:VITE_PRIVACY_CONTACT_EMAIL='privacidade@exemplo.com.br'; npm run build`.
+   - Antes do build, rodar `npm ci` na revisão aprovada (seção 0). Trocar os valores de exemplo pelos do ambiente; a chave
+     pública é a `sb_publishable_*` (ou a `anon` antiga). Sem e-mail de privacidade decidido, omitir a variável.
    - O build gera `dist/_headers` a partir do modelo `public/_headers`, com a origem de `VITE_SUPABASE_URL` na CSP
      (`connect-src` e `img-src`).
    - **Sem a variável, o build falha.** Nada de origem fixa no código.
@@ -332,17 +351,18 @@ próprio, e `not_found_handling = "404-page"` (página própria em `public/404.h
    - A hospedagem é **Workers Static Assets**, não Cloudflare Pages. Não criar um projeto Pages no painel: o
      `wrangler deploy` cria e atualiza o Worker sozinho.
 4. Conferir na URL publicada (no Windows PowerShell, usar `curl.exe`, porque `curl` é outro comando ali):
-   - `curl -sI https://<domínio>/` traz `content-security-policy`, `strict-transport-security`,
+   - `curl -sI https://app.exemplo.com.br/` traz `content-security-policy`, `strict-transport-security`,
      `x-content-type-options: nosniff`, `referrer-policy` e `permissions-policy`, e `cache-control: no-cache`;
-   - `curl -sI https://<domínio>/assets/<arquivo>.js` traz `cache-control: public, max-age=86400`;
+   - `curl -sI https://app.exemplo.com.br/assets/index-EXEMPLO.js` traz `cache-control: public, max-age=86400` (o valor de
+     `public/_headers`); o nome real do arquivo está em `dist/assets` depois do build (`ls dist/assets`);
    - **[HIPÓTESE a confirmar no 1º deploy]** a documentação não garante estes dois pontos, e ainda não foram testados
      no Cloudflare:
-     - `curl -sI https://<domínio>/org/x/obras/y/eap` dá 200 com HTML (a reescrita do `_redirects`);
-     - `curl -sI https://<domínio>/assets/nao-existe.js` dá **404**, sem `immutable` nem `max-age` de 1 ano.
-   - **Cabeçalhos do 404:** no primeiro deploy, conferir com `curl -sI https://<domínio>/nao-existe` e com o `/assets/nao-existe.js` se o
+     - `curl -sI https://app.exemplo.com.br/org/x/obras/y/eap` dá 200 com HTML (a reescrita do `_redirects`);
+     - `curl -sI https://app.exemplo.com.br/assets/nao-existe.js` dá **404**, sem `immutable` nem `max-age` de 1 ano.
+   - **Cabeçalhos do 404:** no primeiro deploy, conferir com `curl -sI https://app.exemplo.com.br/nao-existe` e com o `/assets/nao-existe.js` se o
      `_headers` também vale na resposta 404: CSP, HSTS, `nosniff`, COOP e, em `/assets/*`, CORP.
    - no console do navegador, nenhuma violação de CSP (o E2E `playwright.headers.config.ts` cobre isso no CI).
-5. **[PR #39]** PWA: `sw.js`, `registerSW.js` e `manifest.webmanifest` já saem com `no-cache, must-revalidate`, e a CSP já
+5. PWA: `sw.js`, `registerSW.js` e `manifest.webmanifest` já saem com `no-cache, must-revalidate`, e a CSP já
    tem `worker-src 'self'` e `manifest-src 'self'`.
 6. CSP sem `wss://`: o app não usa Realtime. Logotipo do portal só do Storage do projeto: URL de outro domínio cai
    no monograma, e a CSP não é afrouxada para ele.
@@ -366,11 +386,11 @@ Usar uma empresa e uma obra **DEMONSTRATIVO**, nunca dados de cliente real.
   - entrar com e-mail; o link chega e volta ao domínio certo, não a `localhost`;
   - o aceite de termos grava a versão;
   - criar empresa;
-  - convidar engenheiro e cliente; os dois aceitam o convite pelo e-mail.
+  - convidar engenheiro e cliente; copiar o link de cada convite, enviar à mão e conferir que os dois aceitam.
 - [ ] **Qualidade**: preencher uma FVS com item reprovado; a NC abre vinculada; aprovar depois da correção.
 - [ ] **Storage fechado**: abrir direto
-  `https://<projeto>.supabase.co/storage/v1/object/public/org-files/<qualquer caminho>`; a resposta é erro, não arquivo.
-- [ ] **HTTPS**: `http://<domínio>/` redireciona para `https://`.
+  `https://SEUPROJETO.supabase.co/storage/v1/object/public/org-files/qualquer-caminho`; a resposta é erro, não arquivo.
+- [ ] **HTTPS**: `http://app.exemplo.com.br/` redireciona para `https://`.
 - [ ] **Obra e EAP**: criar obra, aplicar modelo de EAP, lançar progresso; o percentual da obra muda.
 - [ ] **Foto**: no celular (modo campo), foto do serviço em até 3 toques; aparece na obra; a variante do cliente não
       tem EXIF. Para conferir, baixar a foto pelo portal e abrir as propriedades do arquivo (Windows: Propriedades >
@@ -412,20 +432,34 @@ Antes de qualquer comando abaixo, conferir o projeto ligado (seção 0).
     aparelhos que ficaram sem abrir o app ainda têm o worker antigo.
   - **Voltar para outra versão com PWA:** publicar normalmente; o `/sw.js` dela aparece como "Nova versão disponível". Se a versão
     ruim não chegar a mostrar o aviso, publicar antes o de desligamento, como acima.
-- **Edge Functions**: `supabase functions deploy <nome>` a partir do commit anterior. Remover uma função nova:
-  `supabase functions delete <nome>` (os dados no banco ficam).
+- **Edge Functions**: voltar para o commit anterior aprovado (`git checkout a1b2c3d`) e publicar de novo.
+  - Se ele tem `_shared/server-key.ts` (chaves novas): os mesmos comandos da seção 1, com `--no-verify-jwt`.
+  - Se é **anterior às chaves novas**, ele só aceita as antigas. Nesta ordem:
+    1. No painel, deixar as chaves antigas (`anon`, `service_role`) ativas.
+    2. Refazer e publicar o frontend com a `anon` em `VITE_SUPABASE_ANON_KEY` (senão o link compartilhado é recusado).
+    3. Publicar as funções **sem** `--no-verify-jwt` (`supabase functions deploy project-pdf` e, uma por comando,
+       `project-photo`, `rdo-pdf`, `report-pdf`, `data-export`).
+    4. Vault e agendador externo com a `service_role`, e os jobs com `Authorization: Bearer`.
+  - Remover uma função nova: `supabase functions delete nome-da-funcao` (os dados no banco ficam).
 - **Banco**: não há "down" automático. Cada migração documenta a reversão (cabeçalho do arquivo ou
-  `docs/delegacao/<módulo>-execucao.md`). Reverter na ordem inversa da aplicação, só as migrações novas, e sempre
+  `docs/delegacao/NOME-DO-MODULO-execucao.md`). Reverter na ordem inversa da aplicação, só as migrações novas, e sempre
   depois do backup. Registros críticos (RDO fechado, FVS aprovada, ciência, auditoria) são imutáveis por desenho:
   reverter estrutura não pode apagar evidência (ADR-0004); na dúvida, desligar a funcionalidade no frontend e manter
   as tabelas.
-- **Agendamentos**: `select cron.unschedule('<jobname>');`.
+- **Agendamentos**: `select cron.unschedule('obra360-cleanup-project-pdf');` (um por job).
+  O **agendador externo** (GitHub Actions ou outro) não é parado por nada no banco, nem por restaurar um dump: desativá-lo
+  à parte.
 - **Segredos**: `supabase secrets unset <NOME>` para os que deixarem de ser usados; trocar a service key se ela tiver
   sido exposta.
 
 ## Pendências
 
-- Decidir `verify_jwt` por função se o projeto usar as chaves novas (seção 1).
+- Testar em homologação o login, os PDFs, o link compartilhado e os agendadores com as chaves novas antes de desativar
+  as antigas.
+- A chave antiga continua valendo no agendador enquanto `SUPABASE_SERVICE_ROLE_KEY` existir no ambiente; retirar esse
+  caminho do código quando ela for desativada.
+- [HIPÓTESE] Desativar as chaves antigas no painel pode não retirar `SUPABASE_SERVICE_ROLE_KEY` das funções, e o agendador
+  continuaria aceitando a antiga. Testar em homologação; se ela ainda for injetada, trocar o segredo JWT do projeto.
 - Revisão do aviso legal dos PDFs (RDO e relatórios) por advogado ou RT, antes do uso com cliente real.
 - Conferir por `curl` os cabeçalhos da resposta 404 no primeiro deploy (seção 5b, item 4).
 - Conferir na data:
@@ -438,14 +472,13 @@ Antes de qualquer comando abaixo, conferir o projeto ligado (seção 0).
   - egress e armazenamento;
   - limite de e-mails da autenticação.
 - Agendar a rotina externa `cleanup` da exportação (seção 4), obrigatória.
-- Criar o `supabase/config.toml` com o `verify_jwt` de cada função, depois de decidir (seção 1).
 - Provedor de e-mail (avisos ao cliente e exportação pronta) ainda não existe: fora deste roteiro.
 - E-mail do canal do titular LGPD (`VITE_PRIVACY_CONTACT_EMAIL`, seção 2): ainda não decidido (R12). Sem ele, o app
   mostra só um texto neutro; definir antes do uso com cliente real e conferir na tela de aceite, no perfil e no portal.
   O app só mostra o contato: não registra nem encaminha pedidos. Antes de publicar, validar com o advogado:
   - quem responde: a construtora (controladora) ou a plataforma, que encaminha a ela; o texto ao titular deve dizer isso;
   - responsável pelo canal (encarregado), prazo interno de resposta e onde fica o histórico dos pedidos;
-  - caixa funcional e monitorada (ex.: `privacidade@<domínio>`), nunca um e-mail pessoal: o valor fica público no app;
+  - caixa funcional e monitorada (ex.: `privacidade@exemplo.com.br`), nunca um e-mail pessoal: o valor fica público no app;
   - o mesmo e-mail dentro do texto versionado da política de privacidade (o que a pessoa aceita é o documento);
   - pedido de exclusão: evidências técnicas têm retenção mínima de 5 anos após a entrega (ADR-0004).
 

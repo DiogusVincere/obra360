@@ -21,7 +21,10 @@
 - [ ] Separar o PDF de ART/RRT/TRT e o número do alvará da obra, se houver (só na obra real).
 - [ ] Combinar com o RT quais itens de FVS valem como ponto de partida. Modelos de exemplo são DEMONSTRATIVO.
 - [ ] Testar o sinal no canteiro. Se for fraco, avisar a equipe do modo offline.
-- [ ] Ajudar cada colaborador a abrir o endereço do app no navegador do celular e adicionar à tela inicial (no menu do navegador, procure "Adicionar à tela inicial"; o nome varia conforme o aparelho).
+- [ ] Ajudar cada colaborador a abrir o endereço do app no navegador do celular e adicionar à tela inicial (no menu do navegador, procure "Adicionar à tela inicial"; o nome varia conforme o aparelho). É só um atalho: o app ainda não se instala nem abre sem internet.
+- [ ] Antes de cada ida a área sem sinal: entrar (na primeira vez, aceitar antes o convite), abrir a obra, a "EAP e progresso" e o RDO do dia com internet, deixar o app aberto, não recarregar e não usar "Sair". Sem sinal, trocar entre EAP e RDO pelo voltar do navegador (não "Voltar à obra"), e levar papel caso o celular recarregue a aba.
+- [ ] "Tentar novamente" busca os dados da tela outra vez; envio pendente é "Enviar agora", ou "Tentar de novo" na lista de itens com erro.
+- [ ] Saber quem atende pedidos sobre dados pessoais (o contato aparece em "Meu perfil" e no rodapé do portal, se divulgado).
 - [ ] Combinar que ficam fora do piloto a medição (boletim) e a FVM.
 - [ ] Testar no canteiro real, sem sinal e com sol forte (leitura da tela e envio depois).
 - [ ] Celular sem suporte: registrar em papel e lançar no escritório; anotar no feedback.
@@ -32,7 +35,7 @@
 ## Dia 1: administrador
 - [ ] Entrar com "Enviar link de acesso".
 - [ ] "Criar empresa" e aceitar os documentos legais.
-- [ ] Em "Equipe e clientes", gerar convites ("Gerar link de convite") para o RT e os colaboradores. O cliente entra pelo passo de "Clientes", abaixo.
+- [ ] Em "Equipe e clientes", gerar convites ("Gerar link de convite") para o RT e os colaboradores. O app não envia o convite: toque em "Copiar link" e mande à mão, direto à pessoa. O cliente entra pelo passo de "Clientes", abaixo.
 - [ ] Marcar "Pode validar serviços" para o RT.
 - [ ] Conferir cada e-mail antes de enviar o convite; papel mínimo; envio direto, não em grupo.
 - [ ] Cadastrar o cliente em "Clientes" e "Conceder acesso ao portal".
@@ -45,7 +48,7 @@
 - [ ] Revisar o modelo de FVS (modelo de exemplo = DEMONSTRATIVO) e "Publicar versão".
 - [ ] Registrar a ART/RRT/TRT em "ART, RRT e TRT" (na obra real). Conferir o número no conselho.
 - [ ] Na obra DEMONSTRATIVO, fazer uma FVS de teste em um serviço com execução finalizada ("Aguardando inspeção") e concluir.
-- [ ] "Registrar fotografia agora" e "Publicar ao cliente" (só na obra DEMONSTRATIVO).
+- [ ] Na "EAP e progresso", em "Fotografias do progresso": "Registrar fotografia agora" (guarda o percentual de avanço, não é foto de câmera) e "Publicar ao cliente" (só na obra DEMONSTRATIVO).
 
 ## Dia 1: colaborador
 - [ ] Aceitar o convite, entrar e abrir a obra.
