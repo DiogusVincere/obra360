@@ -646,6 +646,60 @@ it('remover o serviço e a foto depois de salvar sem rede, sem reabrir, envia as
   expect(vi.mocked(queueDraft).mock.calls[1]?.[0]).toMatchObject({ services: [], photos: [] })
 })
 
+async function rejected(local: object) {
+  const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date())
+  await db.outbox.add({ op_id: 'recusado', user_id: 'user', type: 'daily_report.upsert_draft_sides', org_id: 'org',
+    project_id: 'obra', target_id: 'rdo', label: 'RDO', status: 'error', attempts: 1, next_attempt_at: 0,
+    last_error: 'conflito', created_at: new Date().toISOString(),
+    payload: { id: 'rdo', revision: 1, orgId: 'org', projectId: 'obra', date, morning: null, afternoon: null,
+      workableMorning: null, workableAfternoon: null, morningNote: '', afternoonNote: '', noActivity: false,
+      workforce: [], equipment: [], ...local } } as never)
+}
+const otherService = { id: 's2', wbs_node_id: 'outro', node_name: 'Reboco DEMONSTRATIVO', note: null }
+async function recover() {
+  await vi.waitFor(() => expect(button('Recuperar para revisar').attributes('disabled')).toBeUndefined())
+  await button('Recuperar para revisar').trigger('click')
+  await vi.waitFor(() => expect(view.text()).toMatch(/evise/))
+  const notice = view.text()
+  await save()
+  await vi.waitFor(() => expect(queueDraft).toHaveBeenCalledOnce())
+  return { sent: vi.mocked(queueDraft).mock.calls[0]![0], notice }
+}
+
+it('recuperar após conflito mantém o serviço e a foto que outra pessoa salvou', async () => {
+  vi.mocked(queueDraft).mockResolvedValue('queued')
+  await rejected({ visitsNote: 'do aparelho', services: [{ ...withService, note: 'do aparelho' }], photos: ['f1'] })
+  await open({ ...snapshot({ ...draft, revision: 2 }), services: [withService, otherService], photos: ['f1', 'f2'] })
+  const { sent, notice } = await recover()
+  expect(sent).toMatchObject({ revision: 2, visitsNote: 'do aparelho', photos: ['f1', 'f2'],
+    services: [{ id: 's1', note: 'do aparelho' }, { id: 's2' }] })
+  expect(notice).toContain('Outra pessoa salvou este RDO')
+})
+
+it('recuperar não duplica o mesmo serviço da EAP e avisa quando a soma das fotos passa do limite', async () => {
+  vi.mocked(queueDraft).mockResolvedValue('queued')
+  await rejected({ services: [{ ...withService, id: 'meu' }], photos: Array.from({ length: 100 }, (_, i) => `f${i}`) })
+  await open({ ...snapshot({ ...draft, revision: 2 }), services: [withService], photos: ['de-outra-pessoa'] })
+  const { sent, notice } = await recover()
+  expect(sent.services).toMatchObject([{ id: 'meu' }])
+  expect(sent.photos).toHaveLength(101)
+  expect(notice).toContain('mais de 100')
+})
+
+it('recuperar rascunho sem as listas mantém as do servidor', async () => {
+  vi.mocked(queueDraft).mockResolvedValue('queued')
+  await rejected({})
+  await open({ ...snapshot({ ...draft, revision: 2 }), services: [otherService], photos: ['f2'] })
+  expect((await recover()).sent).toMatchObject({ services: [{ id: 's2' }], photos: ['f2'] })
+})
+
+it('recusa sem mudança no servidor não traz de volta o que foi removido no aparelho', async () => {
+  vi.mocked(queueDraft).mockResolvedValue('queued')
+  await rejected({ services: [], photos: [] })
+  await open({ ...snapshot(draft), services: [withService], photos: ['f1'] })
+  expect((await recover()).sent).toMatchObject({ services: [], photos: [] })
+})
+
 it('durante a captura não deixa sair da tela nem recarregar sem aviso', async () => {
   await open({ ...snapshot(draft), services: [withService] })
   expect(leaveGuard.current?.()).toBe(true)
