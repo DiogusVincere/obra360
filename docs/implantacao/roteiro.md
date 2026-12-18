@@ -27,6 +27,7 @@ banco e agendamentos dependem das migrações:
 ### Pré-requisitos
 - Git, **Node 22** e Supabase CLI instalados; conta na Supabase e na Cloudflare. Conferir com `git --version` e
   `node --version` (tem de começar com `v22`).
+- **Docker** em execução, se for preciso fazer dump do banco (`supabase db dump`, seção 5).
 - **Obter a revisão aprovada** (a que foi revisada e passou no CI), não a ponta de um branch qualquer. `a1b2c3d` abaixo é
   um exemplo: usar o identificador do commit aprovado.
   ```bash
@@ -134,12 +135,18 @@ Exemplo (valores fictícios; cada comando grava no projeto ligado):
 ```bash
 supabase secrets set PROJECT_PDF_ALLOWED_ORIGIN=https://app.exemplo.com.br
 supabase secrets set PROJECT_PHOTO_ALLOWED_ORIGIN=https://app.exemplo.com.br
+supabase secrets set DATA_EXPORT_ALLOWED_ORIGIN=https://app.exemplo.com.br
 supabase secrets set APP_NAME=Obra360
 supabase secrets list   # mostra só os nomes
 ```
 
 O token não deve ir na linha de comando, porque fica no histórico do terminal. Usar
 `supabase secrets set --env-file ../segredos.env`, com um arquivo fora do repositório, e apagar o arquivo em seguida.
+Formato do arquivo (valores fictícios):
+```
+CLOUDFLARE_ACCOUNT_ID=0123456789abcdef0123456789abcdef
+CLOUDFLARE_API_TOKEN=token-ficticio-so-browser-rendering
+```
 
 - `*_ALLOWED_ORIGIN`:
   - É a origem exata do frontend, por exemplo `https://app.exemplo.com.br`, sem barra no fim. Sem ela, a função
@@ -198,20 +205,17 @@ Conferir o que já existe: `select jobname, schedule, command from cron.job;`
   abaixo).
 - **Como guardar:** pela tela do Vault (Integrations > Vault, ou Database > Vault; conferir na data), criando o segredo
   `obra360_service_key`. Assim a chave não passa pelo SQL Editor nem fica no histórico de queries.
-  - Se for preciso usar o SQL Editor, rodar `select vault.create_secret('COLE_A_CHAVE_AQUI', 'obra360_service_key');`
-    numa aba nova, **sem salvar a query**, e fechar a aba em seguida.
+  - Usar só a tela do Vault: o SQL Editor pode guardar a chave no histórico. Se ela for colada em SQL, trocar a chave.
   - Nunca colar a chave em arquivo do repositório, issue ou conversa.
-- **Rotação** (chave exposta ou troca periódica):
-  1. Gerar a chave nova no painel, como **segunda** secret key, com outro nome: as funções aceitam qualquer secret key
-     do projeto, então a troca não para nada. Ensaiar em homologação.
-  2. Atualizar o Vault pela tela, ou com
-     `select vault.update_secret((select id from vault.secrets where name = 'obra360_service_key'), 'COLE_A_CHAVE_NOVA_AQUI');`
-     com o mesmo cuidado de não salvar a query.
-  3. Revogar a antiga.
-  4. Conferir em `net._http_response` que as limpezas seguintes respondem 200.
+- **Rotação** (chave exposta ou troca periódica), nesta ordem, para nada parar:
+  1. No painel, criar uma **segunda** secret key com outro nome (as funções aceitam qualquer secret key do projeto).
+  2. Trocar o valor de `obra360_service_key` na tela do Vault.
+  3. Trocar o segredo do **agendador externo** (limpeza do `data-export`).
+  4. Conferir que as limpezas seguintes respondem 200 (`net._http_response` e o log do agendador externo).
+  5. Só então apagar a chave antiga. Ensaiar antes em homologação.
   - Com a chave legada, a troca passa pelo segredo JWT do projeto, que também troca a chave anon. Nesse caso é
     preciso refazer o build do frontend (seção 5b). Conferir na data.
-- **Troca da chave antiga pela nova:** atualizar o segredo do Vault e, na mesma hora, recriar os jobs com o cabeçalho
+- **Troca da chave antiga pela nova:** atualizar o segredo do Vault e o do agendador externo e, na mesma hora, recriar os jobs com o cabeçalho
   `apikey` (o `cron.schedule` com o mesmo nome substitui o job).
 
 **Como usar os blocos abaixo:**
@@ -296,8 +300,8 @@ de delegação do módulo.
 
 Antes de aplicar em produção:
 1. **Homologação primeiro:**
-   - aplicar as mesmas migrações num projeto de homologação;
-   - rodar o pgTAP (`supabase test db`), os testes do banco.
+   - aplicar as mesmas migrações num projeto de homologação e rodar o checklist da seção 6;
+   - os testes do banco (pgTAP) já rodam no CI da revisão aprovada; `supabase test db` sem flag usa só o banco local.
 2. **Conferir o projeto ligado** (seção 0) e rodar `supabase db push --dry-run`. Ele lista as migrações que vão entrar.
 3. **Backup:**
    - Com PITR ou backups diários do plano: anotar o horário antes do push (plano e retenção: conferir na data).
@@ -350,7 +354,8 @@ próprio, e `not_found_handling = "404-page"` (página própria em `public/404.h
 4. Conferir na URL publicada (no Windows PowerShell, usar `curl.exe`, porque `curl` é outro comando ali):
    - `curl -sI https://app.exemplo.com.br/` traz `content-security-policy`, `strict-transport-security`,
      `x-content-type-options: nosniff`, `referrer-policy` e `permissions-policy`, e `cache-control: no-cache`;
-   - `curl -sI https://app.exemplo.com.br/assets/index-EXEMPLO.js` traz `cache-control: public, max-age=86400`;
+   - `curl -sI https://app.exemplo.com.br/assets/index-EXEMPLO.js` traz `cache-control: public, max-age=86400` (o valor de
+     `public/_headers`); o nome real do arquivo está em `dist/assets` depois do build (`ls dist/assets`);
    - **[HIPÓTESE a confirmar no 1º deploy]** a documentação não garante estes dois pontos, e ainda não foram testados
      no Cloudflare:
      - `curl -sI https://app.exemplo.com.br/org/x/obras/y/eap` dá 200 com HTML (a reescrita do `_redirects`);
@@ -416,13 +421,14 @@ Antes de qualquer comando abaixo, conferir o projeto ligado (seção 0).
 - **Frontend**: publicar de novo o build anterior (o app não guarda estado no servidor do frontend). No Workers:
   `npx wrangler rollback`, ou `wrangler deploy` a partir do commit anterior. Se uma CSP nova bloquear algo, reverter
   o `public/_headers` e refazer o build.
-- **Edge Functions**: voltar para o commit anterior aprovado (`git checkout a1b2c3d`) e publicar de novo, **com o
-  `verify_jwt` daquela versão**:
-  - versão com `_shared/server-key.ts` (chaves novas): os mesmos comandos da seção 1, com `--no-verify-jwt`;
-  - versão anterior a ela: sem a flag (`supabase functions deploy project-pdf`, `project-photo`, `rdo-pdf`, `report-pdf`,
-    `data-export`, um por comando). Essas versões **só aceitam a chave antiga**: recriar os jobs e o agendador externo com
-    `Authorization: Bearer` e a `service_role` no Vault. Refazer também o build do frontend com a chave `anon` antiga:
-    com `sb_publishable_*`, o link compartilhado é recusado pelo gateway dessas versões.
+- **Edge Functions**: voltar para o commit anterior aprovado (`git checkout a1b2c3d`) e publicar de novo.
+  - Se ele tem `_shared/server-key.ts` (chaves novas): os mesmos comandos da seção 1, com `--no-verify-jwt`.
+  - Se é **anterior às chaves novas**, ele só aceita as antigas. Nesta ordem:
+    1. No painel, deixar as chaves antigas (`anon`, `service_role`) ativas.
+    2. Refazer e publicar o frontend com a `anon` em `VITE_SUPABASE_ANON_KEY` (senão o link compartilhado é recusado).
+    3. Publicar as funções **sem** `--no-verify-jwt` (`supabase functions deploy project-pdf` e, uma por comando,
+       `project-photo`, `rdo-pdf`, `report-pdf`, `data-export`).
+    4. Vault e agendador externo com a `service_role`, e os jobs com `Authorization: Bearer`.
   - Remover uma função nova: `supabase functions delete nome-da-funcao` (os dados no banco ficam).
 - **Banco**: não há "down" automático. Cada migração documenta a reversão (cabeçalho do arquivo ou
   `docs/delegacao/NOME-DO-MODULO-execucao.md`). Reverter na ordem inversa da aplicação, só as migrações novas, e sempre
