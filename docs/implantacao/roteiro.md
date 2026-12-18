@@ -217,7 +217,7 @@ com `public = false`). O limite global de upload do projeto precisa ser de pelo 
 
 A migração `m03_eap_progresso` tenta criar o snapshot semanal com `pg_cron` e segue com aviso se a extensão não
 existir. **Conferir na data se o plano do projeto tem `pg_cron` e `pg_net`.** Sem eles:
-- as limpezas (chamadas HTTP) podem ir para um agendador externo, por exemplo GitHub Actions agendado;
+- as limpezas (chamadas HTTP, inclusive a dos ZIPs de exportação) precisam então de um agendador externo;
 - o **snapshot semanal de progresso** (base do relatório semanal) **não tem alternativa HTTP**: exige `pg_cron` ou um SQL
   agendado fora do banco, com conexão direta, que rode `select app.take_weekly_progress_snapshots();` toda semana.
 
@@ -237,12 +237,12 @@ Conferir o que já existe: `select jobname, schedule, command from cron.job;`
 - **Rotação** (chave exposta ou troca periódica), nesta ordem, para nada parar:
   1. No painel, criar uma **segunda** secret key com outro nome (as funções aceitam qualquer secret key do projeto).
   2. Trocar o valor de `obra360_service_key` na tela do Vault.
-  3. Trocar o segredo do **agendador externo** (limpeza do `data-export`).
-  4. Conferir que as limpezas seguintes respondem 200 (`net._http_response` e o log do agendador externo).
+  3. Se houver agendador externo, trocar também o segredo dele.
+  4. Conferir que as limpezas seguintes respondem 200 (`net._http_response`; e o log do agendador externo, se houver).
   5. Só então apagar a chave antiga. Ensaiar antes em homologação.
   - Com a chave legada, a troca passa pelo segredo JWT do projeto, que também troca a chave anon. Nesse caso é
     preciso refazer o build do frontend (seção 5b). Conferir na data.
-- **Troca da chave antiga pela nova:** atualizar o segredo do Vault e o do agendador externo e, na mesma hora, recriar os jobs com o cabeçalho
+- **Troca da chave antiga pela nova:** atualizar o segredo do Vault (e o do agendador externo, se houver) e, na mesma hora, recriar os jobs com o cabeçalho
   `apikey` (o `cron.schedule` com o mesmo nome substitui o job).
 
 **Como usar os blocos abaixo:**
@@ -280,23 +280,43 @@ Os blocos usam a chave nova (cabeçalho `apikey`). Com a chave antiga, trocar, e
 --     body := '{}'::jsonb)
 -- $$);
 
--- ZIPs de exportação vencidos: agendador externo, não pg_cron (ver abaixo).
+-- ZIPs de exportação vencidos (obrigatória): 12 tentativas por dia, a cada 15 min das 03h às 05h45 UTC.
+-- select cron.schedule('obra360-cleanup-data-export', '*/15 3-5 * * *', $$
+--   select net.http_post(
+--     url := 'https://SEUPROJETO.supabase.co/functions/v1/data-export',
+--     headers := jsonb_build_object('apikey',
+--       (select decrypted_secret from vault.decrypted_secrets where name = 'obra360_service_key'),
+--       'Content-Type', 'application/json'),
+--     body := '{"action":"cleanup"}'::jsonb,
+--     timeout_milliseconds := 60000)
+-- $$);
 ```
 
-**Limpeza dos ZIPs vencidos (obrigatória, agendador externo):**
-- **Por que não `pg_cron`:** a limpeza só acontece pela ação `cleanup`. Apagar objetos exige a API do Storage, e a resposta precisa de retentativa (C-04-execucao.md).
-- **Quando:** uma vez por dia, por exemplo às 03:00 UTC, com o agendador fora do banco (por exemplo, um GitHub Actions
-  agendado).
-- **Chamada:**
+**Limpeza dos ZIPs vencidos (obrigatória):**
+- **Como funciona:** o job acima não apaga nada sozinho; ele chama a função `data-export`, que apaga pela API do Storage até
+  20 exportações por chamada. A chave vem do Vault; não há segredo novo nem nada no repositório.
+- **Repetição:** não é preciso reagir à resposta. Um item que falhou só volta a ser tentado depois de 10 minutos, e as
+  execuções de 15 em 15 minutos o pegam. 200 = nada pendente naquele lote; 502 = sobrou item para a próxima.
+- **Tempo limite:** o padrão do `net.http_post` é 2.000 ms, curto para apagar arquivos; por isso
+  `timeout_milliseconds := 60000` (assinatura e padrão: documentação da Supabase, "pg_net: Async Networking",
+  <https://supabase.com/docs/guides/database/extensions/pg_net>, consultada em 18/12/2026; conferir na data).
+- **Não há alerta automático.** As respostas em `net._http_response` ficam só 6 horas (mesma fonte). **Toda semana**, rodar
+  no SQL Editor; o resultado tem de vir vazio:
+  ```sql
+  select id, organization_id, status, expires_at, finished_at from public.data_exports
+  where files_removed_at is null
+    and ((status = 'ready' and expires_at < now() - interval '48 hours')
+      or (status in ('failed', 'expired') and coalesce(finished_at, created_at) < now() - interval '48 hours'));
+  ```
+  Se vier linha: ver `select status, return_message, start_time from cron.job_run_details where jobid = (select jobid
+  from cron.job where jobname = 'obra360-cleanup-data-export') order by start_time desc limit 12;` e o log da função no
+  painel. Projeto pausado ou sem `pg_cron` não roda nada.
+- **Desligar:** `select cron.unschedule('obra360-cleanup-data-export');`
+- **Sem `pg_cron`:** um agendador externo, uma vez por dia:
   `curl -fsS -X POST "$SUPABASE_URL/functions/v1/data-export" -H "apikey: $SUPABASE_SECRET_KEY" -H "Content-Type: application/json" -d '{"action":"cleanup"}'`
-  (com a chave antiga: `-H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY"` no lugar do `apikey`).
-- **Respostas:**
-  - 200 quando tudo foi limpo;
-  - 502 enquanto restar lote pendente: repetir a cada 5 min, até 12 vezes, até vir 200;
-  - alertar se não houver 200 em 48 h.
-- **Chave:** a service key fica só no segredo do agendador, nunca no repositório nem no texto do workflow. Na rotação
-  (acima), atualizar também esse segredo.
-- **Sem o agendamento:** um ZIP vencido de empresa que nunca mais gera links fica no bucket. Mesmo assim, nenhum link
+  (com a chave antiga: `-H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY"` no lugar do `apikey`); com 502, repetir
+  depois de 10 minutos. A chave fica só no segredo do agendador, nunca no repositório.
+- **Sem agendamento nenhum:** um ZIP vencido de empresa que nunca mais gera links fica no bucket. Mesmo assim, nenhum link
   novo é assinado depois do vencimento.
 
 - RDO em PDF: as tentativas antigas (`app.daily_report_pdf_attempts`) são apagadas dentro de cada
@@ -577,7 +597,7 @@ Antes de qualquer comando abaixo, conferir o projeto ligado (seção 0).
     2. Refazer e publicar o frontend com a `anon` em `VITE_SUPABASE_ANON_KEY` (senão o link compartilhado é recusado).
     3. Publicar as funções **sem** `--no-verify-jwt` (`npx supabase functions deploy project-pdf` e, uma por comando,
        `project-photo`, `rdo-pdf`, `report-pdf`, `data-export`).
-    4. Vault e agendador externo com a `service_role`, e os jobs com `Authorization: Bearer`.
+    4. Vault (e agendador externo, se houver) com a `service_role`, e os jobs com `Authorization: Bearer`.
   - Remover uma função nova: `npx supabase functions delete nome-da-funcao` (os dados no banco ficam).
 - **Banco**: não há "down" automático. Cada migração documenta a reversão (cabeçalho do arquivo ou
   `docs/delegacao/NOME-DO-MODULO-execucao.md`). Reverter na ordem inversa da aplicação, só as migrações novas, e sempre
@@ -585,8 +605,7 @@ Antes de qualquer comando abaixo, conferir o projeto ligado (seção 0).
   reverter estrutura não pode apagar evidência (ADR-0004); na dúvida, desligar a funcionalidade no frontend e manter
   as tabelas.
 - **Agendamentos**: `select cron.unschedule('obra360-cleanup-project-pdf');` (um por job).
-  O **agendador externo** (GitHub Actions ou outro) não é parado por nada no banco, nem por restaurar um dump: desativá-lo
-  à parte.
+  Se houver **agendador externo**, ele não é parado por nada no banco, nem por restaurar um dump: desativá-lo à parte.
 - **Segredos**: `npx supabase secrets unset <NOME>` para os que deixarem de ser usados; trocar a service key se ela tiver
   sido exposta.
 
@@ -610,7 +629,7 @@ Antes de qualquer comando abaixo, conferir o projeto ligado (seção 0).
   - tempo e memória das Edge Functions (ZIP de até 100 MB, PDFs);
   - egress e armazenamento;
   - limite de e-mails da autenticação.
-- Agendar a rotina externa `cleanup` da exportação (seção 4), obrigatória.
+- Criar o job `obra360-cleanup-data-export` (seção 4), obrigatório, e fazer a conferência semanal.
 - E-mail "nova atualização" (US-18): código pronto e desligado; ligar depende do aceite do ADR-0015 e do domínio (seção 4b). O aviso do C-04 e os e-mails de autenticação (SMTP próprio) continuam fora.
 - E-mail do canal do titular LGPD (`VITE_PRIVACY_CONTACT_EMAIL`, seção 2): ainda não decidido (R12). Sem ele, o app
   mostra só um texto neutro; definir antes do uso com cliente real e conferir na tela de aceite, no perfil e no portal.

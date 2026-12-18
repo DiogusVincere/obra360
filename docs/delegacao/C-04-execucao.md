@@ -94,6 +94,10 @@ exportadas: são controle interno, não dado de negócio.
 
 ## Limpeza dos ZIPs vencidos (sem pg_cron)
 
+> **Atualização (18/12/2026):** na implantação, a rotina diária é um job do `pg_cron` com `pg_net` que chama a própria ação
+> `cleanup` (o banco continua sem apagar objetos: quem apaga é a função, pela API do Storage). Bloco, conferência e como
+> desligar estão no [roteiro](../implantacao/roteiro.md), seção 4. O texto abaixo vale para o caso sem `pg_cron`.
+
 Só a ação `cleanup` (service key, rotina agendada externa; a ação `links` não limpa nada, para não gerar trabalho fora da cota), a função
 primeiro marca como falha os processamentos abandonados (reserva vencida há 10 min ou pedido que nunca começou) de
 qualquer empresa e depois reserva até 20 linhas (`data_exports_to_clean`, com `for update skip locked` e `cleanup_claimed_at`), lista o prefixo
