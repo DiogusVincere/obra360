@@ -13,7 +13,7 @@ test.beforeAll(() => {
   test.setTimeout(300_000)
   buildNextVersion(NEXT, 'Obra360 N+1')
   // As telas abertas abaixo precisam ter outro nome no build B; senão o teste não simularia um deploy.
-  for (const view of ['PortalProjectsView', 'PortalGalleryView']) {
+  for (const view of ['PortalProjectsView', 'PortalGalleryView', 'PortalFooter']) {
     const file = readdirSync('dist/assets').find((f) => f.startsWith(view) && f.endsWith('.js'))
     expect(file, view).toBeTruthy()
     expect(existsSync(`${NEXT}/assets/${file}`), view).toBe(false)
@@ -47,6 +47,8 @@ for (const entry of ['direto', 'pela raiz', 'aba aberta'] as const) {
         await expect(page).toHaveURL(`${server.url}/portal/obras`)
         await expect(page.locator(`a[href="${project}"]`).first()).toBeVisible()
       }
+      // O rodapé (responsabilidades e canal do titular, US-33) baixa sob demanda: também vem do precache.
+      await expect(page.locator('.portal-legal-footer').getByRole('link', { name: 'lgpd@example.com' })).toBeVisible()
       // Ainda na versão A, com o aviso da nova, e nenhum arquivo pedido ao servidor novo em vão.
       await expect(page).toHaveTitle('Obra360')
       await expect(page.getByRole('status').filter({ hasText: 'Nova versão disponível' })).toBeVisible()
