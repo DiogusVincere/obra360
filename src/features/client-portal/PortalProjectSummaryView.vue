@@ -86,6 +86,7 @@ function openPhoto(index: number) {
           :attachment-id="project.cover_photo_id"
           :alt="`Foto recente da obra ${project.project_name}`"
           :eager="true"
+          :cover-scope="project.project_id"
         />
         <div
           v-else
