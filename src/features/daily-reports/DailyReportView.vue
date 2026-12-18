@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { onBeforeRouteLeave, useRoute } from 'vue-router'
 import { useSessionStore } from '@/features/auth/session'
 import { cachedRead } from '@/features/offline/cache'
 import { classifyFailure } from '@/features/offline/errors'
@@ -109,10 +109,16 @@ function readOverNetwork<T>(read: () => Promise<T>) {
 }
 // Edições ainda fora da fila: se a aba for recarregada (troca de conta, sessão vencida), o navegador pergunta antes.
 function warnBeforeUnload(event: BeforeUnloadEvent) {
-  if (switching.value || (!dirty.value && !addendum.value)) return
+  if (switching.value || (!dirty.value && !addendum.value && !capturing.value)) return
   event.preventDefault()
   event.returnValue = ''
 }
+// Sair da tela no meio da captura (link ou voltar do celular) perderia o vínculo da foto com o RDO.
+onBeforeRouteLeave(() => {
+  if (!capturing.value) return true
+  notice.value = 'Aguarde a foto ser salva antes de sair desta tela.'
+  return false
+})
 onMounted(() => {
   window.addEventListener('online', updateOnline)
   window.addEventListener('offline', updateOnline)
@@ -383,6 +389,8 @@ async function saveToQueue() {
     const values = currentDraft()
     const outcome = await queueDraft(values, onlyNewEntries())
     if (request !== loadRequest) return
+    // A fila já leva estas listas: removê-las depois, sem reabrir o RDO, precisa enviar a lista vazia.
+    if (values.services) loadedSides = true
     if (outcome === 'sent') {
       await refreshAfterWrite('Rascunho salvo.', (data) =>
         data.report?.id === values.id && data.report.revision > values.revision)

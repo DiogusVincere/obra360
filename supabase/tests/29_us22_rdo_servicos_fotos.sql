@@ -1,6 +1,6 @@
 -- US-22: serviços da EAP e fotos do dia no RDO (opcionais, hash, imutabilidade, idempotência e isolamento).
 begin;
-select plan(100);
+select plan(102);
 \ir _fixtures.inc
 
 create function tests.us(n int) returns uuid language sql immutable as $$
@@ -189,7 +189,14 @@ alter table public.wbs_nodes enable trigger user;
 select tests.login('eng_a');
 select is(tests.us_save(17, date '2026-10-26', 1, jsonb_build_array(tests.us_svc(82, 11, 'Ainda salvável'))), 2,
   'Linha de serviço que virou grupo continua salvável');
-select throws_ok($$ select tests.us_save(17, date '2026-10-26', 2, jsonb_build_array(tests.us_svc(83, 11))) $$,
+select tests.logout();
+update public.wbs_nodes set name = 'Grupo renomeado DEMONSTRATIVO' where id = tests.us(11);
+select tests.login('eng_a');
+select is(tests.us_save(17, date '2026-10-26', 2, jsonb_build_array(tests.us_svc(82, 11, 'Ainda salvável'))), 3,
+  'Salvar depois de renomear o nó é aceito');
+select is((select node_name from public.daily_report_services where id = tests.us(82)), 'Alvenaria DEMONSTRATIVA',
+  'O nome histórico do serviço é preservado');
+select throws_ok($$ select tests.us_save(17, date '2026-10-26', 3, jsonb_build_array(tests.us_svc(83, 11))) $$,
   '42501', 'Serviço indisponível para este RDO', 'Grupo não entra em linha nova');
 
 -- Fechamento: serviços e fotos são opcionais; RDO sem eles fecha como antes.

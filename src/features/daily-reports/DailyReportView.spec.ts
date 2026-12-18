@@ -11,7 +11,9 @@ import PhotoButton from '@/features/photos/PhotoButton.vue'
 import { queueDraft } from './offline'
 import { canSendPhotos } from './api'
 
-vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }) }))
+const leaveGuard = vi.hoisted(() => ({ current: null as null | (() => boolean) }))
+vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }),
+  onBeforeRouteLeave: (guard: () => boolean) => { leaveGuard.current = guard } }))
 const sessionMock = vi.hoisted(() => ({ current: null as unknown as { user: { id: string } | null } }))
 vi.mock('@/features/auth/session', () => ({ useSessionStore: () => sessionMock.current }))
 vi.mock('@/features/projects/access', () => ({ workspaceAccess: async () => ({ staff: true, edit: true }) }))
@@ -414,4 +416,34 @@ it('mostra a recusa do envio de uma foto vinculada', async () => {
     last_error: 'Serviço inativo não recebe fotos', created_at: new Date().toISOString() } as never)
   await open({ ...snapshot(draft), photos: ['foto-recusada'] })
   await vi.waitFor(() => expect(view.text()).toContain('A foto 1 foi recusada: Serviço inativo não recebe fotos'))
+})
+
+it('remover o serviço e a foto depois de salvar sem rede, sem reabrir, envia as listas vazias', async () => {
+  vi.mocked(queueDraft).mockResolvedValue('queued')
+  await open(snapshot(draft))
+  await view.findAll('select').find((item) => item.find('option[value="node"]').exists())!.setValue('node')
+  await button('Adicionar serviço').trigger('click')
+  view.getComponent(PhotoButton).vm.$emit('status', { kind: 'notice', text: 'ok', photoId: 'foto-1' })
+  await save()
+  await vi.waitFor(() => expect(queueDraft).toHaveBeenCalledOnce())
+  await flushPromises()
+  await button('Desvincular').trigger('click')
+  await button('Remover serviço').trigger('click')
+  await save()
+  await vi.waitFor(() => expect(queueDraft).toHaveBeenCalledTimes(2))
+  expect(vi.mocked(queueDraft).mock.calls[1]?.[0]).toMatchObject({ services: [], photos: [] })
+})
+
+it('durante a captura não deixa sair da tela nem recarregar sem aviso', async () => {
+  await open({ ...snapshot(draft), services: [withService] })
+  expect(leaveGuard.current?.()).toBe(true)
+  view.getComponent(PhotoButton).vm.$emit('busy', true)
+  await flushPromises()
+  expect(leaveGuard.current?.()).toBe(false)
+  const unload = new Event('beforeunload', { cancelable: true })
+  window.dispatchEvent(unload)
+  expect(unload.defaultPrevented).toBe(true)
+  view.getComponent(PhotoButton).vm.$emit('busy', false)
+  await flushPromises()
+  expect(leaveGuard.current?.()).toBe(true)
 })

@@ -25,7 +25,7 @@ create table public.daily_report_services (
   project_id uuid not null,
   daily_report_id uuid not null,
   wbs_node_id uuid not null,
-  -- Nome do serviço no momento do último rascunho, copiado do servidor: o RDO fechado não muda se a EAP for renomeada.
+  -- Nome do serviço no momento em que entrou no RDO, copiado do servidor: não muda se a EAP for renomeada ou o nó virar grupo.
   node_name text not null check (length(trim(node_name)) between 1 and 200),
   note text check (length(note) <= 500 and note !~ '\m[0-9]{3}[.]?[0-9]{3}[.]?[0-9]{3}[-]?[0-9]{2}\M'),
   created_at timestamptz not null default now(),
@@ -347,7 +347,7 @@ begin
       and ((n.kind = 'service' and app.wbs_chain_active(p_org, p_project, n.path))
         or exists (select 1 from public.daily_report_services e where e.id = s.id and e.daily_report_id = p_report
           and e.wbs_node_id = s.wbs_node_id))
-    on conflict (id) do update set note = excluded.note, node_name = excluded.node_name
+    on conflict (id) do update set note = excluded.note
     where daily_report_services.organization_id = excluded.organization_id
       and daily_report_services.project_id = excluded.project_id
       and daily_report_services.daily_report_id = excluded.daily_report_id

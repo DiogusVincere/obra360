@@ -4,7 +4,7 @@
 
 ## O que entrou
 
-- `daily_report_services`: serviço da EAP executado no dia (até 100 por RDO, um por serviço), com observação opcional de até 500 caracteres (sem número no formato de CPF). O nome do serviço é copiado do servidor a cada rascunho; depois do fechamento, renomear a EAP não muda o RDO.
+- `daily_report_services`: serviço da EAP executado no dia (até 100 por RDO, um por serviço), com observação opcional de até 500 caracteres (sem número no formato de CPF). O nome do serviço é copiado do servidor quando ele entra no RDO e não muda depois, mesmo que a EAP seja renomeada.
 - `daily_report_photos`: vínculo da foto do dia ao RDO (até 100, uma foto em um só RDO). A foto continua sendo um `attachments` enviado pela fila offline (`attachment.upload`); o RDO guarda só o identificador gerado no aparelho.
 - `save_daily_report_draft` ganhou `p_services` e `p_photos` no fim, com padrão nulo. Nulo preserva o que está gravado; lista substitui. O digest de idempotência não muda quando os campos novos não são enviados, então a fila antiga continua válida.
 - `app.rdo_close_payload` inclui `services` (id, serviço, nome, observação) e `photos` (id, SHA-256 guardado, legenda, data da captura) só quando existem: o hash dos RDOs já fechados continua reproduzível.
