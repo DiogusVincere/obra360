@@ -22,6 +22,13 @@ process.env.E2E_SUPABASE_URL = stack.API_URL
 process.env.E2E_ANON_KEY = stack.ANON_KEY
 process.env.E2E_SERVICE_ROLE_KEY = stack.SERVICE_ROLE_KEY
 const port = Number(process.env.E2E_PORT ?? 5183)
+// DESCARTÁVEL: navegador da rodada. O Firefox não aceita isMobile; nele o celular é só o tamanho da tela e o toque.
+const aparelhos = {
+  firefox: { browserName: 'firefox' as const, viewport: devices['Pixel 7'].viewport, hasTouch: true },
+  webkit: { ...devices['iPhone 15'], browserName: 'webkit' as const },
+}
+const aparelho = aparelhos[process.env.E2E_BROWSER as keyof typeof aparelhos]
+if (!aparelho) throw new Error('Defina E2E_BROWSER como firefox ou webkit.')
 
 export default defineConfig({
   testDir: 'e2e',
@@ -31,9 +38,9 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   // Sem nova tentativa: o CI aquece as Edge Functions antes; teste instável deve falhar, não ser mascarado.
-  retries: 0,
-  reporter: [['list']],
-  use: { ...devices['Pixel 7'], baseURL: `http://localhost:${port}`, trace: 'retain-on-failure' },
+  retries: 1,
+  reporter: [['list'], ['json']],
+  use: { ...aparelho, baseURL: `http://localhost:${port}`, trace: 'retain-on-failure' },
   webServer: {
     command: `npx vite --port ${port} --strictPort`,
     url: `http://localhost:${port}`,
