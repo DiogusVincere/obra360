@@ -85,6 +85,18 @@ anterior não envia nem mostra essas listas e pode fechar o RDO sem que a pessoa
   - `Site URL` = origem do frontend (ex.: `https://app.exemplo.com.br`);
   - em `Redirect URLs`, incluir `https://app.exemplo.com.br/auth/callback`;
   - sem isso, os links de login e de convite apontam para `localhost`.
+- **Confirmação de e-mail LIGADA (obrigatório):** em Sign In / Providers > Email, a opção **Confirm email** fica ligada.
+  Criar empresa e aceitar convite confiam em `auth.users.email_confirmed_at`; desligada, a Supabase marca qualquer
+  e-mail como confirmado sem a pessoa provar que é dona, e o e-mail do convite deixa de proteger o convite (documentação
+  da Supabase, "General configuration", <https://supabase.com/docs/guides/auth/general-configuration>, consultada em
+  18/12/2026). Deixar **Allow new users to sign up** ligada: é como a pessoa convidada entra pela primeira vez.
+- **Senha:** o app não usa senha, só o link por e-mail. Mas o provedor de e-mail, que envia o link, também aceita
+  cadastro por senha pela API, e a documentação consultada não mostra uma opção só para desligar a senha (desligar o
+  provedor **Email** derruba o link). Por isso, no mesmo provedor, pôr o tamanho mínimo de senha em **8 ou mais** e exigir
+  letras e números ("Password security", <https://supabase.com/docs/guides/auth/password-security>, consultada em
+  18/12/2026; nomes na tela: conferir na data).
+- **Não enviar a configuração local para produção:** não rodar `npx supabase config push`. O `supabase/config.jsonc` é do
+  ambiente local e tem `enable_confirmations = false` e `minimum_password_length = 6`.
 - **O convite não é enviado por e-mail pelo sistema:** a tela de membros gera um link, que o administrador copia e envia
   à mão (mensagem ou e-mail dele).
 - **SMTP próprio:** configurar em Authentication > Emails. O envio padrão da Supabase tem limite baixo e não serve para
@@ -556,6 +568,20 @@ Usar uma empresa e uma obra **DEMONSTRATIVO**, nunca dados de cliente real.
   - o aceite de termos grava a versão;
   - criar empresa;
   - convidar engenheiro e cliente; copiar o link de cada convite, enviar à mão e conferir que os dois aceitam.
+- [ ] **Convite protegido**:
+  - gerar um convite para um e-mail, entrar com **outro** e-mail e abrir o link: a resposta é "Este convite foi enviado
+    para outro e-mail";
+  - conta sem e-mail confirmado não entra, então não aceita convite. Conferir a configuração (Git Bash; a chave é a
+    pública, e o e-mail é um endereço seu, que você não vai confirmar):
+    ```bash
+    curl -s "https://SEUPROJETO.supabase.co/auth/v1/signup" -H "apikey: sb_publishable_EXEMPLO" \
+      -H "Content-Type: application/json" -d '{"email":"seu-email+teste@exemplo.com.br","password":"Demonstrativo-123"}'
+    curl -s "https://SEUPROJETO.supabase.co/auth/v1/token?grant_type=password" -H "apikey: sb_publishable_EXEMPLO" \
+      -H "Content-Type: application/json" -d '{"email":"seu-email+teste@exemplo.com.br","password":"Demonstrativo-123"}'
+    ```
+    A primeira resposta **não** pode trazer `access_token`; a segunda é recusada por e-mail não confirmado. Se vier
+    `access_token`, a confirmação está desligada: ligar antes de qualquer convite. Depois, apagar o usuário em
+    Authentication > Users.
 - [ ] **Qualidade**: preencher uma FVS com item reprovado; a NC abre vinculada; aprovar depois da correção.
 - [ ] **Storage fechado**: abrir direto
   `https://SEUPROJETO.supabase.co/storage/v1/object/public/org-files/qualquer-caminho`; a resposta é erro, não arquivo.
