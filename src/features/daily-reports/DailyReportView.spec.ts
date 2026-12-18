@@ -644,6 +644,8 @@ async function recover() {
   await button('Recuperar para revisar').trigger('click')
   await vi.waitFor(() => expect(view.text()).toMatch(/evise/))
   const notice = view.text()
+  // A recusa sai da tela só quando a fila local avisa; até lá o botão fica preso e o envio é ignorado.
+  await vi.waitFor(() => expect(button('Salvar rascunho').attributes('disabled')).toBeUndefined())
   await save()
   await vi.waitFor(() => expect(queueDraft).toHaveBeenCalledOnce())
   return { sent: vi.mocked(queueDraft).mock.calls[0]![0], notice }
