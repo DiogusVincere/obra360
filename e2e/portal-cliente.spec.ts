@@ -198,8 +198,8 @@ test('navegação por teclado: acordeão, diálogo de serviço oculto e lightbox
   await expect(firstTile).toBeFocused()
 })
 
-// Dev (vite): módulos e deps servidos um a um; build: chunk db-*.js. Qualquer um deles indica a fila da equipe.
-const offlineModule = /\/node_modules\/\.vite\/deps\/dexie|\/src\/features\/offline\/(db|sync|cache|useOutbox|SyncIndicator)\b|\/assets\/db-/i
+// Dev (vite): módulos e deps servidos um a um; build: chunk db-*.js ou offline-*.js. Qualquer um deles indica a fila da equipe.
+const offlineModule = /\/node_modules\/\.vite\/deps\/dexie|\/src\/features\/offline\/(db|sync|cache|useOutbox|SyncIndicator)\b|\/assets\/(db|offline)-/i
 const localDatabases = (page: Page) => page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name))
 
 test('cliente do login ao Sair não baixa a fila offline (Dexie) nem cria o banco local', async ({ page }) => {
