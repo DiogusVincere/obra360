@@ -23,10 +23,23 @@ function splitSide(row: { daily_report_services?: ReportService[] | null; daily_
 
 /** Serviços ativos da EAP da obra, para escolher no RDO. */
 export async function listServiceOptions(orgId: string, projectId: string): Promise<ServiceOption[]> {
-  const { data, error } = await supabase.from('wbs_nodes').select('id, name')
-    .eq('organization_id', orgId).eq('project_id', projectId).eq('kind', 'service').eq('active', true).order('path')
+  const { data, error } = await supabase.from('wbs_nodes').select('id, parent_id, kind, name, active')
+    .eq('organization_id', orgId).eq('project_id', projectId).order('path')
   if (error) throw error
-  return data
+  // Um grupo inativo tira a subárvore inteira, como no banco (a ordem por path traz o pai antes dos filhos).
+  const off = new Set<string>()
+  return data.filter((node) => {
+    if (!node.active || (node.parent_id && off.has(node.parent_id))) { off.add(node.id); return false }
+    return node.kind === 'service'
+  }).map(({ id, name }) => ({ id, name }))
+}
+
+/** A regra do envio de foto (can_update_project_services): admin e engenheiro, ou colaborador com a permissão na obra. */
+export async function canSendPhotos(orgId: string, projectId: string, userId: string) {
+  const { data, error } = await supabase.from('project_members').select('can_update_services')
+    .eq('organization_id', orgId).eq('project_id', projectId).eq('profile_id', userId).is('archived_at', null).maybeSingle()
+  if (error) throw error
+  return !!data?.can_update_services
 }
 
 function splitEntries(rows: EntryRow[] | null | undefined) {

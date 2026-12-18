@@ -9,6 +9,7 @@ import { resetTransitionForTests, runTransitionHooks, switching } from '@/featur
 import DailyReportView from './DailyReportView.vue'
 import PhotoButton from '@/features/photos/PhotoButton.vue'
 import { queueDraft } from './offline'
+import { canSendPhotos } from './api'
 
 vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }) }))
 const sessionMock = vi.hoisted(() => ({ current: null as unknown as { user: { id: string } | null } }))
@@ -21,6 +22,7 @@ vi.mock('./offline', async (original) => ({
 }))
 vi.mock('./api', () => ({
   addAddendum: vi.fn(), closeReport: vi.fn(), readReport: vi.fn(),
+  canSendPhotos: vi.fn(),
   readProject: async () => ({ name: 'Obra DEMONSTRATIVA', status: 'in_progress', archived_at: null }),
   listReportDates: async () => [],
   listServiceOptions: async () => [{ id: 'node', name: 'Alvenaria DEMONSTRATIVA' }],
@@ -34,6 +36,7 @@ let view: VueWrapper
 
 beforeEach(async () => {
   vi.resetAllMocks()
+  vi.mocked(canSendPhotos).mockResolvedValue(true)
   resetTransitionForTests()
   sessionMock.current = reactive({ user: { id: 'user' } as { id: string } | null })
   localStorage.clear()
@@ -343,4 +346,72 @@ it('serviços e fotos do RDO fechado aparecem sem botões de edição', async ()
   expect(view.get('[data-testid="rdo-fotos"]').text()).toContain('2 foto(s)')
   expect(view.findAllComponents(PhotoButton)).toHaveLength(0)
   expect(view.findAll('button').some((item) => item.text() === 'Remover serviço')).toBe(false)
+})
+
+const save = () => view.findAll('form').find((item) => item.text().includes('Salvar rascunho'))?.trigger('submit')
+const withService = { id: 's1', wbs_node_id: 'node', node_name: 'Alvenaria DEMONSTRATIVA', note: null }
+
+it('cópia do app anterior sem as listas: não envia serviços nem fotos (o servidor preserva) e trava a seção', async () => {
+  vi.mocked(queueDraft).mockResolvedValue('queued')
+  await open({ report: draft, workforce: [], equipment: [], addenda: [], suggestedFrom: null })
+  expect(view.text()).toContain('não estão neste aparelho')
+  await view.get('select').setValue('sun')
+  await save()
+  await vi.waitFor(() => expect(queueDraft).toHaveBeenCalledOnce())
+  const sent = vi.mocked(queueDraft).mock.calls[0]?.[0]
+  expect(sent?.services).toBeUndefined()
+  expect(sent?.photos).toBeUndefined()
+})
+
+it('remover o último serviço envia a lista vazia', async () => {
+  vi.mocked(queueDraft).mockResolvedValue('queued')
+  await open({ ...snapshot(draft), services: [withService] })
+  await button('Remover serviço').trigger('click')
+  await save()
+  await vi.waitFor(() => expect(queueDraft).toHaveBeenCalledOnce())
+  expect(vi.mocked(queueDraft).mock.calls[0]?.[0].services).toEqual([])
+})
+
+it('durante a captura não salva nem fecha; depois a foto entra', async () => {
+  vi.mocked(queueDraft).mockResolvedValue('queued')
+  await open({ ...snapshot(draft), services: [withService] })
+  const photo = view.getComponent(PhotoButton)
+  photo.vm.$emit('busy', true)
+  await flushPromises()
+  expect(button('Salvar rascunho').attributes('disabled')).toBeDefined()
+  expect(button('Fechar RDO').attributes('disabled')).toBeDefined()
+  await save()
+  expect(queueDraft).not.toHaveBeenCalled()
+  photo.vm.$emit('status', { kind: 'notice', text: 'ok', photoId: 'foto-1' })
+  photo.vm.$emit('busy', false)
+  await flushPromises()
+  await save()
+  await vi.waitFor(() => expect(queueDraft).toHaveBeenCalledOnce())
+  expect(vi.mocked(queueDraft).mock.calls[0]?.[0].photos).toEqual(['foto-1'])
+})
+
+it('sem permissão de atualizar serviços não há botão de foto', async () => {
+  vi.mocked(canSendPhotos).mockResolvedValue(false)
+  const access = await import('@/features/projects/access')
+  vi.spyOn(access, 'workspaceAccess').mockResolvedValue({ staff: true, edit: false, manageUsers: false })
+  await open({ ...snapshot(draft), services: [withService] })
+  expect(view.findAllComponents(PhotoButton)).toHaveLength(0)
+  expect(view.text()).toContain('sem permissão para atualizar serviços')
+})
+
+it('a 101ª foto não é capturada: o botão trava com as vagas cheias ou reservadas', async () => {
+  await open({ ...snapshot(draft), services: [withService], photos: Array.from({ length: 99 }, (_, i) => `f${i}`) })
+  const photo = view.getComponent(PhotoButton)
+  expect(photo.props('disabled')).toBe(false)
+  photo.vm.$emit('busy', true)
+  await flushPromises()
+  expect(photo.props('disabled')).toBe(true)
+})
+
+it('mostra a recusa do envio de uma foto vinculada', async () => {
+  await db.outbox.add({ op_id: 'foto-recusada', user_id: 'user', type: 'attachment.upload', payload: {}, org_id: 'org',
+    project_id: 'obra', target_id: 'node', label: 'Foto', status: 'error', attempts: 1, next_attempt_at: 0,
+    last_error: 'Serviço inativo não recebe fotos', created_at: new Date().toISOString() } as never)
+  await open({ ...snapshot(draft), photos: ['foto-recusada'] })
+  await vi.waitFor(() => expect(view.text()).toContain('A foto 1 foi recusada: Serviço inativo não recebe fotos'))
 })

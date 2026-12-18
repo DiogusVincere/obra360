@@ -3,8 +3,9 @@
 import { ref } from 'vue'
 import { useCapture, type CaptureStatus } from './useCapture'
 
-const props = defineProps<{ orgId: string; projectId: string; nodeId: string; nodeName: string; canChooseVisibility?: boolean; description?: string }>()
-const emit = defineEmits<{ status: [CaptureStatus] }>()
+const props = defineProps<{ orgId: string; projectId: string; nodeId: string; nodeName: string; canChooseVisibility?: boolean; description?: string; disabled?: boolean }>()
+// busy avisa a tela enquanto a foto é preparada, para ela não salvar, fechar ou trocar de dia no meio.
+const emit = defineEmits<{ status: [CaptureStatus]; busy: [boolean] }>()
 const input = ref<HTMLInputElement | null>(null)
 // Padrão: oculta do cliente. Só quem gerencia pode marcar (igual ao painel do serviço).
 const visible = ref(false)
@@ -12,11 +13,16 @@ const { working, capture } = useCapture()
 
 async function onFile(event: Event) {
   const target = event.target as HTMLInputElement
-  const status = await capture(target.files?.[0], { orgId: props.orgId, projectId: props.projectId,
-    nodeId: props.nodeId, nodeName: props.nodeName, description: props.description, visible: !!props.canChooseVisibility && visible.value })
-  target.value = ''
-  visible.value = false // cada foto começa oculta do cliente; marcar de novo é um gesto deliberado
-  if (status) emit('status', status)
+  emit('busy', true)
+  try {
+    const status = await capture(target.files?.[0], { orgId: props.orgId, projectId: props.projectId,
+      nodeId: props.nodeId, nodeName: props.nodeName, description: props.description, visible: !!props.canChooseVisibility && visible.value })
+    target.value = ''
+    visible.value = false // cada foto começa oculta do cliente; marcar de novo é um gesto deliberado
+    if (status) emit('status', status)
+  } finally {
+    emit('busy', false)
+  }
 }
 </script>
 
@@ -36,7 +42,7 @@ async function onFile(event: Event) {
     <button
       type="button"
       class="button-secondary photo-button"
-      :disabled="working"
+      :disabled="working || disabled"
       :aria-label="working ? `Salvando foto de ${nodeName}` : `Tirar foto de ${nodeName}`"
       @click="input?.click()"
     >

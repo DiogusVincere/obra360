@@ -15,8 +15,9 @@
 --
 -- Fotos: o identificador da foto nasce no aparelho e a foto sobe pela fila offline (attachment.upload), em ordem
 -- independente do rascunho. Por isso o vínculo NÃO tem chave estrangeira para attachments: o rascunho pode chegar antes da
--- foto. O gatilho recusa foto já registrada em outra empresa/obra, a unicidade impede a mesma foto em dois RDOs e o
--- fechamento exige a foto registrada e completa na mesma empresa e obra. A leitura sempre junta pelos três campos.
+-- foto. Unicidade e gatilho valem só dentro da empresa e da obra, para a resposta não revelar nem reservar foto alheia:
+-- o identificador de outra obra se comporta como o de uma foto ainda não enviada. O fechamento exige a foto registrada
+-- e completa na mesma empresa e obra. A leitura sempre junta pelos três campos.
 
 create table public.daily_report_services (
   id uuid primary key default app.uuid_v7(),
@@ -44,10 +45,11 @@ create table public.daily_report_photos (
   organization_id uuid not null,
   project_id uuid not null,
   daily_report_id uuid not null,
-  attachment_id uuid not null unique,
+  attachment_id uuid not null,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   created_by uuid not null default auth.uid() references auth.users(id),
+  unique (organization_id, project_id, attachment_id),
   foreign key (organization_id, project_id, daily_report_id)
     references public.daily_reports(organization_id, project_id, id)
 );
@@ -86,8 +88,16 @@ create trigger guard_entry before insert or update or delete on public.daily_rep
 create function app.rdo_guard_service()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
-  if tg_op = 'UPDATE' and new.wbs_node_id is distinct from old.wbs_node_id then
-    raise exception 'O serviço do RDO não pode ser trocado' using errcode = '42501';
+  if tg_op = 'UPDATE' then
+    if new.wbs_node_id is distinct from old.wbs_node_id then
+      raise exception 'O serviço do RDO não pode ser trocado' using errcode = '42501';
+    end if;
+    return new;
+  end if;
+  -- A regra vale ao criar o vínculo: linha já gravada continua salvável se o nó virar grupo ou for inativado.
+  if exists (select 1 from public.daily_report_services e where e.id = new.id
+    and e.daily_report_id = new.daily_report_id and e.wbs_node_id = new.wbs_node_id) then
+    return new;
   end if;
   if not exists (select 1 from public.wbs_nodes n where n.organization_id = new.organization_id
     and n.project_id = new.project_id and n.id = new.wbs_node_id and n.kind = 'service') then
@@ -102,10 +112,9 @@ create trigger guard_service before insert or update on public.daily_report_serv
 create function app.rdo_guard_photo()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
-  -- Foto ainda não registrada é aceita (a fila pode enviar o rascunho antes); registrada, precisa ser desta obra.
+  -- Foto ainda não registrada é aceita (a fila pode enviar o rascunho antes). Só a própria obra é consultada.
   if exists (select 1 from public.attachments a where a.id = new.attachment_id
-    and (a.organization_id <> new.organization_id or a.project_id <> new.project_id or a.kind::text <> 'photo')) then
-    -- Mesmo erro da foto já vinculada a outro RDO: a resposta não revela se o registro existe em outra empresa.
+    and a.organization_id = new.organization_id and a.project_id = new.project_id and a.kind::text <> 'photo') then
     raise exception 'Foto indisponível para este RDO' using errcode = '42501';
   end if;
   return new;
@@ -334,10 +343,10 @@ begin
       nullif(regexp_replace(s.note, '^[[:space:]]+|[[:space:]]+$', '', 'g'), '')
     from jsonb_to_recordset(p_services) as s(id uuid, wbs_node_id uuid, note text)
     join public.wbs_nodes n on n.organization_id = p_org and n.project_id = p_project and n.id = s.wbs_node_id
-      and n.kind = 'service'
-      -- Serviço inativo (ele ou um grupo acima) não entra em linha nova; a linha já gravada continua salvável.
-      and (app.wbs_chain_active(p_org, p_project, n.path) or exists (select 1 from public.daily_report_services e
-        where e.id = s.id and e.daily_report_id = p_report))
+      -- Só serviço ativo (ele e os grupos acima) entra em linha nova; a linha já gravada continua salvável.
+      and ((n.kind = 'service' and app.wbs_chain_active(p_org, p_project, n.path))
+        or exists (select 1 from public.daily_report_services e where e.id = s.id and e.daily_report_id = p_report
+          and e.wbs_node_id = s.wbs_node_id))
     on conflict (id) do update set note = excluded.note, node_name = excluded.node_name
     where daily_report_services.organization_id = excluded.organization_id
       and daily_report_services.project_id = excluded.project_id
@@ -352,7 +361,7 @@ begin
   if p_photos is not null then
     insert into public.daily_report_photos (organization_id, project_id, daily_report_id, attachment_id)
     select p_org, p_project, p_report, i::uuid from jsonb_array_elements_text(p_photos) i
-    on conflict (attachment_id) do nothing;
+    on conflict (organization_id, project_id, attachment_id) do nothing;
     if (select count(*) from public.daily_report_photos p where p.organization_id = p_org and p.project_id = p_project
       and p.daily_report_id = p_report and p.attachment_id in (select i::uuid from jsonb_array_elements_text(p_photos) i))
       <> jsonb_array_length(p_photos) then

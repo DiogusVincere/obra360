@@ -14,7 +14,7 @@ import PhotoButton from '@/features/photos/PhotoButton.vue'
 import type { CaptureStatus } from '@/features/photos/useCapture'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 import RdoPdfExport from './RdoPdfExport.vue'
-import { addAddendum, closeReport, listReportDates, listServiceOptions, readProject, readReport } from './api'
+import { addAddendum, canSendPhotos, closeReport, listReportDates, listServiceOptions, readProject, readReport } from './api'
 import { confirmedDraft, keepAddendum, keptAddendum, matchesRdo, pendingDraft, persistDraftForOwner, queueDraft } from './offline'
 import { onIdentityTransition, switching } from '@/features/auth/transition'
 import type { Addendum, DraftInput, Equipment, Report, ReportService, ServiceOption, Weather, Workforce } from './api'
@@ -50,6 +50,12 @@ const report = ref<Report | null>(null)
 const reportDates = ref<Awaited<ReturnType<typeof listReportDates>>>([])
 const serviceOptions = ref<ServiceOption[]>([])
 const pickedService = ref('')
+// Cópia local ou do app anterior sem as listas: não se sabe o que o servidor tem, então elas não são enviadas.
+const sidesKnown = ref(true)
+const canPhoto = ref(false)
+const capturing = ref(0)
+// Houve serviço ou foto no carregamento: enviar lista vazia então significa remover.
+let loadedSides = false
 const addenda = ref<Addendum[]>([])
 const suggestedFrom = ref<string | null>(null)
 const suggestedWorkforce = ref(false)
@@ -90,6 +96,8 @@ const addendumId = ref(uuidv7())
 const queuedHere = computed(() => pending.value.some((op) => matchesRdo(op, props.orgId, props.projectId, date.value)))
 const failedHere = computed(() => failed.value.find((op) => matchesRdo(op, props.orgId, props.projectId, date.value)))
 const rejectedDraft = computed(() => failedHere.value?.payload as DraftInput | undefined)
+const refusedPhotos = computed(() => failed.value.filter((op) => form.value.photos.includes(op.op_id))
+  .map((op) => ({ number: form.value.photos.indexOf(op.op_id) + 1, reason: op.last_error })))
 const writable = computed(() => !!project.value && !project.value.archived_at
   && !['archived', 'cancelled'].includes(project.value.status))
 let loadRequest = 0
@@ -155,7 +163,8 @@ async function load(requireFresh = false) {
   try {
     const [workspace, day, options] = await Promise.all([
       cachedRead(`rdo:${orgId}:${projectId}`, userId, () => readOverNetwork(() =>
-        Promise.all([readProject(orgId, projectId), workspaceAccess(orgId), listReportDates(orgId, projectId)]))),
+        Promise.all([readProject(orgId, projectId), workspaceAccess(orgId), listReportDates(orgId, projectId),
+          canSendPhotos(orgId, projectId, userId)]))),
       cachedRead(`rdo:${orgId}:${projectId}:${selected}`, userId, () => readOverNetwork(() =>
         readReport(orgId, projectId, selected))).catch((err: unknown) => {
         if (requireFresh || classifyFailure(err) !== 'network') throw err
@@ -168,7 +177,7 @@ async function load(requireFresh = false) {
     if (requireFresh && (workspace.fromCache || day.fromCache)) {
       throw Object.assign(new Error('Conexão indisponível.'), { status: 0 })
     }
-    const [projectRow, access, dates] = workspace.value
+    const [projectRow, access, dates, member] = workspace.value
     const data = day.value
     if (!projectRow || !access.staff) throw new Error('Obra indisponível.')
     const [queued, confirmed] = data.report?.status !== 'closed' ? await Promise.all([
@@ -178,6 +187,7 @@ async function load(requireFresh = false) {
     if (requireFresh && awaitedWrite && !awaitedWrite.landed(data)) throw new Error('A releitura ainda não mostra a gravação.')
     project.value = projectRow
     canManage.value = access.edit
+    canPhoto.value = access.edit || !!member
     report.value = data.report
     reportDates.value = dates
     serviceOptions.value = options.value
@@ -204,8 +214,15 @@ async function load(requireFresh = false) {
       materialsNote: row?.materials_note ?? '', visitsNote: row?.visits_note ?? '',
       occurrencesNote: row?.occurrences_note ?? '', pendingNote: row?.pending_note ?? '', nextDayPlan: row?.next_day_plan ?? '',
     }
-    if (day.fromCache && confirmed && (!row || (row.id === confirmed.id && row.revision < confirmed.revision))) applyDraft(confirmed)
-    if (queued && (!confirmed || confirmed.id !== queued.id || confirmed.revision <= queued.revision)) applyDraft(queued)
+    sidesKnown.value = row ? !!(data.services && data.photos) : true
+    const apply = (local: DraftInput) => {
+      applyDraft(local)
+      if (local.services && local.photos) sidesKnown.value = true
+      else if (!row && local.revision > 0) sidesKnown.value = false
+    }
+    if (day.fromCache && confirmed && (!row || (row.id === confirmed.id && row.revision < confirmed.revision))) apply(confirmed)
+    if (queued && (!confirmed || confirmed.id !== queued.id || confirmed.revision <= queued.revision)) apply(queued)
+    loadedSides = form.value.services.length > 0 || form.value.photos.length > 0
     saved.value = JSON.stringify(form.value)
     if (requireFresh) {
       refreshRequired.value = false
@@ -246,7 +263,7 @@ function openDay(value: string) {
 }
 
 function chooseDay(value: string) {
-  if (!value || value === date.value || value > today() || busy.value) return
+  if (!value || value === date.value || value > today() || busy.value || capturing.value) return
   if ((dirty.value || addendum.value) && project.value
     && !window.confirm('Abrir outro dia e descartar as alterações locais?')) return
   void openDay(value)
@@ -265,6 +282,10 @@ function addService() {
   if (!option || form.value.services.length >= 100) return
   form.value.services.push({ id: uuidv7(), wbs_node_id: option.id, node_name: option.name, note: null })
   pickedService.value = ''
+}
+
+function onPhotoBusy(active: boolean) {
+  capturing.value = Math.max(0, capturing.value + (active ? 1 : -1))
 }
 
 function onServicePhoto(status: CaptureStatus) {
@@ -303,7 +324,7 @@ async function act(action: () => Promise<void>, message: string, landed: (data: 
 }
 
 function save() {
-  if (busy.value || loading.value || refreshRequired.value || failedHere.value || !writable.value || closed.value) return
+  if (busy.value || loading.value || refreshRequired.value || failedHere.value || !writable.value || closed.value || capturing.value) return
   if (form.value.workforce.some((entry) => !entry.role_name.trim() || !Number.isInteger(entry.quantity) || entry.quantity < 0)) {
     error.value = 'Informe a função e uma quantidade inteira não negativa em cada linha do efetivo.'
     return
@@ -324,13 +345,15 @@ function onlyNewEntries() {
 
 function currentDraft(): DraftInput {
   const values = form.value
+  // Sem as listas o servidor preserva o que já tem; vazias sem nada antes também não precisam ir.
+  const sides = sidesKnown.value && (loadedSides || values.services.length > 0 || values.photos.length > 0)
   return { ...values, orgId: props.orgId, projectId: props.projectId, date: date.value,
     morningNote: values.workableMorning === false ? values.morningNote : '',
     afternoonNote: values.workableAfternoon === false ? values.afternoonNote : '',
     workforce: values.workforce.map((entry) => ({ ...entry })),
     equipment: values.equipment.map((entry) => ({ ...entry })),
-    services: values.services.map((entry) => ({ ...entry, note: entry.note?.trim() || null })),
-    photos: [...values.photos],
+    services: sides ? values.services.map((entry) => ({ ...entry, note: entry.note?.trim() || null })) : undefined,
+    photos: sides ? [...values.photos] : undefined,
   }
 }
 
@@ -395,7 +418,7 @@ async function discardDraft() {
 
 function close() {
   const current = report.value
-  if (!current || dirty.value || queuedHere.value || failedHere.value
+  if (!current || dirty.value || queuedHere.value || failedHere.value || capturing.value
     || !window.confirm(`Fechar o RDO? ${closureNotice}\n\nCorreções posteriores serão registradas por adendo.`)) return
   return act(() => closeReport(current.id, current.revision), 'RDO fechado.', (data) =>
     data.report?.id === current.id && data.report.status === 'closed')
@@ -423,7 +446,8 @@ watch(() => route.query.date, () => { if (route.query.date) chooseDay(requestedD
 watch([online, () => syncState.sentCount, failedHere], () => {
   if (failedHere.value) notice.value = ''
   // Com releitura pendente, a edição está travada e o que está no formulário já foi gravado: reler não perde nada.
-  if (online.value && (!dirty.value || refreshRequired.value) && !busy.value) void load(refreshRequired.value)
+  // Durante a captura a releitura apagaria o vínculo da foto que está sendo preparada.
+  if (online.value && (!dirty.value || refreshRequired.value) && !busy.value && !capturing.value) void load(refreshRequired.value)
 })
 </script>
 
@@ -493,7 +517,7 @@ watch([online, () => syncState.sentCount, failedHere], () => {
         ></label>
         <button
           class="button-secondary"
-          :disabled="busy"
+          :disabled="busy || capturing > 0"
         >
           Abrir dia
         </button>
@@ -773,8 +797,14 @@ watch([online, () => syncState.sentCount, failedHere], () => {
           </button>
         </fieldset>
 
-        <fieldset :disabled="!writable || closed || busy || loading || refreshRequired">
+        <fieldset :disabled="!writable || closed || busy || loading || refreshRequired || !sidesKnown">
           <legend>Serviços executados e fotos do dia</legend>
+          <p
+            v-if="!sidesKnown"
+            class="warning"
+          >
+            Serviços e fotos deste RDO não estão neste aparelho. Abra com internet para vê-los e alterá-los; o que está no servidor é preservado.
+          </p>
           <p v-if="!closed && writable">
             Opcional: escolha os serviços da EAP trabalhados neste dia e tire as fotos pela linha do serviço. A foto fica no aparelho até a internet voltar.
           </p>
@@ -789,7 +819,9 @@ watch([online, () => syncState.sentCount, failedHere], () => {
               placeholder="Ex.: 3º pavimento, armação e fôrma da laje"
             ></label>
             <PhotoButton
-              v-if="!closed && writable"
+              v-if="!closed && writable && canPhoto && serviceOptions.some((option) => option.id === entry.wbs_node_id)"
+              :disabled="form.photos.length + capturing >= 100"
+              @busy="onPhotoBusy"
               :org-id="orgId"
               :project-id="projectId"
               :node-id="entry.wbs_node_id"
@@ -797,10 +829,14 @@ watch([online, () => syncState.sentCount, failedHere], () => {
               :description="entry.node_name"
               @status="onServicePhoto"
             />
+            <p v-else-if="!closed && writable">
+              Foto indisponível neste serviço: {{ canPhoto ? 'ele não está ativo na EAP.' : 'sem permissão para atualizar serviços nesta obra.' }}
+            </p>
             <button
               v-if="!closed && writable"
               type="button"
               class="button-secondary"
+              :disabled="capturing > 0"
               @click="form.services.splice(index, 1)"
             >
               Remover serviço
@@ -831,6 +867,14 @@ watch([online, () => syncState.sentCount, failedHere], () => {
             class="warning"
           >
             O RDO está marcado como "Sem atividade no dia", mas há serviços informados. Confira antes de fechar.
+          </p>
+          <p
+            v-for="refused in refusedPhotos"
+            :key="refused.number"
+            class="error"
+            role="alert"
+          >
+            A foto {{ refused.number }} foi recusada: {{ refused.reason }}. Desvincule-a para fechar o RDO.
           </p>
           <ul v-if="form.photos.length && !closed && writable">
             <li
@@ -877,14 +921,14 @@ watch([online, () => syncState.sentCount, failedHere], () => {
           v-if="!closed && writable"
           class="actions"
         >
-          <button :disabled="busy || loading || refreshRequired || !!failedHere">
+          <button :disabled="busy || loading || refreshRequired || !!failedHere || capturing > 0">
             Salvar rascunho
           </button>
           <button
             v-if="report && canManage"
             type="button"
             class="button-secondary"
-            :disabled="busy || loading || refreshRequired || !online || dirty || queuedHere || !!failedHere"
+            :disabled="busy || loading || refreshRequired || !online || dirty || queuedHere || !!failedHere || capturing > 0"
             @click="close"
           >
             Fechar RDO
