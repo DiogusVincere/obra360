@@ -38,6 +38,8 @@ export default defineConfig({
     command: `npx vite --port ${port} --strictPort`,
     url: `http://localhost:${port}`,
     reuseExistingServer: false,
-    env: { VITE_SUPABASE_URL: stack.API_URL ?? '', VITE_SUPABASE_ANON_KEY: stack.ANON_KEY ?? '', VITE_APP_NAME: 'Obra360' },
+    env: { VITE_SUPABASE_URL: stack.API_URL ?? '', VITE_SUPABASE_ANON_KEY: stack.ANON_KEY ?? '', VITE_APP_NAME: 'Obra360',
+      // Canal do titular (US-33): endereço reservado para exemplos (RFC 2606), DEMONSTRATIVO.
+      VITE_PRIVACY_CONTACT_EMAIL: 'lgpd@example.com' },
   },
 })
