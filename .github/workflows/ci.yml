@@ -138,6 +138,16 @@ jobs:
           path: lighthouse/
           retention-days: 14
           if-no-files-found: ignore
+      - name: E2E com a confirmação de e-mail ligada (como em produção)
+        # A configuração local deixa a confirmação desligada; liga só neste passo, com o banco recriado.
+        env:
+          E2E_CONFIRMACAO: '1'
+        run: |
+          sed -i '0,/"enable_confirmations": false/s//"enable_confirmations": true/' supabase/config.jsonc
+          grep -q '"enable_confirmations": true' supabase/config.jsonc
+          npx supabase stop --no-backup
+          npx supabase start
+          npx playwright test e2e/confirmacao-email.spec.ts
       - name: Guardar resultados dos E2E
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
