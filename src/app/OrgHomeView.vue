@@ -23,7 +23,9 @@ const cells = computed(() => [
   { label: 'Hoje', value: formatDate(new Date()) },
 ])
 
-onMounted(async () => {
+async function load() {
+  loaded.value = false
+  error.value = ''
   try {
     const uid = session.user?.id
     ;[org.value, me.value] = await Promise.all([
@@ -40,24 +42,42 @@ onMounted(async () => {
   } finally {
     loaded.value = true
   }
-})
+}
+onMounted(load)
 </script>
 
 <template>
-  <main class="page">
-    <PageStamp
-      :title="org?.name ?? 'Empresa'"
-      :cells="cells"
-    />
+  <main
+    v-if="error"
+    class="page"
+  >
+    <PageStamp title="Não foi possível carregar a empresa" />
     <p
-      v-if="error"
       role="alert"
       class="error"
     >
       {{ error }}
     </p>
+    <div class="actions">
+      <button
+        type="button"
+        @click="load"
+      >
+        Tentar novamente
+      </button>
+    </div>
+  </main>
+  <main
+    v-else
+    class="page"
+  >
+    <!-- Razão social e papel só depois de a empresa chegar: antes disso, pareceriam dados vazios. -->
+    <PageStamp
+      :title="org?.name ?? 'Empresa'"
+      :cells="org ? cells : []"
+    />
     <p
-      v-if="loaded && !org && !error"
+      v-if="loaded && !org"
       role="alert"
       class="warning"
     >

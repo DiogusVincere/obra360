@@ -2,7 +2,6 @@
 import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { isPlatformAdmin } from '@/features/platform/api'
-import AnnouncementsBar from '@/shared/ui/AnnouncementsBar.vue'
 import { useSessionStore } from '@/features/auth/session'
 import { config } from '@/shared/config'
 import { pendingOpsCount, queueStarted } from '@/features/offline/lazy'
@@ -29,6 +28,8 @@ watch([() => session.user?.id, isPortal, () => route.matched.length > 0], async 
 
 // Indicador da fila só depois de ela ser ligada (lazy.ts) e fora do portal: o cliente não baixa o Dexie (PERF-02a).
 const SyncIndicator = defineAsyncComponent(() => import('@/features/offline/SyncIndicator.vue'))
+// Fora da entrada do app, para não pesar no portal (limite em bundle-budget.json).
+const AnnouncementsBar = defineAsyncComponent(() => import('@/shared/ui/AnnouncementsBar.vue'))
 const signingOut = ref(false)
 async function signOut() {
   if (signingOut.value) return
