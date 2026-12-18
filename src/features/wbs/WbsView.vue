@@ -8,7 +8,7 @@ import { workspaceAccess } from '@/features/projects/access'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 import WbsTemplates from './WbsTemplates.vue'
 import { useSessionStore } from '@/features/auth/session'
-import { cachedRead, type Cached } from '@/features/offline/cache'
+import { BACKGROUND_READ_LIMIT_MS, cachedRead, type Cached } from '@/features/offline/cache'
 import { allPreferRefusal, classifyFailure } from '@/features/offline/errors'
 import { submit, syncState, type SubmitResult } from '@/features/offline/sync'
 import { useOutbox } from '@/features/offline/useOutbox'
@@ -181,7 +181,10 @@ function applyAccess({ value: a, fromCache, savedAt }: Cached<Awaited<ReturnType
 /** Resposta que chegou depois de a tela usar a cópia: mostra o valor novo e tira o aviso de "sem conexão". */
 function showLate(request: number, tree: ReturnType<typeof readTree>) {
   if (request !== loadRequest || !projectName.value) return
-  refresh(request, tree).catch((err: unknown) => { if (classifyFailure(err) !== 'network') lateRefusal(request)(err) })
+  refresh(request, tree).then(() => {
+    // Campos que a pessoa não mexeu acompanham o valor novo.
+    if (request === loadRequest && selected.value) syncValues(selected.value)
+  }, (err: unknown) => { if (classifyFailure(err) !== 'network') lateRefusal(request)(err) })
 }
 async function fetchAccess(signal: AbortSignal) {
   // Tudo numa volta só (PERF-04): o vínculo com a obra vai junto, mesmo que só conte para o colaborador. O id vem da
@@ -207,14 +210,14 @@ async function fetchAccess(signal: AbortSignal) {
   }
   return { found: !!project.data, open, edit: access.edit, update, publish, name: project.data?.name ?? '' }
 }
-function readTree(force = false, request = loadRequest): Promise<Cached<[WbsRow[], LiveProgress]>> {
+function readTree(force = false, request = loadRequest, timeoutMs?: number): Promise<Cached<[WbsRow[], LiveProgress]>> {
   const tree = cachedRead(`wbs-tree:${props.orgId}:${props.projectId}`, session.user?.id ?? null,
     (signal) => allPreferRefusal([listWbs(props.orgId, props.projectId, signal), getProgress(props.orgId, props.projectId, signal)]),
     ([list, live]) => ({ list, project: live.project, byNode: [...live.byNode] }),
     (v) => {
       const c = v as { list: WbsRow[]; project: LiveProgress['project']; byNode: [string, LiveProgress['project']][] }
       return [c.list, { project: c.project, byNode: new Map(c.byNode) }] as [WbsRow[], LiveProgress]
-    }, { force, signal: reads.signal, onLateRefusal: lateRefusal(request), onLateValue: () => showLate(request, tree) })
+    }, { force, timeoutMs, signal: reads.signal, onLateRefusal: lateRefusal(request), onLateValue: () => showLate(request, tree) })
   return tree
 }
 async function refresh(request = loadRequest, pending = readTree(false, request)) {
@@ -273,9 +276,11 @@ async function run(action: () => Promise<unknown>, done: string | ((result: unkn
   const queued = result === ('queued' satisfies SubmitResult)
   const saved = queued && typeof done !== 'function' ? QUEUED_MESSAGE : ''
   try {
-    await refresh()
-    // O servidor pode ter mudado o item (ex.: concluir leva a 100%): os campos voltam ao valor gravado.
-    if (selected.value) syncValues(selected.value)
+    // Gravado no servidor: a cópia do aparelho é de antes da gravação, então a releitura espera mais pela resposta.
+    await refresh(loadRequest, readTree(false, loadRequest, queued ? undefined : BACKGROUND_READ_LIMIT_MS))
+    // O servidor pode ter mudado o item (ex.: concluir leva a 100%): os campos voltam ao valor gravado. Se mesmo assim
+    // só veio a cópia, eles ficam como foram gravados: o valor antigo seria regravado no próximo "Salvar".
+    if (selected.value && (queued || !treeCachedAt.value)) syncValues(selected.value)
     // Só avisa depois de recarregar: quem digita após o aviso não tem o campo sobrescrito pelo valor antigo.
     notice.value = saved || (typeof done === 'function' ? done(result) : done)
   } catch (err) {
