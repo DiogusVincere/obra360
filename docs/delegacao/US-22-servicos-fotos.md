@@ -35,6 +35,9 @@ Roteiro no cabeçalho da migração. Só vale sem RDO fechado com serviços ou f
 ## Pendências
 
 - Desvincular a foto do RDO só tira o vínculo; o anexo é evidência e fica (ADR-0004).
+- Mostrar ao cliente: hoje o PDF do RDO não vai ao cliente. Se passar a ir, filtrar as fotos por `visible_to_client`.
+- Serviço inativo da EAP (ou sob grupo inativo) não entra em linha nova do RDO.
+- A legenda segue o caminho dos outros textos livres do RDO (payload do fechamento, hash e PDF no renderizador externo) e a mesma recusa de CPF, conferida no fechamento. Diferenças: o limite é 500 caracteres (não 2000) e a auditoria de `attachments` não a omite.
 - A legenda da foto é `attachments.description` (texto livre de até 500 caracteres vindo do envio; a tela manda o nome do serviço). Entra no hash e no PDF enviado ao renderizador externo. Usar o nome do serviço do servidor tornaria o hash dependente da EAP; avaliar com o advogado se basta limitar o texto.
 - Confirmar R7 com o Renan (obrigatoriedade das duas seções).
 - Fotos no PDF só por contagem e legenda. Incluir a imagem exige decidir peso do arquivo e o limite de 4 MiB do HTML.

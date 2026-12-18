@@ -1,6 +1,6 @@
 -- US-22: serviços da EAP e fotos do dia no RDO (opcionais, hash, imutabilidade, idempotência e isolamento).
 begin;
-select plan(91);
+select plan(96);
 \ir _fixtures.inc
 
 create function tests.us(n int) returns uuid language sql immutable as $$
@@ -136,12 +136,12 @@ select throws_ok($$ select tests.us_save(10, date '2026-11-03', 6, null, (select
 select throws_ok($$ select tests.us_save(10, date '2026-11-03', 6, null, jsonb_build_array(tests.us(50), tests.us(50))) $$,
   '23514', null, 'A mesma foto duas vezes é rejeitada');
 select throws_ok($$ select tests.us_save(10, date '2026-11-03', 6, null, jsonb_build_array(tests.us(52))) $$,
-  '23503', null, 'Foto registrada em outra obra é rejeitada');
+  '42501', 'Foto indisponível para este RDO', 'Foto registrada em outra obra é rejeitada');
 select throws_ok($$ select tests.us_save(10, date '2026-11-03', 6, null, jsonb_build_array(tests.us(53))) $$,
-  '23503', null, 'Foto registrada em outra empresa é rejeitada');
+  '42501', 'Foto indisponível para este RDO', 'Foto registrada em outra empresa é rejeitada');
 select is(tests.us_save(11, date '2026-11-02', 0, null, jsonb_build_array(tests.us(54))), 1, 'Outro RDO vincula outra foto ainda não registrada');
 select throws_ok($$ select tests.us_save(11, date '2026-11-02', 1, null, jsonb_build_array(tests.us(50))) $$,
-  '42501', null, 'Foto já vinculada a outro RDO é rejeitada');
+  '42501', 'Foto indisponível para este RDO', 'Foto já vinculada a outro RDO é rejeitada com o mesmo erro');
 select is((select revision from public.daily_reports where id = tests.us(10)), 6, 'Envios rejeitados preservam a revisão');
 
 -- Refazer a linha do mesmo serviço com outro id no mesmo envio não bate na unicidade por serviço.
@@ -151,6 +151,29 @@ select is((select id from public.daily_report_services where daily_report_id = t
   tests.us(70), 'A linha refeita substitui a anterior');
 select is(tests.us_save(10, date '2026-11-03', 7, jsonb_build_array(tests.us_svc(20, 11), tests.us_svc(21, 12)),
   jsonb_build_array(tests.us(50), tests.us(51))), 8, 'Volta à linha original');
+
+-- Serviço inativo: não entra em linha nova; a linha gravada antes da inativação continua salvável.
+select is(tests.us_save(15, date '2026-10-28', 0, jsonb_build_array(tests.us_svc(80, 12))), 1, 'RDO com serviço ainda ativo');
+select tests.logout();
+update public.wbs_nodes set active = false where id = tests.us(12);
+select tests.login('eng_a');
+select is(tests.us_save(15, date '2026-10-28', 1, jsonb_build_array(tests.us_svc(80, 12))), 2,
+  'Linha já gravada continua salvável depois da inativação');
+select throws_ok($$ select tests.us_save(15, date '2026-10-28', 2, jsonb_build_array(tests.us_svc(81, 12))) $$,
+  '42501', 'Serviço indisponível para este RDO', 'Serviço inativo não entra em linha nova');
+select tests.logout();
+update public.wbs_nodes set active = true where id = tests.us(12);
+-- Legenda com CPF não segue para o PDF: o fechamento recusa.
+insert into public.attachments (id, organization_id, project_id, kind, mime, size_bytes, sha256_original, sha256_stored,
+  uploaded_at, author_id, created_by, upload_status, thumb_key, width, height, thumb_size_bytes, description)
+values (tests.us(56), tests.org('A'), tests.us(1), 'photo', 'image/jpeg', 1000, repeat('c', 64), repeat('d', 64), now(),
+  tests.uid('eng_a'), tests.uid('eng_a'), 'complete',
+  'org/' || tests.org('A') || '/project/' || tests.us(1) || '/' || tests.us(56) || '/thumb', 1920, 1080, 100,
+  'CPF 000.000.000-00');
+select tests.login('eng_a');
+select is(tests.us_save(14, date '2026-10-29', 0, null, jsonb_build_array(tests.us(56))), 1, 'Rascunho vincula a foto');
+select throws_ok($$ select public.close_daily_report(tests.us(14), 1) $$, '23514',
+  'A legenda de uma foto do RDO contém CPF. Desvincule a foto antes de fechar', 'Legenda com CPF impede o fechamento');
 
 -- Fechamento: serviços e fotos são opcionais; RDO sem eles fecha como antes.
 select throws_ok($$ select public.close_daily_report(tests.us(11), 1) $$, '23514',
@@ -211,9 +234,9 @@ select throws_ok($$ select tests.us_save(10, date '2026-11-03', 6, jsonb_build_a
   '42501', null, 'RPC não altera serviços depois do fechamento');
 select throws_ok($$ select tests.us_save(10, date '2026-11-03', 6, null, '[]'::jsonb) $$,
   '42501', null, 'RPC não desvincula fotos depois do fechamento');
-select is((select count(*)::int from public.daily_report_services where project_id = tests.us(1)), 2,
+select is((select count(*)::int from public.daily_report_services where project_id = tests.us(1)), 3,
   'Equipe interna lê os serviços da obra');
-select is((select count(*)::int from public.daily_report_photos where project_id = tests.us(1)), 4,
+select is((select count(*)::int from public.daily_report_photos where project_id = tests.us(1)), 5,
   'Equipe interna lê as fotos vinculadas da obra');
 select tests.logout();
 select is((select count(*)::int from public.audit_logs where table_name = 'daily_report_services' and new_data ->> 'note' is not null),

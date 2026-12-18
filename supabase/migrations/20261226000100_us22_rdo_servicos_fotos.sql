@@ -105,7 +105,8 @@ begin
   -- Foto ainda não registrada é aceita (a fila pode enviar o rascunho antes); registrada, precisa ser desta obra.
   if exists (select 1 from public.attachments a where a.id = new.attachment_id
     and (a.organization_id <> new.organization_id or a.project_id <> new.project_id or a.kind::text <> 'photo')) then
-    raise exception 'Foto indisponível para este RDO' using errcode = '23503';
+    -- Mesmo erro da foto já vinculada a outro RDO: a resposta não revela se o registro existe em outra empresa.
+    raise exception 'Foto indisponível para este RDO' using errcode = '42501';
   end if;
   return new;
 end;
@@ -334,6 +335,9 @@ begin
     from jsonb_to_recordset(p_services) as s(id uuid, wbs_node_id uuid, note text)
     join public.wbs_nodes n on n.organization_id = p_org and n.project_id = p_project and n.id = s.wbs_node_id
       and n.kind = 'service'
+      -- Serviço inativo (ele ou um grupo acima) não entra em linha nova; a linha já gravada continua salvável.
+      and (app.wbs_chain_active(p_org, p_project, n.path) or exists (select 1 from public.daily_report_services e
+        where e.id = s.id and e.daily_report_id = p_report))
     on conflict (id) do update set note = excluded.note, node_name = excluded.node_name
     where daily_report_services.organization_id = excluded.organization_id
       and daily_report_services.project_id = excluded.project_id
@@ -436,6 +440,13 @@ begin
     select 1 from public.attachments a where a.id = p.attachment_id and a.organization_id = p.organization_id
       and a.project_id = p.project_id and a.kind::text = 'photo' and a.upload_status = 'complete')) then
     raise exception 'Há fotos do RDO ainda não enviadas ao servidor. Aguarde a sincronização' using errcode = '23514';
+  end if;
+
+  -- A legenda vai no PDF ao renderizador externo: mesma regra de CPF dos outros textos livres do RDO.
+  if exists (select 1 from public.daily_report_photos p join public.attachments a on a.id = p.attachment_id
+    and a.organization_id = p.organization_id and a.project_id = p.project_id
+    where p.daily_report_id = report.id and a.description ~ '\m[0-9]{3}[.]?[0-9]{3}[.]?[0-9]{3}[-]?[0-9]{2}\M') then
+    raise exception 'A legenda de uma foto do RDO contém CPF. Desvincule a foto antes de fechar' using errcode = '23514';
   end if;
 
   stamp := now();
