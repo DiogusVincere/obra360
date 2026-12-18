@@ -193,7 +193,7 @@ toda leitura do app, inclusive o portal, e precisa de medição em rede lenta.
   pessoa já saiu da tela.
 - **E2E, contra o build com service worker:** B1 (fechar a aba, cortar a rede e abrir `/`) e B7. Acrescentar a tela nova aos
   testes de acessibilidade.
-- **`bundle:check`** (chega com o #32)**:** o Dexie continua fora do pacote inicial e do portal.
+- **`bundle:check`** **:** o Dexie continua fora do pacote inicial e do portal.
 - Sem migração e sem mudança de RLS, logo sem pgTAP novo.
 
 ## Visão mínima na página da obra (acréscimo proposto)
@@ -218,6 +218,17 @@ nome da obra e chega ao RDO e à EAP em um toque.
       empresa ou pessoa não aparece; nenhum formulário na visão mínima.
 - [ ] E2E contra o build com service worker: B1, B7 e B9 (RDO e EAP até "Voltar à obra" e de volta, sem rede).
 - [ ] Acessibilidade das duas telas novas e `bundle:check` sem subir limite (Dexie fora do pacote inicial e do portal).
+
+### O que mudou na main em 18/12/2026 (#38 e #101) e entra na lista
+[FATO] A tela inicial já mostra erro com "Tentar novamente" quando a leitura das empresas falha; a fila e o Dexie só carregam
+depois que se sabe que a pessoa é da equipe (`src/features/offline/lazy.ts`); há orçamento de pacote (`bundle-budget.json`);
+a fila passou a limitar o tempo de cada **envio**, o que não muda o limite de leituras proposto acima.
+
+- [ ] `HomeView.spec`: a lista guardada aparece junto do erro, sem tirar o "Tentar novamente", que ainda recarrega as empresas.
+- [ ] `HomeView.spec`: ler a lista sem rede não depende de `startOfflineQueue` (que só roda com as empresas carregadas) nem
+      cria o banco local em aparelho que não o tem (B7); com cópias marcadas como não confiáveis (`cacheUntrusted`), nada aparece.
+- [ ] E2E: depois de voltar a rede pela lista, a fila liga e envia o que estava pendente, uma vez só.
+- [ ] `bundle:check`: a lista entra sob demanda; a tela do RDO está quase no limite de 166 KB.
 
 ## ADR
 Não precisa de ADR novo: o ADR-0003 já prevê o cache das obras atribuídas. Acrescentar a ele uma nota de implementação com a
