@@ -1,8 +1,8 @@
 # Roteiro de implantação (Supabase + frontend)
 
-Data: 18/12/2026 · Base: `origin/main` em `be8052c`.
+Data: 18/12/2026 · Base: `origin/main` em `290ca16`.
 - RDO em PDF (#12), relatórios, ciência e links (#21), exportação dos dados (#22) e cabeçalhos com CSP (#45) já estão na main.
-- Ainda abertos: #34 (PERF-03, capas do portal) e #39 (PWA).
+- Ainda aberto, com item neste roteiro: #39 (PWA).
 - Itens marcados **[PR #N]** só valem depois do merge desse PR.
 
 Preços, limites e planos de fornecedor (Supabase, Cloudflare): **conferir na data**. Este roteiro lista só nomes de
@@ -22,9 +22,10 @@ banco e agendamentos dependem das migrações:
 7. Edge Functions (seção 1).
 8. Agendamentos (seção 4).
 9. Frontend (seção 5b).
-10. Checklist (seção 6).
+10. Administrador da plataforma e textos legais (abaixo, "Depois do primeiro acesso").
+11. Checklist (seção 6).
 
-A **primeira publicação** do app tem de incluir a US-22 (serviços da EAP e fotos no RDO, PR #94): uma aba de uma versão
+A **primeira publicação** do app tem de incluir a US-22 (serviços da EAP e fotos no RDO, já na main): uma aba de uma versão
 anterior não envia nem mostra essas listas e pode fechar o RDO sem que a pessoa as veja.
 
 ### Pré-requisitos
@@ -46,6 +47,19 @@ anterior não envia nem mostra essas listas e pode fechar o RDO sem que a pessoa
   functions delete`, `supabase secrets set` e `supabase secrets unset`):
   - conferir o projeto ligado com `supabase projects list`; o ligado aparece marcado;
   - confirmar se é homologação ou produção.
+
+### Depois do primeiro acesso: administrador da plataforma e textos legais
+1. Entrar uma vez no app publicado, pelo link de acesso, com o e-mail de quem responde pela plataforma.
+2. No SQL Editor, liberar o painel `/dev` para esse usuário (ADR-0009):
+   ```sql
+   insert into app.platform_admins (profile_id, note)
+   select id, 'responsável pela plataforma' from auth.users where email = 'seu-email@exemplo.com';
+   ```
+   Conferir: a resposta é `INSERT 0 1` e a tela `/dev` abre. `INSERT 0 0` = o e-mail ainda não entrou no app.
+   Voltar atrás: `delete from app.platform_admins where profile_id = (select id from auth.users where email = '...');`
+3. **Termos, privacidade e DPA nascem como rascunho** (versão `0.1-rascunho`, criada pela migração `m01_rpcs`). Antes de
+   qualquer cliente real, publicar em `/dev` os textos revisados pelo advogado. Versão publicada não se apaga: corrige-se
+   publicando outra.
 
 ### LGPD (validar com o advogado)
 - **Região do projeto Supabase:** preferir São Paulo (`sa-east-1`), para manter os dados no Brasil. A região é escolhida
@@ -117,7 +131,10 @@ supabase functions deploy data-export --no-verify-jwt
 supabase functions deploy email-dispatch --no-verify-jwt   # US-18: pode ser publicada antes do domínio; sem segredos, não envia
 ```
 
-**[PR #34] PERF-03: publicar a Edge Function `project-photo` junto com o front.** O portal passa a pedir as
+Conferir: `supabase functions list` mostra as seis. Sem chave nenhuma,
+`curl -i -X POST https://SEUPROJETO.supabase.co/functions/v1/email-dispatch` responde 403.
+
+**PERF-03: publicar a Edge Function `project-photo` junto com o front.** O portal passa a pedir as
 capas pelo modo `{ covers: true }` da função. Front novo com a função antiga não quebra a tela: o pedido de capas falha,
 e cada miniatura cai no pedido normal. Mas aí o ganho de LCP some. Publicar a função antes, ou no mesmo deploy do front.
 
@@ -157,7 +174,7 @@ CLOUDFLARE_API_TOKEN=token-ficticio-so-browser-rendering
 - `*_ALLOWED_ORIGIN`:
   - É a origem exata do frontend, por exemplo `https://app.exemplo.com.br`, sem barra no fim. Sem ela, a função
     responde 503 ao navegador.
-  - Testando antes do domínio próprio, usar a origem temporária (`https://obra360.suaconta.workers.dev`). Ao virar o DNS,
+  - Testando antes do domínio próprio, usar a origem temporária (`https://obra360-web.suaconta.workers.dev`; `obra360-web` é o nome em `wrangler.jsonc`, e o `suaconta` aparece no painel da Cloudflare antes do primeiro deploy). Ao virar o DNS,
     trocar **todas** as origens para o domínio próprio, senão todas as funções respondem 503.
 - `rdo-pdf` e `report-pdf` usam `PROJECT_PDF_ALLOWED_ORIGIN` de propósito: as duas geram PDF para a mesma origem do
   frontend.
@@ -306,9 +323,9 @@ Resolver com o advogado o DPA do provedor e a transferência internacional (ADR-
 
 ### Passo 3. Aplicar a migração
 ```bash
-supabase db push --dry-run   # só mostra; conferir que aparece 20261227000100_us18_email_nova_atualizacao
-supabase db push
+supabase migration list      # 20261227000100 tem de aparecer também na coluna do projeto remoto
 ```
+Seguindo a ordem da seção 0, ela já entrou. Se não entrou: `supabase db push --dry-run` e depois `supabase db push`.
 
 ### Passo 4. Segredos da função
 Criar um arquivo **fora da pasta do projeto** (por exemplo `segredos-email.env` na área de trabalho) com estas linhas,
@@ -437,6 +454,7 @@ Antes de aplicar em produção:
    - **O dump não inclui os arquivos do Storage** (fotos, PDFs, ZIPs): só o registro deles no banco. Copiar os arquivos à
      parte e testar a restauração em homologação.
 4. **Aplicar:** `supabase db push`.
+5. **Conferir:** `supabase migration list` mostra todas as versões nas duas colunas (local e remoto).
 
 Se o `db push` falhar no meio:
 - cada migração roda na própria transação, então as que já entraram ficam e a que falhou não fica;
