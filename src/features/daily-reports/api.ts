@@ -10,6 +10,39 @@ export type Workforce = Pick<Tables<'daily_report_entries'>, 'id' | 'role_name' 
 export type Equipment = Workforce
 type EntryRow = Workforce & { type: string }
 const entryColumns = 'id, type, role_name, own_or_third, quantity'
+// Serviço da EAP executado no dia e fotos vinculadas (US-22). Opcionais: o RDO fecha sem eles.
+export type ReportService = { id: string; wbs_node_id: string; node_name: string; note: string | null }
+export type ServiceOption = { id: string; name: string }
+const sideColumns = 'daily_report_services(id, wbs_node_id, node_name, note), daily_report_photos(attachment_id)'
+
+function splitSide(row: { daily_report_services?: ReportService[] | null; daily_report_photos?: { attachment_id: string }[] | null }) {
+  return {
+    services: [...(row.daily_report_services ?? [])].sort((a, b) => a.id.localeCompare(b.id)),
+    photos: (row.daily_report_photos ?? []).map((photo) => photo.attachment_id).sort(),
+  }
+}
+
+/** Serviços ativos da EAP da obra, para escolher no RDO. */
+export async function listServiceOptions(orgId: string, projectId: string, signal: AbortSignal = NO_ABORT): Promise<ServiceOption[]> {
+  const { data, error } = await supabase.from('wbs_nodes').select('id, parent_id, kind, name, active')
+    .eq('organization_id', orgId).eq('project_id', projectId).order('path').retry(false).abortSignal(signal)
+  if (error) throw error
+  // Um grupo inativo tira a subárvore inteira, como no banco (a ordem por path traz o pai antes dos filhos).
+  const off = new Set<string>()
+  return data.filter((node) => {
+    if (!node.active || (node.parent_id && off.has(node.parent_id))) { off.add(node.id); return false }
+    return node.kind === 'service'
+  }).map(({ id, name }) => ({ id, name }))
+}
+
+/** A regra do envio de foto (can_update_project_services): admin e engenheiro, ou colaborador com a permissão na obra. */
+export async function canSendPhotos(orgId: string, projectId: string, userId: string, signal: AbortSignal = NO_ABORT) {
+  const { data, error } = await supabase.from('project_members').select('can_update_services')
+    .eq('organization_id', orgId).eq('project_id', projectId).eq('profile_id', userId).is('archived_at', null)
+    .retry(false).abortSignal(signal).maybeSingle()
+  if (error) throw error
+  return !!data?.can_update_services
+}
 
 function splitEntries(rows: EntryRow[] | null | undefined) {
   const pick = (type: string) => (rows ?? []).filter((row) => row.type === type)
@@ -36,7 +69,7 @@ export async function listReportDates(orgId: string, projectId: string, signal: 
 
 export async function readReport(orgId: string, projectId: string, date: string, signal: AbortSignal = NO_ABORT) {
   // A revisão, o efetivo e os equipamentos precisam vir do mesmo snapshot. O banco limita cada lista a 200 linhas.
-  const result = await supabase.from('daily_reports').select(`*, daily_report_entries(${entryColumns})`)
+  const result = await supabase.from('daily_reports').select(`*, daily_report_entries(${entryColumns}), ${sideColumns}`)
     .eq('organization_id', orgId).eq('project_id', projectId).eq('report_date', date)
     .order('id', { referencedTable: 'daily_report_entries' }).retry(false).abortSignal(signal).maybeSingle()
   if (result.error) throw result.error
@@ -49,17 +82,18 @@ export async function readReport(orgId: string, projectId: string, date: string,
     if (previous.error) throw previous.error
     const { workforce, equipment } = splitEntries(previous.data?.daily_report_entries)
     return {
-      report: null, addenda: [] as Addendum[], workforce, equipment,
+      report: null, addenda: [] as Addendum[], workforce, equipment, services: [] as ReportService[], photos: [] as string[],
       suggestedFrom: workforce.length || equipment.length ? previous.data?.report_date ?? null : null,
     }
   }
-  const { daily_report_entries: entries, ...report } = result.data
+  const { daily_report_entries: entries, daily_report_services, daily_report_photos, ...report } = result.data
   const { workforce, equipment } = splitEntries(entries)
-  if (report.status === 'draft') return { report, workforce, equipment, addenda: [] as Addendum[], suggestedFrom: null }
+  const { services, photos } = splitSide({ daily_report_services, daily_report_photos })
+  if (report.status === 'draft') return { report, workforce, equipment, services, photos, addenda: [] as Addendum[], suggestedFrom: null }
   const addenda = await supabase.from('daily_report_addenda').select('*').eq('organization_id', orgId)
     .eq('project_id', projectId).eq('daily_report_id', report.id).order('created_at').order('id').retry(false).abortSignal(signal)
   if (addenda.error) throw addenda.error
-  return { report, workforce, equipment, addenda: addenda.data, suggestedFrom: null }
+  return { report, workforce, equipment, services, photos, addenda: addenda.data, suggestedFrom: null }
 }
 
 export type DraftInput = {
@@ -83,10 +117,13 @@ export type DraftInput = {
   occurrencesNote?: string
   pendingNote?: string
   nextDayPlan?: string
+  // Serviços executados (id do aparelho, serviço da EAP, observação) e identificadores das fotos do dia.
+  services?: { id: string; wbs_node_id: string; node_name: string; note: string | null }[]
+  photos?: string[]
 }
 
-export async function saveDraft(input: DraftInput, operationId?: string) {
-  const { data, error } = await supabase.rpc('save_daily_report_draft', {
+export async function saveDraft(input: DraftInput, operationId?: string, signal?: AbortSignal) {
+  const request = supabase.rpc('save_daily_report_draft', {
     p_org: input.orgId, p_project: input.projectId, p_report: input.id, p_date: input.date, p_revision: input.revision,
     p_morning: input.morning ?? undefined, p_afternoon: input.afternoon ?? undefined,
     p_workable_morning: input.workableMorning ?? undefined, p_workable_afternoon: input.workableAfternoon ?? undefined,
@@ -95,7 +132,10 @@ export async function saveDraft(input: DraftInput, operationId?: string) {
     p_operation: operationId,
     p_equipment: input.equipment, p_materials_note: input.materialsNote, p_visits_note: input.visitsNote,
     p_occurrences_note: input.occurrencesNote, p_pending_note: input.pendingNote, p_next_day_plan: input.nextDayPlan,
+    p_services: input.services?.map(({ id, wbs_node_id, note }) => ({ id, wbs_node_id, note })),
+    p_photos: input.photos,
   })
+  const { data, error } = await (signal ? request.abortSignal(signal) : request)
   if (error) throw error
   return data
 }

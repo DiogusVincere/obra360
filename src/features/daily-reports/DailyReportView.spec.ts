@@ -7,30 +7,35 @@ import { addAddendum, closeReport, readReport, type Addendum, type Report } from
 import { reactive } from 'vue'
 import { resetTransitionForTests, runTransitionHooks, switching } from '@/features/auth/transition'
 import DailyReportView from './DailyReportView.vue'
+import PhotoButton from '@/features/photos/PhotoButton.vue'
 import { queueDraft } from './offline'
+import { canSendPhotos, listServiceOptions } from './api'
 
-vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }) }))
+const leaveGuard = vi.hoisted(() => ({ current: null as null | (() => boolean) }))
+vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }),
+  useRouter: () => ({ beforeEach: (guard: () => boolean) => { leaveGuard.current = guard; return () => {} } }) }))
 // Esperas que os testes controlam: leitura da obra e rascunho guardado no aparelho (uma por exibição).
 const waits = vi.hoisted(() => ({ project: null as Promise<void> | null, drafts: [] as Promise<void>[] }))
 const sessionMock = vi.hoisted(() => ({ current: null as unknown as { user: { id: string } | null } }))
 vi.mock('@/features/auth/session', () => ({ useSessionStore: () => sessionMock.current }))
 vi.mock('@/features/projects/access', () => ({ workspaceAccess: async () => ({ staff: true, edit: true }) }))
 // A exportação em PDF tem teste próprio; aqui fica fora da tela.
-vi.mock('./RdoPdfExport.vue', () => ({ default: { render: () => null } }))
+vi.mock('./LazyRdoPdfExport.vue', () => ({ default: { render: () => null } }))
 vi.mock('./offline', async (original) => {
   const real = await original<typeof import('./offline')>()
   return { ...real, queueDraft: vi.fn(),
     pendingDraft: async (...args: Parameters<typeof real.pendingDraft>) => { await waits.drafts.shift(); return real.pendingDraft(...args) } }
 })
 vi.mock('./api', () => ({
-  addAddendum: vi.fn(), closeReport: vi.fn(), readReport: vi.fn(),
+  addAddendum: vi.fn(), closeReport: vi.fn(), readReport: vi.fn(), canSendPhotos: vi.fn(),
   readProject: async () => { await waits.project; return { name: 'Obra DEMONSTRATIVA', status: 'in_progress', archived_at: null } },
   listReportDates: async () => [],
+  listServiceOptions: vi.fn(),
 }))
 
 const draft = { id: 'rdo', revision: 1, status: 'draft' } as Report
 const closed = { ...draft, status: 'closed', content_hash: 'hash-demonstrativo' } as const
-const snapshot = (report: Report) => ({ report, workforce: [], equipment: [], addenda: [], suggestedFrom: null })
+const snapshot = (report: Report) => ({ report, workforce: [], equipment: [], services: [], photos: [], addenda: [], suggestedFrom: null })
 const networkError = new TypeError('Failed to fetch')
 let view: VueWrapper
 
@@ -38,6 +43,8 @@ beforeEach(async () => {
   vi.resetAllMocks()
   waits.project = null
   waits.drafts = []
+  vi.mocked(canSendPhotos).mockResolvedValue(true)
+  vi.mocked(listServiceOptions).mockResolvedValue([{ id: 'node', name: 'Alvenaria DEMONSTRATIVA' }])
   resetTransitionForTests()
   sessionMock.current = reactive({ user: { id: 'user' } as { id: string } | null })
   localStorage.clear()
@@ -50,8 +57,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-async function open(data: Awaited<ReturnType<typeof readReport>>) {
-  vi.mocked(readReport).mockResolvedValue(data)
+// Os dados simulados podem omitir serviços e fotos, como o cache antigo da tela.
+async function open(data: object) {
+  vi.mocked(readReport).mockResolvedValue(data as Awaited<ReturnType<typeof readReport>>)
   view = mount(DailyReportView, {
     props: { orgId: 'org', projectId: 'obra' },
     global: { stubs: { RouterLink: true } },
@@ -324,7 +332,7 @@ it('troca de conta: dono fixado no primeiro usuário, mesmo se a tela montou ant
 // Rede lenta (onLine verdadeiro): a cópia aparece no tempo-limite de cachedRead (2,5 s) e a resposta chega depois.
 async function openSlow() {
   await open(snapshot({ ...draft, occurrences_note: 'antigo' } as Report))
-  await vi.waitFor(async () => expect(await db.cache.count()).toBe(2))
+  await vi.waitFor(async () => expect(await db.cache.count()).toBe(3))
   view.unmount()
   let answer!: (value: ReturnType<typeof snapshot>) => void
   vi.mocked(readReport).mockReturnValue(new Promise((resolve) => { answer = resolve }))
@@ -361,7 +369,7 @@ it('rede lenta com edição aberta: revisão nova no servidor é avisada, sem to
 
 it('releitura lenta depois de gravar: a resposta tardia libera a tela e anuncia a gravação', async () => {
   await open(snapshot(draft))
-  await vi.waitFor(async () => expect(await db.cache.count()).toBe(2))
+  await vi.waitFor(async () => expect(await db.cache.count()).toBe(3))
   vi.spyOn(window, 'confirm').mockReturnValue(true)
   vi.mocked(closeReport).mockResolvedValue()
   let answer!: (value: ReturnType<typeof snapshot>) => void
@@ -385,7 +393,7 @@ it('navegador diz "sem rede" por engano e não há cópia: "Tentar carregar nova
 
 it('com erro na tela, o aviso de que os dados são a cópia do aparelho continua', async () => {
   await open(snapshot(draft))
-  await vi.waitFor(async () => expect(await db.cache.count()).toBe(2))
+  await vi.waitFor(async () => expect(await db.cache.count()).toBe(3))
   view.unmount()
   setOnline(false)
   view = mount(DailyReportView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
@@ -401,7 +409,7 @@ it('rede lenta com edição aberta: login vencido avisa e mantém o texto; permi
     view?.unmount()
     await db.cache.clear()
     await open(snapshot({ ...draft, occurrences_note: 'antigo' } as Report))
-    await vi.waitFor(async () => expect(await db.cache.count()).toBe(2))
+    await vi.waitFor(async () => expect(await db.cache.count()).toBe(3))
     view.unmount()
     let refuse!: (err: unknown) => void
     vi.mocked(readReport).mockReturnValue(new Promise((_resolve, reject) => { refuse = reject }))
@@ -424,7 +432,7 @@ it('rede lenta com edição aberta: login vencido avisa e mantém o texto; permi
 
 it('rede lenta: RDO recusado (403) não volta à tela quando a leitura da obra chega depois', async () => {
   await open(snapshot({ ...draft, occurrences_note: 'antigo' } as Report))
-  await vi.waitFor(async () => expect(await db.cache.count()).toBe(2))
+  await vi.waitFor(async () => expect(await db.cache.count()).toBe(3))
   view.unmount()
   let arrive!: () => void
   waits.project = new Promise((resolve) => { arrive = resolve })
@@ -442,7 +450,7 @@ it('rede lenta: RDO recusado (403) não volta à tela quando a leitura da obra c
 
 it('exibição da cópia que termina depois da resposta nova não cobre a resposta', async () => {
   await open(snapshot({ ...draft, occurrences_note: 'antigo' } as Report))
-  await vi.waitFor(async () => expect(await db.cache.count()).toBe(2))
+  await vi.waitFor(async () => expect(await db.cache.count()).toBe(3))
   view.unmount()
   let release!: () => void
   waits.drafts = [new Promise((resolve) => { release = resolve })]
@@ -463,7 +471,7 @@ const submitDraft = () => view.findAll('form').find((item) => item.text().includ
 
 it('sem rede, a cópia mais antiga que o rascunho já confirmado não vira "mudou no servidor"', async () => {
   await open(snapshot(draft))
-  await vi.waitFor(async () => expect(await db.cache.count()).toBe(2))
+  await vi.waitFor(async () => expect(await db.cache.count()).toBe(3))
   const { confirmationKey } = await import('./offline')
   const day = (await db.cache.toArray()).find((item) => (item.value as { report?: Report }).report)!
   const date = day.key.split(':').at(-1)!
@@ -508,4 +516,201 @@ it('rascunho que só entrou na fila: o aviso "mudou no servidor" continua, porqu
   await vi.waitFor(() => expect(queueDraft).toHaveBeenCalled())
   await flushPromises()
   expect(view.text()).toContain('mudou no servidor')
+}, 15_000)
+
+it('serviços e fotos do dia: escolhe o serviço, recebe a foto da linha e envia os dois ao salvar', async () => {
+  vi.mocked(queueDraft).mockResolvedValue('queued')
+  await open(snapshot(draft))
+  const select = view.findAll('select').find((item) => item.find('option[value="node"]').exists())!
+  await select.setValue('node')
+  await button('Adicionar serviço').trigger('click')
+  expect(view.text()).toContain('Alvenaria DEMONSTRATIVA')
+  await view.get('input[placeholder^="Ex.: 3º"]').setValue('Eixo A DEMONSTRATIVO')
+  view.getComponent(PhotoButton).vm.$emit('status', { kind: 'notice', text: 'Foto salva no aparelho.', photoId: 'foto-1' })
+  await flushPromises()
+  expect(view.get('[data-testid="rdo-fotos"]').text()).toContain('1 foto(s)')
+  await view.findAll('form').find((item) => item.text().includes('Salvar rascunho'))?.trigger('submit')
+  await vi.waitFor(() => expect(queueDraft).toHaveBeenCalledOnce())
+  const sent = vi.mocked(queueDraft).mock.calls[0]?.[0]
+  expect(sent?.photos).toEqual(['foto-1'])
+  expect(sent?.services).toMatchObject([{ wbs_node_id: 'node', node_name: 'Alvenaria DEMONSTRATIVA', note: 'Eixo A DEMONSTRATIVO' }])
+})
+
+it('serviços e fotos do RDO fechado aparecem sem botões de edição', async () => {
+  await open({ ...snapshot(closed as unknown as Report),
+    services: [{ id: 's1', wbs_node_id: 'node', node_name: 'Alvenaria DEMONSTRATIVA', note: null }], photos: ['f1', 'f2'] })
+  expect(view.text()).toContain('Alvenaria DEMONSTRATIVA')
+  expect(view.get('[data-testid="rdo-fotos"]').text()).toContain('2 foto(s)')
+  expect(view.findAllComponents(PhotoButton)).toHaveLength(0)
+  expect(view.findAll('button').some((item) => item.text() === 'Remover serviço')).toBe(false)
+})
+
+const save = () => view.findAll('form').find((item) => item.text().includes('Salvar rascunho'))?.trigger('submit')
+const withService = { id: 's1', wbs_node_id: 'node', node_name: 'Alvenaria DEMONSTRATIVA', note: null }
+
+it('cópia do app anterior sem as listas: não envia serviços nem fotos (o servidor preserva) e trava a seção', async () => {
+  vi.mocked(queueDraft).mockResolvedValue('queued')
+  await open({ report: draft, workforce: [], equipment: [], addenda: [], suggestedFrom: null })
+  expect(view.text()).toContain('não estão neste aparelho')
+  await view.get('select').setValue('sun')
+  await save()
+  await vi.waitFor(() => expect(queueDraft).toHaveBeenCalledOnce())
+  const sent = vi.mocked(queueDraft).mock.calls[0]?.[0]
+  expect(sent?.services).toBeUndefined()
+  expect(sent?.photos).toBeUndefined()
+})
+
+it('remover o último serviço envia a lista vazia', async () => {
+  vi.mocked(queueDraft).mockResolvedValue('queued')
+  await open({ ...snapshot(draft), services: [withService] })
+  await button('Remover serviço').trigger('click')
+  await save()
+  await vi.waitFor(() => expect(queueDraft).toHaveBeenCalledOnce())
+  expect(vi.mocked(queueDraft).mock.calls[0]?.[0].services).toEqual([])
+})
+
+it('durante a captura não salva nem fecha; depois a foto entra', async () => {
+  vi.mocked(queueDraft).mockResolvedValue('queued')
+  await open({ ...snapshot(draft), services: [withService] })
+  const photo = view.getComponent(PhotoButton)
+  photo.vm.$emit('busy', true)
+  await flushPromises()
+  expect(button('Salvar rascunho').attributes('disabled')).toBeDefined()
+  expect(button('Fechar RDO').attributes('disabled')).toBeDefined()
+  await save()
+  expect(queueDraft).not.toHaveBeenCalled()
+  photo.vm.$emit('status', { kind: 'notice', text: 'ok', photoId: 'foto-1' })
+  photo.vm.$emit('busy', false)
+  await flushPromises()
+  await save()
+  await vi.waitFor(() => expect(queueDraft).toHaveBeenCalledOnce())
+  expect(vi.mocked(queueDraft).mock.calls[0]?.[0].photos).toEqual(['foto-1'])
+})
+
+it('sem permissão de atualizar serviços não há botão de foto', async () => {
+  vi.mocked(canSendPhotos).mockResolvedValue(false)
+  const access = await import('@/features/projects/access')
+  vi.spyOn(access, 'workspaceAccess').mockResolvedValue({ staff: true, edit: false, manageUsers: false })
+  await open({ ...snapshot(draft), services: [withService] })
+  expect(view.findAllComponents(PhotoButton)).toHaveLength(0)
+  expect(view.text()).toContain('sem permissão para atualizar serviços')
+})
+
+it('a 101ª foto não é capturada: o botão trava com as vagas cheias ou reservadas', async () => {
+  await open({ ...snapshot(draft), services: [withService], photos: Array.from({ length: 99 }, (_, i) => `f${i}`) })
+  const photo = view.getComponent(PhotoButton)
+  expect(photo.props('disabled')).toBe(false)
+  photo.vm.$emit('busy', true)
+  await flushPromises()
+  expect(photo.props('disabled')).toBe(true)
+})
+
+it('mostra a recusa do envio de uma foto vinculada', async () => {
+  await db.outbox.add({ op_id: 'foto-recusada', user_id: 'user', type: 'attachment.upload', payload: {}, org_id: 'org',
+    project_id: 'obra', target_id: 'node', label: 'Foto', status: 'error', attempts: 1, next_attempt_at: 0,
+    last_error: 'Serviço inativo não recebe fotos', created_at: new Date().toISOString() } as never)
+  await open({ ...snapshot(draft), photos: ['foto-recusada'] })
+  await vi.waitFor(() => expect(view.text()).toContain('A foto 1 foi recusada: Serviço inativo não recebe fotos'))
+})
+
+it('remover o serviço e a foto depois de salvar sem rede, sem reabrir, envia as listas vazias', async () => {
+  vi.mocked(queueDraft).mockResolvedValue('queued')
+  await open(snapshot(draft))
+  await view.findAll('select').find((item) => item.find('option[value="node"]').exists())!.setValue('node')
+  await button('Adicionar serviço').trigger('click')
+  view.getComponent(PhotoButton).vm.$emit('status', { kind: 'notice', text: 'ok', photoId: 'foto-1' })
+  await save()
+  await vi.waitFor(() => expect(queueDraft).toHaveBeenCalledOnce())
+  await flushPromises()
+  await button('Desvincular').trigger('click')
+  await button('Remover serviço').trigger('click')
+  await save()
+  await vi.waitFor(() => expect(queueDraft).toHaveBeenCalledTimes(2))
+  expect(vi.mocked(queueDraft).mock.calls[1]?.[0]).toMatchObject({ services: [], photos: [] })
+})
+
+it('durante a captura não deixa sair da tela nem recarregar sem aviso', async () => {
+  await open({ ...snapshot(draft), services: [withService] })
+  expect(leaveGuard.current?.()).toBe(true)
+  view.getComponent(PhotoButton).vm.$emit('busy', true)
+  await flushPromises()
+  expect(leaveGuard.current?.()).toBe(false)
+  const unload = new Event('beforeunload', { cancelable: true })
+  window.dispatchEvent(unload)
+  expect(unload.defaultPrevented).toBe(true)
+  view.getComponent(PhotoButton).vm.$emit('busy', false)
+  await flushPromises()
+  expect(leaveGuard.current?.()).toBe(true)
+})
+
+it.each([
+  ['a permissão de foto', () => vi.mocked(canSendPhotos).mockRejectedValue(new TypeError('Failed to fetch'))],
+  ['a lista de serviços', () => vi.mocked(listServiceOptions).mockRejectedValue(new TypeError('Failed to fetch'))],
+])('falha ao ler %s não derruba a tela do RDO e a câmera continua disponível', async (_nome, fail) => {
+  fail()
+  await open({ ...snapshot(draft), services: [withService] })
+  expect(view.find('p.error[role="alert"]').exists()).toBe(false)
+  expect(view.findAllComponents(PhotoButton)).toHaveLength(1)
+  expect(button('Salvar rascunho').exists()).toBe(true)
+})
+
+it.each([
+  ['permissão de foto', canSendPhotos],
+  ['lista de serviços', listServiceOptions],
+])('recusa do servidor ao ler a %s segue a regra das outras leituras: 403 limpa a tela, login vencido mantém o texto', async (_nome, read) => {
+  for (const [err, kept] of [[{ code: 'PGRST303', status: 401 }, true], [{ code: '42501', status: 403 }, false]] as const) {
+    view?.unmount()
+    await db.cache.clear()
+    vi.mocked(read).mockResolvedValue((read === canSendPhotos ? true : []) as never)
+    await open(snapshot({ ...draft, occurrences_note: 'antigo' } as Report))
+    await vi.waitFor(async () => expect(await db.cache.count()).toBe(3))
+    view.unmount()
+    let refuse!: (err: unknown) => void
+    vi.mocked(read).mockReturnValue(new Promise<never>((_resolve, reject) => { refuse = reject }))
+    view = mount(DailyReportView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
+    await vi.waitFor(() => expect(view.findAll('textarea').some((t) => t.element.value === 'antigo')).toBe(true), { timeout: 5_000 })
+    await view.findAll('textarea').find((t) => t.element.value === 'antigo')!.setValue('digitado')
+    refuse(Object.assign(new Error('recusado'), err))
+    await vi.waitFor(() => expect(view.find('[role="alert"]').text()).toMatch(/recusado|permissão/))
+    expect(view.findAll('textarea').some((t) => t.element.value === 'digitado')).toBe(kept)
+  }
+}, 20_000)
+
+it('lista de serviços pendurada e sem cópia no aparelho não segura o RDO', async () => {
+  vi.mocked(listServiceOptions).mockReturnValue(new Promise(() => {}))
+  await open({ ...snapshot(draft), services: [withService] })
+  await vi.waitFor(() => expect(view.findAllComponents(PhotoButton)).toHaveLength(1))
+  expect(button('Salvar rascunho').attributes('disabled')).toBeUndefined()
+})
+
+it('cópia da obra guardada antes da permissão de foto (três itens) continua abrindo sem rede', async () => {
+  await open({ ...snapshot(draft), services: [withService] })
+  await vi.waitFor(async () => expect(await db.cache.count()).toBe(3))
+  view.unmount()
+  const copy = (await db.cache.get('user:rdo:org:obra'))!
+  expect(copy.value).toHaveLength(4)
+  await db.cache.put({ ...copy, value: (copy.value as unknown[]).slice(0, 3) })
+  setOnline(false)
+  view = mount(DailyReportView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
+  await vi.waitFor(() => expect(view.text()).toContain('Mostrando o RDO salvo'))
+  expect(view.findAllComponents(PhotoButton)).toHaveLength(1)
+})
+
+it('rede lenta com foto sendo preparada: a resposta tardia não apaga o vínculo da foto', async () => {
+  await open({ ...snapshot(draft), services: [withService] })
+  await vi.waitFor(async () => expect(await db.cache.count()).toBe(3))
+  view.unmount()
+  let answer!: (value: ReturnType<typeof snapshot>) => void
+  vi.mocked(readReport).mockReturnValue(new Promise((resolve) => { answer = resolve }))
+  view = mount(DailyReportView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
+  await vi.waitFor(() => expect(view.text()).toContain('Mostrando o RDO salvo'), { timeout: 5_000 })
+  const photo = view.getComponent(PhotoButton)
+  photo.vm.$emit('busy', true)
+  answer(snapshot({ ...draft, revision: 2 }))
+  await vi.waitFor(() => expect(view.text()).toContain('mudou no servidor'))
+  photo.vm.$emit('status', { kind: 'notice', text: 'ok', photoId: 'foto-1' })
+  photo.vm.$emit('busy', false)
+  await flushPromises()
+  expect(view.get('[data-testid="rdo-fotos"]').text()).toContain('1 foto(s)')
+  expect(view.findAllComponents(PhotoButton)).toHaveLength(1)
 }, 15_000)
