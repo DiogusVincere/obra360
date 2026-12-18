@@ -81,7 +81,7 @@ async function start() {
   }
 }
 
-watch(() => [props.orgId, props.projectId, session.user?.id], start, { immediate: true })
+watch([() => props.orgId, () => props.projectId, () => session.user?.id], start, { immediate: true })
 
 function retry() {
   // O botão some ao tocar: o foco vai para o título da lista, e não para o início da página.
