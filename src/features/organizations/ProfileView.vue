@@ -4,6 +4,7 @@ import { getMyProfile, updateMyProfile } from './api'
 import { COUNCILS, UFS, validateProfile } from './rules'
 import { useSessionStore } from '@/features/auth/session'
 import { errorMessage } from '@/shared/lib/errors'
+import { trackUnsavedForm } from '@/shared/lib/unsavedEdits'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 import { config } from '@/shared/config'
 import PrivacyContact from '@/shared/ui/PrivacyContact.vue'
@@ -13,6 +14,7 @@ const fullName = ref('')
 const council = ref('')
 const number = ref('')
 const uf = ref('')
+const markSaved = trackUnsavedForm(() => [fullName.value, council.value, number.value, uf.value])
 const error = ref('')
 const saved = ref(false)
 const loading = ref(true)
@@ -33,6 +35,7 @@ onMounted(async () => {
     council.value = profile?.professional_council ?? ''
     number.value = profile?.council_number ?? ''
     uf.value = profile?.council_uf ?? ''
+    markSaved()
   } catch (e) {
     error.value = errorMessage(e)
   } finally {
@@ -58,6 +61,7 @@ async function save() {
   try {
     await updateMyProfile(uid, result.value)
     fullName.value = result.value.full_name
+    markSaved()
     saved.value = true
   } catch (e) {
     await fail(errorMessage(e))
@@ -92,6 +96,7 @@ async function save() {
     </p>
     <form
       v-else
+      :inert="saving || undefined"
       @submit.prevent="save"
     >
       <label for="perfil-nome">Nome completo</label>

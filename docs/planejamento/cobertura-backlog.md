@@ -113,7 +113,7 @@ Resumo (33 histórias): 29 na main, 3 parciais (US-14, US-18, US-22), 1 faltando
 |---|---|---|
 | #23 | Aviso de gravação do RDO só depois da releitura | US-22, US-23 |
 | #36 | Limpar o cache de leitura quando a sessão vence | ADR-0003 (retenção no aparelho) |
-| #39 | PWA-01: app instalável que abre sem rede (rascunho; depende do aceite do ADR-0016) | Prompt mestre §2, ADR-0003, plano de testes §4.1 |
+| #39 | PWA-01: app instalável que abre sem rede (rascunho; ADR-0016 aceito em 12/12/2026; espera a pilha de desempenho e a conferência no navegador) | Prompt mestre §2, ADR-0003, plano de testes §4.1 |
 | #48 | Tela de falha na abertura do app | Requisitos não funcionais |
 | #52 | Cópia do aparelho só para leitura com login vencido (rascunho, sobre o #36) | ADR-0003 |
 | #25, #32, #33, #34, #38, #44 | Desempenho do portal e do modo campo; cópia do aparelho sem rede | Requisitos não funcionais (rascunhos) |

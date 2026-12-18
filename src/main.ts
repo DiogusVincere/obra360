@@ -11,10 +11,15 @@ import { clearLegacyNext } from './features/auth/next'
 import { AUTH_STORAGE_KEY, supabase } from './services/supabase'
 import { watchSessionCache } from './features/offline/sessionCache'
 import { setCleanupBarrier } from './features/offline/cleanupBarrier'
+import { initPwa } from './app/pwa'
+import { warnBeforeUnload } from './app/unsavedGuard'
 import './shared/ui/base.css'
 
 capturePreExchange(AUTH_STORAGE_KEY)
 document.title = config.appName
+// Antes da limpeza abaixo, que pode demorar: a troca de versão feita por outra aba não pode passar despercebida.
+initPwa()
+window.addEventListener('beforeunload', warnBeforeUnload)
 // Limpeza de cache que ficou pendente (logout sem o chunk do Dexie e sem IndexedDB): antes de qualquer leitura.
 await runPendingCacheCleanup()
 clearLegacyNext()

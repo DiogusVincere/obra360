@@ -400,6 +400,18 @@ Antes de qualquer comando abaixo, conferir o projeto ligado (seção 0).
 - **Frontend**: publicar de novo o build anterior (o app não guarda estado no servidor do frontend). No Workers:
   `npx wrangler rollback`, ou `wrangler deploy` a partir do commit anterior. Se uma CSP nova bloquear algo, reverter
   o `public/_headers` e refazer o build.
+  - **Voltar para uma versão anterior ao PWA (#39):** não usar `wrangler rollback` nem publicar o build puro. Sem `/sw.js` no
+    servidor, o service worker já instalado continua servindo a versão ruim nos aparelhos. Passos:
+    1. gerar o build do commit anterior;
+    2. copiar `scripts/sw-desligamento.js` (do commit atual) para `dist/sw.js`;
+    3. `wrangler deploy` e conferir com `curl -s https://<domínio>/sw.js` que o arquivo publicado é o de desligamento.
+
+    Ao abrir ou voltar ao app, o aparelho troca o worker antigo por este, que apaga o código guardado e se remove. A aba sem
+    edição aberta recarrega sozinha; se a versão ruim nem abrir, a abertura seguinte já vem da rede. A fila de envios
+    (IndexedDB) não é tocada. Manter esse `/sw.js` em todo deploy até publicar de novo uma versão com PWA, que o substitui:
+    aparelhos que ficaram sem abrir o app ainda têm o worker antigo.
+  - **Voltar para outra versão com PWA:** publicar normalmente; o `/sw.js` dela aparece como "Nova versão disponível". Se a versão
+    ruim não chegar a mostrar o aviso, publicar antes o de desligamento, como acima.
 - **Edge Functions**: `supabase functions deploy <nome>` a partir do commit anterior. Remover uma função nova:
   `supabase functions delete <nome>` (os dados no banco ficam).
 - **Banco**: não há "down" automático. Cada migração documenta a reversão (cabeçalho do arquivo ou

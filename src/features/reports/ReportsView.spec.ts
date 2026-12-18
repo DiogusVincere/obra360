@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { expect, it, vi } from 'vitest'
+import { openLinkHint } from '@/shared/lib/unsavedEdits'
 import ReportsView from './ReportsView.vue'
 
 const link = (id: string, report: string, expires_at: string) =>
@@ -19,6 +20,7 @@ vi.mock('@/services/supabase', () => {
 vi.mock('./api', async (original) => ({
   ...await original<typeof import('./api')>(),
   listReports: async () => [report('r2', '2026-12-09T12:00:00Z'), report('r1', '2026-12-08T12:00:00Z')],
+  createReportLink: async () => 'https://exemplo.test/relatorio#DEMONSTRATIVO',
   listReportLinks: async () => [link('l1', 'r1', '2026-12-20T12:00:00Z'), link('l2', 'r1', '2026-12-21T12:00:00Z'),
     link('l3', 'r2', '2026-12-20T12:00:00Z')],
 }))
@@ -40,4 +42,15 @@ it('cada botão da lista tem nome próprio, que começa pelo texto visível', as
   expect(inputs.every((name) => name?.startsWith('Validade em dias'))).toBe(true)
   expect(new Set(inputs).size).toBe(2)
   view.unmount()
+})
+
+it('link recém-gerado não some numa atualização sem aviso', async () => {
+  const view = mount(ReportsView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  expect(openLinkHint()).toBe('')
+  await view.get('article form').trigger('submit')
+  await flushPromises()
+  expect(openLinkHint()).toContain('Copie antes o link')
+  view.unmount()
+  expect(openLinkHint()).toBe('')
 })

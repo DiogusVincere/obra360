@@ -1,6 +1,7 @@
 // Sessão encerrada sem "Sair" (refresh token inválido ao abrir o app): o cache de leitura do usuário sai do aparelho.
 import { expect, test, type Page } from '@playwright/test'
-import { fieldScenario, signIn } from './support'
+import { PWA_URL, waitForControlled } from './pwa-support'
+import { authStorageKey, fieldScenario, loginSession, signIn } from './support'
 
 /** Quantos itens há no cache de leitura do banco offline (IndexedDB cru, sem o Dexie da página). */
 const cacheCount = (page: Page) => page.evaluate(() => new Promise<number>((resolve, reject) => {
@@ -99,4 +100,25 @@ test('Sair sem rede e a página não troca (Safari): cache e token já saíram, 
   await page.unroute(isEntry)
   await page.getByRole('button', { name: 'Tentar novamente' }).click()
   await expect(exit).toHaveCount(0)
+})
+
+test('Sair sem rede com service worker: a entrada abre do aparelho, sem a tela de espera e sem dado da conta anterior', async ({ context, page }) => {
+  const s = await fieldScenario()
+  await page.goto(PWA_URL)
+  await waitForControlled(page)
+  // Sem o init script do signIn: ele gravaria o token de novo ao abrir /entrar.
+  await page.evaluate(([k, v]) => localStorage.setItem(k, v), [authStorageKey(), await loginSession(s)] as const)
+  await page.goto(`${PWA_URL}/org/${s.orgId}/obras/${s.projectId}/rdo`)
+  await expect(page.getByRole('button', { name: 'Salvar rascunho' })).toBeVisible()
+  await expect.poll(() => cacheCount(page)).toBeGreaterThan(0)
+
+  await context.setOffline(true)
+  page.on('dialog', (dialog) => void dialog.accept())
+  await page.getByRole('button', { name: 'Sair' }).click()
+  await expect(page.getByLabel('E-mail')).toBeVisible({ timeout: 25_000 })
+  await expect(page).toHaveURL(`${PWA_URL}/entrar`)
+  await expect(page.getByText('Você saiu.')).toHaveCount(0)
+  await expect(page.getByText(s.email)).toHaveCount(0)
+  expect(await cacheCount(page)).toBe(0)
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.endsWith('-auth-token')))).toEqual([])
 })

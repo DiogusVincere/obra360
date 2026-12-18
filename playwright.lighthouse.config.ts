@@ -4,7 +4,10 @@ import { defineConfig } from '@playwright/test'
 import base from './playwright.config'
 
 const port = Number(process.env.E2E_PORT ?? 5183)
-const server = base.webServer as { env?: Record<string, string> }
+// webServer da base pode ser um objeto ou uma lista: pega o que tem as variáveis do Supabase.
+const env = [base.webServer ?? []].flat().map((s) => (s as { env?: Record<string, string> }).env)
+  .find((e) => e?.VITE_SUPABASE_URL)
+if (!env) throw new Error('VITE_SUPABASE_URL não encontrada no webServer de playwright.config.ts.')
 
 export default defineConfig({
   ...base,
@@ -16,6 +19,6 @@ export default defineConfig({
     url: `http://localhost:${port}`,
     reuseExistingServer: false,
     timeout: 240_000,
-    env: server.env,
+    env,
   },
 })
