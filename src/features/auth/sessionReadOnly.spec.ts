@@ -16,7 +16,8 @@ const auth = vi.hoisted(() => ({
 }))
 vi.mock('@/services/supabase', () => ({ AUTH_STORAGE_KEY: 'sb-test-auth-token', supabase: { auth } }))
 
-vi.mock('./navigation', () => ({ goTo: vi.fn(), currentPath: () => '/org/1/obras/2/eap', onCallbackPage: () => false }))
+const page = vi.hoisted(() => ({ callback: false }))
+vi.mock('./navigation', () => ({ goTo: vi.fn(), currentPath: () => '/org/1/obras/2/eap', onCallbackPage: () => page.callback }))
 
 import { resetTabForTests } from '@/services/pinnedUser'
 import { resetTransitionForTests } from './transition'
@@ -36,6 +37,8 @@ beforeEach(async () => {
   leaveReadOnly()
   unlockWrites()
   localStorage.clear()
+  sessionStorage.clear()
+  page.callback = false
   await db.cache.clear()
   setActivePinia(createPinia())
   auth.getSession.mockReset()
@@ -54,6 +57,69 @@ describe('store de sessão: sem rede e login vencido', () => {
     expect(readOnlyOffline.value).toBe(true)
     expect(readOnlyChecking.value).toBe(true)
   }, 10_000)
+
+  it('retorno do link de login: troca do código lenta ou sem rede não mostra a conta anterior', async () => {
+    storeSession(A); await saveCache(A)
+    page.callback = true
+    let exchange!: (value: unknown) => void
+    auth.getSession.mockReturnValue(new Promise((resolve) => { exchange = resolve }))
+    const s = useSessionStore()
+    const opening = s.init()
+    await new Promise((resolve) => setTimeout(resolve, 3_200))
+    expect(s.user).toBeNull()
+    expect(readOnlyOffline.value).toBe(false)
+    exchange({ data: { session: { user: { id: B, email: 'b@x.com' }, access_token: jwt(B, Math.floor(Date.now() / 1000) + 3600) } }, error: null })
+    await opening
+    expect(s.user?.id).toBe(B)
+    networkDown()
+    setActivePinia(createPinia())
+    await useSessionStore().init()
+    expect(readOnlyOffline.value).toBe(false)
+  }, 10_000)
+
+  it('recarga de recuperação cancelada pela pessoa: a vigia continua e tenta de novo depois da janela', async () => {
+    storeSession(A); await saveCache(A); networkDown()
+    // Só a vigia desta store: as dos testes anteriores também ouvem "online".
+    const watch = new Set<unknown>()
+    const add = vi.spyOn(window, 'addEventListener').mockImplementation((type, fn) => { if (type === 'online') watch.add(fn) })
+    const remove = vi.spyOn(window, 'removeEventListener').mockImplementation((type, fn) => { if (type === 'online') watch.delete(fn) })
+    const online = () => watch.forEach((fn) => (fn as () => void)())
+    // A recarga deixa a marca na aba; no jsdom a página segue aberta, como quando a pessoa cancela.
+    const reloaded = () => vi.waitFor(() => expect(sessionStorage.length).toBe(1))
+    const s = useSessionStore()
+    await s.init()
+    auth.getSession.mockResolvedValue({ data: { session: { user: { id: A } } }, error: null })
+    online()
+    await reloaded()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    sessionStorage.clear()
+    online()
+    await reloaded()
+    add.mockRestore()
+    remove.mockRestore()
+  })
+
+  it('"Sair" avisado por outra aba: só apaga a sessão guardada de quem saiu', async () => {
+    const channel = { onmessage: null as null | ((e: unknown) => void), postMessage: vi.fn() }
+    vi.stubGlobal('BroadcastChannel', function () { return channel })
+    for (const [stored, kept] of [[A, false], [B, true]] as const) {
+      resetTabForTests(); leaveReadOnly(); setActivePinia(createPinia())
+      storeSession(A); await saveCache(A); networkDown()
+      await useSessionStore().init()
+      storeSession(stored)
+      channel.onmessage!({ data: { type: 'signout' } })
+      expect(localStorage.getItem(KEY) !== null).toBe(kept)
+    }
+  })
+
+  it('Sair: não apaga a sessão de outra pessoa que entrou em outra aba durante a espera', async () => {
+    storeSession(A); await saveCache(A); networkDown()
+    const s = useSessionStore()
+    await s.init()
+    storeSession(B)
+    await s.signOut()
+    expect(localStorage.getItem(KEY)).toContain(B)
+  })
 
   it('mostra a cópia do mesmo dono, só leitura', async () => {
     storeSession(A); await saveCache(A); networkDown()

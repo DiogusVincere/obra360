@@ -30,6 +30,13 @@ function storedToken(): string | null {
     return typeof token === 'string' ? token : null
   } catch { return null }
 }
+/** Apaga a sessão guardada, se ainda for desta pessoa: outra pode ter entrado em outra aba durante a espera. */
+function dropStoredSession(uid: string | undefined) {
+  try {
+    const saved = JSON.parse(safeStored() ?? 'null') as { user?: { id?: unknown } } | null
+    if (!uid || saved?.user?.id === uid) localStorage.removeItem(AUTH_STORAGE_KEY)
+  } catch { /* armazenamento bloqueado ou ilegível: não há sessão utilizável */ }
+}
 
 export const useSessionStore = defineStore('session', () => {
   const session = ref<Session | null>(null)
@@ -91,7 +98,7 @@ export const useSessionStore = defineStore('session', () => {
       if (outcome === 'recovered') {
         // No máximo um recarregamento de recuperação por aba/janela: com rede lenta ou relógio errado não há laço.
         if (!claimRecoveryReload()) return
-        stopRecoveryWatch()
+        // A vigia continua ligada: se a pessoa cancelar a recarga, uma nova tentativa vem depois da janela acima.
         window.location.reload()
         return
       }
@@ -121,7 +128,7 @@ export const useSessionStore = defineStore('session', () => {
   function otherTabSignedOut() {
     if (!user.value || isTabCondemned()) return
     stopRecoveryWatch()
-    try { localStorage.removeItem(AUTH_STORAGE_KEY) } catch { /* armazenamento bloqueado */ }
+    dropStoredSession(user.value.id)
     void handleIdentityChange('lost', identityDeps({ previous: user.value.id }), { intentional: true })
   }
   function announceSignOut() {
@@ -162,7 +169,9 @@ export const useSessionStore = defineStore('session', () => {
     // Vale o `exp` do próprio JWT (o `expires_at` guardado é editável); sem JWT legível conta como vencido.
     const expired = !!openedWith && !tokenIsFresh(openedWith)
     // A sessão guardada é relida a cada decisão: se o servidor a recusou, o supabase-js já a apagou.
-    const readOnlyFor = (sessionUid: string | null, networkDown: boolean) => resolveReadOnlyStartup({ sessionUid, networkDown,
+    // No retorno do link de login quem está entrando pode ser outra pessoa: a conta anterior não é mostrada.
+    const callback = onCallbackPage()
+    const readOnlyFor = async (sessionUid: string | null, networkDown: boolean) => callback ? null : resolveReadOnlyStartup({ sessionUid, networkDown,
       stored: readStoredIdentity(safeStored()), cacheOwners: async () => ((await offlineDbExists()) ? (await import('@/features/offline/cache')).cacheOwners() : []) })
     // TOKEN_REFRESHED só vem de uma renovação aceita pelo servidor: é a prova de que o token em mãos é novo.
     let renewed: string | undefined
@@ -264,7 +273,7 @@ export const useSessionStore = defineStore('session', () => {
       if (wasReadOnly) {
         // Modo só leitura: sai na hora, só local (o supabase-js seguraria o "sair" por ~25 s com a renovação sem rede).
         // A revogação no servidor é descartada: o refresh token vale até expirar.
-        try { localStorage.removeItem(AUTH_STORAGE_KEY) } catch { /* armazenamento bloqueado */ }
+        dropStoredSession(uid)
         await within(clearAllCacheLazy(true), 3000)
       } else {
         // O cache de leitura sai com o usuário; a fila pendente fica e volta a ser enviada no próximo login dele.
@@ -273,13 +282,13 @@ export const useSessionStore = defineStore('session', () => {
         // Garante a saída local mesmo se a rede falhou ou demorou (com teto: não pode prender a saída).
         await within(supabase.auth.signOut({ scope: 'local' }), 3000)
         // Em qualquer modo: sessão guardada e cópia saem do aparelho.
-        try { localStorage.removeItem(AUTH_STORAGE_KEY) } catch { /* armazenamento bloqueado */ }
+        dropStoredSession(uid)
         await within(clearAllCacheLazy(true), 3000)
       }
       announceSignOut()
     } finally {
       // Uma renovação que estava em curso pode ter gravado a sessão de novo durante a limpeza: sai outra vez, por último.
-      try { localStorage.removeItem(AUTH_STORAGE_KEY) } catch { /* armazenamento bloqueado */ }
+      dropStoredSession(uid)
       goTo('/entrar')
     }
   }
