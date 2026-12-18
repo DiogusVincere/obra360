@@ -918,6 +918,10 @@
   margin-top: 4px;
 }
 
+.portal-root .portal-legal-footer .privacy-contact {
+  margin: 12px 0 0;
+}
+
 /* Skeleton leve (zero CLS) */
 .portal-root .portal-skeleton {
   background: var(--portal-surface-muted);
