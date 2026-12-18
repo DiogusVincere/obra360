@@ -1,7 +1,7 @@
 -- Suspensão só sai por administrador; quem volta por convite depois de removido começa sem acesso antigo;
 -- empresa arquivada some do portal do cliente.
 begin;
-select plan(22);
+select plan(27);
 \ir _fixtures.inc
 
 create temp table docs as
@@ -65,12 +65,26 @@ where organization_id = tests.org('A') and profile_id = tests.uid('col_a');
 select tests.login('admin_a');
 select is(tests.ac_status('col_a', 'revoked'), 1, 'Administrador remove suspenso');
 
--- ---------------------------------------------------------------- volta por convite: colaborador
+-- ---------------------------------------------------------------- removido: direto, só o administrador
+select tests.login('eng_a');
+select throws_ok($$ select tests.ac_status('col_a', 'active') $$, '42501', null, 'Gestor não reativa removido');
+select throws_ok($$ select tests.ac_status('col_a', 'suspended') $$, '42501', null, 'Gestor não muda removido para suspenso');
+select tests.login('admin_a');
+select is(tests.ac_status('col_a', 'active'), 1, 'Administrador reativa removido');
+select is(tests.ac_status('col_a', 'revoked'), 1, 'Administrador remove de novo');
+
+-- ---------------------------------------------------------------- volta por convite do engenheiro: colaborador
+select tests.logout();
+insert into public.clients (id, organization_id, name, email, person_type, profile_id, created_by) values
+  ('32000000-0000-7000-8000-000000000014', tests.org('A'), 'Vínculo antigo DEMONSTRATIVO', 'col_a@teste.local', 'PF', tests.uid('col_a'), tests.uid('admin_a'));
+select tests.login('eng_a');
 insert into invite select 'col_a', token from public.create_invitation(tests.org('A'), 'col_a@teste.local', 'collaborator');
 select tests.login('col_a');
-select lives_ok($$ select tests.ac_accept('col_a') $$, 'Removido volta por convite');
+select lives_ok($$ select tests.ac_accept('col_a') $$, 'Removido volta pelo convite do engenheiro');
 select tests.logout();
 select is(tests.ac_active_projects(), 0::bigint, 'Volta sem obra nenhuma');
+select is((select profile_id from public.clients where id = '32000000-0000-7000-8000-000000000014'), null::uuid,
+  'Volta sem o vínculo de cliente antigo');
 
 -- ---------------------------------------------------------------- pessoa nova
 select tests.login('admin_a');

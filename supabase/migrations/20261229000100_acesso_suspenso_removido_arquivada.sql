@@ -54,9 +54,10 @@ begin
     ) then
     raise exception 'Você não pode conceder validação de serviços' using errcode = 'insufficient_privilege';
   end if;
-  -- tirar alguém da suspensão, para qualquer status, é decisão de administrador
-  if old.status = 'suspended' and new.status <> 'suspended' and coalesce(v_actor_is_admin, false) is not true then
-    raise exception 'Somente administradores reativam um membro suspenso' using errcode = 'insufficient_privilege';
+  -- tirar alguém de 'suspended' ou 'revoked', para qualquer outro status, é decisão de administrador; os demais trazem a
+  -- pessoa removida de volta por convite (accept_invitation), que começa sem acesso antigo
+  if old.status in ('suspended', 'revoked') and new.status <> old.status and coalesce(v_actor_is_admin, false) is not true then
+    raise exception 'Somente administradores reativam um membro suspenso ou removido' using errcode = 'insufficient_privilege';
   end if;
 
   perform 1 from public.organization_members m
