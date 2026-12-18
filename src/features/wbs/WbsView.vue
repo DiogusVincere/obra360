@@ -8,7 +8,8 @@ import { workspaceAccess } from '@/features/projects/access'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 import WbsTemplates from './WbsTemplates.vue'
 import { useSessionStore } from '@/features/auth/session'
-import { cachedRead } from '@/features/offline/cache'
+import { BACKGROUND_READ_LIMIT_MS, cachedRead, type Cached } from '@/features/offline/cache'
+import { allPreferRefusal, classifyFailure } from '@/features/offline/errors'
 import { submit, syncState, type SubmitResult } from '@/features/offline/sync'
 import { useOutbox } from '@/features/offline/useOutbox'
 import { PROGRESS_OP, STATUS_OP, withPending, type StatusPayload } from './offline'
@@ -44,6 +45,7 @@ const clientPhotoNodes = ref<Set<string> | null>(null)
 // A consulta do lembrete roda em segundo plano: cada uma ganha um número, e só a mais recente escreve.
 const clientPhotoFailed = ref(false)
 const clientPhotoGuard = latestOnly()
+const snapshotGuard = latestOnly()
 const validatedWithoutPhotoCount = computed(() =>
   nodes.value.filter((n) => validatedWithoutClientPhoto(n, clientPhotoNodes.value)).length)
 const progress = ref<LiveProgress>({ project: { physical: null, validated: null, weightsDefaulted: false }, byNode: new Map() })
@@ -55,8 +57,11 @@ const projectClosed = ref(false)
 // Progresso e status vão pela fila do aparelho (ADR-0003): o op_id da fila é o identificador idempotente do envio.
 const session = useSessionStore()
 const { byTarget } = useOutbox(computed(() => session.user?.id))
-// Sem rede: a tela mostra a última versão salva no aparelho, com a data.
-const cachedAt = ref<string | null>(null)
+// Sem rede: a tela mostra a última versão salva no aparelho, com a data. Origem de cada leitura (permissões e árvore):
+// basta uma ter vindo do aparelho para o aviso aparecer, com a data mais antiga das duas.
+const accessCachedAt = ref<string | null>(null)
+const treeCachedAt = ref<string | null>(null)
+const cachedAt = computed(() => [accessCachedAt.value, treeCachedAt.value].filter((v): v is string => !!v).sort()[0] ?? null)
 // Sem rede (ou mostrando a cópia do aparelho): só progresso, status e foto de serviço seguem pela fila.
 // O resto da EAP (peso, planejado, inspeção, estrutura, visibilidade, fotografia de progresso) precisa do servidor.
 const online = ref(typeof navigator === 'undefined' || navigator.onLine)
@@ -67,6 +72,8 @@ function photoStatus(s: CaptureStatus) {
   notice.value = s.kind === 'notice' ? s.text : ''
 }
 let loadRequest = 0
+// Leituras da carga atual: canceladas quando outra carga começa, a conta muda ou a tela sai.
+let reads = new AbortController()
 const loading = ref(false)
 const busy = ref(false)
 const error = ref('')
@@ -100,55 +107,100 @@ const weightForm = ref({ value: '', reason: '' })
 const planForm = ref({ planned: '', reason: '' })
 const editForm = ref({ name: '', parentId: '' })
 
-async function load() {
-  const request = ++loadRequest
-  loading.value = true
-  error.value = ''
+/** Tira da tela tudo o que veio do servidor ou do aparelho (permissão recusada, outra conta). */
+function clearState() {
   projectName.value = ''
   nodes.value = []
   snapshots.value = []
   clientPhotoNodes.value = null
   selectedId.value = null
-  cachedAt.value = null
+  accessCachedAt.value = treeCachedAt.value = null
   manage.value = canUpdate.value = canPublish.value = false
+}
+/** Recusa do servidor (401/403) que chega depois de a tela usar a cópia: sai do dado guardado e mostra o erro. */
+function lateRefusal(request: number) {
+  return (err: unknown) => {
+    if (request !== loadRequest) return
+    // Encerra a carga: a outra leitura dela, se chegar depois, não traz de volta a cópia recusada.
+    loadRequest++
+    loading.value = false
+    clearState()
+    error.value = errorMessage(err)
+  }
+}
+/**
+ * force: ignora o "sem rede" do navegador (que às vezes erra: VPN, WebView) e tenta o servidor ("Tentar de novo").
+ * No "Tentar de novo" (e na volta da rede, keep) a cópia continua na tela até a resposta nova chegar; recusa do
+ * servidor tira tudo.
+ */
+async function load(force = false, keep = force) {
+  const request = ++loadRequest
+  reads.abort()
+  reads = new AbortController()
+  loading.value = true
+  error.value = ''
+  if (!keep) clearState()
   try {
     const userId = session.user?.id ?? null
     // PERF-04: a árvore é pedida junto com as permissões, não depois (uma volta de rede a menos no 4G da obra).
     // Sem permissão, a RLS devolve a árvore vazia e ela é descartada.
-    const tree = readTree()
+    const tree = readTree(force, request)
     tree.catch(() => undefined)
-    const cached = await cachedRead(`wbs-access:${props.orgId}:${props.projectId}`, userId, fetchAccess)
+    const access = await cachedRead(`wbs-access:${props.orgId}:${props.projectId}`, userId, fetchAccess, undefined, undefined,
+      { force, signal: reads.signal, onLateRefusal: lateRefusal(request), onLateValue: () => {
+        if (request !== loadRequest) return
+        applyAccess(access)
+        if (projectName.value) showLate(request, tree)
+        else clearState()
+      } })
     if (request !== loadRequest) return
-    const a = cached.value
-    if (cached.fromCache) cachedAt.value = cached.savedAt
-    // Obra arquivada ou cancelada: só leitura (o banco recusa qualquer escrita).
-    projectClosed.value = a.found && !a.open
-    manage.value = a.edit && a.open
-    canUpdate.value = a.update && a.open
-    canPublish.value = a.publish && a.open
-    projectName.value = a.name
+    applyAccess(access)
     if (projectName.value) await refresh(request, tree)
+    else nodes.value = []
     // Link direto para o serviço (?servico=<id>): abre o item já selecionado, com as fotos dele.
     const linked = nodes.value.find((n) => n.id === route.query.servico)
     if (request === loadRequest && linked && selectedId.value !== linked.id) select(linked)
-  } catch (err) { if (request === loadRequest) error.value = errorMessage(err) }
+  } catch (err) {
+    if (request !== loadRequest) return
+    // Recusa (401/403, permissão revogada): nada do que estava na tela continua. Falha de rede no "Tentar de novo"
+    // sem cópia: mantém o que já estava aparecendo.
+    if (classifyFailure(err) !== 'network' || !keep) clearState()
+    error.value = errorMessage(err)
+  }
   finally { if (request === loadRequest) loading.value = false }
 }
-async function fetchAccess() {
+function applyAccess({ value: a, fromCache, savedAt }: Cached<Awaited<ReturnType<typeof fetchAccess>>>) {
+  accessCachedAt.value = fromCache ? savedAt : null
+  // Obra arquivada ou cancelada: só leitura (o banco recusa qualquer escrita).
+  projectClosed.value = a.found && !a.open
+  manage.value = a.edit && a.open
+  canUpdate.value = a.update && a.open
+  canPublish.value = a.publish && a.open
+  projectName.value = a.name
+}
+/** Resposta que chegou depois de a tela usar a cópia: mostra o valor novo e tira o aviso de "sem conexão". */
+function showLate(request: number, tree: ReturnType<typeof readTree>) {
+  if (request !== loadRequest || !projectName.value) return
+  refresh(request, tree).then(() => {
+    // Campos que a pessoa não mexeu acompanham o valor novo.
+    if (request === loadRequest && selected.value) syncValues(selected.value)
+  }, (err: unknown) => { if (classifyFailure(err) !== 'network') lateRefusal(request)(err) })
+}
+async function fetchAccess(signal: AbortSignal) {
   // Tudo numa volta só (PERF-04): o vínculo com a obra vai junto, mesmo que só conte para o colaborador. O id vem da
-  // sessão do aparelho; a RLS decide o que cada consulta devolve.
+  // sessão do aparelho; a RLS decide o que cada consulta devolve. Recusa de uma vence a falha de rede de outra.
   const userId = session.user?.id ?? null
-  const [access, project, link] = await Promise.all([
-    workspaceAccess(props.orgId),
+  const [access, project, link] = await allPreferRefusal([
+    workspaceAccess(props.orgId, signal),
+    // Sem nova tentativa automática: o cache do aparelho é o plano B (ADR-0003, OFFLINE-02).
     supabase.from('projects').select('name, status, archived_at').eq('organization_id', props.orgId)
-      .eq('id', props.projectId).maybeSingle(),
+      .eq('id', props.projectId).retry(false).abortSignal(signal).maybeSingle()
+      .then((r) => { if (r.error) throw r.error; return r }),
     userId ? supabase.from('project_members').select('can_update_services, can_publish')
       .eq('organization_id', props.orgId).eq('project_id', props.projectId).eq('profile_id', userId)
-      .is('archived_at', null).maybeSingle() : null,
+      .is('archived_at', null).retry(false).abortSignal(signal).maybeSingle()
+      .then((r) => { if (r.error) throw r.error; return r }) : Promise.resolve(null),
   ])
-  if (project.error) throw project.error
-  // Falha só no vínculo não vira "sem permissão" (nem substitui a cópia do aparelho): vale como falha da leitura.
-  if (link?.error) throw link.error
   const open = !!project.data && !project.data.archived_at && !['archived', 'cancelled'].includes(project.data.status)
   let update = access.edit
   let publish = access.edit
@@ -158,20 +210,21 @@ async function fetchAccess() {
   }
   return { found: !!project.data, open, edit: access.edit, update, publish, name: project.data?.name ?? '' }
 }
-function readTree() {
-  return cachedRead(`wbs-tree:${props.orgId}:${props.projectId}`, session.user?.id ?? null,
-    () => Promise.all([listWbs(props.orgId, props.projectId), getProgress(props.orgId, props.projectId)]),
+function readTree(force = false, request = loadRequest, timeoutMs?: number): Promise<Cached<[WbsRow[], LiveProgress]>> {
+  const tree = cachedRead(`wbs-tree:${props.orgId}:${props.projectId}`, session.user?.id ?? null,
+    (signal) => allPreferRefusal([listWbs(props.orgId, props.projectId, signal), getProgress(props.orgId, props.projectId, signal)]),
     ([list, live]) => ({ list, project: live.project, byNode: [...live.byNode] }),
     (v) => {
       const c = v as { list: WbsRow[]; project: LiveProgress['project']; byNode: [string, LiveProgress['project']][] }
       return [c.list, { project: c.project, byNode: new Map(c.byNode) }] as [WbsRow[], LiveProgress]
-    })
+    }, { force, timeoutMs, signal: reads.signal, onLateRefusal: lateRefusal(request), onLateValue: () => showLate(request, tree) })
+  return tree
 }
-async function refresh(request = loadRequest, pending = readTree()) {
+async function refresh(request = loadRequest, pending = readTree(false, request)) {
   const tree = await pending
   if (request !== loadRequest) return
   const [list, live] = tree.value
-  cachedAt.value = tree.fromCache ? tree.savedAt : null
+  treeCachedAt.value = tree.fromCache ? tree.savedAt : null
   // A árvore (e o botão Foto) aparece já, sem esperar o lembrete de foto ao cliente (PERF-04: mais uma volta de rede
   // no 4G lento). O lembrete chega depois, em segundo plano; quem chama refresh não espera por ele.
   nodes.value = list
@@ -180,9 +233,10 @@ async function refresh(request = loadRequest, pending = readTree()) {
   if (tree.fromCache) { clientPhotoGuard.invalidate(); clientPhotoNodes.value = null; clientPhotoFailed.value = false }
   else void checkClientPhotos(request)
   // Cópias de prancha não ficam no aparelho: sem rede, a lista some em vez de mostrar dado velho.
+  const latestShots = snapshotGuard.start()
   const shots = !tree.fromCache && (manage.value || canPublish.value)
     ? await listSnapshots(props.orgId, props.projectId) : []
-  if (request !== loadRequest) return
+  if (!latestShots() || request !== loadRequest) return
   snapshots.value = shots
 }
 /** Lembrete de foto ao cliente, em segundo plano. Resposta antiga (outra obra ou refresh mais novo) é descartada. */
@@ -222,9 +276,11 @@ async function run(action: () => Promise<unknown>, done: string | ((result: unkn
   const queued = result === ('queued' satisfies SubmitResult)
   const saved = queued && typeof done !== 'function' ? QUEUED_MESSAGE : ''
   try {
-    await refresh()
-    // O servidor pode ter mudado o item (ex.: concluir leva a 100%): os campos voltam ao valor gravado.
-    if (selected.value) syncValues(selected.value)
+    // Gravado no servidor: a cópia do aparelho é de antes da gravação, então a releitura espera mais pela resposta.
+    await refresh(loadRequest, readTree(false, loadRequest, queued ? undefined : BACKGROUND_READ_LIMIT_MS))
+    // O servidor pode ter mudado o item (ex.: concluir leva a 100%): os campos voltam ao valor gravado. Se mesmo assim
+    // só veio a cópia, eles ficam como foram gravados: o valor antigo seria regravado no próximo "Salvar".
+    if (selected.value && (queued || !treeCachedAt.value)) syncValues(selected.value)
     // Só avisa depois de recarregar: quem digita após o aviso não tem o campo sobrescrito pelo valor antigo.
     notice.value = saved || (typeof done === 'function' ? done(result) : done)
   } catch (err) {
@@ -486,14 +542,33 @@ async function addNode() {
 const formatNumber = (v: number | string | null) =>
   v === null ? '—' : new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 }).format(Number(v))
 
-watch([() => props.orgId, () => props.projectId], load, { immediate: true })
+watch([() => props.orgId, () => props.projectId], () => load(), { immediate: true })
+// Troca de conta ou saída em outra aba (o guarda do roteador só roda na navegação): nada da conta anterior fica na
+// tela, as leituras dela são canceladas e a EAP é lida de novo com a sessão nova.
+watch(() => session.user?.id ?? null, (now, before) => {
+  if (now === before) return
+  loadRequest++
+  reads.abort()
+  clearState()
+  error.value = ''
+  loading.value = false
+  if (now) void load()
+})
 
 // Fila enviada ou rede de volta: a tela troca a cópia do aparelho pelo que o servidor gravou.
 // Os campos do formulário não são tocados (o usuário pode estar digitando).
 async function resync() {
   if (busy.value || loading.value) return
   if (!projectName.value) { if (error.value) await load(); return }
-  try { await refresh() } catch { /* segue com o que está na tela; o aviso de cache continua */ }
+  // Permissões vindas do aparelho: relê tudo (sem tirar a cópia da tela antes da resposta), não só a árvore.
+  if (accessCachedAt.value) { await load(false, true); return }
+  const request = loadRequest
+  try { await refresh(request) } catch (err) {
+    // Falha de rede: segue com o que está na tela (o aviso de cache continua). Recusa: sai tudo, como na carga.
+    if (request !== loadRequest || classifyFailure(err) === 'network') return
+    clearState()
+    error.value = errorMessage(err)
+  }
 }
 watch(() => syncState.lastSentAt, () => void resync())
 // A fila do aparelho (liveQuery) chega depois do refresh: quando entra um envio novo do item aberto, o campo
@@ -507,6 +582,8 @@ const onOffline = () => { online.value = false }
 window.addEventListener('online', onOnline)
 window.addEventListener('offline', onOffline)
 onScopeDispose(() => {
+  loadRequest++
+  reads.abort()
   clientPhotoGuard.invalidate()
   window.removeEventListener('online', onOnline)
   window.removeEventListener('offline', onOffline)
@@ -557,7 +634,15 @@ onScopeDispose(() => {
       class="warning"
       role="status"
     >
-      Sem conexão. Mostrando a EAP salva no aparelho em {{ formatDateTime(cachedAt) }}; o progresso pode estar desatualizado.
+      O servidor ainda não respondeu. Mostrando a EAP salva no aparelho em {{ formatDateTime(cachedAt) }}; o progresso pode estar desatualizado.
+      <button
+        type="button"
+        class="button-secondary"
+        :disabled="loading"
+        @click="load(true)"
+      >
+        Tentar de novo
+      </button>
     </p>
     <!-- Região viva sempre montada (anuncia o aviso); o botão de fechar fica fora dela. -->
     <div class="notice-row">
