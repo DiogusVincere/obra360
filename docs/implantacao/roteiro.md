@@ -24,6 +24,9 @@ banco e agendamentos dependem das migrações:
 9. Frontend (seção 5b).
 10. Checklist (seção 6).
 
+A **primeira publicação** do app tem de incluir a US-22 (serviços da EAP e fotos no RDO, PR #94): uma aba de uma versão
+anterior não envia nem mostra essas listas e pode fechar o RDO sem que a pessoa as veja.
+
 ### Pré-requisitos
 - Git, **Node 22** e Supabase CLI instalados; conta na Supabase e na Cloudflare. Conferir com `git --version` e
   `node --version` (tem de começar com `v22`).
