@@ -23,5 +23,15 @@ import { config } from '@/shared/config'
         confirmação de leitura e aceite definitivo da obra são etapas distintas.
       </li>
     </ul>
+    <!-- Mesmo texto de PrivacyContact.vue (US-33), sem importá-lo: compartilhado, ele viraria um arquivo a mais no portal. -->
+    <p class="privacy-contact">
+      <template v-if="config.privacyContactEmail">
+        Solicitações sobre seus dados pessoais (LGPD):
+        <a :href="`mailto:${config.privacyContactEmail}`">{{ config.privacyContactEmail }}</a>.
+      </template>
+      <template v-else>
+        O e-mail para solicitações sobre dados pessoais (LGPD) ainda não foi divulgado neste app.
+      </template>
+    </p>
   </footer>
 </template>
