@@ -430,6 +430,12 @@ Antes de qualquer comando abaixo, conferir o projeto ligado (seção 0).
 - Provedor de e-mail (avisos ao cliente e exportação pronta) ainda não existe: fora deste roteiro.
 - E-mail do canal do titular LGPD (`VITE_PRIVACY_CONTACT_EMAIL`, seção 2): ainda não decidido (R12). Sem ele, o app
   mostra só um texto neutro; definir antes do uso com cliente real e conferir na tela de aceite, no perfil e no portal.
+  O app só mostra o contato: não registra nem encaminha pedidos. Antes de publicar, validar com o advogado:
+  - quem responde: a construtora (controladora) ou a plataforma, que encaminha a ela; o texto ao titular deve dizer isso;
+  - responsável pelo canal (encarregado), prazo interno de resposta e onde fica o histórico dos pedidos;
+  - caixa funcional e monitorada (ex.: `privacidade@<domínio>`), nunca um e-mail pessoal: o valor fica público no app;
+  - o mesmo e-mail dentro do texto versionado da política de privacidade (o que a pessoa aceita é o documento);
+  - pedido de exclusão: evidências técnicas têm retenção mínima de 5 anos após a entrega (ADR-0004).
 
 ## Próximo passo
 
