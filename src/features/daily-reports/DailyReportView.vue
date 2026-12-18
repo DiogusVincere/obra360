@@ -417,9 +417,19 @@ async function recoverDraft() {
   try {
     const loaded = await load(true)
     if (!loaded || closed.value || !writable.value || queuedHere.value) return
-    applyDraft(local, form.value)
+    const theirs = form.value
+    applyDraft(local, theirs)
+    // Outra gravação desde a base do rascunho: o que ela acrescentou em serviços e fotos fica; nos demais, vale o aparelho.
+    let message = 'Revise os dados recuperados antes de salvar o rascunho.'
+    if (theirs.revision > local.revision) {
+      const { services, photos } = form.value
+      services.push(...theirs.services.filter((entry) => !services.some((mine) => mine.wbs_node_id === entry.wbs_node_id)))
+      photos.push(...theirs.photos.filter((id) => !photos.includes(id)))
+      message = 'Outra pessoa salvou este RDO. Serviços e fotos dela foram mantidos; revise os demais campos, que estão como neste aparelho.'
+        + (Math.max(services.length, photos.length) > 100 ? ' Há mais de 100 serviços ou fotos: remova o excesso antes de salvar.' : '')
+    }
     await discard(op.op_id)
-    if (request === loadRequest) notice.value = 'Revise os dados recuperados antes de salvar o rascunho.'
+    if (request === loadRequest) notice.value = message
   } catch (err) { if (request === loadRequest) error.value = errorMessage(err) }
   finally { busy.value = false }
 }
