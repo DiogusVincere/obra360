@@ -64,7 +64,7 @@ function reportHtml(report: Rdo) {
     report.services.map((entry) => [escape(entry.node_name), entry.note ? escape(entry.note) : '—']), false)}` : ''
   // Fotos: só a contagem e as legendas. A imagem fica no sistema, com o código de integridade (SHA-256) no RDO.
   const photos = report.photos?.length ? `<h3>Fotos do dia</h3><p>${quantity.format(report.photos.length)} foto(s) vinculada(s) ao RDO; as imagens ficam guardadas no sistema.</p>
-    <ol>${report.photos.map((photo) => `<li>${escape(photo.description ?? 'Sem legenda')}${photo.captured_at ? ` · ${stamp(photo.captured_at)}` : ''}</li>`).join('')}</ol>` : ''
+    <ol>${report.photos.map((photo) => `<li>${escape(photo.description ?? 'Sem legenda')}${photo.captured_at ? ` · capturada em ${dateTime.format(new Date(photo.captured_at))} (relógio do aparelho)` : ''}</li>`).join('')}</ol>` : ''
   const notes = extraNotes.filter(([key]) => report[key])
     .map(([key, label]) => `<h3>${label}</h3><p class="note">${escape(report[key]!)}</p>`).join('')
   const addenda = report.addenda.map((item, index) => `<section class="adendo">

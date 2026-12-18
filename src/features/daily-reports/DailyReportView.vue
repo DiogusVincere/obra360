@@ -786,7 +786,7 @@ watch([online, () => syncState.sentCount, failedHere], () => {
             <label>Observação do serviço <input
               v-model="entry.note"
               maxlength="500"
-              placeholder="Ex.: 3º pavimento, laje concluída"
+              placeholder="Ex.: 3º pavimento, armação e fôrma da laje"
             ></label>
             <PhotoButton
               v-if="!closed && writable"
@@ -826,6 +826,28 @@ watch([online, () => syncState.sentCount, failedHere], () => {
               Adicionar serviço
             </button>
           </div>
+          <p
+            v-if="form.noActivity && form.services.length"
+            class="warning"
+          >
+            O RDO está marcado como "Sem atividade no dia", mas há serviços informados. Confira antes de fechar.
+          </p>
+          <ul v-if="form.photos.length && !closed && writable">
+            <li
+              v-for="(photoId, index) in form.photos"
+              :key="photoId"
+            >
+              Foto {{ index + 1 }}
+              <button
+                type="button"
+                class="button-secondary"
+                :aria-label="`Desvincular a foto ${index + 1} do RDO`"
+                @click="form.photos.splice(index, 1)"
+              >
+                Desvincular
+              </button>
+            </li>
+          </ul>
           <p data-testid="rdo-fotos">
             {{ form.photos.length }} foto(s) do dia ligadas a este RDO.
             <template v-if="dirty && form.photos.length">

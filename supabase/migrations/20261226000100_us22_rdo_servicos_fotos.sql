@@ -223,15 +223,25 @@ begin
       or exists (select 1 from jsonb_to_recordset(p_services) as item(id uuid) group by id having count(*) > 1 or id is null) then
       raise exception 'Há serviços repetidos ou incompletos' using errcode = '23514';
     end if;
+    -- Mesma regra do CHECK da coluna, mas aqui a mensagem não repete o texto digitado (o CHECK o copia para o log).
+    if exists (select 1 from jsonb_to_recordset(p_services) as item(note text)
+      where length(item.note) > 500 or item.note ~ '\m[0-9]{3}[.]?[0-9]{3}[.]?[0-9]{3}[-]?[0-9]{2}\M') then
+      raise exception 'A observação do serviço deve ter até 500 caracteres e não pode conter CPF' using errcode = '23514';
+    end if;
   end if;
   if p_photos is not null then
     if jsonb_typeof(p_photos) <> 'array' or exists (select 1 from jsonb_array_elements(p_photos) i where jsonb_typeof(i) <> 'string') then
       raise exception 'Informe as fotos como uma lista de identificadores' using errcode = '23514';
     end if;
+    begin
+      perform i::uuid from jsonb_array_elements_text(p_photos) i;
+    exception when invalid_text_representation then
+      raise exception 'Identificador de foto inválido' using errcode = '23514';
+    end;
     if jsonb_array_length(p_photos) > 100 then
       raise exception 'Informe até 100 fotos por RDO' using errcode = '23514';
     end if;
-    if exists (select 1 from jsonb_array_elements_text(p_photos) i group by i having count(*) > 1) then
+    if exists (select 1 from jsonb_array_elements_text(p_photos) i group by i::uuid having count(*) > 1) then
       raise exception 'Há fotos repetidas' using errcode = '23514';
     end if;
   end if;
@@ -309,6 +319,10 @@ begin
   end if;
 
   if p_services is not null then
+    -- Apagar antes de inserir: refazer a linha do mesmo serviço (outro id) não pode bater na unicidade por serviço.
+    delete from public.daily_report_services s
+    where s.organization_id = p_org and s.project_id = p_project and s.daily_report_id = p_report
+      and not exists (select 1 from jsonb_to_recordset(p_services) as item(id uuid) where item.id = s.id);
     insert into public.daily_report_services (id, organization_id, project_id, daily_report_id, wbs_node_id, node_name, note)
     select s.id, p_org, p_project, p_report, s.wbs_node_id, n.name,
       nullif(regexp_replace(s.note, '^[[:space:]]+|[[:space:]]+$', '', 'g'), '')
@@ -324,9 +338,6 @@ begin
     if affected <> jsonb_array_length(p_services) then
       raise exception 'Serviço indisponível para este RDO' using errcode = '42501';
     end if;
-    delete from public.daily_report_services s
-    where s.organization_id = p_org and s.project_id = p_project and s.daily_report_id = p_report
-      and not exists (select 1 from jsonb_to_recordset(p_services) as item(id uuid) where item.id = s.id);
   end if;
 
   if p_photos is not null then
@@ -334,13 +345,13 @@ begin
     select p_org, p_project, p_report, i::uuid from jsonb_array_elements_text(p_photos) i
     on conflict (attachment_id) do nothing;
     if (select count(*) from public.daily_report_photos p where p.organization_id = p_org and p.project_id = p_project
-      and p.daily_report_id = p_report and p.attachment_id::text in (select jsonb_array_elements_text(p_photos)))
+      and p.daily_report_id = p_report and p.attachment_id in (select i::uuid from jsonb_array_elements_text(p_photos) i))
       <> jsonb_array_length(p_photos) then
       raise exception 'Foto indisponível para este RDO' using errcode = '42501';
     end if;
     delete from public.daily_report_photos p
     where p.organization_id = p_org and p.project_id = p_project and p.daily_report_id = p_report
-      and p.attachment_id::text not in (select jsonb_array_elements_text(p_photos));
+      and p.attachment_id not in (select i::uuid from jsonb_array_elements_text(p_photos) i);
   end if;
 
   update public.daily_reports

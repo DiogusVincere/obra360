@@ -128,6 +128,8 @@ select throws_ok($$ select tests.us_save(10, date '2026-11-03', 6, jsonb_build_a
 
 -- Validações de fotos.
 select throws_ok($$ select tests.us_save(10, date '2026-11-03', 6, null, '{}'::jsonb) $$, '23514', null, 'Fotos precisam ser uma lista');
+select throws_ok($$ select tests.us_save(10, date '2026-11-03', 6, null, '["nao-e-uuid"]'::jsonb) $$, '23514', null, 'Identificador de foto que não é UUID é rejeitado');
+select throws_ok($$ select tests.us_save(10, date '2026-11-03', 6, null, jsonb_build_array(upper(tests.us(50)::text), tests.us(50))) $$, '23514', null, 'O mesmo UUID em maiúsculas conta como foto repetida');
 select throws_ok($$ select tests.us_save(10, date '2026-11-03', 6, null, '[1]'::jsonb) $$, '23514', null, 'Fotos precisam ser identificadores em texto');
 select throws_ok($$ select tests.us_save(10, date '2026-11-03', 6, null, (select jsonb_agg(gen_random_uuid()) from generate_series(1, 101))) $$,
   '23514', null, 'RDO rejeita mais de 100 fotos');
@@ -140,14 +142,22 @@ select throws_ok($$ select tests.us_save(10, date '2026-11-03', 6, null, jsonb_b
 select is(tests.us_save(11, date '2026-11-02', 0, null, jsonb_build_array(tests.us(54))), 1, 'Outro RDO vincula outra foto ainda não registrada');
 select throws_ok($$ select tests.us_save(11, date '2026-11-02', 1, null, jsonb_build_array(tests.us(50))) $$,
   '42501', null, 'Foto já vinculada a outro RDO é rejeitada');
-select is((select revision from public.daily_reports where id = tests.us(10)), 6, 'Envios rejeitados preservam a revisão');
+select is((select revision from public.daily_reports where id = tests.us(10)), 8, 'Envios rejeitados preservam a revisão');
+
+-- Refazer a linha do mesmo serviço com outro id no mesmo envio não bate na unicidade por serviço.
+select is(tests.us_save(10, date '2026-11-03', 6, jsonb_build_array(tests.us_svc(70, 11), tests.us_svc(21, 12)),
+  jsonb_build_array(tests.us(50), tests.us(51))), 7, 'Linha de serviço refeita com outro id é aceita');
+select is((select id from public.daily_report_services where daily_report_id = tests.us(10) and wbs_node_id = tests.us(11)),
+  tests.us(70), 'A linha refeita substitui a anterior');
+select is(tests.us_save(10, date '2026-11-03', 7, jsonb_build_array(tests.us_svc(20, 11), tests.us_svc(21, 12)),
+  jsonb_build_array(tests.us(50), tests.us(51))), 8, 'Volta à linha original');
 
 -- Fechamento: serviços e fotos são opcionais; RDO sem eles fecha como antes.
 select throws_ok($$ select public.close_daily_report(tests.us(11), 1) $$, '23514',
   'Há fotos do RDO ainda não enviadas ao servidor. Aguarde a sincronização', 'Foto vinculada ainda não registrada impede o fechamento');
 select is(tests.us_save(12, date '2026-11-01', 0), 1, 'RDO sem serviços nem fotos é preenchido');
 select lives_ok($$ select public.close_daily_report(tests.us(12), 1) $$, 'RDO sem serviços nem fotos fecha (seções opcionais)');
-select lives_ok($$ select public.close_daily_report(tests.us(10), 6) $$, 'RDO com serviços e fotos registradas fecha');
+select lives_ok($$ select public.close_daily_report(tests.us(10), 8) $$, 'RDO com serviços e fotos registradas fecha');
 -- Foto registrada depois em outra obra ou empresa não passa no fechamento.
 select is(tests.us_save(13, date '2026-10-30', 0, null, jsonb_build_array(tests.us(55))), 1, 'RDO vincula foto ainda não registrada');
 select tests.logout();

@@ -13,7 +13,7 @@
 
 ## Decisões
 
-- **[HIPÓTESE] a confirmar com o Renan (R7):** serviços e fotos são opcionais para fechar o RDO. O fechamento confere só a consistência.
+- **[HIPÓTESE] a confirmar com o Renan (R7 de `perguntas-pendentes.md`):** serviços e fotos são opcionais para fechar o RDO. O fechamento confere só a consistência.
 - **[RECOMENDAÇÃO]** Sem chave estrangeira para `attachments`: o rascunho e a foto sobem em ordens independentes pela fila e, com chave estrangeira, o rascunho na frente da foto ficaria preso em retentativa e travaria a foto atrás dele. Compensação no banco: gatilho que recusa foto já registrada em outra empresa ou obra, unicidade por foto e, no fechamento, exigência da foto registrada e completa na mesma empresa e obra.
 - Imutabilidade: as duas tabelas usam o mesmo gatilho do efetivo (`rdo_guard_entry`): RDO fechado não aceita inserção, alteração nem exclusão. Correção é adendo.
 - RLS: leitura só para a equipe interna da obra (`can_read_project_internal`); escrita só pela RPC. O cliente não lê as tabelas.
@@ -34,6 +34,8 @@ Roteiro no cabeçalho da migração. Só vale sem RDO fechado com serviços ou f
 
 ## Pendências
 
+- Desvincular a foto do RDO só tira o vínculo; o anexo é evidência e fica (ADR-0004).
+- A legenda da foto é `attachments.description` (texto livre de até 500 caracteres vindo do envio; a tela manda o nome do serviço). Entra no hash e no PDF enviado ao renderizador externo. Usar o nome do serviço do servidor tornaria o hash dependente da EAP; avaliar com o advogado se basta limitar o texto.
 - Confirmar R7 com o Renan (obrigatoriedade das duas seções).
 - Fotos no PDF só por contagem e legenda. Incluir a imagem exige decidir peso do arquivo e o limite de 4 MiB do HTML.
 - As fotos do RDO ficam ligadas só pelo identificador; a galeria do serviço não as marca como "do RDO".
