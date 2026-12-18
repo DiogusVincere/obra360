@@ -541,6 +541,30 @@ Usar uma empresa e uma obra **DEMONSTRATIVO**, nunca dados de cliente real.
 - [ ] **E-mail "nova atualização"** (só depois da seção 4b): a atualização DEMONSTRATIVO publicada gera um e-mail só com o nome da obra e o link; a mesma atualização não gera um segundo.
 - [ ] **Isolamento**: com um usuário da empresa B, nenhuma obra, foto ou exportação da empresa A aparece.
 
+## 6b. Segundo fator do administrador da plataforma
+
+O painel `/dev` e as RPCs `platform_*` só respondem a sessão com segundo fator (AAL2, ADR-0009; migração
+`20261228000100_mfa_admin_plataforma`). Só afeta quem está em `app.platform_admins`.
+- O TOTP (aplicativo autenticador) é gratuito e vem ligado nos projetos hospedados (documentação da Supabase,
+  "Multi-Factor Authentication (TOTP)", <https://supabase.com/docs/guides/auth/auth-mfa/totp>, consultada em 18/12/2026).
+  Não ligar o fator por telefone, que é pago.
+- **Cadastrar logo depois de liberar o administrador:** entrar, abrir `/dev`, ler o QR code e confirmar o código. Até o
+  primeiro cadastro, quem tiver acesso à caixa de e-mail do administrador pode cadastrar o próprio aplicativo.
+- Ao confirmar o fator, as outras sessões abertas dessa pessoa podem ser encerradas: enviar antes o que estiver pendente
+  no modo campo.
+- Publicar a migração e o frontend juntos: o frontend antigo abre o `/dev` e só mostra erro depois da migração.
+
+**Perdeu o celular** (quem tem acesso ao painel da Supabase; não há atalho no app):
+1. Confirmar por outro meio que o pedido é mesmo do administrador.
+2. No SQL Editor, apagar o fator e encerrar as sessões (trocar o e-mail):
+   ```sql
+   delete from auth.mfa_factors where user_id = (select id from auth.users where email = 'seu-email@exemplo.com');
+   delete from auth.sessions where user_id = (select id from auth.users where email = 'seu-email@exemplo.com');
+   ```
+3. A pessoa entra de novo pelo link, abre `/dev` e cadastra o aparelho novo. Um token já emitido ainda vale até vencer
+   (tempo do JWT do projeto). Se o celular foi roubado com o e-mail aberto: tirar a linha de `app.platform_admins`, proteger o
+   e-mail, fazer o passo 2, devolver a linha e cadastrar o aparelho novo na mesma hora (sem a linha, o `/dev` não abre).
+
 ## 7. Reversão
 
 Antes de qualquer comando abaixo, conferir o projeto ligado (seção 0).
