@@ -10,12 +10,14 @@ import { workspaceAccess } from '@/features/projects/access'
 import { errorMessage } from '@/shared/lib/errors'
 import { formatDateTime } from '@/shared/lib/format'
 import { uuidv7 } from '@/shared/lib/uuid'
+import PhotoButton from '@/features/photos/PhotoButton.vue'
+import type { CaptureStatus } from '@/features/photos/useCapture'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 import RdoPdfExport from './RdoPdfExport.vue'
-import { addAddendum, closeReport, listReportDates, readProject, readReport } from './api'
+import { addAddendum, closeReport, listReportDates, listServiceOptions, readProject, readReport } from './api'
 import { confirmedDraft, keepAddendum, keptAddendum, matchesRdo, pendingDraft, persistDraftForOwner, queueDraft } from './offline'
 import { onIdentityTransition, switching } from '@/features/auth/transition'
-import type { Addendum, DraftInput, Equipment, Report, Weather, Workforce } from './api'
+import type { Addendum, DraftInput, Equipment, Report, ReportService, ServiceOption, Weather, Workforce } from './api'
 
 const props = defineProps<{ orgId: string; projectId: string }>()
 const session = useSessionStore()
@@ -46,6 +48,8 @@ const date = ref(dateInput.value)
 const project = ref<Awaited<ReturnType<typeof readProject>>>(null)
 const report = ref<Report | null>(null)
 const reportDates = ref<Awaited<ReturnType<typeof listReportDates>>>([])
+const serviceOptions = ref<ServiceOption[]>([])
+const pickedService = ref('')
 const addenda = ref<Addendum[]>([])
 const suggestedFrom = ref<string | null>(null)
 const suggestedWorkforce = ref(false)
@@ -61,7 +65,7 @@ const form = ref({
   id: uuidv7(), revision: 0, morning: null as Weather | null, afternoon: null as Weather | null,
   workableMorning: null as boolean | null, workableAfternoon: null as boolean | null, workforce: [] as Workforce[],
   morningNote: '', afternoonNote: '', noActivity: false,
-  equipment: [] as Equipment[], materialsNote: '', visitsNote: '', occurrencesNote: '', pendingNote: '', nextDayPlan: '',
+  equipment: [] as Equipment[], services: [] as ReportService[], photos: [] as string[], materialsNote: '', visitsNote: '', occurrencesNote: '', pendingNote: '', nextDayPlan: '',
 })
 const saved = ref('')
 const dirty = computed(() => JSON.stringify(form.value) !== saved.value)
@@ -120,6 +124,8 @@ function applyDraft(input: DraftInput, base: Pick<DraftInput, 'id' | 'revision'>
     workforce: input.workforce.map((entry) => ({ ...entry })),
     // Envios antigos da fila não têm os campos novos: mantém o que veio do servidor.
     equipment: input.equipment ? input.equipment.map((entry) => ({ ...entry })) : form.value.equipment,
+    services: input.services ? input.services.map((entry) => ({ ...entry })) : form.value.services,
+    photos: input.photos ? [...input.photos] : form.value.photos,
     materialsNote: input.materialsNote ?? form.value.materialsNote, visitsNote: input.visitsNote ?? form.value.visitsNote,
     occurrencesNote: input.occurrencesNote ?? form.value.occurrencesNote, pendingNote: input.pendingNote ?? form.value.pendingNote,
     nextDayPlan: input.nextDayPlan ?? form.value.nextDayPlan,
@@ -147,14 +153,17 @@ async function load(requireFresh = false) {
   loading.value = true
   error.value = ''
   try {
-    const [workspace, day] = await Promise.all([
+    const [workspace, day, options] = await Promise.all([
       cachedRead(`rdo:${orgId}:${projectId}`, userId, () => readOverNetwork(() =>
         Promise.all([readProject(orgId, projectId), workspaceAccess(orgId), listReportDates(orgId, projectId)]))),
       cachedRead(`rdo:${orgId}:${projectId}:${selected}`, userId, () => readOverNetwork(() =>
         readReport(orgId, projectId, selected))).catch((err: unknown) => {
         if (requireFresh || classifyFailure(err) !== 'network') throw err
-        return { fromCache: true, value: { report: null, workforce: [], equipment: [], addenda: [], suggestedFrom: null } }
+        return { fromCache: true, value: { report: null, workforce: [], equipment: [], services: [] as ReportService[], photos: [] as string[], addenda: [], suggestedFrom: null } }
       }),
+      // A lista de serviços é um apoio: sem ela (offline sem cache) o RDO continua editável.
+      cachedRead(`rdo:services:${orgId}:${projectId}`, userId, () => readOverNetwork(() =>
+        listServiceOptions(orgId, projectId))).catch(() => ({ fromCache: true, value: [] as ServiceOption[] })),
     ])
     if (requireFresh && (workspace.fromCache || day.fromCache)) {
       throw Object.assign(new Error('Conexão indisponível.'), { status: 0 })
@@ -171,6 +180,7 @@ async function load(requireFresh = false) {
     canManage.value = access.edit
     report.value = data.report
     reportDates.value = dates
+    serviceOptions.value = options.value
     addenda.value = data.addenda
     if (data.report && !addendum.value) addendum.value = keptAddendum(userId, data.report.id)
     const source = data.suggestedFrom
@@ -188,6 +198,9 @@ async function load(requireFresh = false) {
       morningNote: row?.morning_note ?? '', afternoonNote: row?.afternoon_note ?? '', noActivity: row?.no_activity ?? false,
       workforce: workforce.map((entry) => ({ ...entry, id: row ? entry.id : uuidv7() })),
       equipment: equipment.map((entry) => ({ ...entry, id: row ? entry.id : uuidv7() })),
+      // Dados em cache de antes dos serviços e das fotos não trazem as listas.
+      services: row ? (data.services ?? []).map((entry) => ({ ...entry })) : [],
+      photos: row ? [...(data.photos ?? [])] : [],
       materialsNote: row?.materials_note ?? '', visitsNote: row?.visits_note ?? '',
       occurrencesNote: row?.occurrences_note ?? '', pendingNote: row?.pending_note ?? '', nextDayPlan: row?.next_day_plan ?? '',
     }
@@ -242,6 +255,22 @@ function chooseDay(value: string) {
 function addWorker() {
   if (form.value.workforce.length >= 200) return
   form.value.workforce.push({ id: uuidv7(), role_name: '', own_or_third: 'own', quantity: 1 })
+}
+
+const availableServices = computed(() =>
+  serviceOptions.value.filter((option) => !form.value.services.some((entry) => entry.wbs_node_id === option.id)))
+
+function addService() {
+  const option = serviceOptions.value.find((item) => item.id === pickedService.value)
+  if (!option || form.value.services.length >= 100) return
+  form.value.services.push({ id: uuidv7(), wbs_node_id: option.id, node_name: option.name, note: null })
+  pickedService.value = ''
+}
+
+function onServicePhoto(status: CaptureStatus) {
+  if (status.kind === 'error') error.value = status.text
+  else notice.value = status.text
+  if (status.photoId && form.value.photos.length < 100) form.value.photos.push(status.photoId)
 }
 
 function addEquipment() {
@@ -300,6 +329,8 @@ function currentDraft(): DraftInput {
     afternoonNote: values.workableAfternoon === false ? values.afternoonNote : '',
     workforce: values.workforce.map((entry) => ({ ...entry })),
     equipment: values.equipment.map((entry) => ({ ...entry })),
+    services: values.services.map((entry) => ({ ...entry, note: entry.note?.trim() || null })),
+    photos: [...values.photos],
   }
 }
 
@@ -552,6 +583,15 @@ watch([online, () => syncState.sentCount, failedHere], () => {
               {{ note.label }}: {{ rejectedDraft[note.key] }}
             </li>
           </template>
+          <li
+            v-for="entry in rejectedDraft.services ?? []"
+            :key="entry.id"
+          >
+            Serviço: {{ entry.node_name }}{{ entry.note ? ` · ${entry.note}` : '' }}
+          </li>
+          <li v-if="rejectedDraft.photos?.length">
+            {{ rejectedDraft.photos.length }} foto(s) do dia
+          </li>
         </ul>
         <button
           v-if="!closed && writable && !queuedHere"
@@ -731,6 +771,67 @@ watch([online, () => syncState.sentCount, failedHere], () => {
           >
             Adicionar equipamento
           </button>
+        </fieldset>
+
+        <fieldset :disabled="!writable || closed || busy || loading || refreshRequired">
+          <legend>Serviços executados e fotos do dia</legend>
+          <p v-if="!closed && writable">
+            Opcional: escolha os serviços da EAP trabalhados neste dia e tire as fotos pela linha do serviço. A foto fica no aparelho até a internet voltar.
+          </p>
+          <div
+            v-for="(entry, index) in form.services"
+            :key="entry.id"
+          >
+            <strong>{{ entry.node_name }}</strong>
+            <label>Observação do serviço <input
+              v-model="entry.note"
+              maxlength="500"
+              placeholder="Ex.: 3º pavimento, laje concluída"
+            ></label>
+            <PhotoButton
+              v-if="!closed && writable"
+              :org-id="orgId"
+              :project-id="projectId"
+              :node-id="entry.wbs_node_id"
+              :node-name="entry.node_name"
+              :description="entry.node_name"
+              @status="onServicePhoto"
+            />
+            <button
+              v-if="!closed && writable"
+              type="button"
+              class="button-secondary"
+              @click="form.services.splice(index, 1)"
+            >
+              Remover serviço
+            </button>
+          </div>
+          <div v-if="!closed && writable && availableServices.length">
+            <label>Serviço da EAP
+              <select v-model="pickedService">
+                <option value="">Escolha um serviço</option>
+                <option
+                  v-for="option in availableServices"
+                  :key="option.id"
+                  :value="option.id"
+                >{{ option.name }}</option>
+              </select>
+            </label>
+            <button
+              type="button"
+              class="button-secondary"
+              :disabled="!pickedService || form.services.length >= 100"
+              @click="addService"
+            >
+              Adicionar serviço
+            </button>
+          </div>
+          <p data-testid="rdo-fotos">
+            {{ form.photos.length }} foto(s) do dia ligadas a este RDO.
+            <template v-if="dirty && form.photos.length">
+              Salve o rascunho para vincular.
+            </template>
+          </p>
         </fieldset>
 
         <fieldset :disabled="!writable || closed || busy || loading || refreshRequired">

@@ -7,6 +7,7 @@ import { addAddendum, closeReport, readReport, type Addendum, type Report } from
 import { reactive } from 'vue'
 import { resetTransitionForTests, runTransitionHooks, switching } from '@/features/auth/transition'
 import DailyReportView from './DailyReportView.vue'
+import PhotoButton from '@/features/photos/PhotoButton.vue'
 import { queueDraft } from './offline'
 
 vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }) }))
@@ -22,11 +23,12 @@ vi.mock('./api', () => ({
   addAddendum: vi.fn(), closeReport: vi.fn(), readReport: vi.fn(),
   readProject: async () => ({ name: 'Obra DEMONSTRATIVA', status: 'in_progress', archived_at: null }),
   listReportDates: async () => [],
+  listServiceOptions: async () => [{ id: 'node', name: 'Alvenaria DEMONSTRATIVA' }],
 }))
 
 const draft = { id: 'rdo', revision: 1, status: 'draft' } as Report
 const closed = { ...draft, status: 'closed', content_hash: 'hash-demonstrativo' } as const
-const snapshot = (report: Report) => ({ report, workforce: [], equipment: [], addenda: [], suggestedFrom: null })
+const snapshot = (report: Report) => ({ report, workforce: [], equipment: [], services: [], photos: [], addenda: [], suggestedFrom: null })
 const networkError = new TypeError('Failed to fetch')
 let view: VueWrapper
 
@@ -44,8 +46,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-async function open(data: Awaited<ReturnType<typeof readReport>>) {
-  vi.mocked(readReport).mockResolvedValue(data)
+// Os dados simulados podem omitir serviços e fotos, como o cache antigo da tela.
+async function open(data: object) {
+  vi.mocked(readReport).mockResolvedValue(data as Awaited<ReturnType<typeof readReport>>)
   view = mount(DailyReportView, {
     props: { orgId: 'org', projectId: 'obra' },
     global: { stubs: { RouterLink: true } },
@@ -313,4 +316,31 @@ it('troca de conta: dono fixado no primeiro usuário, mesmo se a tela montou ant
   switching.value = true
   await runTransitionHooks('primeiro')
   expect(await db.outbox.where('user_id').equals('primeiro').count()).toBe(1)
+})
+
+it('serviços e fotos do dia: escolhe o serviço, recebe a foto da linha e envia os dois ao salvar', async () => {
+  vi.mocked(queueDraft).mockResolvedValue('queued')
+  await open(snapshot(draft))
+  const select = view.findAll('select').find((item) => item.find('option[value="node"]').exists())!
+  await select.setValue('node')
+  await button('Adicionar serviço').trigger('click')
+  expect(view.text()).toContain('Alvenaria DEMONSTRATIVA')
+  await view.get('input[placeholder^="Ex.: 3º"]').setValue('Eixo A DEMONSTRATIVO')
+  view.getComponent(PhotoButton).vm.$emit('status', { kind: 'notice', text: 'Foto salva no aparelho.', photoId: 'foto-1' })
+  await flushPromises()
+  expect(view.get('[data-testid="rdo-fotos"]').text()).toContain('1 foto(s)')
+  await view.findAll('form').find((item) => item.text().includes('Salvar rascunho'))?.trigger('submit')
+  await vi.waitFor(() => expect(queueDraft).toHaveBeenCalledOnce())
+  const sent = vi.mocked(queueDraft).mock.calls[0]?.[0]
+  expect(sent?.photos).toEqual(['foto-1'])
+  expect(sent?.services).toMatchObject([{ wbs_node_id: 'node', node_name: 'Alvenaria DEMONSTRATIVA', note: 'Eixo A DEMONSTRATIVO' }])
+})
+
+it('serviços e fotos do RDO fechado aparecem sem botões de edição', async () => {
+  await open({ ...snapshot(closed as unknown as Report),
+    services: [{ id: 's1', wbs_node_id: 'node', node_name: 'Alvenaria DEMONSTRATIVA', note: null }], photos: ['f1', 'f2'] })
+  expect(view.text()).toContain('Alvenaria DEMONSTRATIVA')
+  expect(view.get('[data-testid="rdo-fotos"]').text()).toContain('2 foto(s)')
+  expect(view.findAllComponents(PhotoButton)).toHaveLength(0)
+  expect(view.findAll('button').some((item) => item.text() === 'Remover serviço')).toBe(false)
 })

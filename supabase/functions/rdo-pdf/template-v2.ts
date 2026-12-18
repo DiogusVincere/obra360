@@ -60,6 +60,11 @@ function reportHtml(report: Rdo) {
   const equipment = report.equipment?.length ? `<h3>Equipamentos</h3>${table(['Equipamento', 'Posse', 'Quantidade'],
     report.equipment.map((entry) => [escape(entry.role_name), entry.own_or_third === 'own' ? 'Próprio' : 'Locado ou de terceiros',
       quantity.format(entry.quantity)]), true)}` : ''
+  const services = report.services?.length ? `<h3>Serviços executados</h3>${table(['Serviço', 'Observação'],
+    report.services.map((entry) => [escape(entry.node_name), entry.note ? escape(entry.note) : '—']), false)}` : ''
+  // Fotos: só a contagem e as legendas. A imagem fica no sistema, com o código de integridade (SHA-256) no RDO.
+  const photos = report.photos?.length ? `<h3>Fotos do dia</h3><p>${quantity.format(report.photos.length)} foto(s) vinculada(s) ao RDO; as imagens ficam guardadas no sistema.</p>
+    <ol>${report.photos.map((photo) => `<li>${escape(photo.description ?? 'Sem legenda')}${photo.captured_at ? ` · ${stamp(photo.captured_at)}` : ''}</li>`).join('')}</ol>` : ''
   const notes = extraNotes.filter(([key]) => report[key])
     .map(([key, label]) => `<h3>${label}</h3><p class="note">${escape(report[key]!)}</p>`).join('')
   const addenda = report.addenda.map((item, index) => `<section class="adendo">
@@ -76,7 +81,7 @@ function reportHtml(report: Rdo) {
     <p>Tarde · Clima: ${weather(report.weather_afternoon)} · Condição de trabalho: ${condition(report.workable_afternoon)}</p>
     ${report.afternoon_note ? `<p class="note">${escape(report.afternoon_note)}</p>` : ''}
     <h3>Efetivo</h3>${workforce}
-    ${equipment}${notes}
+    ${equipment}${services}${photos}${notes}
     ${addenda ? `<h3>Adendos</h3><p>Registros posteriores ao fechamento. Complementam o RDO sem alterá-lo.</p>${addenda}` : ''}</article>`
 }
 

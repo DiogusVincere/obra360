@@ -3,7 +3,7 @@
 import { ref } from 'vue'
 import { useCapture, type CaptureStatus } from './useCapture'
 
-const props = defineProps<{ orgId: string; projectId: string; nodeId: string; nodeName: string; canChooseVisibility?: boolean }>()
+const props = defineProps<{ orgId: string; projectId: string; nodeId: string; nodeName: string; canChooseVisibility?: boolean; description?: string }>()
 const emit = defineEmits<{ status: [CaptureStatus] }>()
 const input = ref<HTMLInputElement | null>(null)
 // Padrão: oculta do cliente. Só quem gerencia pode marcar (igual ao painel do serviço).
@@ -13,7 +13,7 @@ const { working, capture } = useCapture()
 async function onFile(event: Event) {
   const target = event.target as HTMLInputElement
   const status = await capture(target.files?.[0], { orgId: props.orgId, projectId: props.projectId,
-    nodeId: props.nodeId, nodeName: props.nodeName, visible: !!props.canChooseVisibility && visible.value })
+    nodeId: props.nodeId, nodeName: props.nodeName, description: props.description, visible: !!props.canChooseVisibility && visible.value })
   target.value = ''
   visible.value = false // cada foto começa oculta do cliente; marcar de novo é um gesto deliberado
   if (status) emit('status', status)

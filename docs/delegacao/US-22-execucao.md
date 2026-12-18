@@ -12,7 +12,7 @@
 
 ## Fora do recorte (decisão de Renan)
 
-Fotos do RDO, obrigatoriedade de campos (por exemplo exigir equipamentos ou notas) e serviços da EAP no RDO.
+Obrigatoriedade de campos (por exemplo exigir equipamentos ou notas). Serviços da EAP e fotos do RDO entraram depois: ver [US-22-servicos-fotos.md](US-22-servicos-fotos.md).
 
 ## Como aplicar
 
