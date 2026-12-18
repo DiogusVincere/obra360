@@ -40,6 +40,13 @@ jobs:
   database:
     runs-on: ubuntu-latest
     steps:
+      - name: Reservar as portas do Supabase local
+        # Sem a reserva, uma conexão de saída do runner pode ocupar uma delas, e o contêiner não sobe
+        # ("address already in use").
+        run: |
+          sysctl net.ipv4.ip_local_port_range net.ipv4.ip_local_reserved_ports
+          atuais=$(sysctl -n net.ipv4.ip_local_reserved_ports)
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports="${atuais:+$atuais,}54320-54329"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -63,6 +70,13 @@ jobs:
     env:
       E2E_PORT: 5183
     steps:
+      - name: Reservar as portas do Supabase local
+        # Sem a reserva, uma conexão de saída do runner pode ocupar uma delas, e o contêiner não sobe
+        # ("address already in use").
+        run: |
+          sysctl net.ipv4.ip_local_port_range net.ipv4.ip_local_reserved_ports
+          atuais=$(sysctl -n net.ipv4.ip_local_reserved_ports)
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports="${atuais:+$atuais,}54320-54329"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
