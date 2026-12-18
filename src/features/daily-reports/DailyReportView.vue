@@ -376,6 +376,9 @@ function addWorker() {
 const availableServices = computed(() =>
   serviceOptions.value.filter((option) => !form.value.services.some((entry) => entry.wbs_node_id === option.id)))
 
+// O botão só é desabilitado (não sai da tela): se a lista chegar com a câmera aberta, a foto ainda é ligada ao RDO.
+const inactive = (entry: ReportService) => optionsKnown.value && !serviceOptions.value.some((option) => option.id === entry.wbs_node_id)
+
 function addService() {
   const option = serviceOptions.value.find((item) => item.id === pickedService.value)
   if (!option || form.value.services.length >= 100) return
@@ -956,8 +959,8 @@ watch([online, () => syncState.sentCount, failedHere], () => {
               placeholder="Ex.: 3º pavimento, armação e fôrma da laje"
             ></label>
             <PhotoButton
-              v-if="!closed && writable && canPhoto && (!optionsKnown || serviceOptions.some((option) => option.id === entry.wbs_node_id))"
-              :disabled="form.photos.length + capturing >= 100"
+              v-if="!closed && writable && canPhoto"
+              :disabled="inactive(entry) || form.photos.length + capturing >= 100"
               :org-id="orgId"
               :project-id="projectId"
               :node-id="entry.wbs_node_id"
@@ -966,7 +969,7 @@ watch([online, () => syncState.sentCount, failedHere], () => {
               @busy="onPhotoBusy"
               @status="onServicePhoto"
             />
-            <p v-else-if="!closed && writable">
+            <p v-if="!closed && writable && (!canPhoto || inactive(entry))">
               Foto indisponível neste serviço: {{ canPhoto ? 'ele não está ativo na EAP.' : 'sem permissão para atualizar serviços nesta obra.' }}
             </p>
             <button

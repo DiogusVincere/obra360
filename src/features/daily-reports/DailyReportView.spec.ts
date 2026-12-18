@@ -741,3 +741,34 @@ it.each([
   expect(view.find('p.error[role="alert"]').exists()).toBe(false)
   expect(view.findAllComponents(PhotoButton)).toHaveLength(1)
 })
+
+it.each([
+  ['texto digitado durante a releitura automática fica', true, 'digitado'],
+  ['sem edição, a releitura automática traz o valor novo', false, 'novo'],
+])('%s', async (_nome, type, expected) => {
+  await open(snapshot({ ...draft, occurrences_note: 'antigo' } as Report))
+  const note = () => view.findAll('label').find((item) => item.text().startsWith('Ocorrências'))!.get('textarea')
+  let answer!: (value: object) => void
+  vi.mocked(readReport).mockReturnValue(new Promise((resolve) => { answer = resolve as never }))
+  const calls = vi.mocked(readReport).mock.calls.length
+  syncState.sentCount++
+  await vi.waitFor(() => expect(vi.mocked(readReport).mock.calls.length).toBeGreaterThan(calls))
+  // Direto no elemento: o formulário fica desabilitado durante a carga, e o setValue o ignoraria.
+  if (type) { note().element.value = 'digitado'; note().element.dispatchEvent(new Event('input')) }
+  answer(snapshot({ ...draft, occurrences_note: 'novo' } as Report))
+  await vi.waitFor(() => expect(view.text()).not.toContain('Carregando RDO'))
+  expect(note().element.value).toBe(expected)
+})
+
+it('lista de serviços que chega com a câmera aberta: o serviço inativo trava o botão, mas a foto já tirada entra', async () => {
+  let arrive!: (value: never[]) => void
+  vi.mocked(listServiceOptions).mockReturnValue(new Promise((resolve) => { arrive = resolve }))
+  await open({ ...snapshot(draft), services: [withService] })
+  const photo = view.getComponent(PhotoButton)
+  arrive([])
+  await vi.waitFor(() => expect(view.text()).toContain('ele não está ativo na EAP'))
+  expect(view.getComponent(PhotoButton).props('disabled')).toBe(true)
+  photo.vm.$emit('status', { kind: 'notice', text: 'ok', photoId: 'foto-1' })
+  await flushPromises()
+  expect(view.get('[data-testid="rdo-fotos"]').text()).toContain('1 foto(s)')
+})
