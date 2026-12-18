@@ -396,6 +396,25 @@ it('com erro na tela, o aviso de que os dados são a cópia do aparelho continua
   expect(view.text()).toContain('Mostrando o RDO salvo')
 })
 
+it('rede lenta com edição aberta: login vencido avisa e mantém o texto; permissão negada limpa a tela', async () => {
+  for (const [err, kept] of [[{ code: 'PGRST303', status: 401 }, true], [{ code: '42501', status: 403 }, false]] as const) {
+    view?.unmount()
+    await db.cache.clear()
+    await open(snapshot({ ...draft, occurrences_note: 'antigo' } as Report))
+    await vi.waitFor(async () => expect(await db.cache.count()).toBe(2))
+    view.unmount()
+    let refuse!: (err: unknown) => void
+    vi.mocked(readReport).mockReturnValue(new Promise((_resolve, reject) => { refuse = reject }))
+    view = mount(DailyReportView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
+    await vi.waitFor(() => expect(view.text()).toContain('O servidor ainda não respondeu. Mostrando o RDO salvo'), { timeout: 5_000 })
+    const note = view.findAll('textarea').find((t) => t.element.value === 'antigo')!
+    await note.setValue('digitado')
+    refuse(Object.assign(new Error('recusado'), err))
+    await vi.waitFor(() => expect(view.find('[role="alert"]').exists()).toBe(true))
+    expect(view.findAll('textarea').some((t) => t.element.value === 'digitado')).toBe(kept)
+  }
+}, 20_000)
+
 it('rede lenta: RDO recusado (403) não volta à tela quando a leitura da obra chega depois', async () => {
   await open(snapshot({ ...draft, occurrences_note: 'antigo' } as Report))
   await vi.waitFor(async () => expect(await db.cache.count()).toBe(2))

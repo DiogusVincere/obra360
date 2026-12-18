@@ -154,11 +154,13 @@ function lateRefusal(request: number) {
     // Encerra a carga: a outra leitura dela, se chegar depois, não traz de volta a cópia recusada.
     loadRequest++
     loading.value = false
+    error.value = errorMessage(err)
+    // Login vencido com texto digitado: a tela fica, para o rascunho poder ser guardado. Permissão negada sempre limpa.
+    if (dirty.value && classifyFailure(err) === 'session') return
     project.value = null
     report.value = null
     fromCache.value = false
     cacheSource.value = null
-    error.value = errorMessage(err)
   }
 }
 /**
