@@ -1,0 +1,91 @@
+// @vitest-environment node
+// US-18: publicar → entrar na fila → enviar uma vez. A fila real (RLS, idempotência, cancelamento) é coberta no pgTAP
+// 29_us18_email_nova_atualizacao.sql; aqui, o fluxo da função com uma fila em memória que repete a regra do banco.
+import { describe, expect, it, vi } from 'vitest'
+import { buildMessage, dispatch, readConfig, type Claimed, type EmailConfig, type EmailProvider, type Queue } from './dispatch.ts'
+import { ResendProvider } from './providers.ts'
+
+const config: EmailConfig = { provider: 'resend', appName: 'Produto DEMONSTRATIVO', from: 'avisos@exemplo.test',
+  appUrl: 'https://app.exemplo.test' }
+
+function memoryQueue(rows: Claimed[]) {
+  const status = new Map(rows.map((row) => [row.outbox_id, 'pending']))
+  const queue: Queue = {
+    enqueue: async () => 0,
+    claim: async () => rows.filter((row) => status.get(row.outbox_id) === 'pending')
+      .map((row) => (status.set(row.outbox_id, 'sending'), row)),
+    markSent: async (id) => void status.set(id, 'sent'),
+    markFailed: async (id, _lease, _code, retry) => void status.set(id, retry ? 'pending' : 'failed'),
+  }
+  return { queue, status }
+}
+
+const item: Claimed = { outbox_id: 'a0000000-0000-7000-8000-000000000001', organization_id: 'o', project_id: 'p-1',
+  project_name: 'Obra <b>DEMONSTRATIVA</b>\r\nBcc: x@y.test', recipient_email: 'cliente@exemplo.test' }
+
+describe('e-mail nova atualização', () => {
+  it('sem configuração não envia e não chama o banco', async () => {
+    const enqueue = vi.fn(async () => 0)
+    const send = vi.fn()
+    expect(await dispatch(null, { ...memoryQueue([]).queue, enqueue }, { send })).toEqual({ status: 'not_configured' })
+    expect(enqueue).not.toHaveBeenCalled()
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('exige segredos completos e URL e remetente válidos', () => {
+    const env = { RESEND_API_KEY: 'k', EMAIL_FROM_ADDRESS: 'avisos@exemplo.test', EMAIL_APP_URL: 'https://app.exemplo.test/',
+      EMAIL_APP_NAME: 'Produto' } as Record<string, string>
+    expect(readConfig((name) => env[name])).toMatchObject({ provider: 'resend', appUrl: 'https://app.exemplo.test' })
+    for (const missing of Object.keys(env)) {
+      expect(readConfig((name) => (name === missing ? undefined : env[name]))).toBeNull()
+    }
+    expect(readConfig((name) => (name === 'EMAIL_APP_URL' ? 'javascript:alert(1)' : env[name]))).toBeNull()
+    expect(readConfig((name) => (name === 'EMAIL_APP_URL' ? 'http://app.exemplo.test' : env[name]))).toBeNull()
+    expect(readConfig((name) => (name === 'EMAIL_APP_URL' ? 'https://u@app.exemplo.test' : env[name]))).toBeNull()
+    expect(readConfig((name) => (name === 'EMAIL_FROM_ADDRESS' ? 'a@b.c>, bcc@x.y' : env[name]))).toBeNull()
+  })
+
+  it('corpo só com nome do produto, nome da obra e link; sem quebra de linha no assunto', () => {
+    const message = buildMessage(config, item)
+    expect(message.subject).not.toMatch(/[\r\n]/)
+    expect(message.text).toContain('https://app.exemplo.test/portal/obras/p-1')
+    expect(message.html).not.toContain('<b>')
+    expect(message.html).toContain('&lt;b&gt;')
+    expect(`${message.text}${message.html}${message.subject}`).not.toContain(item.recipient_email)
+    expect(message.idempotencyKey).toBe(item.outbox_id)
+  })
+
+  it('envia uma vez: a segunda execução não reenvia o que já saiu', async () => {
+    const { queue, status } = memoryQueue([item])
+    const send = vi.fn<EmailProvider['send']>(async () => ({ ok: true }))
+    expect(await dispatch(config, queue, { send })).toMatchObject({ status: 'ok', sent: 1, failed: 0 })
+    expect(await dispatch(config, queue, { send })).toMatchObject({ sent: 0 })
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(status.get(item.outbox_id)).toBe('sent')
+  })
+
+  it('falha temporária volta à fila; permanente encerra; provedor que cai não derruba a execução', async () => {
+    const { queue, status } = memoryQueue([item])
+    await dispatch(config, queue, { send: async () => ({ ok: false, code: 'http_503', retry: true }) })
+    expect(status.get(item.outbox_id)).toBe('pending')
+    await dispatch(config, queue, { send: async () => { throw new Error('rede') } })
+    expect(status.get(item.outbox_id)).toBe('pending')
+    await dispatch(config, queue, { send: async () => ({ ok: false, code: 'http_422', retry: false }) })
+    expect(status.get(item.outbox_id)).toBe('failed')
+  })
+
+  it('Resend: chave só no cabeçalho, idempotência por pedido, 429 e 5xx tentam de novo, 4xx não', async () => {
+    const calls: { init: RequestInit }[] = []
+    const reply = (status: number) => vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      calls.push({ init: init! })
+      return new Response(null, { status })
+    }) as unknown as typeof fetch
+    const message = buildMessage(config, item)
+    expect(await new ResendProvider('chave-fake', reply(200)).send(message)).toEqual({ ok: true })
+    expect(calls[0]!.init.headers).toMatchObject({ Authorization: 'Bearer chave-fake', 'Idempotency-Key': item.outbox_id })
+    expect(String(calls[0]!.init.body)).not.toContain('chave-fake')
+    expect(await new ResendProvider('k', reply(429)).send(message)).toEqual({ ok: false, code: 'http_429', retry: true })
+    expect(await new ResendProvider('k', reply(502)).send(message)).toMatchObject({ retry: true })
+    expect(await new ResendProvider('k', reply(422)).send(message)).toEqual({ ok: false, code: 'http_422', retry: false })
+  })
+})
