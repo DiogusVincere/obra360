@@ -29,9 +29,10 @@ A **primeira publicação** do app tem de incluir a US-22 (serviços da EAP e fo
 anterior não envia nem mostra essas listas e pode fechar o RDO sem que a pessoa as veja.
 
 ### Pré-requisitos
-- Git, **Node 22** e Supabase CLI instalados; conta na Supabase e na Cloudflare. Conferir com `git --version` e
+- Git e **Node 22.19 ou mais novo** (exigência do `wrangler@4.176.0`) instalados; conta na Supabase e na Cloudflare. A Supabase CLI é a do projeto: chamar sempre com
+  `npx supabase`, depois do `npm ci` abaixo (não usar outra versão instalada na máquina). Conferir com `git --version` e
   `node --version` (tem de começar com `v22`).
-- **Docker** em execução, se for preciso fazer dump do banco (`supabase db dump`, seção 5).
+- **Docker** em execução, se for preciso fazer dump do banco (`npx supabase db dump`, seção 5).
 - **Obter a revisão aprovada** (a que foi revisada e passou no CI), não a ponta de um branch qualquer. `a1b2c3d` abaixo é
   um exemplo: usar o identificador do commit aprovado.
   ```bash
@@ -40,12 +41,12 @@ anterior não envia nem mostra essas listas e pode fechar o RDO sem que a pessoa
   git checkout a1b2c3d
   npm ci
   ```
-- `supabase login` e `supabase link --project-ref SEUPROJETO` (trocar `SEUPROJETO` pelo id do projeto, aqui e nos demais
+- `npx supabase login` e `npx supabase link --project-ref SEUPROJETO` (trocar `SEUPROJETO` pelo id do projeto, aqui e nos demais
   exemplos).
-- `npx wrangler login`, ou o token de deploy da seção 5b.
-- **Antes de todo comando que altera o ambiente** (`supabase db push`, `supabase functions deploy`, `supabase
-  functions delete`, `supabase secrets set` e `supabase secrets unset`):
-  - conferir o projeto ligado com `supabase projects list`; o ligado aparece marcado;
+- `npx wrangler@4.176.0 login`, ou o token de deploy da seção 5b.
+- **Antes de todo comando que altera o ambiente** (`npx supabase db push`, `npx supabase functions deploy`, `npx supabase
+  functions delete`, `npx supabase secrets set` e `npx supabase secrets unset`):
+  - conferir o projeto ligado com `npx supabase projects list`; o ligado aparece marcado;
   - confirmar se é homologação ou produção.
 
 ### Depois do primeiro acesso: administrador da plataforma e textos legais
@@ -60,6 +61,9 @@ anterior não envia nem mostra essas listas e pode fechar o RDO sem que a pessoa
 3. **Termos, privacidade e DPA nascem como rascunho** (versão `0.1-rascunho`, criada pela migração `m01_rpcs`). Antes de
    qualquer cliente real, publicar em `/dev` os textos revisados pelo advogado. Versão publicada não se apaga: corrige-se
    publicando outra.
+4. **Pendência antes de produção: segundo fator (MFA) do administrador.** O app ainda não suporta: não há tela para
+   cadastrar o fator, e o banco não exige AAL2 em `app.is_platform_admin()` (ADR-0009). Ligar MFA só no painel da Supabase
+   não protege o `/dev`. Até existir, proteger a caixa de e-mail do administrador com segundo fator (o acesso é por link).
 
 ### LGPD (validar com o advogado)
 - **Região do projeto Supabase:** preferir São Paulo (`sa-east-1`), para manter os dados no Brasil. A região é escolhida
@@ -123,15 +127,15 @@ consultada em 18/12/2026].
 Publicação (o comando completo, com a flag, funciona mesmo se o arquivo de configuração não for lido):
 
 ```bash
-supabase functions deploy project-pdf --no-verify-jwt
-supabase functions deploy project-photo --no-verify-jwt
-supabase functions deploy rdo-pdf --no-verify-jwt
-supabase functions deploy report-pdf --no-verify-jwt
-supabase functions deploy data-export --no-verify-jwt
-supabase functions deploy email-dispatch --no-verify-jwt   # US-18: pode ser publicada antes do domínio; sem segredos, não envia
+npx supabase functions deploy project-pdf --no-verify-jwt
+npx supabase functions deploy project-photo --no-verify-jwt
+npx supabase functions deploy rdo-pdf --no-verify-jwt
+npx supabase functions deploy report-pdf --no-verify-jwt
+npx supabase functions deploy data-export --no-verify-jwt
+npx supabase functions deploy email-dispatch --no-verify-jwt   # US-18: pode ser publicada antes do domínio; sem segredos, não envia
 ```
 
-Conferir: `supabase functions list` mostra as seis. Sem chave nenhuma,
+Conferir: `npx supabase functions list` mostra as seis. Sem chave nenhuma,
 `curl -i -X POST https://SEUPROJETO.supabase.co/functions/v1/email-dispatch` responde 403.
 
 **PERF-03: publicar a Edge Function `project-photo` junto com o front.** O portal passa a pedir as
@@ -144,7 +148,7 @@ e cada miniatura cai no pedido normal. Mas aí o ganho de LCP some. Publicar a f
 `SUPABASE_SECRET_KEYS`, em JSON por nome; o sistema usa a `default` e, sem ela, outra do mesmo JSON) são injetadas pela plataforma em todas as funções.
 `service_role` nunca vai para o frontend.
 
-| Função | Segredos a configurar (`supabase secrets set`) |
+| Função | Segredos a configurar (`npx supabase secrets set`) |
 |---|---|
 | `project-pdf` | `PROJECT_PDF_ALLOWED_ORIGIN` |
 | `project-photo` | `PROJECT_PHOTO_ALLOWED_ORIGIN` |
@@ -156,15 +160,15 @@ e cada miniatura cai no pedido normal. Mas aí o ganho de LCP some. Publicar a f
 Exemplo (valores fictícios; cada comando grava no projeto ligado):
 
 ```bash
-supabase secrets set PROJECT_PDF_ALLOWED_ORIGIN=https://app.exemplo.com.br
-supabase secrets set PROJECT_PHOTO_ALLOWED_ORIGIN=https://app.exemplo.com.br
-supabase secrets set DATA_EXPORT_ALLOWED_ORIGIN=https://app.exemplo.com.br
-supabase secrets set APP_NAME=Obra360
-supabase secrets list   # mostra só os nomes
+npx supabase secrets set PROJECT_PDF_ALLOWED_ORIGIN=https://app.exemplo.com.br
+npx supabase secrets set PROJECT_PHOTO_ALLOWED_ORIGIN=https://app.exemplo.com.br
+npx supabase secrets set DATA_EXPORT_ALLOWED_ORIGIN=https://app.exemplo.com.br
+npx supabase secrets set APP_NAME=Obra360
+npx supabase secrets list   # mostra só os nomes
 ```
 
 O token não deve ir na linha de comando, porque fica no histórico do terminal. Usar
-`supabase secrets set --env-file ../segredos.env`, com um arquivo fora do repositório, e apagar o arquivo em seguida.
+`npx supabase secrets set --env-file ../segredos.env`, com um arquivo fora do repositório, e apagar o arquivo em seguida.
 Formato do arquivo (valores fictícios):
 ```
 CLOUDFLARE_ACCOUNT_ID=0123456789abcdef0123456789abcdef
@@ -310,7 +314,7 @@ Desligado, o recurso não envia e não quebra nada, mesmo publicado.
 obra (obra e empresa ativas), remetente pelo nome do produto (`EMAIL_APP_NAME`). O corpo tem só o nome do produto, o nome
 da obra e o link `<EMAIL_APP_URL>/portal/obras/<obra>`, que exige login.
 
-Os comandos `supabase ...` rodam no terminal, na pasta do projeto, depois de `supabase login` e `supabase link` (seção 0).
+Os comandos `npx supabase ...` rodam no terminal, na pasta do projeto, depois de `npx supabase login` e `npx supabase link` (seção 0).
 "SQL Editor" é a tela do painel da Supabase. Seguir os passos em ordem.
 
 ### Passo 1. Domínio e DNS (R12)
@@ -323,9 +327,9 @@ Resolver com o advogado o DPA do provedor e a transferência internacional (ADR-
 
 ### Passo 3. Aplicar a migração
 ```bash
-supabase migration list      # 20261227000100 tem de aparecer também na coluna do projeto remoto
+npx supabase migration list      # 20261227000100 tem de aparecer também na coluna do projeto remoto
 ```
-Seguindo a ordem da seção 0, ela já entrou. Se não entrou: `supabase db push --dry-run` e depois `supabase db push`.
+Seguindo a ordem da seção 0, ela já entrou. Se não entrou: `npx supabase db push --dry-run` e depois `npx supabase db push`.
 
 ### Passo 4. Segredos da função
 Criar um arquivo **fora da pasta do projeto** (por exemplo `segredos-email.env` na área de trabalho) com estas linhas,
@@ -338,13 +342,13 @@ EMAIL_APP_NAME=<nome do produto>
 ```
 `EMAIL_APP_URL` é só o endereço do site (`https://...`), sem caminho; com caminho, a função não envia.
 ```bash
-supabase secrets set --env-file <caminho do arquivo>
+npx supabase secrets set --env-file <caminho do arquivo>
 ```
 Depois **apagar o arquivo**. A chave nunca vai à linha de comando, ao frontend nem ao repositório.
 
 ### Passo 5. Publicar a função
 ```bash
-supabase functions deploy email-dispatch --no-verify-jwt
+npx supabase functions deploy email-dispatch --no-verify-jwt
 ```
 
 ### Passo 6. Chave do agendador no Vault
@@ -414,14 +418,14 @@ select status, error_code, attempts, count(*) from app.email_outbox group by 1, 
 
 ### Teste local com o Mailpit (para quem programa)
 Com o Supabase local no ar e `"smtp_port"` habilitado em `supabase/config.jsonc`:
-`supabase functions serve email-dispatch --env-file <arquivo>` com `EMAIL_PROVIDER=smtp`,
+`npx supabase functions serve email-dispatch --env-file <arquivo>` com `EMAIL_PROVIDER=smtp`,
 `EMAIL_SMTP_URL=smtp://inbucket:1025`, `EMAIL_FROM_ADDRESS`, `EMAIL_APP_URL=http://localhost:5173`, `EMAIL_APP_NAME`;
 ligar no banco local (passo 8), publicar e chamar a função com a service key local. A mensagem aparece na interface web do
 Mailpit (porta `local_smtp.port`).
 
 ## 5. Ordem de aplicação das migrações
 
-Aplicar em ordem de nome (é a ordem do `supabase db push`). Cada uma tem a reversão no próprio cabeçalho ou no doc
+Aplicar em ordem de nome (é a ordem do `npx supabase db push`). Cada uma tem a reversão no próprio cabeçalho ou no doc
 de delegação do módulo.
 
 1. `20261201000100_m01_helpers` → `20261201000200_m01_identidade` → `20261201000300_m01_rpcs` →
@@ -444,29 +448,29 @@ de delegação do módulo.
 Antes de aplicar em produção:
 1. **Homologação primeiro:**
    - aplicar as mesmas migrações num projeto de homologação e rodar o checklist da seção 6;
-   - os testes do banco (pgTAP) já rodam no CI da revisão aprovada; `supabase test db` sem flag usa só o banco local.
-2. **Conferir o projeto ligado** (seção 0) e rodar `supabase db push --dry-run`. Ele lista as migrações que vão entrar.
+   - os testes do banco (pgTAP) já rodam no CI da revisão aprovada; `npx supabase test db` sem flag usa só o banco local.
+2. **Conferir o projeto ligado** (seção 0) e rodar `npx supabase db push --dry-run`. Ele lista as migrações que vão entrar.
 3. **Backup:**
    - Com PITR ou backups diários do plano: anotar o horário antes do push (plano e retenção: conferir na data).
-   - Sem eles: `supabase db dump -f ../copia.sql` (estrutura) e `supabase db dump --data-only -f ../copia-dados.sql`
+   - Sem eles: `npx supabase db dump -f ../copia.sql` (estrutura) e `npx supabase db dump --data-only -f ../copia-dados.sql`
      (dados).
    - O dump tem dado pessoal: tratar como descrito na seção 0.
    - **O dump não inclui os arquivos do Storage** (fotos, PDFs, ZIPs): só o registro deles no banco. Copiar os arquivos à
      parte e testar a restauração em homologação.
-4. **Aplicar:** `supabase db push`.
-5. **Conferir:** `supabase migration list` mostra todas as versões nas duas colunas (local e remoto).
+4. **Aplicar:** `npx supabase db push`.
+5. **Conferir:** `npx supabase migration list` mostra todas as versões nas duas colunas (local e remoto).
 
 Se o `db push` falhar no meio:
 - cada migração roda na própria transação, então as que já entraram ficam e a que falhou não fica;
 - ler o erro, corrigir com uma migração nova (nunca editar uma já aplicada) e rodar de novo;
-- conferir o histórico com `supabase migration list`.
+- conferir o histórico com `npx supabase migration list`.
 
 Restauração:
 - Pelo painel (Database > Backups ou PITR), se o plano tiver.
 - Sem o painel: com `psql` e o arquivo do dump, num banco limpo. Conferir antes em homologação.
 
 Depois de reverter uma migração à mão (seção 7), alinhar o histórico com
-`supabase migration repair --status reverted 20261225000100` (exemplo: a versão da migração revertida).
+`npx supabase migration repair --status reverted 20261225000100` (exemplo: a versão da migração revertida).
 
 ## 5b. Frontend estático e cabeçalhos de segurança **[DEPLOY-01]**
 
@@ -490,7 +494,7 @@ próprio, e `not_found_handling = "404-page"` (página própria em `public/404.h
    - **Sem a variável, o build falha.** Nada de origem fixa no código.
    - Build feito para um projeto e publicado em outro quebra a API e as fotos por CSP. Refazer o build por ambiente.
 2. Conferir `dist/_headers` antes de publicar: nenhum `{{SUPABASE_ORIGIN}}` sobrando, e a origem é a do projeto certo.
-3. Publicar: `npx wrangler deploy`, ou a action no CI quando existir.
+3. Publicar: `npx wrangler@4.176.0 deploy`, ou a action no CI quando existir.
    - A publicação usa `CLOUDFLARE_API_TOKEN` e `CLOUDFLARE_ACCOUNT_ID` como segredos do GitHub, nunca no repositório.
    - Esse é o **token de deploy**, só com permissão de editar Workers. Não é o token de Browser Rendering da seção 2.
    - A hospedagem é **Workers Static Assets**, não Cloudflare Pages. Não criar um projeto Pages no painel: o
@@ -564,17 +568,17 @@ Usar uma empresa e uma obra **DEMONSTRATIVO**, nunca dados de cliente real.
 Antes de qualquer comando abaixo, conferir o projeto ligado (seção 0).
 
 - **Frontend**: publicar de novo o build anterior (o app não guarda estado no servidor do frontend). No Workers:
-  `npx wrangler rollback`, ou `wrangler deploy` a partir do commit anterior. Se uma CSP nova bloquear algo, reverter
+  `npx wrangler@4.176.0 rollback`, ou `npx wrangler@4.176.0 deploy` a partir do commit anterior. Se uma CSP nova bloquear algo, reverter
   o `public/_headers` e refazer o build.
 - **Edge Functions**: voltar para o commit anterior aprovado (`git checkout a1b2c3d`) e publicar de novo.
   - Se ele tem `_shared/server-key.ts` (chaves novas): os mesmos comandos da seção 1, com `--no-verify-jwt`.
   - Se é **anterior às chaves novas**, ele só aceita as antigas. Nesta ordem:
     1. No painel, deixar as chaves antigas (`anon`, `service_role`) ativas.
     2. Refazer e publicar o frontend com a `anon` em `VITE_SUPABASE_ANON_KEY` (senão o link compartilhado é recusado).
-    3. Publicar as funções **sem** `--no-verify-jwt` (`supabase functions deploy project-pdf` e, uma por comando,
+    3. Publicar as funções **sem** `--no-verify-jwt` (`npx supabase functions deploy project-pdf` e, uma por comando,
        `project-photo`, `rdo-pdf`, `report-pdf`, `data-export`).
     4. Vault e agendador externo com a `service_role`, e os jobs com `Authorization: Bearer`.
-  - Remover uma função nova: `supabase functions delete nome-da-funcao` (os dados no banco ficam).
+  - Remover uma função nova: `npx supabase functions delete nome-da-funcao` (os dados no banco ficam).
 - **Banco**: não há "down" automático. Cada migração documenta a reversão (cabeçalho do arquivo ou
   `docs/delegacao/NOME-DO-MODULO-execucao.md`). Reverter na ordem inversa da aplicação, só as migrações novas, e sempre
   depois do backup. Registros críticos (RDO fechado, FVS aprovada, ciência, auditoria) são imutáveis por desenho:
@@ -583,11 +587,12 @@ Antes de qualquer comando abaixo, conferir o projeto ligado (seção 0).
 - **Agendamentos**: `select cron.unschedule('obra360-cleanup-project-pdf');` (um por job).
   O **agendador externo** (GitHub Actions ou outro) não é parado por nada no banco, nem por restaurar um dump: desativá-lo
   à parte.
-- **Segredos**: `supabase secrets unset <NOME>` para os que deixarem de ser usados; trocar a service key se ela tiver
+- **Segredos**: `npx supabase secrets unset <NOME>` para os que deixarem de ser usados; trocar a service key se ela tiver
   sido exposta.
 
 ## Pendências
 
+- **Antes de produção:** MFA (AAL2) para o administrador da plataforma, ainda sem suporte no app (ADR-0009).
 - Testar em homologação o login, os PDFs, o link compartilhado e os agendadores com as chaves novas antes de desativar
   as antigas.
 - A chave antiga continua valendo no agendador enquanto `SUPABASE_SERVICE_ROLE_KEY` existir no ambiente; retirar esse
