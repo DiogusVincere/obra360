@@ -6,7 +6,7 @@
 // - POST JSON { attachmentId, variant }: URL assinada de 5 min, se o banco disser que a pessoa pode abrir.
 // - POST ?action=cleanup (service key): remove objetos de reservas não concluídas há mais de 7 dias.
 import { createClient } from 'npm:@supabase/supabase-js@2'
-import { timingSafeEqual } from 'node:crypto'
+import { isSchedulerCall, publicKey, serverKey } from '../_shared/server-key.ts'
 import { detectImage, hasMetadata, imageSize, sha256Hex } from '../_shared/image.ts'
 
 // Uma ou mais origens exatas, separadas por vírgula (ex.: app e ambiente de teste local).
@@ -25,7 +25,6 @@ const maxRequest = maxFile + maxDisplay + maxThumb + 65536
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const hex64 = /^[0-9a-f]{64}$/
 const isoTime = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:\d{2})$/
-const encoder = new TextEncoder()
 
 function corsHeaders(request: Request): Record<string, string> {
   const origin = request.headers.get('Origin')
@@ -97,16 +96,13 @@ Deno.serve(async (request) => {
   if (request.method !== 'POST') return fail('Método inválido', 405)
 
   const url = Deno.env.get('SUPABASE_URL')!
-  const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
+  const serviceKey = serverKey()
   const token = request.headers.get('Authorization')?.match(/^Bearer (.+)$/i)?.[1]
-  if (!token) return fail('Entre para enviar fotos', 401)
   const server = createClient(url, serviceKey, { auth: { persistSession: false } })
   const bucket = server.storage.from('org-files')
 
   if (new URL(request.url).searchParams.get('action') === 'cleanup') {
-    const credential = encoder.encode(token)
-    const expected = encoder.encode(serviceKey)
-    if (credential.length !== expected.length || !timingSafeEqual(credential, expected)) {
+    if (!isSchedulerCall(request)) {
       return fail('Sem permissão para limpar envios pendentes', 403)
     }
     const { data: expired, error } = await server.rpc('expired_project_photo_uploads')
@@ -123,10 +119,11 @@ Deno.serve(async (request) => {
     return response({ cleared }, cleared === expired.length ? 200 : 502)
   }
 
+  if (!token) return fail('Entre para enviar fotos', 401)
   const blocked = originFailure()
   if (blocked) return blocked
 
-  const caller = createClient(url, Deno.env.get('SUPABASE_ANON_KEY')!, {
+  const caller = createClient(url, publicKey(), {
     global: { headers: { Authorization: `Bearer ${token}` } },
     auth: { persistSession: false },
   })

@@ -1,7 +1,7 @@
 // C-04 · Exportação completa dos dados da empresa. service_role só aqui, no servidor.
-// Ações (JSON): request (admin pede), links (admin baixa), continue (a própria função, com a service key, retoma).
+// Ações (JSON): request (admin pede), links (admin baixa), continue (a própria função, com a chave de servidor, retoma).
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
-import { timingSafeEqual } from 'node:crypto'
+import { isSchedulerCall, publicKey, schedulerHeaders, serverKey } from '../_shared/server-key.ts'
 import { filePath, planFileParts, toCsv, ZipWriter, type StoredFile } from '../_shared/archive.ts'
 import { sha256Hex } from '../_shared/image.ts'
 
@@ -46,12 +46,6 @@ function browserOriginFailure(request: Request) {
   const origin = request.headers.get('Origin')
   if (origin && origin !== allowedOrigin) return fail('Origem não autorizada', 403)
   return null
-}
-
-function sameSecret(a: string, b: string) {
-  const left = encoder.encode(a)
-  const right = encoder.encode(b)
-  return left.length === right.length && timingSafeEqual(left, right)
 }
 
 function background(task: Promise<unknown>) {
@@ -155,11 +149,11 @@ async function filesPart(server: SupabaseClient, exportId: string, lease: string
 }
 
 // Chama a próxima invocação. Só conta como entregue com resposta 202; senão, tenta de novo e depois desiste.
-async function handOff(url: string, serviceKey: string, exportId: string) {
+async function handOff(url: string, exportId: string) {
   for (let attempt = 0; attempt < 3; attempt++) {
     const reply = await fetch(`${url}/functions/v1/data-export`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${serviceKey}`, apikey: serviceKey, 'Content-Type': 'application/json' },
+      headers: { ...schedulerHeaders(), 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'continue', exportId }),
     }).catch(() => null)
     await reply?.body?.cancel()
@@ -169,7 +163,7 @@ async function handOff(url: string, serviceKey: string, exportId: string) {
   return false
 }
 
-async function run(server: SupabaseClient, url: string, serviceKey: string, exportId: string, startedAt: number) {
+async function run(server: SupabaseClient, url: string, exportId: string, startedAt: number) {
   const lease = crypto.randomUUID()
   const org = await rpc<string | null>(server, 'claim_data_export', { p_export: exportId, p_lease: lease })
   if (!org) return
@@ -188,7 +182,7 @@ async function run(server: SupabaseClient, url: string, serviceKey: string, expo
       if (done.has(n)) continue
       if (done.size && Date.now() - startedAt > BUDGET_MS) {
         await rpc(server, 'release_data_export', { p_export: exportId, p_lease: lease })
-        if (await handOff(url, serviceKey, exportId)) return
+        if (await handOff(url, exportId)) return
         // A próxima invocação não respondeu: retoma a reserva (se ninguém a pegou) e marca a falha.
         const again = await rpc<string | null>(server, 'claim_data_export', { p_export: exportId, p_lease: lease })
         if (again) await failExport()
@@ -248,30 +242,29 @@ Deno.serve(async (request) => {
   const startedAt = Date.now()
 
   const url = Deno.env.get('SUPABASE_URL')!
-  const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
   const token = request.headers.get('Authorization')?.match(/^Bearer (.+)$/i)?.[1]
-  if (!token) return fail('Entre para exportar os dados', 401)
-  const server = createClient(url, serviceKey, { auth: { persistSession: false } })
+  const server = createClient(url, serverKey(), { auth: { persistSession: false } })
   const input = await request.json().catch(() => null)
   const exportId = typeof input?.exportId === 'string' ? input.exportId.toLowerCase() : ''
 
   if (input?.action === 'continue') {
-    if (!sameSecret(token, serviceKey)) return fail('Sem permissão', 403)
+    if (!isSchedulerCall(request)) return fail('Sem permissão', 403)
     if (!uuid.test(exportId)) return fail('Exportação inválida', 400)
-    background(run(server, url, serviceKey, exportId, startedAt))
+    background(run(server, url, exportId, startedAt))
     return response({ accepted: true }, 202)
   }
 
   // Limpeza agendada (cron externo, com a service key): ZIPs vencidos e processamentos abandonados.
   if (input?.action === 'cleanup') {
-    if (!sameSecret(token, serviceKey)) return fail('Sem permissão', 403)
+    if (!isSchedulerCall(request)) return fail('Sem permissão', 403)
     const result = await cleanup(server).catch(() => null)
     return result ? response(result, result.pending ? 502 : 200) : fail('Falha na limpeza', 502)
   }
 
+  if (!token) return fail('Entre para exportar os dados', 401)
   const originFailure = browserOriginFailure(request)
   if (originFailure) return originFailure
-  const caller = createClient(url, Deno.env.get('SUPABASE_ANON_KEY')!, {
+  const caller = createClient(url, publicKey(), {
     global: { headers: { Authorization: `Bearer ${token}` } },
     auth: { persistSession: false },
   })
@@ -292,7 +285,7 @@ Deno.serve(async (request) => {
       return fail('Não foi possível solicitar a exportação', 403)
     }
     // A limpeza não roda aqui: não pode consumir o tempo nem travar a exportação nova.
-    background(run(server, url, serviceKey, id, startedAt))
+    background(run(server, url, id, startedAt))
     return response({ exportId: id }, 202)
   }
 
