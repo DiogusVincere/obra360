@@ -77,7 +77,14 @@ onMounted(load)
       :cells="org ? cells : []"
     />
     <p
-      v-if="loaded && !org"
+      v-if="!loaded"
+      class="loading"
+      role="status"
+    >
+      Carregando a empresa…
+    </p>
+    <p
+      v-else-if="!org"
       role="alert"
       class="warning"
     >

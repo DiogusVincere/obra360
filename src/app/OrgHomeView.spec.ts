@@ -21,6 +21,7 @@ it('sem rede, mostra só o erro e deixa tentar de novo, sem dados que parecem va
     .mockResolvedValueOnce({ id: 'org', name: 'Construtora DEMONSTRATIVO', legal_name: null })
   const view = open()
   expect(view.text()).not.toContain('Razão social') // nem enquanto carrega
+  expect(view.get('[role="status"]').text()).toBe('Carregando a empresa…')
   await flushPromises()
   expect(view.get('[role="alert"]').text()).toContain('Sem conexão com o servidor')
   expect(view.text()).not.toMatch(/Razão social|Seu papel|suspenso/)
@@ -29,6 +30,7 @@ it('sem rede, mostra só o erro e deixa tentar de novo, sem dados que parecem va
   await flushPromises()
   expect(view.find('[role="alert"]').exists()).toBe(false)
   expect(view.text()).toContain('Construtora DEMONSTRATIVO')
+  expect(view.text()).not.toContain('Carregando')
   expect(view.text()).toContain('Não informada')
 })
 
