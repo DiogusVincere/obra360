@@ -250,7 +250,7 @@ isOneToOne: false
                   }
                   Relationships: [
                     {
-      foreignKeyName: "daily_report_photos_organization_id_project_id_daily_report_i_fkey"
+      foreignKeyName: "daily_report_photos_organization_id_project_id_daily_repor_fkey"
       columns: ["organization_id","project_id","daily_report_id"]
 isOneToOne: false
       referencedRelation: "daily_reports"
@@ -276,7 +276,7 @@ isOneToOne: false
       referencedRelation: "daily_reports"
       referencedColumns: ["organization_id","project_id","id"]
     },{
-      foreignKeyName: "daily_report_services_organization_id_project_id_wbs_node_i_fkey"
+      foreignKeyName: "daily_report_services_organization_id_project_id_wbs_node__fkey"
       columns: ["organization_id","project_id","wbs_node_id"]
 isOneToOne: false
       referencedRelation: "wbs_nodes"
