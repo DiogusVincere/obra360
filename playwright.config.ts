@@ -37,8 +37,12 @@ export default defineConfig({
   workers: 1,
   // Sem nova tentativa: o CI aquece as Edge Functions antes; teste instável deve falhar, não ser mascarado.
   retries: 0,
-  reporter: [['list']],
-  use: { ...devices['Pixel 7'], baseURL: `http://localhost:${port}`, trace: 'retain-on-failure' },
+  reporter: [['list'], ['json']],
+  // DESCARTÁVEL: só a conferência do #39, em 375 px.
+  testMatch: ['**/zz-conferencia39.spec.ts', '**/zz-copia-leitura.spec.ts'],
+  timeout: 120_000,
+  use: { ...(process.env.E2E_BROWSER === 'webkit' ? { ...devices['iPhone 15'], browserName: 'webkit' as const } : devices['Pixel 7']),
+    viewport: { width: 375, height: 812 }, baseURL: `http://localhost:${port}`, trace: 'retain-on-failure' },
   webServer: [
     {
       command: `npx vite --port ${port} --strictPort`,

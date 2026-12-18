@@ -16,59 +16,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  frontend:
-    runs-on: ubuntu-latest
-    env:
-      VITE_SUPABASE_URL: http://127.0.0.1:54321
-      VITE_SUPABASE_ANON_KEY: ci-placeholder
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm run lint
-      - name: Build de produção (inclui o type-check do vue-tsc)
-        run: npm run build
-      - name: Orçamento de bundle do portal e do modo campo (tamanho medido + 10%; arquivos medido + 2)
-        run: npm run bundle:check
-      - run: npm test
-
-  database:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Reservar as portas do Supabase local
-        # Sem a reserva, uma conexão de saída do runner pode ocupar uma delas, e o contêiner não sobe
-        # ("address already in use").
-        run: |
-          sysctl net.ipv4.ip_local_port_range net.ipv4.ip_local_reserved_ports
-          atuais=$(sysctl -n net.ipv4.ip_local_reserved_ports)
-          sudo sysctl -w net.ipv4.ip_local_reserved_ports="${atuais:+$atuais,}54320-54329"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - name: Subir Supabase local (aplica todas as migrações do zero)
-        run: npx supabase start
-      - name: Testes pgTAP (RLS, sentinela, imutabilidade)
-        run: npx supabase test db
-      - name: Tipos gerados estão em dia com o schema
-        run: |
-          npx supabase gen types typescript > /tmp/database.ts
-          diff -u src/shared/types/database.ts /tmp/database.ts
-
   e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+        # O app de cada PR, com a mesma conferência: assim cada falha tem dono.
+        alvo:
+          - { pr: 39, sha: aab6dd98f4f7a2d12d5b45c75c49d0c72ac7e7ce }
+          - { pr: 99, sha: 941be3370f784c25e1c43c55e67e0b914ddb7feb }
     env:
       E2E_PORT: 5183
+      E2E_BROWSER: ${{ matrix.browser }}
     steps:
       - name: Reservar as portas do Supabase local
         # Sem a reserva, uma conexão de saída do runner pode ocupar uma delas, e o contêiner não sobe
@@ -80,6 +41,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ matrix.alvo.sha }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: _conferencia
+      - name: Pôr a conferência sobre o app do PR
+        run: |
+          cp _conferencia/e2e/zz-conferencia39.spec.ts _conferencia/e2e/zz-copia-leitura.spec.ts e2e/
+          cp _conferencia/playwright.config.ts .
+          rm -rf _conferencia
+          git status --short && git log --oneline -1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
@@ -110,41 +83,18 @@ jobs:
             done
             case "$code" in 2*) ;; *) echo "::error::$fn não respondeu 2xx ao preflight (último HTTP $code)"; exit 1 ;; esac
           done
-      - name: Cache do Chromium do Playwright
-        id: pw-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-      - name: Instalar Chromium do Playwright
-        if: steps.pw-cache.outputs.cache-hit != 'true'
-        run: npx playwright install --with-deps chromium
-      - name: Dependências de sistema do Chromium
-        if: steps.pw-cache.outputs.cache-hit == 'true'
-        run: npx playwright install-deps chromium
-      - name: Testes E2E (Playwright)
+      - name: Instalar o navegador (descartável, sem cache)
+        run: npx playwright install --with-deps ${{ matrix.browser }}
+      - name: Conferência do app instalável
         run: npx playwright test
-      - name: E2E no build de produção (falha na abertura, CSP estrita)
-        run: npx playwright test -c playwright.build.config.ts
-      - name: Cabeçalhos de segurança no build (CSP sem violação; DEPLOY-01)
-        run: npx playwright test -c playwright.headers.config.ts
-      - name: Lighthouse do portal e do modo campo (notas só reportam; tempo até a foto falha acima de 6,5 s)
-        run: npx playwright test -c playwright.lighthouse.config.ts
-      - name: Guardar relatórios do Lighthouse
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: relatorio/e2e.json
+      - name: Guardar relatórios
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: lighthouse
-          path: lighthouse/
-          retention-days: 14
-          if-no-files-found: ignore
-      - name: Guardar resultados dos E2E
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: playwright-test-results
-          path: test-results/
+          name: conferencia-${{ matrix.alvo.pr }}-${{ matrix.browser }}
+          path: |
+            relatorio/
+            test-results/
           retention-days: 3
-      - name: Logs do edge runtime
-        if: failure()
-        run: docker logs $(docker ps -qf name=supabase_edge_runtime) 2>&1 | tail -200 || true
