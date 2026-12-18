@@ -3,7 +3,7 @@ import { execFileSync, spawn } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
-import { addUser, admin, authStorageKey, fieldScenario, loginSession, type FieldScenario } from './support'
+import { addUser, admin, authStorageKey, fieldScenario, loginSession, userClient, type FieldScenario } from './support'
 import { buildNextVersion, cacheUrls, checkForUpdate, hasWaitingWorker, publishNewServiceWorker, PWA_URL, serveBuilds, waitForControlled } from './pwa-support'
 
 test.use({ baseURL: PWA_URL })
@@ -35,6 +35,36 @@ const device = (page: Page) => page.evaluate(() => new Promise<{ cache: string[]
     tx.onerror = () => reject(tx.error)
   }
 }))
+
+type FakeAnswer = { part: string; json?: unknown; pdf?: boolean }
+/**
+ * Respostas simuladas no fetch da página (sem json nem pdf: falha de rede). No WebKit, o context.route não vê os pedidos de uma página
+ * controlada pelo service worker. `liberar` volta à rede de verdade, e `pedidos` devolve o corpo do que foi simulado.
+ */
+async function fakeApi(context: BrowserContext, answers: FakeAnswer[]) {
+  await context.addInitScript((rules) => {
+    const real = window.fetch.bind(window)
+    window.fetch = async (input, init) => {
+      const request = new Request(input instanceof Request ? input.clone() : input, init)
+      const rule = localStorage.getItem('zz-liberado') ? undefined : rules.find((r) => request.url.includes(r.part))
+      if (!rule) return real(input, init)
+      const sent = JSON.parse(localStorage.getItem('zz-pedidos') ?? '[]') as string[]
+      localStorage.setItem('zz-pedidos', JSON.stringify([...sent, await request.text()]))
+      if (rule.pdf) return new Response('%PDF-1.4 DEMONSTRATIVO', { headers: { 'content-type': 'application/pdf' } })
+      if (rule.json === undefined) throw new TypeError('Failed to fetch')
+      return new Response(JSON.stringify(rule.json), { headers: { 'content-type': 'application/json' } })
+    }
+  }, answers)
+}
+const liberar = (page: Page) => page.evaluate(() => localStorage.setItem('zz-liberado', '1'))
+const pedidos = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('zz-pedidos') ?? '[]') as string[])
+
+/** O service_role não lê daily_reports: a leitura é feita como a própria pessoa. */
+async function savedPlans(s: FieldScenario) {
+  const { data, error } = await (await userClient(s)).from('daily_reports').select('next_day_plan').eq('project_id', s.projectId)
+  if (error) throw error
+  return data
+}
 
 const body = async (page: Page) => (await page.locator('body').innerText()).replace(/\s+/g, ' ').slice(0, 500)
 const noSideScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
@@ -85,6 +115,8 @@ test('T1 abrir sem rede: raiz, RDO e EAP', async ({ context, page }) => {
     if (name === 'rdo') await expect.soft(save(p), name).toBeEnabled({ timeout: 20_000 })
     if (name === 'eap') await expect.soft(p.getByText(/Mostrando a EAP salva no aparelho/), name).toBeVisible({ timeout: 20_000 })
     log(name, Date.now() - start, 'ms', 'sem rolagem lateral:', await noSideScroll(p), await body(p))
+    // Desde o #33 a fonte da equipe vem num CSS à parte, sob demanda: sem rede, tem de sair do precache.
+    await expect.soft.poll(() => p.evaluate(() => [...document.fonts].some((f) => f.family.includes('Barlow') && f.status === 'loaded')), { message: `fonte em ${name}` }).toBe(true)
     await shot(p, `t1-${name}`)
   }
 })
@@ -132,7 +164,7 @@ test('T3 sair sem rede com 1 item pendente; o item sai no próximo login', async
   await enter(page, s)
   await page.goto(rdo(s))
   await expect.poll(async () => (await device(page)).outbox, { timeout: 30_000 }).toBe(0)
-  const { data } = await admin().from('daily_reports').select('next_day_plan').eq('project_id', s.projectId)
+  const data = await savedPlans(s)
   log('no servidor:', data)
   expect(data).toEqual([{ next_day_plan: 'Plano pendente DEMONSTRATIVO' }])
 })
@@ -217,10 +249,14 @@ test('T6 versão nova com texto digitado: pergunta, cancela, salva e atualiza', 
 })
 
 /** Outra aba do mesmo aparelho recebe a versão nova e toca em "Atualizar": o service worker troca em todas as abas. */
-async function updateFromOtherTab(context: BrowserContext) {
+async function openOtherTab(context: BrowserContext) {
   const other = await context.newPage()
   await other.goto(`${PWA_URL}/entrar`)
   await waitForControlled(other)
+  return other
+}
+async function updateFromOtherTab(context: BrowserContext, opened?: Page) {
+  const other = opened ?? await openOtherTab(context)
   restore = publishNewServiceWorker()
   await checkForUpdate(other)
   await other.getByRole('button', { name: 'Atualizar', exact: true }).click()
@@ -336,11 +372,11 @@ test('T10 sw.js de desligamento: volta ao build anterior e a fila continua no ap
   const server = await serveBuilds(5186, 'dist')
   try {
     const s = await fieldScenario()
+    await fakeApi(context, [{ part: '/rpc/save_daily_report' }])
     await enter(page, s, server.url)
     await page.goto(`${server.url}${rdo(s)}`)
     await waitForControlled(page)
     await expect(save(page)).toBeEnabled()
-    await context.route(/127\.0\.0\.1:\d+\/rest\/v1\/rpc\/save_daily_report/, (route) => route.abort('internetdisconnected'))
     await plan(page).fill('Fila DEMONSTRATIVO')
     await save(page).click()
     await expect.poll(async () => (await device(page)).outbox, { timeout: 20_000 }).toBe(1)
@@ -355,10 +391,10 @@ test('T10 sw.js de desligamento: volta ao build anterior e a fila continua no ap
     const left = await device(p)
     log('fila depois do desligamento:', left.outbox, 'caches:', await p.evaluate(() => caches.keys()))
     expect(left.outbox).toBe(1)
-    await context.unroute(/127\.0\.0\.1:\d+\/rest\/v1\/rpc\/save_daily_report/)
+    await liberar(p)
     await p.reload()
     await expect.poll(async () => (await device(p)).outbox, { timeout: 60_000 }).toBe(0)
-    const { data } = await admin().from('daily_reports').select('next_day_plan').eq('project_id', s.projectId)
+    const data = await savedPlans(s)
     expect(data).toEqual([{ next_day_plan: 'Fila DEMONSTRATIVO' }])
   } finally { await server.close() }
 })
@@ -410,16 +446,11 @@ test('T11 deploy que muda só os cabeçalhos: a CSP nova chega depois de atualiz
 test('T12 /relatorio aberto enquanto outra aba atualiza: o acesso continua', async ({ context, page }) => {
   const token = randomBytes(32).toString('hex')
   const id = '00000000-0000-4000-8000-000000000000'
-  const asked: string[] = []
-  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }
   // Resposta simulada: aqui importa a aba guardar o link, não a geração do PDF.
-  await context.route('**/functions/v1/report-pdf', async (route) => {
-    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors })
-    const sent = (route.request().postDataJSON() as { token?: string }).token ?? ''
-    asked.push(sent)
-    return route.fulfill({ json: { path: `/storage/v1/object/sign/org-files/org/${id}/project/${id}/reports/${id}/display?token=x` }, headers: cors })
-  })
-  await context.route('**/storage/v1/object/sign/org-files/**', (route) => route.fulfill({ body: '%PDF-1.4 DEMONSTRATIVO', contentType: 'application/pdf', headers: cors }))
+  await fakeApi(context, [
+    { part: '/functions/v1/report-pdf', json: { path: `/storage/v1/object/sign/org-files/org/${id}/project/${id}/reports/${id}/display?token=x` } },
+    { part: '/storage/v1/object/sign/org-files/', pdf: true },
+  ])
   await page.goto('/entrar')
   await waitForControlled(page)
   await page.goto(`/relatorio#${token}`)
@@ -434,7 +465,8 @@ test('T12 /relatorio aberto enquanto outra aba atualiza: o acesso continua', asy
   log('recarregou sozinha:', !await marked(page), await body(page))
   await page.getByRole('button', { name: /^(Acessar relatório|Renovar acesso)$/ }).click()
   await expect(page.getByText('PDF pronto.')).toBeVisible()
-  expect(asked).toEqual([token, token])
+  const tokens = (await pedidos(page)).filter(Boolean).map((sent) => (JSON.parse(sent) as { token?: string }).token)
+  expect(tokens).toEqual([token, token])
 })
 
 test('T13 nome no convite, com outra aba atualizando', async ({ context, page }) => {
@@ -480,6 +512,7 @@ for (const field of ['Peso (relativo aos itens do mesmo nível)', 'Unidade (opci
 
 test('T15 foto em preparo, com outra aba atualizando: a foto chega à fila', async ({ context, page }) => {
   const s = await fieldScenario()
+  await fakeApi(context, [{ part: '/functions/v1/project-photo' }])
   await enter(page, s)
   await page.goto(eap(s))
   await waitForControlled(page)
@@ -498,7 +531,6 @@ test('T15 foto em preparo, com outra aba atualizando: a foto chega à fila', asy
     window.createImageBitmap = (async (...a: unknown[]) => { w.preparando = true; await gate; return original(...a) }) as typeof window.createImageBitmap
   })
   // O envio falha por rede: a foto tem de ficar na fila, e não sumir como enviada.
-  await context.route(/\/functions\/v1\/project-photo/, (route) => route.abort('internetdisconnected'))
   await page.getByTestId(`foto-rapida-${s.nodeId}`).setInputFiles({ name: 'DEMO.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(jpeg, 'base64') })
   await expect.poll(() => page.evaluate(() => (window as unknown as { preparando?: boolean }).preparando === true)).toBe(true)
   expect((await device(page)).outbox, 'ainda em preparo').toBe(0)
@@ -532,28 +564,45 @@ test('T16 link de convite recém-criado, com outra aba atualizando: o link conti
   await expect(link).toHaveValue(value)
 })
 
-test('T17 link de relatório recém-criado, com outra aba atualizando: o link continua na tela', async ({ context, page }) => {
+/** Relatório publicado e link simulados: aqui importa a tela guardar o link, não a geração do PDF. */
+async function newReportLink(context: BrowserContext, page: Page, before: () => Promise<unknown> = async () => undefined) {
   const s = await fieldScenario()
   const token = randomBytes(32).toString('hex')
-  const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }
-  // Relatório publicado e link simulados: aqui importa a tela guardar o link, não a geração do PDF.
-  const answer = (url: RegExp, json: unknown) => context.route(url, (route) =>
-    route.request().method() === 'OPTIONS' ? route.fulfill({ status: 204, headers }) : route.fulfill({ json, headers }))
-  await answer(/\/rest\/v1\/report_snapshots\?/, [{ id: '00000000-0000-4000-8000-000000000000', kind: 'progress_weekly', period_start: '2026-12-07',
-    period_end: '2026-12-13', generated_at: '2026-12-14T12:00:00Z', publish_to_client: true, withdrawn_at: null }])
-  await answer(/\/rest\/v1\/rpc\/create_report_link/, { token })
+  await fakeApi(context, [
+    { part: '/rest/v1/report_snapshots?', json: [{ id: '00000000-0000-4000-8000-000000000000', kind: 'progress_weekly', period_start: '2026-12-07',
+      period_end: '2026-12-13', generated_at: '2026-12-14T12:00:00Z', publish_to_client: true, withdrawn_at: null }] },
+    { part: '/rest/v1/rpc/create_report_link', json: { token } },
+  ])
   await enter(page, await addUser(s, 'engineer'))
   await page.goto(`/org/${s.orgId}/obras/${s.projectId}/relatorios`)
   await waitForControlled(page)
+  await before()
   await page.getByRole('button', { name: /^Criar link/ }).click()
   const link = page.getByLabel('Link do relatório', { exact: true })
   await expect(link).toHaveValue(`${PWA_URL}/relatorio#${token}`)
   await mark(page)
-  await updateFromOtherTab(context)
+  return { link, value: `${PWA_URL}/relatorio#${token}` }
+}
+
+test('T17 link de relatório recém-criado, com outra aba atualizando: o link continua na tela', async ({ context, page }) => {
+  // A outra aba abre antes do link: assim só a atualização é medida aqui (a abertura é o T17b).
+  let other: Page | undefined
+  const { link, value } = await newReportLink(context, page, async () => { other = await openOtherTab(context); await page.bringToFront() })
+  await updateFromOtherTab(context, other)
   await page.bringToFront()
   await page.waitForTimeout(3000)
   log('recarregou sozinha:', !await marked(page), 'link na tela:', await link.count())
-  await expect(link).toHaveValue(`${PWA_URL}/relatorio#${token}`)
+  await expect(link).toHaveValue(value)
+})
+
+test('T17b link de relatório recém-criado: abrir o app em outra aba não apaga o link', async ({ context, page }) => {
+  const { link, value } = await newReportLink(context, page)
+  const other = await openOtherTab(context)
+  await other.close()
+  await page.bringToFront()
+  await page.waitForTimeout(3000)
+  log('recarregou sozinha:', !await marked(page), 'link na tela:', await link.count())
+  await expect(link).toHaveValue(value)
 })
 
 // #99 (Sair sem rede). No head do #39 sozinho estes casos são pulados.
@@ -626,10 +675,17 @@ test('T20 #99: com rede e a entrada demorando, o texto não fala em falta de int
       await new Promise((resolve) => setTimeout(resolve, 12_000))
       await route.continue().catch(() => undefined)
     })
+    // Com a navegação em andamento, o Playwright não lê a tela antiga: a própria página anota o que mostrou.
+    await page.evaluate(() => new MutationObserver(() => {
+      const text = document.body.innerText
+      if (text.includes('Sessão encerrada.')) localStorage.setItem('zz-tela', text)
+    }).observe(document.body, { childList: true, subtree: true, characterData: true }))
     await page.getByRole('button', { name: 'Sair' }).click()
-    await expect(page.getByText('Sessão encerrada. A entrada ainda não abriu.').last()).toBeVisible({ timeout: 20_000 })
-    await expect(page.getByText('Sem internet')).toHaveCount(0)
-    await expect(page.getByRole('button', { name: 'Enviar link de acesso' })).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByRole('button', { name: 'Enviar link de acesso' })).toBeVisible({ timeout: 45_000 })
+    const shown = await page.evaluate(() => localStorage.getItem('zz-tela') ?? '')
+    log('tela durante a espera:', shown.replace(/\s+/g, ' '))
+    expect(shown).toContain('Sessão encerrada. A entrada ainda não abriu.')
+    expect(shown).not.toContain('Sem internet')
   } finally { await context.close() }
 })
 
