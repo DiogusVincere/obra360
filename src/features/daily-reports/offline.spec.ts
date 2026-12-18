@@ -45,7 +45,7 @@ it('coalesce gravações offline sobre a revisão base e guarda a revisão confi
   network.onLine = true
   vi.mocked(saveDraft).mockResolvedValue(2)
   await flush({ force: true })
-  expect(saveDraft).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(newer), first?.op_id)
+  expect(saveDraft).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(newer), first?.op_id, expect.any(AbortSignal))
   expect(await stored()).toBeUndefined()
   expect(await confirmed()).toMatchObject({ ...newer, revision: 2 })
   expect(await confirmed('outra-pessoa')).toBeUndefined()
@@ -60,7 +60,7 @@ it('envia equipamentos e anotações novos e guarda a confirmação sem espaços
   await flush({ force: true })
   expect(saveDraft).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
     equipment: complete.equipment, materialsNote: ' Cimento DEMONSTRATIVO ', nextDayPlan: 'Concretar DEMONSTRATIVO',
-  }), expect.any(String))
+  }), expect.any(String), expect.any(AbortSignal))
   expect(await confirmed()).toMatchObject({ revision: 2, materialsNote: 'Cimento DEMONSTRATIVO',
     equipment: [{ id: 'eq', role_name: 'Betoneira DEMONSTRATIVA' }] })
 })
@@ -88,7 +88,7 @@ it('preserva o conteúdo e a chave de uma tentativa com resposta perdida', async
   await flush({ force: true })
   expect(saveDraft).toHaveBeenCalledTimes(2)
   expect(vi.mocked(saveDraft).mock.calls[1]).toEqual([
-    expect.objectContaining(draft), vi.mocked(saveDraft).mock.calls[0]?.[1],
+    expect.objectContaining(draft), vi.mocked(saveDraft).mock.calls[0]?.[1], expect.any(AbortSignal),
   ])
 })
 
