@@ -124,8 +124,8 @@ export function outboxSnapshot(page: Page): Promise<Record<string, unknown[]>> {
 }
 
 /** Gera um 2º build real (outro nome do app → outros hashes e outro precache) em `outDir`. */
-export function buildNextVersion(outDir: string, appName: string) {
-  execFileSync(process.execPath, ['node_modules/vite/bin/vite.js', 'build', '--outDir', outDir, '--emptyOutDir'], {
+export function buildNextVersion(outDir: string, appName: string, args: string[] = []) {
+  execFileSync(process.execPath, ['node_modules/vite/bin/vite.js', 'build', '--outDir', outDir, '--emptyOutDir', ...args], {
     stdio: 'pipe',
     env: {
       ...process.env,
