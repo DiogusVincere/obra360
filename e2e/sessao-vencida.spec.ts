@@ -72,3 +72,31 @@ test('Sair sem rede: o cache de leitura do usuário sai do aparelho', async ({ c
   await page.goto('/entrar')
   expect(await cacheCount(page)).toBe(0)
 })
+
+test('Sair sem rede e a página não troca (Safari): cache e token já saíram, e nada da conta anterior fica na tela', async ({ context, page }) => {
+  const s = await fieldScenario()
+  await signIn(context, s)
+  await page.goto(`/org/${s.orgId}/obras/${s.projectId}/rdo`)
+  await expect(page.getByRole('button', { name: 'Salvar rascunho' })).toBeVisible()
+  await expect.poll(() => cacheCount(page)).toBeGreaterThan(0)
+
+  // Resposta 204: a navegação não acontece e a página antiga fica, em qualquer navegador (no WebKit, basta faltar rede).
+  const isEntry = (url: URL) => url.pathname === '/entrar'
+  await page.route(isEntry, (route) => route.fulfill({ status: 204 }))
+  await context.setOffline(true)
+  page.on('dialog', (dialog) => void dialog.accept())
+  await page.getByRole('button', { name: 'Sair' }).click()
+  const exit = page.getByText('Você saiu. Sem internet para abrir a entrada.').last()
+  await expect(exit).toBeVisible({ timeout: 25_000 })
+
+  // Mesma página, sem recarga: a limpeza foi feita antes da navegação, não pela abertura seguinte.
+  expect(await cacheCount(page)).toBe(0)
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.endsWith('-auth-token')))).toEqual([])
+  await expect(page.getByText(s.email)).toHaveCount(0)
+  await expect(page.getByText('Salvar rascunho')).toHaveCount(0)
+
+  await context.setOffline(false)
+  await page.unroute(isEntry)
+  await page.getByRole('button', { name: 'Tentar novamente' }).click()
+  await expect(exit).toHaveCount(0)
+})
