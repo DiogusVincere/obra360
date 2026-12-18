@@ -639,7 +639,7 @@ onScopeDispose(() => {
       <button
         type="button"
         class="button-secondary"
-        :disabled="loading"
+        :disabled="readOnlyOffline || loading"
         @click="load(true)"
       >
         Tentar de novo
@@ -861,6 +861,7 @@ onScopeDispose(() => {
                 Justificativa (obrigatória para suspender, reabrir, cancelar, marcar "não se aplica" ou desfazer)
                 <input
                   v-model="statusReason"
+                  :disabled="readOnlyOffline"
                   maxlength="1000"
                 >
               </label>
@@ -908,7 +909,11 @@ onScopeDispose(() => {
               </button>
             </div>
 
-            <template v-if="manage">
+            <fieldset
+              v-if="manage"
+              class="plain"
+              :disabled="readOnlyOffline"
+            >
               <p
                 v-if="offline"
                 class="hint"
@@ -926,17 +931,13 @@ onScopeDispose(() => {
                   Nome
                   <input
                     v-model="editForm.name"
-                    :disabled="readOnlyOffline"
                     maxlength="200"
                     required
                   >
                 </label>
                 <label class="field">
                   Dentro de
-                  <select
-                    v-model="editForm.parentId"
-                    :disabled="readOnlyOffline"
-                  >
+                  <select v-model="editForm.parentId">
                     <option value="">Raiz da obra</option>
                     <option
                       v-for="g in moveTargets"
@@ -963,7 +964,6 @@ onScopeDispose(() => {
                   Peso
                   <input
                     v-model="weightForm.value"
-                    :disabled="readOnlyOffline"
                     inputmode="decimal"
                     required
                   >
@@ -972,7 +972,6 @@ onScopeDispose(() => {
                   Motivo da mudança
                   <input
                     v-model="weightForm.reason"
-                    :disabled="readOnlyOffline"
                     maxlength="1000"
                     required
                   >
@@ -1096,7 +1095,7 @@ onScopeDispose(() => {
                   Converter em grupo
                 </button>
               </div>
-            </template>
+            </fieldset>
             <ServicePhotos
               v-if="selected.kind === 'service'"
               :org-id="orgId"
@@ -1111,106 +1110,110 @@ onScopeDispose(() => {
         </li>
       </ul>
 
-      <WbsTemplates
+      <fieldset
         v-if="manage"
-        :org-id="orgId"
-        :project-id="projectId"
-        :groups="groups.filter((g) => !inactive.has(g.id))"
-        :has-items="nodes.some((n) => !inactive.has(n.id))"
-        :reload="refresh"
-        :offline="offline"
-      />
-
-      <form
-        v-if="manage"
-        class="card-narrow"
-        aria-label="Incluir item na EAP"
-        @submit.prevent="addNode"
+        class="plain"
+        :disabled="readOnlyOffline"
       >
-        <h2>Incluir item</h2>
-        <label class="field">
-          Nome
-          <input
-            v-model="newNode.name"
-            maxlength="200"
-            required
-          >
-        </label>
-        <label class="field">
-          Tipo
-          <select v-model="newNode.kind">
-            <option value="group">Grupo (etapa)</option>
-            <option value="service">Serviço</option>
-          </select>
-        </label>
-        <label class="field">
-          Dentro de
-          <select v-model="newNode.parentId">
-            <option value="">Raiz da obra</option>
-            <option
-              v-for="g in groups"
-              :key="g.id"
-              :value="g.id"
-            >{{ g.name }}</option>
-          </select>
-        </label>
-        <label class="field">
-          Peso (relativo aos itens do mesmo nível)
-          <input
-            v-model="newNode.weight"
-            inputmode="decimal"
-          >
-        </label>
-        <template v-if="newNode.kind === 'service'">
+        <WbsTemplates
+          :org-id="orgId"
+          :project-id="projectId"
+          :groups="groups.filter((g) => !inactive.has(g.id))"
+          :has-items="nodes.some((n) => !inactive.has(n.id))"
+          :reload="refresh"
+          :offline="offline"
+        />
+
+        <form
+          class="card-narrow"
+          aria-label="Incluir item na EAP"
+          @submit.prevent="addNode"
+        >
+          <h2>Incluir item</h2>
           <label class="field">
-            Medição
-            <select v-model="newNode.method">
-              <option value="percent">Percentual</option>
-              <option value="quantity">Quantidade</option>
-            </select>
-          </label>
-          <label class="field">
-            Unidade (opcional)
+            Nome
             <input
-              v-model="newNode.unit"
-              maxlength="20"
-            >
-          </label>
-          <label
-            v-if="newNode.method === 'quantity'"
-            class="field"
-          >
-            Quantidade planejada
-            <input
-              v-model="newNode.plannedQty"
-              inputmode="decimal"
+              v-model="newNode.name"
+              maxlength="200"
               required
             >
           </label>
+          <label class="field">
+            Tipo
+            <select v-model="newNode.kind">
+              <option value="group">Grupo (etapa)</option>
+              <option value="service">Serviço</option>
+            </select>
+          </label>
+          <label class="field">
+            Dentro de
+            <select v-model="newNode.parentId">
+              <option value="">Raiz da obra</option>
+              <option
+                v-for="g in groups"
+                :key="g.id"
+                :value="g.id"
+              >{{ g.name }}</option>
+            </select>
+          </label>
+          <label class="field">
+            Peso (relativo aos itens do mesmo nível)
+            <input
+              v-model="newNode.weight"
+              inputmode="decimal"
+            >
+          </label>
+          <template v-if="newNode.kind === 'service'">
+            <label class="field">
+              Medição
+              <select v-model="newNode.method">
+                <option value="percent">Percentual</option>
+                <option value="quantity">Quantidade</option>
+              </select>
+            </label>
+            <label class="field">
+              Unidade (opcional)
+              <input
+                v-model="newNode.unit"
+                maxlength="20"
+              >
+            </label>
+            <label
+              v-if="newNode.method === 'quantity'"
+              class="field"
+            >
+              Quantidade planejada
+              <input
+                v-model="newNode.plannedQty"
+                inputmode="decimal"
+                required
+              >
+            </label>
+            <label class="check">
+              <input
+                v-model="newNode.requiresInspection"
+                type="checkbox"
+              >
+              Exige inspeção para contar como validado
+            </label>
+          </template>
           <label class="check">
             <input
-              v-model="newNode.requiresInspection"
+              v-model="newNode.visibleToClient"
               type="checkbox"
             >
-            Exige inspeção para contar como validado
+            Visível ao cliente (aparece na próxima fotografia publicada)
           </label>
-        </template>
-        <label class="check">
-          <input
-            v-model="newNode.visibleToClient"
-            type="checkbox"
+          <button
+            type="submit"
+            :disabled="readOnlyOffline || busy || offline"
+            :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
+            :title="offline ? NEEDS_NETWORK : undefined"
           >
-          Visível ao cliente (aparece na próxima fotografia publicada)
-        </label>
-        <button
-          type="submit"
-          :disabled="readOnlyOffline || busy || offline"
-          :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
-          :title="offline ? NEEDS_NETWORK : undefined"
-        >
-          Incluir
-        </button>
-      </form>
+            Incluir
+          </button>
+        </form>
+      </fieldset>
 
       <section
         v-if="manage || canPublish"

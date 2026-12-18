@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { db } from '@/features/offline/db'
+import { enterReadOnly, leaveReadOnly } from '@/features/offline/readOnlyMode'
 import { syncState } from '@/features/offline/sync'
 import { listSnapshots } from './api'
 import WbsView from './WbsView.vue'
@@ -38,6 +39,7 @@ vi.mock('./api', async (original) => ({
   },
   getProgress: async () => ({ project: { physical: null, validated: null, weightsDefaulted: false }, byNode: new Map() }),
   listSnapshots: vi.fn(async () => []),
+  listTemplates: async () => [{ id: 'modelo', name: 'Modelo DEMONSTRATIVO', description: null, is_demo: false }],
   updateNode: async () => undefined,
   setWeight: async () => undefined,
 }))
@@ -51,7 +53,7 @@ beforeEach(async () => {
   Object.assign(answers, START)
   await db.cache.clear()
 })
-afterEach(() => view?.unmount())
+afterEach(() => { view?.unmount(); leaveReadOnly() })
 
 async function open(link: unknown) {
   view?.unmount()
@@ -160,4 +162,30 @@ it('lista de fotografias de progresso: a resposta antiga não cobre a mais nova'
   await flushPromises()
   expect(view.text()).toContain('físico 22')
   expect(view.text()).not.toContain('físico 11')
+})
+
+it('somente leitura: nenhum campo da EAP aceita digitação, e abrir e fechar o item continuam', async () => {
+  answers.edit = true
+  await open(ALLOWED)
+  await vi.waitFor(async () => expect(await db.cache.count()).toBe(2))
+  view.unmount()
+  enterReadOnly({ uid: 'user', email: null, expiresAtMs: Date.now() - 1, iatMs: null })
+  view = mount(WbsView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
+  const button = (label: string) => view.findAll('button').find((item) => item.text().includes(label))
+  await vi.waitFor(() => expect(button(START.name)).toBeTruthy())
+  await button(START.name)!.trigger('click')
+  await vi.waitFor(() => expect(view.text()).toContain('Modelo DEMONSTRATIVO'))
+
+  // O jsdom não repassa o bloqueio do fieldset aos campos: confere o próprio campo e os fieldsets em volta.
+  const locked = (el: Element) => el.hasAttribute('disabled') || !!el.closest('fieldset[disabled]')
+  const fields = view.findAll('input, select, textarea').filter((item) => item.attributes('hidden') === undefined)
+  // Progresso, justificativa, item, peso, inspeção, foto, modelo e item novo.
+  expect(fields.length).toBeGreaterThan(15)
+  expect(fields.filter((item) => !locked(item.element)).map((item) => item.element.parentElement?.textContent?.trim())).toEqual([])
+  expect(locked(button('Tentar de novo')!.element)).toBe(true)
+
+  expect(locked(button('Fechar item')!.element)).toBe(false)
+  await button('Fechar item')!.trigger('click')
+  expect(button('Fechar item')).toBeUndefined()
+  expect(locked(button(START.name)!.element)).toBe(false)
 })

@@ -618,7 +618,7 @@ watch([online, () => syncState.sentCount, failedHere], () => {
       <button
         type="button"
         class="button-secondary"
-        :disabled="loading || busy"
+        :disabled="readOnlyOffline || loading || busy"
         @click="load(false, true, true)"
       >
         Tentar de novo

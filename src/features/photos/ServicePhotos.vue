@@ -151,62 +151,67 @@ async function toggleVisible(photo: ServicePhoto) {
     aria-label="Fotos do serviço"
   >
     <h3>Fotos</h3>
-    <form
+    <fieldset
       v-if="canCapture"
-      class="inline-form"
-      @submit.prevent="pick"
+      class="plain"
+      :disabled="readOnlyOffline"
     >
-      <label class="field">
-        Local (pavimento, cômodo, elemento){{ form.hiddenWork ? ' — obrigatório em serviço oculto' : '' }}
-        <input
-          v-model="form.locationText"
-          maxlength="200"
-          :required="form.hiddenWork"
-          :aria-required="form.hiddenWork"
-          placeholder="Ex.: 2º pavimento · banheiro · parede hidráulica"
-        >
-      </label>
-      <label class="field">
-        Descrição
-        <input
-          v-model="form.description"
-          maxlength="500"
-        >
-      </label>
-      <label class="check">
-        <input
-          v-model="form.hiddenWork"
-          type="checkbox"
-        >
-        Serviço oculto (o arquivo original fica guardado, com acesso só de admin e engenheiro)
-      </label>
-      <label
-        v-if="manage"
-        class="check"
+      <form
+        class="inline-form"
+        @submit.prevent="pick"
       >
-        <input
-          v-model="form.visible"
-          type="checkbox"
+        <label class="field">
+          Local (pavimento, cômodo, elemento){{ form.hiddenWork ? ' — obrigatório em serviço oculto' : '' }}
+          <input
+            v-model="form.locationText"
+            maxlength="200"
+            :required="form.hiddenWork"
+            :aria-required="form.hiddenWork"
+            placeholder="Ex.: 2º pavimento · banheiro · parede hidráulica"
+          >
+        </label>
+        <label class="field">
+          Descrição
+          <input
+            v-model="form.description"
+            maxlength="500"
+          >
+        </label>
+        <label class="check">
+          <input
+            v-model="form.hiddenWork"
+            type="checkbox"
+          >
+          Serviço oculto (o arquivo original fica guardado, com acesso só de admin e engenheiro)
+        </label>
+        <label
+          v-if="manage"
+          class="check"
         >
-        Visível ao cliente
-      </label>
-      <button
-        type="submit"
-        :disabled="working || readOnlyOffline"
-        :title="readOnlyOffline ? READ_ONLY_REASON : undefined"
-      >
-        {{ working ? 'Salvando foto…' : 'Tirar foto' }}
-      </button>
-      <input
-        ref="input"
-        type="file"
-        accept="image/jpeg,image/webp"
-        capture="environment"
-        hidden
-        data-testid="foto-detalhada"
-        @change="onFile"
-      >
-    </form>
+          <input
+            v-model="form.visible"
+            type="checkbox"
+          >
+          Visível ao cliente
+        </label>
+        <button
+          type="submit"
+          :disabled="working"
+          :title="readOnlyOffline ? READ_ONLY_REASON : undefined"
+        >
+          {{ working ? 'Salvando foto…' : 'Tirar foto' }}
+        </button>
+        <input
+          ref="input"
+          type="file"
+          accept="image/jpeg,image/webp"
+          capture="environment"
+          hidden
+          data-testid="foto-detalhada"
+          @change="onFile"
+        >
+      </form>
+    </fieldset>
 
     <p
       v-if="offline"
