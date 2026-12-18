@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref } from 'vue'
 import { listPortalProjects, type PortalProjectSummary } from './api'
 import { COVER_LIST, prefetchPortalCovers } from './storage'
 import PortalBadge from './components/PortalBadge.vue'
-import PortalFooter from './components/PortalFooter.vue'
 import PortalHeader from './components/PortalHeader.vue'
 import PortalPhotoThumb from './components/PortalPhotoThumb.vue'
 import {
@@ -15,6 +14,8 @@ import {
 } from './labels'
 import { buildBrandTheme } from './theme'
 import './portal.css'
+// Sob demanda: o rodapé fica abaixo da dobra, e a abertura do portal tem limite de tamanho (bundle-budget.json).
+const PortalFooter = defineAsyncComponent(() => import('./components/PortalFooter.vue'))
 
 const projects = ref<PortalProjectSummary[]>([])
 const loading = ref(true)
