@@ -149,7 +149,10 @@ O token não deve ir na linha de comando, porque fica no histórico do terminal.
 Frontend (build):
 - `VITE_SUPABASE_URL`;
 - `VITE_SUPABASE_ANON_KEY` (chave pública);
-- `VITE_APP_NAME` (o nome do produto é configuração, por risco de marca).
+- `VITE_APP_NAME` (o nome do produto é configuração, por risco de marca);
+- `VITE_PRIVACY_CONTACT_EMAIL`: e-mail do canal do titular LGPD (US-33), exibido no aceite dos termos, no perfil e no
+  rodapé do portal. Sem valor, as telas dizem que o e-mail ainda não foi divulgado. **Definir antes do uso com cliente
+  real** (pendência R12). Deve ser o mesmo e-mail que consta na política de privacidade publicada.
 
 **Toda variável `VITE_*` é pública:** vai em texto aberto no JavaScript que o navegador baixa. Nunca pôr segredo nelas,
 nem a service key, nem token da Cloudflare.
@@ -425,6 +428,8 @@ Antes de qualquer comando abaixo, conferir o projeto ligado (seção 0).
 - Agendar a rotina externa `cleanup` da exportação (seção 4), obrigatória.
 - Criar o `supabase/config.toml` com o `verify_jwt` de cada função, depois de decidir (seção 1).
 - Provedor de e-mail (avisos ao cliente e exportação pronta) ainda não existe: fora deste roteiro.
+- E-mail do canal do titular LGPD (`VITE_PRIVACY_CONTACT_EMAIL`, seção 2): ainda não decidido (R12). Sem ele, o app
+  mostra só um texto neutro; definir antes do uso com cliente real e conferir na tela de aceite, no perfil e no portal.
 
 ## Próximo passo
 
