@@ -13,7 +13,7 @@ const DEBUG_PORT = 9222
 type Lhr = {
   finalDisplayedUrl: string
   categories: Record<'performance' | 'accessibility', { score: number | null }>
-  audits: Record<string, { numericValue?: number }>
+  audits: Record<string, { numericValue?: number; details?: { data?: string; items?: Array<{ url: string; transferSize?: number }> } }>
 }
 
 test.setTimeout(360_000)
@@ -61,10 +61,16 @@ test('Lighthouse mobile do portal logado (só reporta)', async ({ baseURL }) => 
     expect(lhr.finalDisplayedUrl, `${name} caiu fora do portal`).toContain(route)
     const score = (v: number | null) => (v === null ? '—' : String(Math.round(v * 100)))
     const lcp = lhr.audits['largest-contentful-paint']?.numericValue
+    const requests = lhr.audits['network-requests']?.details?.items ?? []
+    const kb = (match: RegExp) => Math.round(requests.filter((r) => match.test(r.url))
+      .reduce((sum, r) => sum + (r.transferSize ?? 0), 0) / 1024)
+    // Captura final do Lighthouse, para comparar o visual antes/depois nos PRs de desempenho.
+    const shot = lhr.audits['final-screenshot']?.details?.data
+    if (shot) fs.writeFileSync(`${OUT}/${name}.jpg`, Buffer.from(shot.split(',')[1] as string, 'base64'))
     rows.push(`| ${name} | ${score(lhr.categories.performance.score)} | ${score(lhr.categories.accessibility.score)} | ${
-      lcp === undefined ? '—' : `${(lcp / 1000).toFixed(2)} s`} |`)
+      lcp === undefined ? '—' : `${(lcp / 1000).toFixed(2)} s`} | ${kb(/\.(woff2?|ttf|otf)(\?|$)/)} KB | ${kb(/./)} KB |`)
   }
-  const summary = ['| Página | Performance | Acessibilidade | LCP |', '|---|---|---|---|', ...rows].join('\n')
+  const summary = ['| Página | Performance | Acessibilidade | LCP | Fontes | Transferido |', '|---|---|---|---|---|---|', ...rows].join('\n')
   fs.writeFileSync(`${OUT}/resumo.md`, `${summary}\n`)
   console.log(summary)
   if (process.env.GITHUB_STEP_SUMMARY) {

@@ -4,11 +4,7 @@
  * Classes globais (.page, .card, .list, .button, .error...) são contrato com as telas de outros módulos.
  * Contrastes (WCAG 2.1): grafite/papel 15,6:1 · secundário/papel 6,9:1 · nanquim/papel 8,9:1 · borda-campo/papel 4,6:1.
  */
-@import '@fontsource/barlow/400.css';
-@import '@fontsource/barlow/500.css';
-@import '@fontsource/barlow/600.css';
-@import '@fontsource/barlow-condensed/600.css';
-@import '@fontsource/barlow-condensed/700.css';
+/* Barlow fica em fonts.css, carregada só nas telas da equipe (PERF-02b); o portal usa a fonte do sistema. */
 
 :root {
   --concreto: #e4e7e5;

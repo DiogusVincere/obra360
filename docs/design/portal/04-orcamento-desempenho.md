@@ -22,7 +22,7 @@
 | HTML inicial (`/index.html`) | **≤ 5 KB** | SPA mínima, sem scripts bloqueantes de terceiros |
 | JS inicial do portal (chunk `client-portal` + Vue core + Supabase client mínimo) | **≤ 95 KB** | **Rotas lazy** em `src/features/client-portal/`; o cliente **nunca** carrega Dexie/fila offline de campo, bibliotecas de PDF, Chart.js nem código do painel admin |
 | CSS do portal | **≤ 15 KB** | CSS modular / utilitários enxutos sem frameworks pesados; variáveis CSS nativas para `brand_color` |
-| Fontes externas (webfonts) | **0 KB** [RECOMENDAÇÃO] | Stack nativa do sistema (`system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif`) elimina 100–250 ms de RTT e evita FOIT/FOUT em 4G |
+| Fontes externas (webfonts) | **0 KB** [FATO, PERF-02b] | Stack nativa do sistema (`system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif`) elimina 100–250 ms de RTT e evita FOIT/FOUT em 4G. Barlow só nas telas da equipe (`src/shared/ui/fonts.css`, carregada fora de `/portal/*`); antes do PERF-02b o portal baixava 3 arquivos Barlow (~67 KB) |
 | Ícones | **≤ 6 KB** | SVGs inline mínimos (apenas os ~15 ícones usados no portal), zero icon-font |
 | Dados JSON iniciais (view/RPC de resumo da obra) | **≤ 15 KB** | Uma única consulta agregada por tela (views/RPCs específicas do portal, sem N+1) |
 | Imagem principal (capa da obra — LCP) | **≤ 90 KB** | Variante otimizada WebP/JPEG, `fetchpriority="high"`, `decoding="async"`, `aspect-ratio: 16/9` |
