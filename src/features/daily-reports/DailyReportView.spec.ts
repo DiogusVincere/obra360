@@ -714,3 +714,30 @@ it('rede lenta com foto sendo preparada: a resposta tardia não apaga o vínculo
   expect(view.get('[data-testid="rdo-fotos"]').text()).toContain('1 foto(s)')
   expect(view.findAllComponents(PhotoButton)).toHaveLength(1)
 }, 15_000)
+
+it('foto pronta durante a releitura automática (câmera aberta antes) continua vinculada ao RDO', async () => {
+  await open({ ...snapshot(draft), services: [withService] })
+  const photo = view.getComponent(PhotoButton)
+  let answer!: (value: object) => void
+  vi.mocked(readReport).mockReturnValue(new Promise((resolve) => { answer = resolve as never }))
+  const calls = vi.mocked(readReport).mock.calls.length
+  syncState.sentCount++
+  await vi.waitFor(() => expect(vi.mocked(readReport).mock.calls.length).toBeGreaterThan(calls))
+  photo.vm.$emit('busy', true)
+  photo.vm.$emit('status', { kind: 'notice', text: 'ok', photoId: 'foto-1' })
+  photo.vm.$emit('busy', false)
+  answer({ ...snapshot(draft), services: [withService] })
+  await vi.waitFor(() => expect(view.text()).not.toContain('Carregando RDO'))
+  expect(view.get('[data-testid="rdo-fotos"]').text()).toContain('1 foto(s)')
+})
+
+it.each([
+  ['permissão de foto', canSendPhotos],
+  ['lista de serviços', listServiceOptions],
+])('erro do servidor que não é recusa ao ler a %s não derruba o RDO', async (_nome, read) => {
+  vi.mocked(read).mockRejectedValue({ code: 'PGRST204', message: 'coluna ausente' })
+  await open({ ...snapshot(draft), services: [withService] })
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  expect(view.find('p.error[role="alert"]').exists()).toBe(false)
+  expect(view.findAllComponents(PhotoButton)).toHaveLength(1)
+})

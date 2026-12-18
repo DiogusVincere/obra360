@@ -170,9 +170,14 @@ function resetAddendum() {
   addendumId.value = uuidv7()
 }
 
-/** Falha de rede vira "não se sabe"; recusa do servidor (401/403) continua sendo recusa. */
-function unknownOnNetworkFailure(err: unknown) {
-  if (classifyFailure(err) !== 'network') throw err
+/** Nas leituras de apoio (permissão de foto, lista de serviços), só permissão negada ou login vencido é recusa. */
+function isRefusal(err: unknown) {
+  const { code, status } = (err ?? {}) as { code?: unknown; status?: unknown }
+  return classifyFailure(err) === 'session' || code === '42501' || status === 403
+}
+/** Qualquer outra falha vira "não se sabe" e não derruba o RDO. */
+function unknownUnlessRefused(err: unknown) {
+  if (isRefusal(err)) throw err
   return null
 }
 /** Login vencido com texto digitado ou foto sendo preparada: a tela fica, para o rascunho poder ser guardado. Permissão negada sempre limpa. */
@@ -225,20 +230,21 @@ async function load(requireFresh = false, force = false, keepEdits = false) {
     const options = { force, signal, onLateRefusal: lateRefusal(request), onLateValue }
     // A lista de serviços é um apoio: carrega ao lado, sem segurar o RDO (sem rede e sem cópia dela, ele continua
     // editável). Recusa do servidor segue a regra das outras leituras.
+    const supportRefusal = (err: unknown) => { if (isRefusal(err)) lateRefusal(request)(err) }
     const services = cachedRead(`rdo:services:${orgId}:${projectId}`, userId, (s) => readOverNetwork(() =>
-      listServiceOptions(orgId, projectId, s), force), undefined, undefined, { ...options, onLateValue: () => void showServices() })
+      listServiceOptions(orgId, projectId, s), force), undefined, undefined, { ...options, onLateRefusal: supportRefusal, onLateValue: () => void showServices() })
     const showServices = () => services.then(({ value }) => {
       if (request !== loadRequest) return
       serviceOptions.value = value
       optionsKnown.value = true
-    }, (err: unknown) => { if (classifyFailure(err) !== 'network') lateRefusal(request)(err) })
+    }, supportRefusal)
     void showServices()
     // Recusa de uma leitura vence a falha de rede de outra (permissão revogada não cai na cópia).
     const [workspace, day] = await allPreferRefusal([
       cachedRead(`rdo:${orgId}:${projectId}`, userId, (s) => readOverNetwork(() => allPreferRefusal([
         readProject(orgId, projectId, s), workspaceAccess(orgId, s), listReportDates(orgId, projectId, s),
-        // Falha de rede só nesta leitura não derruba o RDO: fica "não se sabe" (null), e o servidor decide no envio.
-        canSendPhotos(orgId, projectId, userId, s).catch(unknownOnNetworkFailure)]), force),
+        // Sem esta resposta, o servidor decide no envio da foto.
+        canSendPhotos(orgId, projectId, userId, s).catch(unknownUnlessRefused)]), force),
       undefined, undefined, options),
       cachedRead(`rdo:${orgId}:${projectId}:${selected}`, userId, (s) => readOverNetwork(() =>
         readReport(orgId, projectId, selected, s), force), undefined, undefined, options).catch((err: unknown) => {
@@ -543,7 +549,10 @@ watch([online, () => syncState.sentCount, failedHere], () => {
   if (failedHere.value) notice.value = ''
   // Com releitura pendente, a edição está travada e o que está no formulário já foi gravado: reler não perde nada.
   // Durante a captura a releitura apagaria o vínculo da foto que está sendo preparada.
-  if (online.value && (!dirty.value || refreshRequired.value) && !busy.value && !capturing.value) void load(refreshRequired.value)
+  if (online.value && (!dirty.value || refreshRequired.value) && !busy.value && !capturing.value) {
+    // Com a câmera já aberta, a foto pode ficar pronta durante a releitura: o formulário com edição não é trocado.
+    void load(refreshRequired.value, false, !refreshRequired.value)
+  }
 })
 </script>
 
