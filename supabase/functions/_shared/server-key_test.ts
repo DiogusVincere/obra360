@@ -102,6 +102,16 @@ describe.each(userRoutes)('usuário: $name $body.action', ({ name, body }) => {
   })
 })
 
+describe('anônimo', () => {
+  it('report-pdf shared sem chave e com token inválido não encontra nada', async () => {
+    expect((await call('report-pdf', {}, { action: 'shared', token: 'x' })).status).toBe(404)
+  })
+
+  it('data-export não aceita corpo grande antes de autenticar', async () => {
+    expect((await call('data-export', {}, { action: 'cleanup', enchimento: 'x'.repeat(5000) })).status).toBe(401)
+  })
+})
+
 describe('server-key', () => {
   const env = (values: Record<string, string>): Env => (name) => values[name]
   const request = (headers: Record<string, string>) => new Request('https://x.test', { headers })

@@ -2,6 +2,7 @@
 // Ações (JSON): request (admin pede), links (admin baixa), continue (a própria função, com a chave de servidor, retoma).
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
 import { isSchedulerCall, publicKey, schedulerHeaders, serverKey } from '../_shared/server-key.ts'
+import { readBody } from '../_shared/body.ts'
 import { filePath, planFileParts, toCsv, ZipWriter, type StoredFile } from '../_shared/archive.ts'
 import { sha256Hex } from '../_shared/image.ts'
 
@@ -244,7 +245,7 @@ Deno.serve(async (request) => {
   const url = Deno.env.get('SUPABASE_URL')!
   const token = request.headers.get('Authorization')?.match(/^Bearer (.+)$/i)?.[1]
   const server = createClient(url, serverKey(), { auth: { persistSession: false } })
-  const input = await request.json().catch(() => null)
+  const input = await readBody(request).catch(() => null)
   const exportId = typeof input?.exportId === 'string' ? input.exportId.toLowerCase() : ''
 
   if (input?.action === 'continue') {

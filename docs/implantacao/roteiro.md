@@ -202,7 +202,8 @@ Conferir o que já existe: `select jobname, schedule, command from cron.job;`
     numa aba nova, **sem salvar a query**, e fechar a aba em seguida.
   - Nunca colar a chave em arquivo do repositório, issue ou conversa.
 - **Rotação** (chave exposta ou troca periódica):
-  1. Gerar a chave nova no painel.
+  1. Gerar a chave nova no painel. **As funções só leem a secret key de nome `default`**: a nova precisa ter esse nome
+     (criar outra com nome diferente e revogar a antiga faz o `cleanup` responder 403). Ensaiar a troca em homologação.
   2. Atualizar o Vault pela tela, ou com
      `select vault.update_secret((select id from vault.secrets where name = 'obra360_service_key'), 'COLE_A_CHAVE_NOVA_AQUI');`
      com o mesmo cuidado de não salvar a query.
@@ -420,7 +421,8 @@ Antes de qualquer comando abaixo, conferir o projeto ligado (seção 0).
   - versão com `_shared/server-key.ts` (chaves novas): os mesmos comandos da seção 1, com `--no-verify-jwt`;
   - versão anterior a ela: sem a flag (`supabase functions deploy project-pdf`, `project-photo`, `rdo-pdf`, `report-pdf`,
     `data-export`, um por comando). Essas versões **só aceitam a chave antiga**: recriar os jobs e o agendador externo com
-    `Authorization: Bearer` e a `service_role` no Vault.
+    `Authorization: Bearer` e a `service_role` no Vault. Refazer também o build do frontend com a chave `anon` antiga:
+    com `sb_publishable_*`, o link compartilhado é recusado pelo gateway dessas versões.
   - Remover uma função nova: `supabase functions delete nome-da-funcao` (os dados no banco ficam).
 - **Banco**: não há "down" automático. Cada migração documenta a reversão (cabeçalho do arquivo ou
   `docs/delegacao/NOME-DO-MODULO-execucao.md`). Reverter na ordem inversa da aplicação, só as migrações novas, e sempre
@@ -437,6 +439,8 @@ Antes de qualquer comando abaixo, conferir o projeto ligado (seção 0).
 
 - Testar em homologação o login, os PDFs, o link compartilhado e os agendadores com as chaves novas antes de desativar
   as antigas.
+- [HIPÓTESE] Desativar as chaves antigas no painel pode não retirar `SUPABASE_SERVICE_ROLE_KEY` das funções, e o agendador
+  continuaria aceitando a antiga. Testar em homologação; se ela ainda for injetada, trocar o segredo JWT do projeto.
 - Revisão do aviso legal dos PDFs (RDO e relatórios) por advogado ou RT, antes do uso com cliente real.
 - Conferir por `curl` os cabeçalhos da resposta 404 no primeiro deploy (seção 5b, item 4).
 - Conferir na data:

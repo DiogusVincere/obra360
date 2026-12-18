@@ -1,5 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { publicKey, serverKey } from '../_shared/server-key.ts'
+import { readBody } from '../_shared/body.ts'
 import { CloudflarePdfRenderer, MAX_PDF_BYTES } from '../_shared/pdf-renderer.ts'
 import { ReportTooLargeError, sha256, storeReportPdf, type ReportSource, type ReportStorageProvider } from './template-v1.ts'
 
@@ -21,24 +22,6 @@ const date = /^\d{4}-\d{2}-\d{2}$/
 const kind = /^(progress_weekly|progress_monthly|photo)$/
 type Reservation = { id: string; createdAt: string; leaseToken: string | null; source: ReportSource | null; pdfSha256: string | null }
 type Bucket = ReturnType<ReturnType<typeof createClient>['storage']['from']>
-
-async function readBody(request: Request) {
-  if (!request.headers.get('Content-Type')?.startsWith('application/json') || !request.body) return null
-  const reader = request.body.getReader()
-  const decoder = new TextDecoder()
-  let size = 0
-  let text = ''
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) return JSON.parse(text + decoder.decode())
-    size += value.length
-    if (size > 1024) {
-      await reader.cancel()
-      return null
-    }
-    text += decoder.decode(value, { stream: true })
-  }
-}
 
 function storageProvider(bucket: Bucket, key: string): ReportStorageProvider {
   return {
