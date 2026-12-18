@@ -31,7 +31,7 @@ anterior não envia nem mostra essas listas e pode fechar o RDO sem que a pessoa
 ### Pré-requisitos
 - Git e **Node 22.19 ou mais novo** (exigência do `wrangler@4.176.0`) instalados; conta na Supabase e na Cloudflare. A Supabase CLI é a do projeto: chamar sempre com
   `npx supabase`, depois do `npm ci` abaixo (não usar outra versão instalada na máquina). Conferir com `git --version` e
-  `node --version` (tem de começar com `v22`).
+  `node --version` (`v22.19` ou maior).
 - **Docker** em execução, se for preciso fazer dump do banco (`npx supabase db dump`, seção 5).
 - **Obter a revisão aprovada** (a que foi revisada e passou no CI), não a ponta de um branch qualquer. `a1b2c3d` abaixo é
   um exemplo: usar o identificador do commit aprovado.
