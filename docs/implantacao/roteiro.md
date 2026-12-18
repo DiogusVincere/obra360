@@ -55,7 +55,7 @@ anterior não envia nem mostra essas listas e pode fechar o RDO sem que a pessoa
    insert into app.platform_admins (profile_id, note)
    select id, 'responsável pela plataforma' from auth.users where email = 'seu-email@exemplo.com';
    ```
-   Conferir: a resposta é `INSERT 0 1` e a tela `/dev` abre. `INSERT 0 0` = o e-mail ainda não entrou no app.
+   Conferir: `select count(*) from app.platform_admins;` mostra 1 e a tela `/dev` abre. Se mostrar 0, o e-mail ainda não entrou no app.
    Voltar atrás: `delete from app.platform_admins where profile_id = (select id from auth.users where email = '...');`
 3. **Termos, privacidade e DPA nascem como rascunho** (versão `0.1-rascunho`, criada pela migração `m01_rpcs`). Antes de
    qualquer cliente real, publicar em `/dev` os textos revisados pelo advogado. Versão publicada não se apaga: corrige-se
