@@ -125,8 +125,9 @@ test('A11: deploy real (2º build): a fila sai igual da atualização, com ids, 
 
 test('A14: volta de versão com o sw.js de desligamento: a versão anterior abre da rede e a fila fica intacta', async ({ context, page }) => {
   test.setTimeout(300_000)
-  // A versão anterior é simulada por outro build; o que importa é o /sw.js publicado com ele.
-  buildNextVersion('dist-e2e-volta', 'Obra360 anterior')
+  // Os passos do roteiro: build sem PWA, como o da versão anterior, e o /sw.js de desligamento copiado para ele.
+  buildNextVersion('dist-e2e-volta', 'Obra360 anterior', ['--config', 'e2e/sem-pwa.config.ts'])
+  expect(existsSync('dist-e2e-volta/sw.js')).toBe(false)
   copyFileSync('scripts/sw-desligamento.js', 'dist-e2e-volta/sw.js')
   const server = await serveBuilds(Number(process.env.E2E_PWA_DEPLOY_PORT ?? 5186), 'dist')
   try {
@@ -143,8 +144,6 @@ test('A14: volta de versão com o sw.js de desligamento: a versão anterior abre
     await page.route(/127\.0\.0\.1:\d+\/(rest|auth|functions)\//, (route) => route.abort('internetdisconnected'))
     await context.setOffline(false)
     server.use('dist-e2e-volta')
-    // A versão anterior de verdade não tem PWA e não registra worker; este build simulado registraria de novo.
-    await page.addInitScript(() => { navigator.serviceWorker.register = () => Promise.reject(new Error('versão sem PWA')) })
     // Sem tocar em "Atualizar": o desligamento ativa sozinho, e a aba sem edição aberta recarrega na versão anterior.
     await page.evaluate(() => { void navigator.serviceWorker.ready.then((r) => r.update()).catch(() => undefined) })
     await expect(page).toHaveTitle('Obra360 anterior', { timeout: 20_000 })
@@ -152,7 +151,12 @@ test('A14: volta de versão com o sw.js de desligamento: a versão anterior abre
     expect(await outboxSnapshot(page)).toEqual(before)
     await page.reload()
     await expect(page).toHaveTitle('Obra360 anterior')
-    await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(false)
+    await expect.poll(() => page.evaluate(async () => ({
+      controlled: !!navigator.serviceWorker.controller,
+      registrations: (await navigator.serviceWorker.getRegistrations()).length,
+      caches: (await caches.keys()).length,
+    }))).toEqual({ controlled: false, registrations: 0, caches: 0 })
+    expect(await outboxSnapshot(page)).toEqual(before)
   } finally {
     await server.close()
   }
