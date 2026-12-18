@@ -3,7 +3,7 @@ import { readOnlyOffline } from '@/features/offline/readOnlyMode'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useSessionStore } from '@/features/auth/session'
-import { cachedRead } from '@/features/offline/cache'
+import { BACKGROUND_READ_LIMIT_MS, cachedRead } from '@/features/offline/cache'
 import { allPreferRefusal, classifyFailure } from '@/features/offline/errors'
 import { discard, syncState } from '@/features/offline/sync'
 import { useOutbox } from '@/features/offline/useOutbox'
@@ -202,7 +202,7 @@ function lateRefusal(request: number) {
  * force: ignora o "sem rede" do navegador (que às vezes erra: VPN, WebView) e tenta o servidor ("Tentar de novo").
  * keepEdits: o "Tentar de novo" não sobrescreve o que a pessoa está digitando nem disputa com uma gravação em curso.
  */
-async function load(requireFresh = false, force = false, keepEdits = false) {
+async function load(requireFresh = false, force = false, keepEdits = false, timeoutMs?: number) {
   const request = ++loadRequest
   reads.abort()
   reads = new AbortController()
@@ -228,7 +228,7 @@ async function load(requireFresh = false, force = false, keepEdits = false) {
         if (!requireFresh) lateRefusal(request)(err)
       })
     }
-    const options = { force, signal, onLateRefusal: lateRefusal(request), onLateValue }
+    const options = { force, timeoutMs, signal, onLateRefusal: lateRefusal(request), onLateValue }
     // A lista de serviços é um apoio: carrega ao lado, sem segurar o RDO (sem rede e sem cópia dela, ele continua
     // editável). Recusa do servidor segue a regra das outras leituras.
     const supportRefusal = (err: unknown) => { if (isRefusal(err)) lateRefusal(request)(err) }
@@ -507,7 +507,8 @@ async function recoverDraft() {
   busy.value = true
   const request = loadRequest + 1
   try {
-    const loaded = await load(true)
+    // A recuperação não serve com a cópia: em rede lenta, espera o servidor em vez de desistir no tempo-limite da tela.
+    const loaded = await load(true, false, false, BACKGROUND_READ_LIMIT_MS)
     if (!loaded || closed.value || !writable.value || queuedHere.value) return
     const theirs = form.value
     applyDraft(local, theirs)

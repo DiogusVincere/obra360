@@ -710,6 +710,19 @@ it('recusa sem mudança no servidor não traz de volta o que foi removido no apa
   expect((await recover()).sent).toMatchObject({ services: [], photos: [] })
 })
 
+it('rede lenta: recuperar espera o servidor mesmo havendo cópia no aparelho', async () => {
+  vi.mocked(queueDraft).mockResolvedValue('queued')
+  await rejected({ visitsNote: 'do aparelho' })
+  await open(snapshot(draft))
+  await vi.waitFor(async () => expect(await db.cache.count()).toBe(3))
+  // O servidor responde depois do tempo-limite em que a tela normalmente usaria a cópia (2,5 s).
+  vi.mocked(readReport).mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve(snapshot({ ...draft, revision: 2 })), 3_000)))
+  await vi.waitFor(() => expect(button('Recuperar para revisar').attributes('disabled')).toBeUndefined())
+  await button('Recuperar para revisar').trigger('click')
+  await vi.waitFor(() => expect(view.text()).toContain('Outra pessoa salvou este RDO'), { timeout: 10_000 })
+  expect(view.find('[role="alert"]').exists()).toBe(false)
+}, 15_000)
+
 it('durante a captura não deixa sair da tela nem recarregar sem aviso', async () => {
   await open({ ...snapshot(draft), services: [withService] })
   expect(leaveGuard.current?.()).toBe(true)
