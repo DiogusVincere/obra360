@@ -49,4 +49,6 @@ Migração `20261203000100_painel_plataforma.sql` documenta o `drop` de cada obj
 - Corrigido: último acesso por empresa só com granularidade de dia (evita expor o instante de login de uma pessoa).
 - Mantido: documentos marcados como rascunho continuam valendo como versão vigente, porque hoje só existem
   rascunhos e o frontend usa a mesma regra. Publicar exige confirmação na tela. Revisar quando houver versão final.
-- Pendente antes de produção: MFA (AAL2) em `app.is_platform_admin()`.
+- Feito (18/12/2026, migração `20261228000100`): `app.is_platform_admin()` exige AAL2; o app cadastra e pede o TOTP no
+  `/dev`. `platform_is_admin()` só diz à própria pessoa que ela é administradora, sem liberar dados. Recuperação no
+  roteiro de implantação, seção 6b.

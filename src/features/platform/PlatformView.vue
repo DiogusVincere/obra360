@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 import {
   archiveAnnouncement, createAnnouncement, isActive, listAnnouncements, platformOrganizations, platformOverview,
   publishLegalDocument, setSuspension, type Announcement, type LegalKind, type PlatformOrganization, type PlatformOverview,
@@ -8,6 +8,7 @@ import { latestLegalDocuments, type LegalDocument } from '@/features/organizatio
 import { errorMessage } from '@/shared/lib/errors'
 import { formatDate, formatDateTime } from '@/shared/lib/format'
 import PageStamp from '@/shared/ui/PageStamp.vue'
+import MfaGate from './MfaGate.vue'
 
 const LEGAL_LABELS: Record<LegalKind, string> = { terms: 'Termos de uso', privacy: 'Política de privacidade', dpa: 'Acordo de tratamento de dados (DPA)' }
 const MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
@@ -18,6 +19,8 @@ const announcements = ref<Announcement[]>([])
 const legal = ref<LegalDocument[]>([])
 const error = ref('')
 const notice = ref('')
+// O banco só responde a sessão com segundo fator; a tela nem pede os dados antes disso.
+const verified = ref(false)
 
 async function load() {
   error.value = ''
@@ -29,7 +32,10 @@ async function load() {
     error.value = errorMessage(e)
   }
 }
-onMounted(load)
+function open() {
+  verified.value = true
+  return load()
+}
 
 const cells = computed(() => {
   const o = overview.value
@@ -124,7 +130,14 @@ async function publishDoc() {
 </script>
 
 <template>
-  <main class="page page-wide">
+  <MfaGate
+    v-if="!verified"
+    @verified="open"
+  />
+  <main
+    v-else
+    class="page page-wide"
+  >
     <PageStamp
       title="Plataforma"
       subtitle="Uso e controle das contas. Mostra só números por empresa: nada de obras, fotos, documentos ou dados das pessoas."
