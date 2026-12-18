@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 import { isPlatformAdmin } from '@/features/platform/api'
 import { useSessionStore } from '@/features/auth/session'
 import { config } from '@/shared/config'
@@ -10,12 +10,13 @@ import LoadFailureNotice from './LoadFailureNotice.vue'
 
 const session = useSessionStore()
 const route = useRoute()
-const router = useRouter()
 const isPortal = computed(() => route.meta.portal === true)
 const platform = ref(false)
 const overlayRef = ref<HTMLElement | null>(null)
-const switchingText = computed(() => !stuckUrl.value ? 'Trocando de conta…' : stuckUrl.value === '/entrar'
-  ? 'Você saiu. Sem internet para abrir a entrada.' : 'A conta mudou neste aparelho. Sem internet para abrir o app.')
+// Função, não computed: a rede é conferida de novo a cada tentativa.
+const switchingText = () => !stuckUrl.value ? 'Trocando de conta…'
+  : (stuckUrl.value === '/entrar' ? 'Você saiu. ' : 'A conta mudou neste aparelho. ')
+    + (navigator.onLine ? 'A entrada ainda não abriu.' : 'Sem internet para abrir a entrada.')
 // O resto da tela fica inerte: o foco vai para a sobreposição, senão cai no body.
 watch(switching, async (on) => { if (on) { await nextTick(); overlayRef.value?.focus() } })
 // O portal do cliente não consulta permissão de plataforma; antes de a rota resolver, também não. Resposta de uma
@@ -46,7 +47,6 @@ async function signOut() {
     if (count && !window.confirm(`Há ${count} ${count === 1 ? 'item' : 'itens'} ainda não `
       + 'enviados. Eles ficam guardados neste aparelho até você entrar de novo. Sair mesmo assim?')) return
     await session.signOut()
-    await router.replace('/entrar')
   } finally {
     signingOut.value = false
   }
@@ -112,7 +112,7 @@ async function signOut() {
     aria-live="assertive"
     aria-atomic="true"
   >
-    {{ switching ? switchingText : '' }}
+    {{ switching ? switchingText() : '' }}
   </div>
   <div
     v-if="switching"
@@ -121,7 +121,7 @@ async function signOut() {
     tabindex="-1"
     :aria-busy="!stuckUrl || leaving"
   >
-    <p>{{ switchingText }}</p>
+    <p>{{ switchingText() }}</p>
     <button
       v-if="stuckUrl"
       type="button"

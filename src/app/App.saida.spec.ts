@@ -12,7 +12,8 @@ vi.mock('@/features/auth/session', () => ({ useSessionStore: () => ({ user: { id
 vi.mock('@/features/platform/api', () => ({ isPlatformAdmin: async () => false }))
 vi.mock('@/shared/ui/AnnouncementsBar.vue', () => ({ __esModule: true, default: { render: () => null } }))
 
-beforeEach(() => { vi.useFakeTimers(); goTo.mockReset() })
+const online = vi.spyOn(navigator, 'onLine', 'get')
+beforeEach(() => { vi.useFakeTimers(); goTo.mockReset(); online.mockReturnValue(false) })
 afterEach(() => { vi.useRealTimers(); resetTransitionForTests() })
 
 async function leaving(url: string) {
@@ -44,6 +45,11 @@ it('a página não troca: tira a tela anterior do documento, avisa e tenta de no
   await vi.advanceTimersByTimeAsync(STUCK_MS)
   expect(view.get('button').text()).toBe('Tentar novamente')
   onlyExit()
+
+  // Com rede, mas lenta: não culpa a internet.
+  online.mockReturnValue(true)
+  await view.get('button').trigger('click')
+  expect(view.text()).toContain('Você saiu. A entrada ainda não abriu.')
   view.unmount()
 })
 

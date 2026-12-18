@@ -109,7 +109,7 @@ describe('transição de identidade no store de sessão', () => {
 
   it('signOut: só navega depois de limpar o cache de leitura, e o token sai do aparelho mesmo com o supabase-js travado', async () => {
     vi.useFakeTimers()
-    localStorage.setItem('sb-teste-auth-token', 'DEMONSTRATIVO')
+    localStorage.setItem('sb-teste-auth-token', JSON.stringify(sess('a')))
     h.signOut.mockImplementation(() => new Promise(() => undefined))
     let cleared = () => {}
     vi.mocked(clearCacheOnSignOut).mockImplementationOnce(() => new Promise<void>((resolve) => { cleared = resolve }))
@@ -125,6 +125,14 @@ describe('transição de identidade no store de sessão', () => {
     await done
     expect(h.goTo).toHaveBeenCalledWith('/entrar')
     expect(h.goTo.mock.results[0]?.type).toBe('return')
+  })
+
+  it('signOut: não apaga o token de outra pessoa que entrou em outra aba durante a espera', async () => {
+    const store = await started()
+    localStorage.setItem('sb-teste-auth-token', JSON.stringify(sess('b')))
+    await store.signOut()
+    expect(localStorage.getItem('sb-teste-auth-token')).not.toBeNull()
+    localStorage.clear()
   })
 
   it('signOut repetido (duplo clique) é ignorado', async () => {

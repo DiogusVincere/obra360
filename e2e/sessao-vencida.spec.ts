@@ -86,7 +86,7 @@ test('Sair sem rede e a página não troca (Safari): cache e token já saíram, 
   await context.setOffline(true)
   page.on('dialog', (dialog) => void dialog.accept())
   await page.getByRole('button', { name: 'Sair' }).click()
-  const exit = page.getByText('Você saiu. Sem internet para abrir a entrada.').last()
+  const exit = page.getByText('Você saiu.').last()
   await expect(exit).toBeVisible({ timeout: 25_000 })
 
   // Mesma página, sem recarga: a limpeza foi feita antes da navegação, não pela abertura seguinte.

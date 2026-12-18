@@ -90,8 +90,12 @@ export const useSessionStore = defineStore('session', () => {
       await within(supabase.auth.signOut(), 4000)
       // Garante a saída local mesmo se a rede falhou ou demorou.
       await within(supabase.auth.signOut({ scope: 'local' }), 3000)
-      // Chamada pendurada segura a trava do supabase-js, e a saída local acima não roda: o token sai daqui mesmo assim.
-      try { localStorage.removeItem(AUTH_STORAGE_KEY) } catch { /* armazenamento bloqueado: não há token guardado */ }
+      // Chamada pendurada segura a trava do supabase-js, e a saída local acima não roda: o token sai daqui mesmo assim,
+      // se ainda for desta pessoa (outra pode ter entrado em outra aba durante a espera).
+      try {
+        const saved = JSON.parse(localStorage.getItem(AUTH_STORAGE_KEY) ?? 'null') as Session | null
+        if (saved?.user?.id === uid) localStorage.removeItem(AUTH_STORAGE_KEY)
+      } catch { /* armazenamento bloqueado: não há token guardado */ }
     } finally {
       leavePage('/entrar')
     }
