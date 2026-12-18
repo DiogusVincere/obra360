@@ -17,7 +17,9 @@
 --   só ao service_role, e nunca gravado de novo.
 -- - Destinatário: a mesma regra do portal (cliente vinculado e ativo, obra não arquivada, empresa não arquivada nem
 --   suspensa), na entrada da fila e de novo na reserva, feita item a item logo antes do envio.
--- - Resultado incerto (tempo esgotado, 5xx, função interrompida): a chave de idempotência do Resend vale 24 h. Passadas
+-- - Reservar não é enviar: email_start_send marca o começo de cada envio. Só ele gasta tentativa e só envio começado
+--   pode ficar incerto; reserva cuja resposta se perdeu volta à fila como se nada tivesse acontecido.
+-- - Resultado incerto (tempo esgotado, 5xx, função interrompida no meio do envio): a chave de idempotência do Resend vale 24 h. Passadas
 --   23 h da primeira tentativa incerta, o pedido não é reenviado e termina em 'failed/result_unknown'.
 -- - 401, 403 e 429 são recusa certa e não gastam tentativa: o pedido espera a configuração ou o limite voltar.
 -- - Atraso, não perda: o limite diário (daily_limit, padrão 100 = camada gratuita do Resend, conferir na data) limita a
@@ -25,8 +27,8 @@
 -- - Janela: só atualizações publicadas depois de enabled_since e nas últimas 48 h. Ligar o recurso não dispara histórico.
 --
 -- Reversão:
---   drop function public.email_enqueue_updates(), public.email_claim_batch(uuid, int), public.email_mark_sent(uuid, uuid),
---     public.email_mark_failed(uuid, uuid, text, boolean);
+--   drop function public.email_enqueue_updates(), public.email_claim_batch(uuid, int), public.email_start_send(uuid, uuid),
+--     public.email_mark_sent(uuid, uuid), public.email_mark_failed(uuid, uuid, text, boolean);
 --   drop function app.email_is_recipient(uuid, uuid, uuid);
 --   drop table app.email_outbox; drop table app.email_settings;
 
@@ -55,6 +57,7 @@ create table app.email_outbox (
   next_attempt_at timestamptz not null default now(),
   lease uuid,
   lease_until timestamptz,
+  sending_since timestamptz,
   uncertain_at timestamptz,
   sent_at timestamptz,
   error_code text check (error_code is null or error_code ~ '^[a-z0-9_]{1,40}$'),
@@ -121,9 +124,9 @@ begin
   -- Duas invocações ao mesmo tempo não somam o orçamento diário duas vezes.
   perform pg_advisory_xact_lock(hashtext('app.email_outbox.claim'));
 
-  -- Reserva vencida: a função pode ter enviado e morrido antes de marcar. O resultado é incerto desde a reserva.
-  update app.email_outbox o set uncertain_at = coalesce(o.uncertain_at, o.lease_until - interval '5 minutes')
-  where o.status = 'sending' and o.lease_until <= now();
+  -- Reserva vencida com envio começado: a função pode ter enviado e morrido antes de marcar. Incerto desde o começo.
+  update app.email_outbox o set uncertain_at = coalesce(o.uncertain_at, o.sending_since)
+  where o.status = 'sending' and o.lease_until <= now() and o.sending_since is not null;
 
   -- Antes de sair (pendente, ou 'sending' com reserva vencida), o pedido é revalidado: atualização despublicada
   -- (arquivada), obra ou empresa inativa, ou cliente que deixou de estar vinculado e ativo não recebem.
@@ -152,14 +155,18 @@ begin
   return query
   with picked as (
     select o.id from app.email_outbox o
-    where (o.status = 'pending' and o.next_attempt_at <= now())
-       or (o.status = 'sending' and o.lease_until <= now())
+    where ((o.status = 'pending' and o.next_attempt_at <= now())
+       or (o.status = 'sending' and o.lease_until <= now()))
+      -- Os mesmos filtros do cancelamento acima: um desvínculo confirmado entre os dois comandos não passa.
+      and exists (select 1 from public.project_updates u where u.id = o.update_id
+        and u.published_at <= now() and u.archived_at is null)
+      and app.email_is_recipient(o.organization_id, o.project_id, o.recipient_profile_id)
     order by o.created_at, o.id
     limit v_budget
     for update skip locked
   ), claimed as (
     update app.email_outbox o set status = 'sending', lease = p_lease, lease_until = now() + interval '5 minutes',
-      attempts = o.attempts + 1
+      sending_since = null
     from picked where o.id = picked.id
     returning o.id, o.organization_id, o.project_id, o.recipient_profile_id
   )
@@ -170,10 +177,21 @@ begin
 end;
 $$;
 
+-- Logo antes de chamar o provedor. Falso: a reserva não é mais desta execução, não envie.
+create function public.email_start_send(p_outbox uuid, p_lease uuid)
+returns boolean language plpgsql security definer set search_path = '' as $$
+begin
+  update app.email_outbox set sending_since = now(), attempts = attempts + 1, lease_until = now() + interval '5 minutes'
+  where id = p_outbox and lease = p_lease and status = 'sending' and lease_until > now() and sending_since is null;
+  return found;
+end;
+$$;
+
 create function public.email_mark_sent(p_outbox uuid, p_lease uuid)
 returns void language plpgsql security definer set search_path = '' as $$
 begin
-  update app.email_outbox set status = 'sent', sent_at = now(), lease = null, lease_until = null, error_code = null
+  update app.email_outbox set status = 'sent', sent_at = now(), lease = null, lease_until = null, sending_since = null,
+    error_code = null
   where id = p_outbox and lease = p_lease and status = 'sending';
 end;
 $$;
@@ -190,14 +208,14 @@ begin
     status = case when p_retry and (v_refused or attempts < 5) then 'pending' else 'failed' end,
     attempts = case when v_refused then greatest(attempts - 1, 0) else attempts end,
     next_attempt_at = now() + interval '10 minutes' * greatest(attempts, 1),
-    uncertain_at = case when v_refused then uncertain_at else coalesce(uncertain_at, lease_until - interval '5 minutes') end,
-    lease = null, lease_until = null, error_code = p_code
+    uncertain_at = case when v_refused then uncertain_at else coalesce(uncertain_at, sending_since) end,
+    sending_since = null, lease = null, lease_until = null, error_code = p_code
   where id = p_outbox and lease = p_lease and status = 'sending';
 end;
 $$;
 
 revoke execute on function public.email_enqueue_updates(), public.email_claim_batch(uuid, int),
-  public.email_mark_sent(uuid, uuid), public.email_mark_failed(uuid, uuid, text, boolean)
+  public.email_start_send(uuid, uuid), public.email_mark_sent(uuid, uuid), public.email_mark_failed(uuid, uuid, text, boolean)
   from public, anon, authenticated;
 grant execute on function public.email_enqueue_updates(), public.email_claim_batch(uuid, int),
-  public.email_mark_sent(uuid, uuid), public.email_mark_failed(uuid, uuid, text, boolean) to service_role;
+  public.email_start_send(uuid, uuid), public.email_mark_sent(uuid, uuid), public.email_mark_failed(uuid, uuid, text, boolean) to service_role;

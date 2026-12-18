@@ -14,6 +14,7 @@ function memoryQueue(rows: Claimed[]) {
     enqueue: async () => 0,
     claim: async (_lease, limit) => rows.filter((row) => status.get(row.outbox_id) === 'pending').slice(0, limit)
       .map((row) => (status.set(row.outbox_id, 'sending'), row)),
+    startSend: async () => true,
     markSent: async (id) => void status.set(id, 'sent'),
     markFailed: async (id, _lease, _code, retry) => void status.set(id, retry ? 'pending' : 'failed'),
   }
@@ -90,7 +91,14 @@ describe('e-mail nova atualização', () => {
     }
     expect(calls.at(-1)!.init.signal).toBeInstanceOf(AbortSignal)
     const conflict = (name: string) => (async () => Response.json({ name }, { status: 409 })) as typeof fetch
-    expect(await new ResendProvider('k', conflict('invalid_idempotent_request')).send(message)).toEqual({ ok: true })
+    expect(await new ResendProvider('k', conflict('invalid_idempotent_request')).send(message))
+      .toEqual({ ok: false, code: 'idempotency_mismatch', retry: false })
+    const forbidden = (text: string) => (async () =>
+      Response.json({ name: 'validation_error', message: text }, { status: 403 })) as typeof fetch
+    expect(await new ResendProvider('k', forbidden('You can only send testing emails to your own email address (a@b.test).'))
+      .send(message)).toEqual({ ok: false, code: 'recipient_not_allowed', retry: false })
+    expect(await new ResendProvider('k', forbidden('The b.test domain is not verified.')).send(message))
+      .toMatchObject({ code: 'http_403', stop: true })
     expect(await new ResendProvider('k', conflict('concurrent_idempotent_requests')).send(message))
       .toEqual({ ok: false, code: 'http_409', retry: true })
     expect(await new ResendProvider('k', reply(502)).send(message)).toMatchObject({ retry: true })
@@ -123,5 +131,23 @@ describe('e-mail nova atualização', () => {
       EMAIL_APP_NAME: 'P', EMAIL_APP_URL: url })[name]
     expect(readConfig(env('https://app.exemplo.test/?x=1#y'))?.appUrl).toBe('https://app.exemplo.test')
     expect(readConfig(env('https://app.exemplo.test/app'))).toBeNull()
+  })
+
+  it('falha ao gravar o resultado fica no item: o lote segue e a reserva permanece', async () => {
+    const { queue, status } = memoryQueue([item, { ...item, outbox_id: 'b' }])
+    const markSent = async (id: string, lease: string) => {
+      if (id === item.outbox_id) throw new Error('banco')
+      await queue.markSent(id, lease)
+    }
+    expect(await dispatch(config, { ...queue, markSent }, { send: async () => ({ ok: true }) }))
+      .toMatchObject({ sent: 1, unrecorded: 1 })
+    expect([...status.values()]).toEqual(['sending', 'sent'])
+  })
+
+  it('sem o começo confirmado pelo banco, o provedor não é chamado', async () => {
+    const { queue } = memoryQueue([item])
+    const send = vi.fn<EmailProvider['send']>()
+    expect(await dispatch(config, { ...queue, startSend: async () => false }, { send })).toMatchObject({ unrecorded: 1 })
+    expect(send).not.toHaveBeenCalled()
   })
 })

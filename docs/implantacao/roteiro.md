@@ -353,6 +353,8 @@ select status, error_code, attempts, count(*) from app.email_outbox group by 1, 
 | `failed` / `http_4xx` | O provedor recusou o envio (endereço, por exemplo). |
 | `failed` / `result_unknown` | Não se sabe se saiu e já passaram 23 h; não é reenviado, para não duplicar. |
 | `failed` / `max_attempts` ou `http_5xx` | Falhou 5 vezes. Conferir o status do provedor. |
+| `failed` / `recipient_not_allowed` | Remetente de teste do Resend: só envia ao próprio dono da conta. Verificar o domínio. |
+| `failed` / `idempotency_mismatch` | O endereço ou o nome da obra mudou entre duas tentativas. Não se sabe se o primeiro saiu; conferir no painel do Resend. |
 | `failed` / `no_address` | O cliente não tem e-mail de login. |
 | `cancelled` | Atualização arquivada, obra ou empresa inativa, ou cliente desvinculado antes do envio. |
 

@@ -1352,6 +1352,9 @@ isOneToOne: false
 "email_mark_sent":
 { Args: { "p_lease": string,"p_outbox": string }; Returns: undefined
                            },
+"email_start_send":
+{ Args: { "p_lease": string,"p_outbox": string }; Returns: boolean
+                           },
 "expired_project_pdf_uploads":
 { Args: Record<PropertyKey, never>; Returns: {
               "has_attachment": boolean,"id": string,"object_key": string

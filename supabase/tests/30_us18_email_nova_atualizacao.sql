@@ -1,7 +1,7 @@
 -- US-18 — Fila do e-mail "nova atualização": desligada por padrão, só publicação real, uma vez por pessoa,
 -- cancelada se despublicada, limite diário, isolamento (nenhum papel da aplicação lê ou grava) e sem endereço na fila.
 begin;
-select plan(53);
+select plan(61);
 \ir _fixtures.inc
 
 create function tests.us18(n int) returns uuid language sql immutable as $$
@@ -83,7 +83,7 @@ select is((select count(*) from public.email_claim_batch(current_setting('tests.
   'Reserva devolve os dois pedidos');
 select is((select count(*) from public.email_claim_batch(gen_random_uuid())), 0::bigint, 'Reserva ativa não é tomada por outra invocação');
 reset role;
-select is((select count(*) from app.email_outbox where status = 'sending' and attempts = 1), 2::bigint, 'Pedidos em envio, tentativa 1');
+select is((select count(*) from app.email_outbox where status = 'sending' and attempts = 0), 2::bigint, 'Reservar não gasta tentativa');
 
 set local role service_role;
 select public.email_mark_sent(tests.us18_outbox(tests.us18(101)), gen_random_uuid());
@@ -181,6 +181,7 @@ select set_config('tests.lease2', gen_random_uuid()::text, true);
 set local role service_role;
 select is(public.email_enqueue_updates(), 1, 'Pedido para os casos de falha');
 select is((select count(*) from public.email_claim_batch(current_setting('tests.lease2')::uuid, 1)), 1::bigint, 'Reserva de um');
+select public.email_start_send(tests.us18_outbox(tests.us18(111)), current_setting('tests.lease2')::uuid);
 select public.email_mark_failed(tests.us18_outbox(tests.us18(111)), current_setting('tests.lease2')::uuid, 'http_401', true);
 reset role;
 select is((select status || '/' || attempts || '/' || (uncertain_at is null) from app.email_outbox where update_id = tests.us18(111)),
@@ -188,6 +189,7 @@ select is((select status || '/' || attempts || '/' || (uncertain_at is null) fro
 update app.email_outbox set next_attempt_at = now() where update_id = tests.us18(111);
 set local role service_role;
 select is((select count(*) from public.email_claim_batch(current_setting('tests.lease2')::uuid, 1)), 1::bigint, 'Reservado de novo');
+select public.email_start_send(tests.us18_outbox(tests.us18(111)), current_setting('tests.lease2')::uuid);
 select public.email_mark_failed(tests.us18_outbox(tests.us18(111)), current_setting('tests.lease2')::uuid, 'http_503', true);
 reset role;
 select is((select status || '/' || attempts || '/' || (uncertain_at is not null) from app.email_outbox where update_id = tests.us18(111)),
@@ -201,6 +203,32 @@ select is((select count(*) from public.email_claim_batch(gen_random_uuid())), 0:
 reset role;
 select is((select status || '/' || error_code from app.email_outbox where update_id = tests.us18(111)),
   'failed/result_unknown', 'Termina como resultado desconhecido');
+
+-- Reserva cuja resposta se perdeu (envio nunca começou): mesmo dias depois, volta à fila sem gastar tentativa.
+insert into public.project_updates (id, organization_id, project_id, type, title, body, published_at, author_id, created_by)
+values (tests.us18(113), tests.org('A'), tests.us18(1), 'milestone', 'Nova6', 'Texto', now(), tests.uid('eng_a'), tests.uid('eng_a'));
+set local role service_role;
+select is(public.email_enqueue_updates(), 1, 'Pedido para a reserva perdida');
+select is((select count(*) from public.email_claim_batch(current_setting('tests.lease2')::uuid, 1)), 1::bigint, 'Reservado');
+reset role;
+update app.email_outbox set lease_until = now() - interval '30 hours' where update_id = tests.us18(113);
+set local role service_role;
+select is((select count(*) from public.email_claim_batch(current_setting('tests.lease2')::uuid, 1)), 1::bigint,
+  'Reserva perdida e antiga é reservada de novo, não vira resultado desconhecido');
+select is(public.email_start_send(tests.us18_outbox(tests.us18(113)), gen_random_uuid()), false, 'Reserva errada não começa');
+select is(public.email_start_send(tests.us18_outbox(tests.us18(113)), current_setting('tests.lease2')::uuid), true,
+  'Começo do envio confirmado');
+reset role;
+select is((select attempts from app.email_outbox where update_id = tests.us18(113)), 1, 'Começar o envio gasta a tentativa');
+
+-- Envio começado e função morta: passadas 23 h, não reenvia.
+update app.email_outbox set lease_until = now() - interval '24 hours', sending_since = now() - interval '24 hours'
+where update_id = tests.us18(113);
+set local role service_role;
+select is((select count(*) from public.email_claim_batch(gen_random_uuid())), 0::bigint, 'Envio começado e antigo não sai de novo');
+reset role;
+select is((select status || '/' || error_code from app.email_outbox where update_id = tests.us18(113)),
+  'failed/result_unknown', 'Resultado desconhecido só para envio começado');
 
 update public.organizations set archived_at = now() where id = tests.org('A');
 insert into public.project_updates (id, organization_id, project_id, type, title, body, published_at, author_id, created_by)

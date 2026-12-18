@@ -19,10 +19,12 @@ export interface EmailProvider {
   send(message: Message): Promise<SendResult>
 }
 
-// A fila no banco: as quatro funções da migração 20261227000100, todas só do service_role.
+// A fila no banco: as cinco funções da migração 20261227000100, todas só do service_role.
 export interface Queue {
   enqueue(): Promise<number>
   claim(lease: string, limit: number): Promise<Claimed[]>
+  // Antes de chamar o provedor: falso se a reserva já não é desta execução.
+  startSend(id: string, lease: string): Promise<boolean>
   markSent(id: string, lease: string): Promise<void>
   markFailed(id: string, lease: string, code: string, retry: boolean): Promise<void>
 }
@@ -70,7 +72,7 @@ export function readConfig(env: (name: string) => string | undefined): EmailConf
   return { provider, appName, from, appUrl }
 }
 
-export type Summary = { status: 'not_configured' } | { status: 'ok'; queued: number; sent: number; failed: number }
+export type Summary = { status: 'not_configured' } | { status: 'ok'; queued: number; sent: number; failed: number; unrecorded: number }
 
 // Abaixo do limite de tempo da Edge Function; o que sobrar sai na próxima execução do agendador.
 const BUDGET_MS = 60_000
@@ -83,20 +85,30 @@ export async function dispatch(config: EmailConfig | null, queue: Queue, provide
   const startedAt = Date.now()
   let sent = 0
   let failed = 0
+  // Itens cujo estado o banco não confirmou: a reserva fica e vence sozinha, sem derrubar o resto do lote.
+  let unrecorded = 0
   // Um por vez: o banco revalida o destinatário logo antes de cada envio, e só quem começa a ser enviado gasta tentativa.
   for (let n = 0; n < limit && Date.now() - startedAt < BUDGET_MS; n++) {
     const [item] = await queue.claim(lease, 1)
     if (!item) break
+    if (!await queue.startSend(item.outbox_id, lease).catch(() => false)) {
+      unrecorded++
+      continue
+    }
     const result = await provider.send(buildMessage(config, item)).catch((): SendResult =>
       ({ ok: false, code: 'provider_unreachable', retry: true }))
-    if (result.ok) {
-      await queue.markSent(item.outbox_id, lease)
-      sent++
-    } else {
-      await queue.markFailed(item.outbox_id, lease, result.code, result.retry)
-      failed++
-      if (result.stop) break
+    try {
+      if (result.ok) {
+        await queue.markSent(item.outbox_id, lease)
+        sent++
+      } else {
+        await queue.markFailed(item.outbox_id, lease, result.code, result.retry)
+        failed++
+      }
+    } catch {
+      unrecorded++
     }
+    if (!result.ok && result.stop) break
   }
-  return { status: 'ok', queued, sent, failed }
+  return { status: 'ok', queued, sent, failed, unrecorded }
 }

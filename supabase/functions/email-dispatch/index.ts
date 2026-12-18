@@ -26,6 +26,7 @@ async function rpc<T>(server: SupabaseClient, name: string, args: Record<string,
 const queueFor = (server: SupabaseClient): Queue => ({
   enqueue: () => rpc<number>(server, 'email_enqueue_updates'),
   claim: (lease, limit) => rpc<Claimed[]>(server, 'email_claim_batch', { p_lease: lease, p_limit: limit }),
+  startSend: (id, lease) => rpc<boolean>(server, 'email_start_send', { p_outbox: id, p_lease: lease }),
   markSent: (id, lease) => rpc(server, 'email_mark_sent', { p_outbox: id, p_lease: lease }),
   markFailed: (id, lease, code, retry) =>
     rpc(server, 'email_mark_failed', { p_outbox: id, p_lease: lease, p_code: code, p_retry: retry }),
