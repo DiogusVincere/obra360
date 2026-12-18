@@ -81,8 +81,8 @@ export type DraftInput = {
   nextDayPlan?: string
 }
 
-export async function saveDraft(input: DraftInput, operationId?: string) {
-  const { data, error } = await supabase.rpc('save_daily_report_draft', {
+export async function saveDraft(input: DraftInput, operationId?: string, signal?: AbortSignal) {
+  const request = supabase.rpc('save_daily_report_draft', {
     p_org: input.orgId, p_project: input.projectId, p_report: input.id, p_date: input.date, p_revision: input.revision,
     p_morning: input.morning ?? undefined, p_afternoon: input.afternoon ?? undefined,
     p_workable_morning: input.workableMorning ?? undefined, p_workable_afternoon: input.workableAfternoon ?? undefined,
@@ -92,6 +92,7 @@ export async function saveDraft(input: DraftInput, operationId?: string) {
     p_equipment: input.equipment, p_materials_note: input.materialsNote, p_visits_note: input.visitsNote,
     p_occurrences_note: input.occurrencesNote, p_pending_note: input.pendingNote, p_next_day_plan: input.nextDayPlan,
   })
+  const { data, error } = await (signal ? request.abortSignal(signal) : request)
   if (error) throw error
   return data
 }
