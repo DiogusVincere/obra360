@@ -7,31 +7,39 @@ import { addAddendum, closeReport, readReport, type Addendum, type Report } from
 import { reactive } from 'vue'
 import { resetTransitionForTests, runTransitionHooks, switching } from '@/features/auth/transition'
 import DailyReportView from './DailyReportView.vue'
+import PhotoButton from '@/features/photos/PhotoButton.vue'
 import { queueDraft } from './offline'
+import { canSendPhotos, listServiceOptions } from './api'
 
-vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }) }))
+const leaveGuard = vi.hoisted(() => ({ current: null as null | (() => boolean) }))
+vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }),
+  useRouter: () => ({ beforeEach: (guard: () => boolean) => { leaveGuard.current = guard; return () => {} } }) }))
 const sessionMock = vi.hoisted(() => ({ current: null as unknown as { user: { id: string } | null } }))
 vi.mock('@/features/auth/session', () => ({ useSessionStore: () => sessionMock.current }))
 vi.mock('@/features/projects/access', () => ({ workspaceAccess: async () => ({ staff: true, edit: true }) }))
 // A exportação em PDF tem teste próprio; aqui fica fora da tela.
-vi.mock('./RdoPdfExport.vue', () => ({ default: { render: () => null } }))
+vi.mock('./LazyRdoPdfExport.vue', () => ({ default: { render: () => null } }))
 vi.mock('./offline', async (original) => ({
   ...await original<typeof import('./offline')>(), queueDraft: vi.fn(),
 }))
 vi.mock('./api', () => ({
   addAddendum: vi.fn(), closeReport: vi.fn(), readReport: vi.fn(),
+  canSendPhotos: vi.fn(),
   readProject: async () => ({ name: 'Obra DEMONSTRATIVA', status: 'in_progress', archived_at: null }),
   listReportDates: async () => [],
+  listServiceOptions: vi.fn(),
 }))
 
 const draft = { id: 'rdo', revision: 1, status: 'draft' } as Report
 const closed = { ...draft, status: 'closed', content_hash: 'hash-demonstrativo' } as const
-const snapshot = (report: Report) => ({ report, workforce: [], equipment: [], addenda: [], suggestedFrom: null })
+const snapshot = (report: Report) => ({ report, workforce: [], equipment: [], services: [], photos: [], addenda: [], suggestedFrom: null })
 const networkError = new TypeError('Failed to fetch')
 let view: VueWrapper
 
 beforeEach(async () => {
   vi.resetAllMocks()
+  vi.mocked(canSendPhotos).mockResolvedValue(true)
+  vi.mocked(listServiceOptions).mockResolvedValue([{ id: 'node', name: 'Alvenaria DEMONSTRATIVA' }])
   resetTransitionForTests()
   sessionMock.current = reactive({ user: { id: 'user' } as { id: string } | null })
   localStorage.clear()
@@ -44,8 +52,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-async function open(data: Awaited<ReturnType<typeof readReport>>) {
-  vi.mocked(readReport).mockResolvedValue(data)
+// Os dados simulados podem omitir serviços e fotos, como o cache antigo da tela.
+async function open(data: object) {
+  vi.mocked(readReport).mockResolvedValue(data as Awaited<ReturnType<typeof readReport>>)
   view = mount(DailyReportView, {
     props: { orgId: 'org', projectId: 'obra' },
     global: { stubs: { RouterLink: true } },
@@ -313,4 +322,194 @@ it('troca de conta: dono fixado no primeiro usuário, mesmo se a tela montou ant
   switching.value = true
   await runTransitionHooks('primeiro')
   expect(await db.outbox.where('user_id').equals('primeiro').count()).toBe(1)
+})
+
+it('serviços e fotos do dia: escolhe o serviço, recebe a foto da linha e envia os dois ao salvar', async () => {
+  vi.mocked(queueDraft).mockResolvedValue('queued')
+  await open(snapshot(draft))
+  const select = view.findAll('select').find((item) => item.find('option[value="node"]').exists())!
+  await select.setValue('node')
+  await button('Adicionar serviço').trigger('click')
+  expect(view.text()).toContain('Alvenaria DEMONSTRATIVA')
+  await view.get('input[placeholder^="Ex.: 3º"]').setValue('Eixo A DEMONSTRATIVO')
+  view.getComponent(PhotoButton).vm.$emit('status', { kind: 'notice', text: 'Foto salva no aparelho.', photoId: 'foto-1' })
+  await flushPromises()
+  expect(view.get('[data-testid="rdo-fotos"]').text()).toContain('1 foto(s)')
+  await view.findAll('form').find((item) => item.text().includes('Salvar rascunho'))?.trigger('submit')
+  await vi.waitFor(() => expect(queueDraft).toHaveBeenCalledOnce())
+  const sent = vi.mocked(queueDraft).mock.calls[0]?.[0]
+  expect(sent?.photos).toEqual(['foto-1'])
+  expect(sent?.services).toMatchObject([{ wbs_node_id: 'node', node_name: 'Alvenaria DEMONSTRATIVA', note: 'Eixo A DEMONSTRATIVO' }])
+})
+
+it('serviços e fotos do RDO fechado aparecem sem botões de edição', async () => {
+  await open({ ...snapshot(closed as unknown as Report),
+    services: [{ id: 's1', wbs_node_id: 'node', node_name: 'Alvenaria DEMONSTRATIVA', note: null }], photos: ['f1', 'f2'] })
+  expect(view.text()).toContain('Alvenaria DEMONSTRATIVA')
+  expect(view.get('[data-testid="rdo-fotos"]').text()).toContain('2 foto(s)')
+  expect(view.findAllComponents(PhotoButton)).toHaveLength(0)
+  expect(view.findAll('button').some((item) => item.text() === 'Remover serviço')).toBe(false)
+})
+
+const save = () => view.findAll('form').find((item) => item.text().includes('Salvar rascunho'))?.trigger('submit')
+const withService = { id: 's1', wbs_node_id: 'node', node_name: 'Alvenaria DEMONSTRATIVA', note: null }
+
+it('cópia do app anterior sem as listas: não envia serviços nem fotos (o servidor preserva) e trava a seção', async () => {
+  vi.mocked(queueDraft).mockResolvedValue('queued')
+  await open({ report: draft, workforce: [], equipment: [], addenda: [], suggestedFrom: null })
+  expect(view.text()).toContain('não estão neste aparelho')
+  await view.get('select').setValue('sun')
+  await save()
+  await vi.waitFor(() => expect(queueDraft).toHaveBeenCalledOnce())
+  const sent = vi.mocked(queueDraft).mock.calls[0]?.[0]
+  expect(sent?.services).toBeUndefined()
+  expect(sent?.photos).toBeUndefined()
+})
+
+it('remover o último serviço envia a lista vazia', async () => {
+  vi.mocked(queueDraft).mockResolvedValue('queued')
+  await open({ ...snapshot(draft), services: [withService] })
+  await button('Remover serviço').trigger('click')
+  await save()
+  await vi.waitFor(() => expect(queueDraft).toHaveBeenCalledOnce())
+  expect(vi.mocked(queueDraft).mock.calls[0]?.[0].services).toEqual([])
+})
+
+it('durante a captura não salva nem fecha; depois a foto entra', async () => {
+  vi.mocked(queueDraft).mockResolvedValue('queued')
+  await open({ ...snapshot(draft), services: [withService] })
+  const photo = view.getComponent(PhotoButton)
+  photo.vm.$emit('busy', true)
+  await flushPromises()
+  expect(button('Salvar rascunho').attributes('disabled')).toBeDefined()
+  expect(button('Fechar RDO').attributes('disabled')).toBeDefined()
+  await save()
+  expect(queueDraft).not.toHaveBeenCalled()
+  photo.vm.$emit('status', { kind: 'notice', text: 'ok', photoId: 'foto-1' })
+  photo.vm.$emit('busy', false)
+  await flushPromises()
+  await save()
+  await vi.waitFor(() => expect(queueDraft).toHaveBeenCalledOnce())
+  expect(vi.mocked(queueDraft).mock.calls[0]?.[0].photos).toEqual(['foto-1'])
+})
+
+it('sem permissão de atualizar serviços não há botão de foto', async () => {
+  vi.mocked(canSendPhotos).mockResolvedValue(false)
+  const access = await import('@/features/projects/access')
+  vi.spyOn(access, 'workspaceAccess').mockResolvedValue({ staff: true, edit: false, manageUsers: false })
+  await open({ ...snapshot(draft), services: [withService] })
+  expect(view.findAllComponents(PhotoButton)).toHaveLength(0)
+  expect(view.text()).toContain('sem permissão para atualizar serviços')
+})
+
+it('a 101ª foto não é capturada: o botão trava com as vagas cheias ou reservadas', async () => {
+  await open({ ...snapshot(draft), services: [withService], photos: Array.from({ length: 99 }, (_, i) => `f${i}`) })
+  const photo = view.getComponent(PhotoButton)
+  expect(photo.props('disabled')).toBe(false)
+  photo.vm.$emit('busy', true)
+  await flushPromises()
+  expect(photo.props('disabled')).toBe(true)
+})
+
+it('mostra a recusa do envio de uma foto vinculada', async () => {
+  await db.outbox.add({ op_id: 'foto-recusada', user_id: 'user', type: 'attachment.upload', payload: {}, org_id: 'org',
+    project_id: 'obra', target_id: 'node', label: 'Foto', status: 'error', attempts: 1, next_attempt_at: 0,
+    last_error: 'Serviço inativo não recebe fotos', created_at: new Date().toISOString() } as never)
+  await open({ ...snapshot(draft), photos: ['foto-recusada'] })
+  await vi.waitFor(() => expect(view.text()).toContain('A foto 1 foi recusada: Serviço inativo não recebe fotos'))
+})
+
+it('remover o serviço e a foto depois de salvar sem rede, sem reabrir, envia as listas vazias', async () => {
+  vi.mocked(queueDraft).mockResolvedValue('queued')
+  await open(snapshot(draft))
+  await view.findAll('select').find((item) => item.find('option[value="node"]').exists())!.setValue('node')
+  await button('Adicionar serviço').trigger('click')
+  view.getComponent(PhotoButton).vm.$emit('status', { kind: 'notice', text: 'ok', photoId: 'foto-1' })
+  await save()
+  await vi.waitFor(() => expect(queueDraft).toHaveBeenCalledOnce())
+  await flushPromises()
+  await button('Desvincular').trigger('click')
+  await button('Remover serviço').trigger('click')
+  await save()
+  await vi.waitFor(() => expect(queueDraft).toHaveBeenCalledTimes(2))
+  expect(vi.mocked(queueDraft).mock.calls[1]?.[0]).toMatchObject({ services: [], photos: [] })
+})
+
+async function rejected(local: object) {
+  const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date())
+  await db.outbox.add({ op_id: 'recusado', user_id: 'user', type: 'daily_report.upsert_draft_sides', org_id: 'org',
+    project_id: 'obra', target_id: 'rdo', label: 'RDO', status: 'error', attempts: 1, next_attempt_at: 0,
+    last_error: 'conflito', created_at: new Date().toISOString(),
+    payload: { id: 'rdo', revision: 1, orgId: 'org', projectId: 'obra', date, morning: null, afternoon: null,
+      workableMorning: null, workableAfternoon: null, morningNote: '', afternoonNote: '', noActivity: false,
+      workforce: [], equipment: [], ...local } } as never)
+}
+const otherService = { id: 's2', wbs_node_id: 'outro', node_name: 'Reboco DEMONSTRATIVO', note: null }
+async function recover() {
+  await vi.waitFor(() => expect(button('Recuperar para revisar').attributes('disabled')).toBeUndefined())
+  await button('Recuperar para revisar').trigger('click')
+  await vi.waitFor(() => expect(view.text()).toMatch(/evise/))
+  const notice = view.text()
+  await save()
+  await vi.waitFor(() => expect(queueDraft).toHaveBeenCalledOnce())
+  return { sent: vi.mocked(queueDraft).mock.calls[0]![0], notice }
+}
+
+it('recuperar após conflito mantém o serviço e a foto que outra pessoa salvou', async () => {
+  vi.mocked(queueDraft).mockResolvedValue('queued')
+  await rejected({ visitsNote: 'do aparelho', services: [{ ...withService, note: 'do aparelho' }], photos: ['f1'] })
+  await open({ ...snapshot({ ...draft, revision: 2 }), services: [withService, otherService], photos: ['f1', 'f2'] })
+  const { sent, notice } = await recover()
+  expect(sent).toMatchObject({ revision: 2, visitsNote: 'do aparelho', photos: ['f1', 'f2'],
+    services: [{ id: 's1', note: 'do aparelho' }, { id: 's2' }] })
+  expect(notice).toContain('Outra pessoa salvou este RDO')
+})
+
+it('recuperar não duplica o mesmo serviço da EAP e avisa quando a soma das fotos passa do limite', async () => {
+  vi.mocked(queueDraft).mockResolvedValue('queued')
+  await rejected({ services: [{ ...withService, id: 'meu' }], photos: Array.from({ length: 100 }, (_, i) => `f${i}`) })
+  await open({ ...snapshot({ ...draft, revision: 2 }), services: [withService], photos: ['de-outra-pessoa'] })
+  const { sent, notice } = await recover()
+  expect(sent.services).toMatchObject([{ id: 'meu' }])
+  expect(sent.photos).toHaveLength(101)
+  expect(notice).toContain('mais de 100')
+})
+
+it('recuperar rascunho sem as listas mantém as do servidor', async () => {
+  vi.mocked(queueDraft).mockResolvedValue('queued')
+  await rejected({})
+  await open({ ...snapshot({ ...draft, revision: 2 }), services: [otherService], photos: ['f2'] })
+  expect((await recover()).sent).toMatchObject({ services: [{ id: 's2' }], photos: ['f2'] })
+})
+
+it('recusa sem mudança no servidor não traz de volta o que foi removido no aparelho', async () => {
+  vi.mocked(queueDraft).mockResolvedValue('queued')
+  await rejected({ services: [], photos: [] })
+  await open({ ...snapshot(draft), services: [withService], photos: ['f1'] })
+  expect((await recover()).sent).toMatchObject({ services: [], photos: [] })
+})
+
+it('durante a captura não deixa sair da tela nem recarregar sem aviso', async () => {
+  await open({ ...snapshot(draft), services: [withService] })
+  expect(leaveGuard.current?.()).toBe(true)
+  view.getComponent(PhotoButton).vm.$emit('busy', true)
+  await flushPromises()
+  expect(leaveGuard.current?.()).toBe(false)
+  const unload = new Event('beforeunload', { cancelable: true })
+  window.dispatchEvent(unload)
+  expect(unload.defaultPrevented).toBe(true)
+  view.getComponent(PhotoButton).vm.$emit('busy', false)
+  await flushPromises()
+  expect(leaveGuard.current?.()).toBe(true)
+})
+
+it.each([
+  ['a permissão de foto', () => vi.mocked(canSendPhotos).mockRejectedValue(new TypeError('Failed to fetch'))],
+  ['a lista de serviços', () => vi.mocked(listServiceOptions).mockRejectedValue(new TypeError('Failed to fetch'))],
+])('falha ao ler %s não derruba a tela do RDO e a câmera continua disponível', async (_nome, fail) => {
+  fail()
+  await open({ ...snapshot(draft), services: [withService] })
+  expect(view.find('p.error[role="alert"]').exists()).toBe(false)
+  expect(view.findAllComponents(PhotoButton)).toHaveLength(1)
+  expect(button('Salvar rascunho').exists()).toBe(true)
 })

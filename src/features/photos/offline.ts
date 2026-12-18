@@ -20,8 +20,16 @@ export type PhotoPayload = {
   longitude: number | null
 }
 
+/**
+ * O fetch não informa o avanço do envio, então o limite vem do tamanho: 1 min fixo mais 1 s a cada 20 KB (uns
+ * 160 kbit/s, o mínimo tolerado), até 15 min. Foto comum: ~75 s; original de 15 MB em serviço oculto: ~14 min.
+ */
+export function photoTimeoutMs(bytes: number) {
+  return Math.min(15 * 60_000, 60_000 + Math.ceil(bytes / 20_000) * 1000)
+}
+
 export function registerPhotoHandlers() {
-  registerHandler(PHOTO_OP, async (payload, op) => {
+  registerHandler(PHOTO_OP, async (payload, op, _isCurrent, signal) => {
     const p = payload as PhotoPayload
     const stored = await db.files.get(op.op_id)
     if (!stored?.files.display || !stored.files.thumb) throw new Error('A foto não está mais neste aparelho.')
@@ -34,8 +42,12 @@ export function registerPhotoHandlers() {
       }
     }
     if (!op.project_id) throw new Error('Foto sem obra.')
-    await photoStorage.put({ orgId: op.org_id, projectId: op.project_id, attachmentId: op.op_id, userId: op.user_id, form })
-  }, { ordered: false })
+    await photoStorage.put({ orgId: op.org_id, projectId: op.project_id, attachmentId: op.op_id, userId: op.user_id, form, signal })
+  }, {
+    ordered: false,
+    timeoutMs: async (op) => photoTimeoutMs(Object.values((await db.files.get(op.op_id))?.files ?? {})
+      .reduce((total, file) => total + (file?.bytes.byteLength ?? 0), 0)),
+  })
 }
 
 export type PhotoInput = {
@@ -48,6 +60,8 @@ export type PhotoInput = {
   locationText?: string
   hiddenWork?: boolean
   visible?: boolean
+  /** Identificador da foto gerado antes (ex.: para vincular ao RDO). Sem ele, um novo é gerado. */
+  opId?: string
 }
 
 /** Salva a foto no aparelho e tenta enviar. O original fica guardado só se for serviço oculto. */
@@ -67,7 +81,7 @@ export function submitPhoto(input: PhotoInput): Promise<SubmitResult> {
   }
   const files = { display: photo.display, thumb: photo.thumb, ...(hiddenWork ? { original: photo.original } : {}) }
   return submit({
-    op_id: uuidv7(),
+    op_id: input.opId ?? uuidv7(),
     type: PHOTO_OP,
     payload,
     org_id: input.orgId,

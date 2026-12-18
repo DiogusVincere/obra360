@@ -1,4 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
+import { publicKey, serverKey } from '../_shared/server-key.ts'
 import { CloudflarePdfRenderer, isPdf, MAX_PDF_BYTES } from '../_shared/pdf-renderer.ts'
 import type { RdoPdfSource } from './template-v1.ts'
 import { DEFAULT_APP_NAME, RdoPdfTooLargeError, renderRdoPdf } from './template-v2.ts'
@@ -58,7 +59,7 @@ Deno.serve(async (request) => {
   const token = request.headers.get('Authorization')?.match(/^Bearer (.+)$/i)?.[1]
   if (!token) return fail('Entre para exportar o RDO', 401)
   const url = Deno.env.get('SUPABASE_URL')!
-  const caller = createClient(url, Deno.env.get('SUPABASE_ANON_KEY')!, { auth: { persistSession: false } })
+  const caller = createClient(url, publicKey(), { auth: { persistSession: false } })
   const { data: { user }, error: authError } = await caller.auth.getUser(token)
   if (authError || !user || user.is_anonymous) return fail('Entre para exportar o RDO', 401)
 
@@ -68,7 +69,7 @@ Deno.serve(async (request) => {
     return fail('Informe a obra e o período do RDO', 400)
   }
 
-  const server = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } })
+  const server = createClient(url, serverKey(), { auth: { persistSession: false } })
   const access = { p_actor: user.id, p_org: input.orgId.toLowerCase(), p_project: input.projectId.toLowerCase() }
   const { data, error } = await server.rpc('prepare_rdo_pdf', { ...access, p_from: input.from, p_to: input.to })
   if (error) return databaseFailure(error)

@@ -33,13 +33,20 @@ jobs:
       - run: npm run lint
       - name: Build de produção (inclui o type-check do vue-tsc)
         run: npm run build
-      - name: Orçamento de bundle do portal (limite = medido + 10%)
+      - name: Orçamento de bundle do portal e do modo campo (tamanho medido + 10%; arquivos medido + 2)
         run: npm run bundle:check
       - run: npm test
 
   database:
     runs-on: ubuntu-latest
     steps:
+      - name: Reservar as portas do Supabase local
+        # Sem a reserva, uma conexão de saída do runner pode ocupar uma delas, e o contêiner não sobe
+        # ("address already in use").
+        run: |
+          sysctl net.ipv4.ip_local_port_range net.ipv4.ip_local_reserved_ports
+          atuais=$(sysctl -n net.ipv4.ip_local_reserved_ports)
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports="${atuais:+$atuais,}54320-54329"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -63,6 +70,13 @@ jobs:
     env:
       E2E_PORT: 5183
     steps:
+      - name: Reservar as portas do Supabase local
+        # Sem a reserva, uma conexão de saída do runner pode ocupar uma delas, e o contêiner não sobe
+        # ("address already in use").
+        run: |
+          sysctl net.ipv4.ip_local_port_range net.ipv4.ip_local_reserved_ports
+          atuais=$(sysctl -n net.ipv4.ip_local_reserved_ports)
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports="${atuais:+$atuais,}54320-54329"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -114,13 +128,13 @@ jobs:
         run: npx playwright test -c playwright.build.config.ts
       - name: Cabeçalhos de segurança no build (CSP sem violação; DEPLOY-01)
         run: npx playwright test -c playwright.headers.config.ts
-      - name: Lighthouse do portal logado (build de produção; só reporta as notas)
+      - name: Lighthouse do portal e do modo campo (notas só reportam; tempo até a foto falha acima de 6,5 s)
         run: npx playwright test -c playwright.lighthouse.config.ts
       - name: Guardar relatórios do Lighthouse
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: lighthouse-portal
+          name: lighthouse
           path: lighthouse/
           retention-days: 14
           if-no-files-found: ignore

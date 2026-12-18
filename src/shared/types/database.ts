@@ -237,6 +237,52 @@ isOneToOne: false
       referencedColumns: ["organization_id","project_id","id"]
     }
                   ]
+                },"daily_report_photos": {
+                  Row: {
+                    "attachment_id": string,"created_at": string,"created_by": string,"daily_report_id": string,"id": string,"organization_id": string,"project_id": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "attachment_id": string,"created_at"?: string,"created_by"?: string,"daily_report_id": string,"id"?: string,"organization_id": string,"project_id": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "attachment_id"?: string,"created_at"?: string,"created_by"?: string,"daily_report_id"?: string,"id"?: string,"organization_id"?: string,"project_id"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "daily_report_photos_organization_id_project_id_daily_repor_fkey"
+      columns: ["organization_id","project_id","daily_report_id"]
+isOneToOne: false
+      referencedRelation: "daily_reports"
+      referencedColumns: ["organization_id","project_id","id"]
+    }
+                  ]
+                },"daily_report_services": {
+                  Row: {
+                    "created_at": string,"created_by": string,"daily_report_id": string,"id": string,"node_name": string,"note": string | null,"organization_id": string,"project_id": string,"updated_at": string,"wbs_node_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string,"daily_report_id": string,"id"?: string,"node_name": string,"note"?: string | null,"organization_id": string,"project_id": string,"updated_at"?: string,"wbs_node_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string,"daily_report_id"?: string,"id"?: string,"node_name"?: string,"note"?: string | null,"organization_id"?: string,"project_id"?: string,"updated_at"?: string,"wbs_node_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "daily_report_services_organization_id_project_id_daily_rep_fkey"
+      columns: ["organization_id","project_id","daily_report_id"]
+isOneToOne: false
+      referencedRelation: "daily_reports"
+      referencedColumns: ["organization_id","project_id","id"]
+    },{
+      foreignKeyName: "daily_report_services_organization_id_project_id_wbs_node__fkey"
+      columns: ["organization_id","project_id","wbs_node_id"]
+isOneToOne: false
+      referencedRelation: "wbs_nodes"
+      referencedColumns: ["organization_id","project_id","id"]
+    }
+                  ]
                 },"daily_reports": {
                   Row: {
                     "afternoon_note": string | null,"closed_at": string | null,"closed_by": string | null,"closed_by_name": string | null,"content_hash": string | null,"created_at": string,"created_by": string,"id": string,"materials_note": string | null,"morning_note": string | null,"next_day_plan": string | null,"no_activity": boolean,"occurrences_note": string | null,"organization_id": string,"pending_note": string | null,"prev_chain_hash": string | null,"project_id": string,"report_date": string,"revision": number,"status": Database["public"]['Enums']["daily_report_status"],"updated_at": string,"visits_note": string | null,"weather_afternoon": Database["public"]['Enums']["daily_report_weather"] | null,"weather_morning": Database["public"]['Enums']["daily_report_weather"] | null,"workable_afternoon": boolean | null,"workable_morning": boolean | null
@@ -1338,6 +1384,23 @@ isOneToOne: false
 "duplicate_wbs_subtree":
 { Args: { "p_node": string }; Returns: string
                            },
+"email_claim_batch":
+{ Args: { "p_lease": string,"p_limit"?: number }; Returns: {
+              "organization_id": string,"outbox_id": string,"project_id": string,"project_name": string,"recipient_email": string
+            }[]
+                           },
+"email_enqueue_updates":
+{ Args: Record<PropertyKey, never>; Returns: number
+                           },
+"email_mark_failed":
+{ Args: { "p_code": string,"p_lease": string,"p_outbox": string,"p_retry": boolean }; Returns: undefined
+                           },
+"email_mark_sent":
+{ Args: { "p_lease": string,"p_outbox": string }; Returns: undefined
+                           },
+"email_start_send":
+{ Args: { "p_lease": string,"p_outbox": string }; Returns: boolean
+                           },
 "expired_project_pdf_uploads":
 { Args: Record<PropertyKey, never>; Returns: {
               "has_attachment": boolean,"id": string,"object_key": string
@@ -1538,7 +1601,7 @@ isOneToOne: false
 { Args: { "p_client"?: string,"p_document"?: string,"p_email"?: string,"p_name": string,"p_notes"?: string,"p_org": string,"p_phone"?: string,"p_type": Database["public"]['Enums']["person_type"] }; Returns: string
                            },
 "save_daily_report_draft":
-{ Args: { "p_afternoon"?: Database["public"]['Enums']["daily_report_weather"],"p_afternoon_note"?: string,"p_date": string,"p_equipment"?: Json,"p_materials_note"?: string,"p_morning"?: Database["public"]['Enums']["daily_report_weather"],"p_morning_note"?: string,"p_next_day_plan"?: string,"p_no_activity"?: boolean,"p_occurrences_note"?: string,"p_operation"?: string,"p_org": string,"p_pending_note"?: string,"p_project": string,"p_report": string,"p_revision": number,"p_visits_note"?: string,"p_workable_afternoon"?: boolean,"p_workable_morning"?: boolean,"p_workforce"?: Json }; Returns: number
+{ Args: { "p_afternoon"?: Database["public"]['Enums']["daily_report_weather"],"p_afternoon_note"?: string,"p_date": string,"p_equipment"?: Json,"p_materials_note"?: string,"p_morning"?: Database["public"]['Enums']["daily_report_weather"],"p_morning_note"?: string,"p_next_day_plan"?: string,"p_no_activity"?: boolean,"p_occurrences_note"?: string,"p_operation"?: string,"p_org": string,"p_pending_note"?: string,"p_photos"?: Json,"p_project": string,"p_report": string,"p_revision": number,"p_services"?: Json,"p_visits_note"?: string,"p_workable_afternoon"?: boolean,"p_workable_morning"?: boolean,"p_workforce"?: Json }; Returns: number
                            },
 "save_inspection_answers":
 { Args: { "p_answers": Json,"p_inspection": string,"p_notes"?: string }; Returns: undefined
