@@ -6,6 +6,17 @@
   // working directory name when running `supabase init`.
   "project_id": "obra360",
 
+  // O verify_jwt do gateway só entende as chaves antigas (JWT). Desligado nas funções: cada uma confere a sessão do
+  // usuário ou a chave do agendador no próprio código (supabase/functions/_shared/server-key.ts).
+  "functions": {
+    "data-export": { "verify_jwt": false },
+    "email-dispatch": { "verify_jwt": false },
+    "project-pdf": { "verify_jwt": false },
+    "project-photo": { "verify_jwt": false },
+    "rdo-pdf": { "verify_jwt": false },
+    "report-pdf": { "verify_jwt": false }
+  },
+
   "api": {
     "enabled": true,
     // Port to use for the API URL.
