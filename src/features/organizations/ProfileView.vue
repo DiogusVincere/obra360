@@ -5,6 +5,8 @@ import { COUNCILS, UFS, validateProfile } from './rules'
 import { useSessionStore } from '@/features/auth/session'
 import { errorMessage } from '@/shared/lib/errors'
 import PageStamp from '@/shared/ui/PageStamp.vue'
+import { config } from '@/shared/config'
+import PrivacyContact from '@/shared/ui/PrivacyContact.vue'
 
 const session = useSessionStore()
 const fullName = ref('')
@@ -161,5 +163,11 @@ async function save() {
     >
       {{ error }}
     </p>
+    <section aria-labelledby="perfil-dados-pessoais">
+      <h2 id="perfil-dados-pessoais">
+        Seus dados pessoais
+      </h2>
+      <PrivacyContact :email="config.privacyContactEmail" />
+    </section>
   </main>
 </template>
