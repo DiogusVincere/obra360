@@ -30,7 +30,7 @@ vi.mock('./offline', async (original) => {
 vi.mock('./api', () => ({
   addAddendum: vi.fn(), closeReport: vi.fn(), readReport: vi.fn(), canSendPhotos: vi.fn(),
   readProject: async () => { await waits.project; return { name: 'Obra DEMONSTRATIVA', status: 'in_progress', archived_at: null } },
-  listReportDates: async () => [],
+  listReportDates: async () => [{ report_date: '2020-01-02', status: 'closed' }, { report_date: '2020-01-03', status: 'draft' }],
   listServiceOptions: vi.fn(),
 }))
 
@@ -661,6 +661,8 @@ async function recover() {
   await button('Recuperar para revisar').trigger('click')
   await vi.waitFor(() => expect(view.text()).toMatch(/evise/))
   const notice = view.text()
+  // O botão só libera quando o envio recusado sai da lista da fila, que se atualiza um pouco depois.
+  await vi.waitFor(() => expect(button('Salvar rascunho').attributes('disabled')).toBeUndefined())
   await save()
   await vi.waitFor(() => expect(queueDraft).toHaveBeenCalledOnce())
   return { sent: vi.mocked(queueDraft).mock.calls[0]![0], notice }
@@ -862,4 +864,28 @@ it.each([
   const labels = view.findAll('button').map((item) => item.text())
   for (const label of ['Remover serviço', 'Adicionar serviço', 'Desvincular', 'Salvar rascunho', 'Fechar RDO']) expect(labels).not.toContain(label)
   expect(view.get('input[placeholder^="Ex.: 3º"]').element.closest('fieldset')!.disabled).toBe(true)
+})
+
+it('somente leitura: dia sem cópia mostra o aviso, sem formulário, e dá para voltar a um dia guardado', async () => {
+  await open({ ...snapshot({ ...draft, report_date: '2020-01-02', morning_note: 'nota de hoje' } as Report), services: [withService] })
+  await vi.waitFor(async () => expect(await db.cache.count()).toBe(3))
+  const history = (day: string) => view.findAll('li').find((item) => item.text().startsWith(day))!.get('button')
+  // Guarda também o dia 02/01/2020.
+  await history('02/01/2020').trigger('click')
+  await vi.waitFor(async () => expect(await db.cache.count()).toBe(4))
+  view.unmount()
+  enterReadOnly({ uid: 'user', email: null, expiresAtMs: Date.now() - 1, iatMs: null })
+  view = mount(DailyReportView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
+  await vi.waitFor(() => expect(view.text()).toContain('Alvenaria DEMONSTRATIVA'))
+
+  await history('03/01/2020').trigger('click')
+  await vi.waitFor(() => expect(view.text()).toContain('Este dia não está salvo neste aparelho'))
+  expect(view.text()).not.toContain('Alvenaria DEMONSTRATIVA')
+  expect(view.findAll('fieldset')).toHaveLength(0)
+  expect(view.findAll('button').map((item) => item.text())).not.toContain('Salvar rascunho')
+
+  await history('02/01/2020').trigger('click')
+  await vi.waitFor(() => expect(view.text()).toContain('Alvenaria DEMONSTRATIVA'))
+  expect(view.text()).not.toContain('Este dia não está salvo neste aparelho')
+  expect(view.get('fieldset').element.disabled).toBe(true)
 })

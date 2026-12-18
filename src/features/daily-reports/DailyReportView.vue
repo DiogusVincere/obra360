@@ -3,7 +3,7 @@ import { readOnlyOffline } from '@/features/offline/readOnlyMode'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useSessionStore } from '@/features/auth/session'
-import { cachedRead, NoLocalCopyError } from '@/features/offline/cache'
+import { cachedRead } from '@/features/offline/cache'
 import { allPreferRefusal, classifyFailure } from '@/features/offline/errors'
 import { discard, syncState } from '@/features/offline/sync'
 import { useOutbox } from '@/features/offline/useOutbox'
@@ -92,10 +92,11 @@ const online = ref(navigator.onLine)
 const error = ref('')
 const notice = ref('')
 // Tela montada com a cópia do aparelho (sem rede): aviso com a data, como na EAP. A origem de cada leitura decide o
-// texto: o dia salvo no aparelho, o dia que não está no aparelho (formulário vazio) ou só os dados da obra.
+// texto: o dia salvo no aparelho, o dia que não está no aparelho (formulário vazio; em só leitura, sem formulário) ou só
+// os dados da obra.
 const fromCache = ref(false)
 const cachedAt = ref<string | null>(null)
-const cacheSource = ref<'dia' | 'dia-ausente' | 'obra' | null>(null)
+const cacheSource = ref<'dia' | 'dia-ausente' | 'sem-copia' | 'obra' | null>(null)
 // Leituras da carga atual: canceladas quando outra carga começa, a conta muda ou a tela sai.
 let reads = new AbortController()
 // Aviso de rascunho no aparelho: só vale enquanto o rascunho desta data ainda estiver na fila.
@@ -251,7 +252,7 @@ async function load(requireFresh = false, force = false, keepEdits = false) {
       undefined, undefined, options),
       cachedRead(`rdo:${orgId}:${projectId}:${selected}`, userId, (s) => readOverNetwork(() =>
         readReport(orgId, projectId, selected, s), force), undefined, undefined, options).catch((err: unknown) => {
-        if (requireFresh || err instanceof NoLocalCopyError || classifyFailure(err) !== 'network') throw err
+        if (requireFresh || classifyFailure(err) !== 'network') throw err
         return { fromCache: true, savedAt: null, value: { report: null, workforce: [], equipment: [], services: [] as ReportService[], photos: [] as string[], addenda: [], suggestedFrom: null } }
       }),
     ])
@@ -271,7 +272,7 @@ async function load(requireFresh = false, force = false, keepEdits = false) {
       if (requireFresh && awaitedWrite && !awaitedWrite.landed(data)) throw new Error('A releitura ainda não mostra a gravação.')
       project.value = projectRow
       fromCache.value = workspace.fromCache || day.fromCache
-      cacheSource.value = day.fromCache ? (day.savedAt ? 'dia' : 'dia-ausente') : workspace.fromCache ? 'obra' : null
+      cacheSource.value = day.fromCache ? (day.savedAt ? 'dia' : readOnlyOffline.value && !queued && !confirmed ? 'sem-copia' : 'dia-ausente') : workspace.fromCache ? 'obra' : null
       cachedAt.value = cacheSource.value === 'obra' ? workspace.savedAt : day.savedAt
       canManage.value = access.edit
       // Cópia de antes desta leitura não a traz: também é "não se sabe".
@@ -592,7 +593,14 @@ watch([online, () => syncState.sentCount, failedHere], () => {
       {{ error }}
     </p>
     <p
-      v-if="fromCache && project"
+      v-if="project && cacheSource === 'sem-copia'"
+      class="warning"
+      role="status"
+    >
+      Este dia não está salvo neste aparelho. Escolha outro dia ou conecte-se e entre de novo para carregar.
+    </p>
+    <p
+      v-else-if="fromCache && project"
       class="warning"
       role="status"
     >
@@ -670,8 +678,7 @@ watch([online, () => syncState.sentCount, failedHere], () => {
         ></label>
         <button
           class="button-secondary"
-          :disabled="readOnlyOffline || busy || capturing > 0"
-          :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
+          :disabled="busy || capturing > 0"
         >
           Abrir dia
         </button>
@@ -692,8 +699,7 @@ watch([online, () => syncState.sentCount, failedHere], () => {
           <button
             type="button"
             class="button-secondary"
-            :disabled="readOnlyOffline || busy || item.report_date === date"
-            :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
+            :disabled="busy || item.report_date === date"
             @click="chooseDay(item.report_date)"
           >
             Abrir
@@ -791,7 +797,10 @@ watch([online, () => syncState.sentCount, failedHere], () => {
           Descartar dados locais
         </button>
       </section>
-      <form @submit.prevent="save">
+      <form
+        v-if="cacheSource !== 'sem-copia'"
+        @submit.prevent="save"
+      >
         <fieldset :disabled="!writable || closed || busy || loading || refreshRequired">
           <legend>Clima e condição de trabalho</legend>
           <div

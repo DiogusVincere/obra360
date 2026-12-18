@@ -926,13 +926,17 @@ onScopeDispose(() => {
                   Nome
                   <input
                     v-model="editForm.name"
+                    :disabled="readOnlyOffline"
                     maxlength="200"
                     required
                   >
                 </label>
                 <label class="field">
                   Dentro de
-                  <select v-model="editForm.parentId">
+                  <select
+                    v-model="editForm.parentId"
+                    :disabled="readOnlyOffline"
+                  >
                     <option value="">Raiz da obra</option>
                     <option
                       v-for="g in moveTargets"
@@ -959,6 +963,7 @@ onScopeDispose(() => {
                   Peso
                   <input
                     v-model="weightForm.value"
+                    :disabled="readOnlyOffline"
                     inputmode="decimal"
                     required
                   >
@@ -967,6 +972,7 @@ onScopeDispose(() => {
                   Motivo da mudança
                   <input
                     v-model="weightForm.reason"
+                    :disabled="readOnlyOffline"
                     maxlength="1000"
                     required
                   >

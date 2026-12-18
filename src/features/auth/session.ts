@@ -125,14 +125,15 @@ export const useSessionStore = defineStore('session', () => {
     const wait = Math.max(0, identity.expiresAtMs + READ_ONLY_MAX_AGE_MS - Date.now())
     expiryTimer = setTimeout(() => void expireReadOnly(), Math.min(wait, 2 ** 31 - 1))
   }
-  function otherTabSignedOut() {
-    if (!user.value || isTabCondemned()) return
+  function otherTabSignedOut(uid: unknown) {
+    // O aviso vale só para quem saiu: outra pessoa pode ter entrado nesta aba antes de ele chegar.
+    if (!user.value || user.value.id !== uid || isTabCondemned()) return
     stopRecoveryWatch()
     dropStoredSession(user.value.id)
     void handleIdentityChange('lost', identityDeps({ previous: user.value.id }), { intentional: true })
   }
-  function announceSignOut() {
-    try { channel?.postMessage({ type: 'signout' }) } catch { /* sem canal: as outras abas veem o armazenamento mudar */ }
+  function announceSignOut(uid: string | undefined) {
+    try { channel?.postMessage({ type: 'signout', uid }) } catch { /* sem canal: as outras abas veem o armazenamento mudar */ }
   }
   function startRecoveryWatch() {
     window.addEventListener('online', onRecoveryTrigger)
@@ -157,7 +158,7 @@ export const useSessionStore = defineStore('session', () => {
     stopRecoveryWatch()
     if (!channel && typeof BroadcastChannel !== 'undefined') {
       channel = new BroadcastChannel(AUTH_CHANNEL)
-      channel.onmessage = (e: MessageEvent) => { if ((e.data as { type?: string } | null)?.type === 'signout') otherTabSignedOut() }
+      channel.onmessage = (e: MessageEvent<{ type?: string; uid?: unknown } | null>) => { if (e.data?.type === 'signout') otherTabSignedOut(e.data.uid) }
     }
     // Token vencido: o supabase-js tenta renovar por ~25 s antes de desistir sem rede. A abertura não espera tudo isso:
     // passados 3 s mostra a cópia só para leitura ("Verificando conexão…" se o aparelho diz que há rede) e a renovação
@@ -285,7 +286,7 @@ export const useSessionStore = defineStore('session', () => {
         dropStoredSession(uid)
         await within(clearAllCacheLazy(true), 3000)
       }
-      announceSignOut()
+      announceSignOut(uid)
     } finally {
       // Uma renovação que estava em curso pode ter gravado a sessão de novo durante a limpeza: sai outra vez, por último.
       dropStoredSession(uid)

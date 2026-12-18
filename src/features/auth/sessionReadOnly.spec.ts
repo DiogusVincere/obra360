@@ -19,7 +19,7 @@ vi.mock('@/services/supabase', () => ({ AUTH_STORAGE_KEY: 'sb-test-auth-token', 
 const page = vi.hoisted(() => ({ callback: false }))
 vi.mock('./navigation', () => ({ goTo: vi.fn(), currentPath: () => '/org/1/obras/2/eap', onCallbackPage: () => page.callback }))
 
-import { resetTabForTests } from '@/services/pinnedUser'
+import { isTabCondemned, resetTabForTests } from '@/services/pinnedUser'
 import { resetTransitionForTests } from './transition'
 import { goTo } from './navigation'
 import { REFRESH_LIMIT_MS, useSessionStore } from './session'
@@ -107,9 +107,23 @@ describe('store de sessão: sem rede e login vencido', () => {
       storeSession(A); await saveCache(A); networkDown()
       await useSessionStore().init()
       storeSession(stored)
-      channel.onmessage!({ data: { type: 'signout' } })
+      channel.onmessage!({ data: { type: 'signout', uid: A } })
       expect(localStorage.getItem(KEY) !== null).toBe(kept)
     }
+  })
+
+  it('"Sair" avisado por outra aba: o aviso diz quem saiu e não mexe na aba de outra pessoa', async () => {
+    const channel = { onmessage: null as null | ((e: unknown) => void), postMessage: vi.fn() }
+    vi.stubGlobal('BroadcastChannel', function () { return channel })
+    storeSession(B); await saveCache(B); networkDown()
+    const s = useSessionStore()
+    await s.init()
+    expect(s.user?.id).toBe(B)
+    channel.onmessage!({ data: { type: 'signout', uid: A } })
+    expect(localStorage.getItem(KEY)).toContain(B)
+    expect(isTabCondemned()).toBe(false)
+    await s.signOut()
+    expect(channel.postMessage).toHaveBeenCalledWith({ type: 'signout', uid: B })
   })
 
   it('Sair: não apaga a sessão de outra pessoa que entrou em outra aba durante a espera', async () => {

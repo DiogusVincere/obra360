@@ -107,7 +107,7 @@ Não mudam a decisão; registram um detalhe de leitura sem rede.
   não haver laço com rede lenta ou relógio errado) ou na troca de identidade; até lá as gravações ficam bloqueadas.
   "Sair" em qualquer modo apaga sessão guardada e cópia e, em modo só leitura, recarrega em `/entrar`; sem rede o
   refresh token continua válido no servidor até expirar (a tela não avisa isso).
-- Sair em modo só leitura é imediato (sem esperar o supabase-js; revogação no servidor descartada); cachedRead no modo lê só a cópia ou lança NoLocalCopyError; Qualidade mostra aviso de sem cópia.
+- Sair em modo só leitura é imediato (sem esperar o supabase-js; revogação no servidor descartada); cachedRead no modo lê só a cópia ou lança NoLocalCopyError; Qualidade mostra aviso de sem cópia. No RDO dá para trocar de dia: o dia sem cópia mostra o aviso, sem formulário.
 - Segunda revisão de segurança (#52): o prazo de "vencido" vem do `exp` do próprio JWT; `expires_at` divergente do `exp`,
   ou relógio antes do `iat`, recusa o modo. Abertura sem confirmação do servidor com JWT vencido trava as gravações
   (`writesBlocked`) até chegar um token novo válido, também fora do modo. O prazo de 7 dias vale com a aba aberta (timer e

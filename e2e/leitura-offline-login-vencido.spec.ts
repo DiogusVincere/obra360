@@ -163,8 +163,17 @@ test('RDO e Qualidade no modo só leitura: cópia ou aviso claro, nunca carregan
   await expect(page.getByRole('status').filter({ hasText: FAIXA })).toBeVisible()
   await expect(page.getByRole('status').filter({ hasText: /Cópia de/ })).toBeVisible()
   await expect(page.getByRole('combobox', { name: 'Clima · Manhã' })).toBeDisabled()
-  await expect(page.getByRole('button', { name: 'Abrir dia' })).toBeDisabled()
   await expect(page.getByText('Carregando RDO…')).toHaveCount(0)
+  // Trocar de dia é leitura: o dia sem cópia avisa, e o dia guardado volta a abrir.
+  const day = page.getByLabel('Data do RDO')
+  const saved = await day.inputValue()
+  await day.fill('2020-01-02')
+  await page.getByRole('button', { name: 'Abrir dia' }).click()
+  await expect(page.getByText(/Este dia não está salvo neste aparelho/)).toBeVisible()
+  await expect(page.getByRole('combobox', { name: 'Clima · Manhã' })).toHaveCount(0)
+  await day.fill(saved)
+  await page.getByRole('button', { name: 'Abrir dia' }).click()
+  await expect(page.getByRole('combobox', { name: 'Clima · Manhã' })).toBeDisabled()
 
   await page.goto(`/org/${s.orgId}/obras/${s.projectId}/qualidade`)
   await expect(page.getByText(/não tem cópia neste aparelho/)).toBeVisible()
