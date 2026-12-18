@@ -147,7 +147,21 @@ describe('e-mail nova atualização', () => {
   it('sem o começo confirmado pelo banco, o provedor não é chamado', async () => {
     const { queue } = memoryQueue([item])
     const send = vi.fn<EmailProvider['send']>()
-    expect(await dispatch(config, { ...queue, startSend: async () => false }, { send })).toMatchObject({ unrecorded: 1 })
+    expect(await dispatch(config, { ...queue, startSend: async () => false }, { send })).toMatchObject({ status: 'ok', sent: 0 })
     expect(send).not.toHaveBeenCalled()
+  })
+
+  it('nenhum envio iniciado por erro: a execução falha e as reservas ficam', async () => {
+    const { queue, status } = memoryQueue([item, { ...item, outbox_id: 'b' }])
+    const startSend = async () => { throw new Error('banco') }
+    await expect(dispatch(config, { ...queue, startSend }, { send: vi.fn() })).rejects.toThrow('email_start_send')
+    expect([...status.values()]).toEqual(['sending', 'sending'])
+  })
+
+  it('erro em um só item não derruba a execução', async () => {
+    const { queue } = memoryQueue([item, { ...item, outbox_id: 'b' }])
+    const startSend = async (id: string) => { if (id === 'b') return true; throw new Error('banco') }
+    expect(await dispatch(config, { ...queue, startSend }, { send: async () => ({ ok: true }) }))
+      .toMatchObject({ status: 'ok', sent: 1, unrecorded: 1 })
   })
 })

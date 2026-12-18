@@ -177,10 +177,18 @@ begin
 end;
 $$;
 
--- Logo antes de chamar o provedor. Falso: a reserva não é mais desta execução, não envie.
+-- Logo antes de chamar o provedor. Revalida o destinatário (o desvínculo pode ter vindo depois da reserva) e cancela o que
+-- não vale mais. Falso: não envie.
 create function public.email_start_send(p_outbox uuid, p_lease uuid)
 returns boolean language plpgsql security definer set search_path = '' as $$
 begin
+  update app.email_outbox o set status = 'cancelled', lease = null, lease_until = null,
+    error_code = case when exists (select 1 from public.project_updates u where u.id = o.update_id
+      and u.published_at <= now() and u.archived_at is null) then 'not_linked' else 'not_published' end
+  where o.id = p_outbox and o.lease = p_lease and o.status = 'sending' and o.sending_since is null and (
+    not exists (select 1 from public.project_updates u where u.id = o.update_id
+      and u.published_at <= now() and u.archived_at is null)
+    or not app.email_is_recipient(o.organization_id, o.project_id, o.recipient_profile_id));
   update app.email_outbox set sending_since = now(), attempts = attempts + 1, lease_until = now() + interval '5 minutes'
   where id = p_outbox and lease = p_lease and status = 'sending' and lease_until > now() and sending_since is null;
   return found;

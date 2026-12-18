@@ -23,7 +23,7 @@ export interface EmailProvider {
 export interface Queue {
   enqueue(): Promise<number>
   claim(lease: string, limit: number): Promise<Claimed[]>
-  // Antes de chamar o provedor: falso se a reserva já não é desta execução.
+  // Antes de chamar o provedor: falso se o pedido já não vale (reserva de outra execução ou destinatário revalidado).
   startSend(id: string, lease: string): Promise<boolean>
   markSent(id: string, lease: string): Promise<void>
   markFailed(id: string, lease: string, code: string, retry: boolean): Promise<void>
@@ -87,14 +87,20 @@ export async function dispatch(config: EmailConfig | null, queue: Queue, provide
   let failed = 0
   // Itens cujo estado o banco não confirmou: a reserva fica e vence sozinha, sem derrubar o resto do lote.
   let unrecorded = 0
+  let started = 0
+  let startErrors = 0
   // Um por vez: o banco revalida o destinatário logo antes de cada envio, e só quem começa a ser enviado gasta tentativa.
   for (let n = 0; n < limit && Date.now() - startedAt < BUDGET_MS; n++) {
     const [item] = await queue.claim(lease, 1)
     if (!item) break
-    if (!await queue.startSend(item.outbox_id, lease).catch(() => false)) {
+    const may = await queue.startSend(item.outbox_id, lease).catch(() => null)
+    if (may === null) {
       unrecorded++
+      startErrors++
       continue
     }
+    if (!may) continue
+    started++
     const result = await provider.send(buildMessage(config, item)).catch((): SendResult =>
       ({ ok: false, code: 'provider_unreachable', retry: true }))
     try {
@@ -110,5 +116,7 @@ export async function dispatch(config: EmailConfig | null, queue: Queue, provide
     }
     if (!result.ok && result.stop) break
   }
+  // Nada pôde ser iniciado por erro: a execução falha (502) para o agendador acusar; as reservas vencem e voltam.
+  if (startErrors && !started) throw new Error('email_start_send: nenhum envio iniciado')
   return { status: 'ok', queued, sent, failed, unrecorded }
 }

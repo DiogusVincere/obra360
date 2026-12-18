@@ -327,6 +327,7 @@ Sem `pg_cron`, usar o agendador externo da seção 4 (`curl -X POST "$SUPABASE_U
 chave legada no segredo do agendador). É o agendador que faz a atualização agendada sair e que reenvia falhas.
 
 ### Passo 8. Ligar
+**Só ligar com o remetente definitivo já verificado** (passo 1): aviso recusado com o remetente de teste não volta sozinho.
 No SQL Editor. `enabled_since` é o corte: nada publicado antes dele é enviado.
 ```sql
 update app.email_settings set updates_enabled = true, enabled_since = now(), daily_limit = 100;

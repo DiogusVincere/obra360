@@ -1,7 +1,7 @@
 -- US-18 — Fila do e-mail "nova atualização": desligada por padrão, só publicação real, uma vez por pessoa,
 -- cancelada se despublicada, limite diário, isolamento (nenhum papel da aplicação lê ou grava) e sem endereço na fila.
 begin;
-select plan(61);
+select plan(65);
 \ir _fixtures.inc
 
 create function tests.us18(n int) returns uuid language sql immutable as $$
@@ -229,6 +229,22 @@ select is((select count(*) from public.email_claim_batch(gen_random_uuid())), 0:
 reset role;
 select is((select status || '/' || error_code from app.email_outbox where update_id = tests.us18(113)),
   'failed/result_unknown', 'Resultado desconhecido só para envio começado');
+
+-- Desvínculo entre a reserva e o começo do envio: o próprio começo revalida e cancela.
+insert into public.project_updates (id, organization_id, project_id, type, title, body, published_at, author_id, created_by)
+values (tests.us18(114), tests.org('A'), tests.us18(1), 'milestone', 'Nova7', 'Texto', now(), tests.uid('eng_a'), tests.uid('eng_a'));
+set local role service_role;
+select is(public.email_enqueue_updates(), 1, 'Pedido para o desvínculo tardio');
+select is((select count(*) from public.email_claim_batch(current_setting('tests.lease2')::uuid, 1)), 1::bigint, 'Reservado antes do desvínculo');
+reset role;
+update public.project_clients set archived_at = now() where project_id = tests.us18(1);
+set local role service_role;
+select is(public.email_start_send(tests.us18_outbox(tests.us18(114)), current_setting('tests.lease2')::uuid), false,
+  'Desvinculado depois da reserva não começa o envio');
+reset role;
+select is((select status || '/' || error_code || '/' || attempts from app.email_outbox where update_id = tests.us18(114)),
+  'cancelled/not_linked/0', 'Cancelado sem gastar tentativa');
+update public.project_clients set archived_at = null where project_id = tests.us18(1);
 
 update public.organizations set archived_at = now() where id = tests.org('A');
 insert into public.project_updates (id, organization_id, project_id, type, title, body, published_at, author_id, created_by)
