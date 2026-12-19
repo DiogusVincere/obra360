@@ -48,8 +48,9 @@ No celular, o menu mostra: Resumo, Etapas, Fotos, Atualizações e Documentos. N
 
 ## Se der errado
 - **Tela com "Tentar novamente":** toque para buscar os dados de novo e espere.
-- **Sem internet, o portal não abre.** Se precisar de um documento num lugar sem sinal, baixe antes.
-- **O e-mail de acesso não chegou:** olhe a caixa de spam, confira se escreveu o e-mail certo e peça um novo link.
+- **Sem internet, o portal não mostra a sua obra.** Se precisar de um documento num lugar sem sinal, baixe antes.
+- **Aparece "Nova versão disponível":** toque em "Atualizar". Se você abriu um relatório por link, tenha o link à mão antes: talvez precise abri-lo de novo.
+- **O e-mail de acesso não chegou:** olhe a pasta de spam (lixo eletrônico), confira se escreveu o e-mail certo e peça um novo link.
 - **O link não abre ou diz que venceu:** ele vale pouco tempo, só uma vez e só no aparelho em que você pediu. Peça outro link de acesso. Se for o convite, peça um novo à empresa.
 - **O link do relatório venceu:** peça um novo à empresa.
 - **Não aparece a sua obra ou uma foto:** a empresa pode ainda não ter publicado. Pergunte ao responsável pela obra.

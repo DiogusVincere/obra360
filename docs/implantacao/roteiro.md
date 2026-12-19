@@ -1,13 +1,31 @@
 # Roteiro de implantação (Supabase + frontend)
 
-Data: 18/12/2026 · Base: `origin/main` em `be8052c`.
-- RDO em PDF (#12), relatórios, ciência e links (#21), exportação dos dados (#22), cabeçalhos com CSP (#45), capas do portal (#34) e
-  PWA (#39) já estão na main.
+Data: 18/12/2026 · Base: `origin/main` em `dedeaf0`.
+- RDO em PDF (#12), relatórios, ciência e links (#21), exportação dos dados (#22), cabeçalhos com CSP (#45), capas do portal (#34)
+  e PWA (#39) já estão na main.
 
 Preços, limites e planos de fornecedor (Supabase, Cloudflare): **conferir na data**. Este roteiro lista só nomes de
 variáveis e segredos, nunca valores; os valores ficam no cofre do ambiente.
 
 ## 0. Antes de começar
+
+**Onde digitar.** Todo bloco `bash` roda no **Git Bash** (vem com o Git; abrir pelo menu Iniciar, procurando "Git Bash"),
+dentro da pasta do projeto. Não usar PowerShell nem Prompt de Comando. Todo bloco `sql` roda no **SQL Editor** do painel da
+Supabase (menu **SQL Editor** do projeto): colar e clicar em **Run**.
+
+**De onde copiar cada valor** (nomes de tela conferidos na documentação em 18/12/2026; podem mudar):
+
+| Valor | Onde copiar | Segredo? | Onde se usa |
+|---|---|---|---|
+| Commit aprovado (`a1b2c3d`) | GitHub > repositório > **Commits** da `main`: o mais recente com o ✓ verde | não | baixar o código |
+| Id do projeto (`SEUPROJETO`) e URL | Supabase > **Connect** (a URL é `https://SEUPROJETO.supabase.co`) | não | comandos, SQL e build |
+| Chave pública (`sb_publishable_...`) | Supabase > **Connect**, ou Settings > API Keys | não | build do site |
+| Chave de servidor (`sb_secret_...`) | Supabase > Settings > API Keys | **sim** | só no Vault (seção 4) |
+| Id da conta Cloudflare | Cloudflare > **Workers & Pages** > Account Details > Account ID | não | segredos do PDF |
+| Token da Cloudflare | Cloudflare > My Profile > API Tokens > Create Token > personalizado, só **Account > Browser Rendering > Edit** (pode aparecer como "Browser Run") | **sim** | segredos do PDF |
+| Chave do Resend (só se ligar avisos) | resend.com > API Keys, permissão **Sending access** | **sim** | segredos do e-mail |
+
+Segredo não vai em conversa, e-mail, print nem no repositório.
 
 ### Ordem de execução
 As seções abaixo são referência por assunto. Para implantar, siga esta ordem, porque buckets, tabelas, funções de
@@ -21,30 +39,51 @@ banco e agendamentos dependem das migrações:
 7. Edge Functions (seção 1).
 8. Agendamentos (seção 4).
 9. Frontend (seção 5b).
-10. Checklist (seção 6).
+10. Administrador da plataforma, segundo fator e textos legais (abaixo, "Depois do primeiro acesso"; seção 6b).
+11. Checklist (seção 6).
 
-A **primeira publicação** do app tem de incluir a US-22 (serviços da EAP e fotos no RDO, PR #94): uma aba de uma versão
+A **primeira publicação** do app tem de incluir a US-22 (serviços da EAP e fotos no RDO, já na main): uma aba de uma versão
 anterior não envia nem mostra essas listas e pode fechar o RDO sem que a pessoa as veja.
 
 ### Pré-requisitos
-- Git, **Node 22** e Supabase CLI instalados; conta na Supabase e na Cloudflare. Conferir com `git --version` e
-  `node --version` (tem de começar com `v22`).
-- **Docker** em execução, se for preciso fazer dump do banco (`supabase db dump`, seção 5).
+- Git e **Node 22.19 ou mais novo** (exigência do `wrangler@4.176.0`) instalados; conta na Supabase e na Cloudflare. A Supabase CLI é a do projeto: chamar sempre com
+  `npx supabase`, depois do `npm ci` abaixo (não usar outra versão instalada na máquina). Conferir com `git --version` e
+  `node --version` (`v22.19` ou maior).
+- **Docker** em execução, se for preciso fazer dump do banco (`npx supabase db dump`, seção 5).
 - **Obter a revisão aprovada** (a que foi revisada e passou no CI), não a ponta de um branch qualquer. `a1b2c3d` abaixo é
   um exemplo: usar o identificador do commit aprovado.
   ```bash
   git clone https://github.com/DiogusVincere/obra360.git
   cd obra360
   git checkout a1b2c3d
+  ls supabase/migrations/20261231000100*   # a revisão tem de trazer este arquivo
   npm ci
   ```
-- `supabase login` e `supabase link --project-ref SEUPROJETO` (trocar `SEUPROJETO` pelo id do projeto, aqui e nos demais
+- `npx supabase login` e `npx supabase link --project-ref SEUPROJETO` (trocar `SEUPROJETO` pelo id do projeto, aqui e nos demais
   exemplos).
-- `npx wrangler login`, ou o token de deploy da seção 5b.
-- **Antes de todo comando que altera o ambiente** (`supabase db push`, `supabase functions deploy`, `supabase
-  functions delete`, `supabase secrets set` e `supabase secrets unset`):
-  - conferir o projeto ligado com `supabase projects list`; o ligado aparece marcado;
+- `npx wrangler@4.176.0 login` (abre o navegador). Publicando deste computador, usar só o login: token digitado no
+  terminal fica no histórico, e token em arquivo pode ir parar no repositório. O token de deploy é só para o CI (seção 5b).
+- **Antes de todo comando que altera o ambiente** (`npx supabase db push`, `npx supabase functions deploy`, `npx supabase
+  functions delete`, `npx supabase secrets set` e `npx supabase secrets unset`):
+  - conferir o projeto ligado com `npx supabase projects list`; o ligado aparece marcado;
   - confirmar se é homologação ou produção.
+
+### Depois do primeiro acesso: administrador da plataforma e textos legais
+1. **Antes:** conferir que `/auth/callback` responde na URL publicada (seção 5b, item 4). Depois, entrar uma vez no app, pelo
+   link de acesso, com o e-mail de quem responde pela plataforma, **pedindo e abrindo o link no mesmo navegador** (o link só
+   vale onde foi pedido).
+2. No SQL Editor, liberar o painel `/dev` para esse usuário (ADR-0009):
+   ```sql
+   insert into app.platform_admins (profile_id, note)
+   select id, 'responsável pela plataforma' from auth.users where email = 'seu-email@exemplo.com';
+   ```
+   Conferir: `select count(*) from app.platform_admins;` mostra 1 e a tela `/dev` abre, pedindo o segundo fator. Se mostrar 0,
+   o e-mail ainda não entrou no app.
+   Voltar atrás: `delete from app.platform_admins where profile_id = (select id from auth.users where email = '...');`
+3. **Cadastrar o segundo fator na mesma hora:** abrir `/dev` e seguir a seção 6b. Sem ele o painel não mostra nada.
+4. **Termos, privacidade e DPA nascem como rascunho** (versão `0.1-rascunho`, criada pela migração `m01_rpcs`). Antes de
+   qualquer cliente real, publicar em `/dev` os textos revisados pelo advogado. Versão publicada não se apaga: corrige-se
+   publicando outra.
 
 ### LGPD (validar com o advogado)
 - **Região do projeto Supabase:** preferir São Paulo (`sa-east-1`), para manter os dados no Brasil. A região é escolhida
@@ -66,10 +105,34 @@ anterior não envia nem mostra essas listas e pode fechar o RDO sem que a pessoa
   - `Site URL` = origem do frontend (ex.: `https://app.exemplo.com.br`);
   - em `Redirect URLs`, incluir `https://app.exemplo.com.br/auth/callback`;
   - sem isso, os links de login e de convite apontam para `localhost`.
+- **Confirmação de e-mail LIGADA (obrigatório):** em Sign In / Providers > Email, a opção **Confirm email** fica ligada.
+  Criar empresa e aceitar convite confiam em `auth.users.email_confirmed_at`; desligada, a Supabase marca qualquer
+  e-mail como confirmado sem a pessoa provar que é dona, e o e-mail do convite deixa de proteger o convite (documentação
+  da Supabase, "General configuration", <https://supabase.com/docs/guides/auth/general-configuration>, consultada em
+  18/12/2026). Deixar **Allow new users to sign up** ligada: é como a pessoa convidada entra pela primeira vez.
+- **Senha:** o app não usa senha, só o link por e-mail. Mas o provedor de e-mail, que envia o link, também aceita
+  cadastro por senha pela API, e a documentação consultada não mostra uma opção só para desligar a senha (desligar o
+  provedor **Email** derruba o link). Por isso, no mesmo provedor, pôr o tamanho mínimo de senha em **8 ou mais** e exigir
+  letras e números ("Password security", <https://supabase.com/docs/guides/auth/password-security>, consultada em
+  18/12/2026; nomes na tela: conferir na data).
+- **Não enviar a configuração local para produção:** não rodar `npx supabase config push`. O `supabase/config.jsonc` é do
+  ambiente local e tem `enable_confirmations = false` e `minimum_password_length = 6`.
 - **O convite não é enviado por e-mail pelo sistema:** a tela de membros gera um link, que o administrador copia e envia
   à mão (mensagem ou e-mail dele).
-- **SMTP próprio:** configurar em Authentication > Emails. O envio padrão da Supabase tem limite baixo e não serve para
+- **SMTP** (o servidor que envia os e-mails) **próprio:** o provedor escolhido dá endereço, porta, usuário e senha. Ele
+  também pede registros no **DNS do domínio** (Cloudflare > o domínio > DNS > Records): **SPF** diz quem pode enviar pelo
+  domínio, **DKIM** assina a mensagem, **DMARC** diz o que fazer quando a conferência falha. Configurar em Authentication > Emails. O envio padrão da Supabase tem limite baixo e não serve para
   produção (limite: conferir na data).
+- **Emails com link e código (#116):** no iPhone o link abre no Safari, e não no app instalado; por isso o e-mail leva
+  também um código. Depois do SMTP próprio, em Authentication > Emails, colar o conteúdo de
+  `supabase/templates/acesso.html` (da revisão aprovada) nos modelos **Magic link or OTP** e **Confirm sign up**, os dois
+  com o assunto **Seu acesso**. Sem isso, o campo do código aparece na tela, mas o e-mail não traz o código. Colar **antes de avisar os usuários** sobre o código.
+  - No plano gratuito, projeto criado a partir de 03/06/2026 **não edita os modelos** enquanto usar o envio embutido:
+    precisa de SMTP próprio, do Send Email Hook ou de plano pago (documentação da Supabase, "Email templates",
+    <https://supabase.com/docs/guides/auth/auth-email-templates>, consultada em 18/12/2026; conferir na data).
+  - Conferir também que o provedor de e-mail está com o **rastreamento de links desligado**: ele reescreve o link e o
+    quebra (mesma fonte).
+  - Voltar atrás: restaurar o texto anterior dos dois modelos (copiar antes de colar o novo).
 - Usando primeiro a origem temporária (`*.workers.dev`), cadastrar a origem temporária e trocá-la quando o domínio
   próprio entrar.
 
@@ -108,13 +171,16 @@ consultada em 18/12/2026].
 Publicação (o comando completo, com a flag, funciona mesmo se o arquivo de configuração não for lido):
 
 ```bash
-supabase functions deploy project-pdf --no-verify-jwt
-supabase functions deploy project-photo --no-verify-jwt
-supabase functions deploy rdo-pdf --no-verify-jwt
-supabase functions deploy report-pdf --no-verify-jwt
-supabase functions deploy data-export --no-verify-jwt
-supabase functions deploy email-dispatch --no-verify-jwt   # US-18: pode ser publicada antes do domínio; sem segredos, não envia
+npx supabase functions deploy project-pdf --no-verify-jwt
+npx supabase functions deploy project-photo --no-verify-jwt
+npx supabase functions deploy rdo-pdf --no-verify-jwt
+npx supabase functions deploy report-pdf --no-verify-jwt
+npx supabase functions deploy data-export --no-verify-jwt
+npx supabase functions deploy email-dispatch --no-verify-jwt   # US-18: pode ser publicada antes do domínio; sem segredos, não envia
 ```
+
+Conferir: `npx supabase functions list` mostra as seis. Sem chave nenhuma,
+`curl -i -X POST https://SEUPROJETO.supabase.co/functions/v1/email-dispatch` responde 403.
 
 **PERF-03 (#34): publicar a Edge Function `project-photo` junto com o front.** O portal passa a pedir as
 capas pelo modo `{ covers: true }` da função. Front novo com a função antiga não quebra a tela: o pedido de capas falha,
@@ -126,7 +192,7 @@ e cada miniatura cai no pedido normal. Mas aí o ganho de LCP some. Publicar a f
 `SUPABASE_SECRET_KEYS`, em JSON por nome; o sistema usa a `default` e, sem ela, outra do mesmo JSON) são injetadas pela plataforma em todas as funções.
 `service_role` nunca vai para o frontend.
 
-| Função | Segredos a configurar (`supabase secrets set`) |
+| Função | Segredos a configurar (`npx supabase secrets set`) |
 |---|---|
 | `project-pdf` | `PROJECT_PDF_ALLOWED_ORIGIN` |
 | `project-photo` | `PROJECT_PHOTO_ALLOWED_ORIGIN` |
@@ -138,15 +204,20 @@ e cada miniatura cai no pedido normal. Mas aí o ganho de LCP some. Publicar a f
 Exemplo (valores fictícios; cada comando grava no projeto ligado):
 
 ```bash
-supabase secrets set PROJECT_PDF_ALLOWED_ORIGIN=https://app.exemplo.com.br
-supabase secrets set PROJECT_PHOTO_ALLOWED_ORIGIN=https://app.exemplo.com.br
-supabase secrets set DATA_EXPORT_ALLOWED_ORIGIN=https://app.exemplo.com.br
-supabase secrets set APP_NAME=Obra360
-supabase secrets list   # mostra só os nomes
+npx supabase secrets set PROJECT_PDF_ALLOWED_ORIGIN=https://app.exemplo.com.br
+npx supabase secrets set PROJECT_PHOTO_ALLOWED_ORIGIN=https://app.exemplo.com.br
+npx supabase secrets set DATA_EXPORT_ALLOWED_ORIGIN=https://app.exemplo.com.br
+npx supabase secrets set APP_NAME=Obra360
+npx supabase secrets list   # deu certo se os nomes aparecem (os valores não são mostrados)
 ```
 
-O token não deve ir na linha de comando, porque fica no histórico do terminal. Usar
-`supabase secrets set --env-file ../segredos.env`, com um arquivo fora do repositório, e apagar o arquivo em seguida.
+O token não deve ir na linha de comando, porque fica no histórico do terminal. Usar um arquivo **fora da pasta do projeto**. No Git Bash, dentro da pasta do projeto:
+```bash
+notepad ../segredos.env      # abre o Bloco de Notas; aceitar criar, colar as linhas abaixo, salvar e fechar
+npx supabase secrets set --env-file ../segredos.env
+npx supabase secrets list    # deu certo se os nomes do arquivo aparecem
+rm ../segredos.env           # só depois de conferir
+```
 Formato do arquivo (valores fictícios):
 ```
 CLOUDFLARE_ACCOUNT_ID=0123456789abcdef0123456789abcdef
@@ -156,7 +227,7 @@ CLOUDFLARE_API_TOKEN=token-ficticio-so-browser-rendering
 - `*_ALLOWED_ORIGIN`:
   - É a origem exata do frontend, por exemplo `https://app.exemplo.com.br`, sem barra no fim. Sem ela, a função
     responde 503 ao navegador.
-  - Testando antes do domínio próprio, usar a origem temporária (`https://obra360.suaconta.workers.dev`). Ao virar o DNS,
+  - Testando antes do domínio próprio, usar a origem temporária (`https://obra360-web.suaconta.workers.dev`; `obra360-web` é o nome em `wrangler.jsonc`, e o `suaconta` aparece no painel da Cloudflare antes do primeiro deploy). Ao virar o DNS,
     trocar **todas** as origens para o domínio próprio, senão todas as funções respondem 503.
 - `rdo-pdf` e `report-pdf` usam `PROJECT_PDF_ALLOWED_ORIGIN` de propósito: as duas geram PDF para a mesma origem do
   frontend.
@@ -194,15 +265,22 @@ com `public = false`). O limite global de upload do projeto precisa ser de pelo 
 ## 4. Agendamentos
 
 A migração `m03_eap_progresso` tenta criar o snapshot semanal com `pg_cron` e segue com aviso se a extensão não
-existir. **Conferir na data se o plano do projeto tem `pg_cron` e `pg_net`.** Sem eles:
-- as limpezas (chamadas HTTP) podem ir para um agendador externo, por exemplo GitHub Actions agendado;
+existir. **Conferir na data se o plano do projeto tem `pg_cron` e `pg_net`.** Faltando **qualquer um dos dois**:
+- todas as chamadas HTTP agendadas (limpeza de PDFs, de fotos e dos ZIPs de exportação, e o envio de e-mail) precisam de
+  um agendador externo, com a mesma URL, o mesmo cabeçalho e o mesmo corpo dos blocos abaixo;
 - o **snapshot semanal de progresso** (base do relatório semanal) **não tem alternativa HTTP**: exige `pg_cron` ou um SQL
   agendado fora do banco, com conexão direta, que rode `select app.take_weekly_progress_snapshots();` toda semana.
 
 **Primeiro passo, antes das migrações:** em Database > Extensions, habilitar `pg_cron`, `pg_net` e `supabase_vault`
-(Vault). Sem elas, as migrações seguem com aviso e os comandos abaixo falham.
+(Vault). Sem elas, as migrações seguem com aviso e os comandos abaixo falham. Deu certo se esta consulta traz três linhas:
+`select extname from pg_extension where extname in ('pg_cron', 'pg_net', 'supabase_vault');`
 
-Conferir o que já existe: `select jobname, schedule, command from cron.job;`
+**Quais agendamentos ligar:** os quatro desta seção (snapshot semanal e limpezas de PDFs, de fotos e dos ZIPs). O do e-mail
+(seção 4b) só se os avisos forem ligados.
+
+Conferir antes e depois: `select jobname, schedule, command from cron.job;` (no fim, deu certo se os quatro aparecem). Sem
+`pg_cron` ou `pg_net`, não há essa tabela ou não há chamada: conferir no agendador externo, pelo código HTTP (200) e pelo
+registro de cada execução.
 
 **A service key no Vault:**
 - **De onde tirar:** painel do projeto, Project Settings > API Keys. Preferir a secret key nova
@@ -215,12 +293,12 @@ Conferir o que já existe: `select jobname, schedule, command from cron.job;`
 - **Rotação** (chave exposta ou troca periódica), nesta ordem, para nada parar:
   1. No painel, criar uma **segunda** secret key com outro nome (as funções aceitam qualquer secret key do projeto).
   2. Trocar o valor de `obra360_service_key` na tela do Vault.
-  3. Trocar o segredo do **agendador externo** (limpeza do `data-export`).
-  4. Conferir que as limpezas seguintes respondem 200 (`net._http_response` e o log do agendador externo).
+  3. Se houver agendador externo, trocar também o segredo dele.
+  4. Conferir que as limpezas seguintes respondem 200 (`net._http_response`; e o log do agendador externo, se houver).
   5. Só então apagar a chave antiga. Ensaiar antes em homologação.
   - Com a chave legada, a troca passa pelo segredo JWT do projeto, que também troca a chave anon. Nesse caso é
     preciso refazer o build do frontend (seção 5b). Conferir na data.
-- **Troca da chave antiga pela nova:** atualizar o segredo do Vault e o do agendador externo e, na mesma hora, recriar os jobs com o cabeçalho
+- **Troca da chave antiga pela nova:** atualizar o segredo do Vault (e o do agendador externo, se houver) e, na mesma hora, recriar os jobs com o cabeçalho
   `apikey` (o `cron.schedule` com o mesmo nome substitui o job).
 
 **Como usar os blocos abaixo:**
@@ -246,7 +324,8 @@ Os blocos usam a chave nova (cabeçalho `apikey`). Com a chave antiga, trocar, e
 --     url := 'https://SEUPROJETO.supabase.co/functions/v1/project-pdf?action=cleanup',
 --     headers := jsonb_build_object('apikey',
 --       (select decrypted_secret from vault.decrypted_secrets where name = 'obra360_service_key')),
---     body := '{}'::jsonb)
+--     body := '{}'::jsonb,
+--     timeout_milliseconds := 120000)
 -- $$);
 
 -- Limpeza de fotos com envio não concluído há 7 dias (main), diária às 03h10 UTC.
@@ -255,28 +334,54 @@ Os blocos usam a chave nova (cabeçalho `apikey`). Com a chave antiga, trocar, e
 --     url := 'https://SEUPROJETO.supabase.co/functions/v1/project-photo?action=cleanup',
 --     headers := jsonb_build_object('apikey',
 --       (select decrypted_secret from vault.decrypted_secrets where name = 'obra360_service_key')),
---     body := '{}'::jsonb)
+--     body := '{}'::jsonb,
+--     timeout_milliseconds := 120000)
 -- $$);
 
--- ZIPs de exportação vencidos: agendador externo, não pg_cron (ver abaixo).
+-- ZIPs de exportação vencidos (obrigatória): 12 tentativas por dia, a cada 15 min das 03h às 05h45 UTC.
+-- select cron.schedule('obra360-cleanup-data-export', '*/15 3-5 * * *', $$
+--   select net.http_post(
+--     url := 'https://SEUPROJETO.supabase.co/functions/v1/data-export',
+--     headers := jsonb_build_object('apikey',
+--       (select decrypted_secret from vault.decrypted_secrets where name = 'obra360_service_key'),
+--       'Content-Type', 'application/json'),
+--     body := '{"action":"cleanup"}'::jsonb,
+--     timeout_milliseconds := 60000)
+-- $$);
 ```
 
-**Limpeza dos ZIPs vencidos (obrigatória, agendador externo):**
-- **Por que não `pg_cron`:** a limpeza só acontece pela ação `cleanup`. Apagar objetos exige a API do Storage, e a resposta precisa de retentativa (C-04-execucao.md).
-- **Quando:** uma vez por dia, por exemplo às 03:00 UTC, com o agendador fora do banco (por exemplo, um GitHub Actions
-  agendado).
-- **Chamada:**
+**Limpeza dos ZIPs vencidos (obrigatória):**
+- **Como funciona:** o job acima não apaga nada sozinho; ele chama a função `data-export`, que apaga pela API do Storage até
+  20 exportações por chamada. A chave vem do Vault; não há segredo novo nem nada no repositório.
+- **Repetição:** não é preciso reagir à resposta. Um item que falhou só volta a ser tentado depois de 10 minutos, e as
+  execuções de 15 em 15 minutos o pegam. 200 = nada pendente naquele lote; 502 = sobrou item para a próxima.
+- **Tempo limite:** o padrão do `net.http_post` é 2.000 ms, curto para apagar arquivos; por isso
+  `timeout_milliseconds := 60000` (assinatura e padrão: documentação da Supabase, "pg_net: Async Networking",
+  <https://supabase.com/docs/guides/database/extensions/pg_net>, consultada em 18/12/2026; conferir na data).
+- **Não há alerta automático.** As respostas em `net._http_response` ficam só 6 horas (mesma fonte). **Toda semana**, rodar
+  no SQL Editor; o resultado tem de vir vazio (linha `running` ou `requested` de hoje: a limpeza da noite a fecha; conferir de
+  novo no dia seguinte):
+  ```sql
+  select id, organization_id, status, expires_at, finished_at from public.data_exports
+  where files_removed_at is null
+    and ((status = 'ready' and expires_at < now() - interval '48 hours')
+      or (status in ('failed', 'expired') and coalesce(finished_at, created_at) < now() - interval '48 hours')
+      or (status = 'running' and lease_until < now() - interval '10 minutes')
+      or (status = 'requested' and created_at < now() - interval '10 minutes'));
+  ```
+  Se vier linha: ver `select status, return_message, start_time from cron.job_run_details where jobid = (select jobid
+  from cron.job where jobname = 'obra360-cleanup-data-export') order by start_time desc limit 12;` e o log da função no
+  painel. Projeto pausado ou sem `pg_cron` não roda nada.
+- **Desligar:** `select cron.unschedule('obra360-cleanup-data-export');`
+- **Sem `pg_cron` ou sem `pg_net`:** um agendador externo, uma vez por dia:
   `curl -fsS -X POST "$SUPABASE_URL/functions/v1/data-export" -H "apikey: $SUPABASE_SECRET_KEY" -H "Content-Type: application/json" -d '{"action":"cleanup"}'`
-  (com a chave antiga: `-H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY"` no lugar do `apikey`).
-- **Respostas:**
-  - 200 quando tudo foi limpo;
-  - 502 enquanto restar lote pendente: repetir a cada 5 min, até 12 vezes, até vir 200;
-  - alertar se não houver 200 em 48 h.
-- **Chave:** a service key fica só no segredo do agendador, nunca no repositório nem no texto do workflow. Na rotação
-  (acima), atualizar também esse segredo.
-- **Sem o agendamento:** um ZIP vencido de empresa que nunca mais gera links fica no bucket. Mesmo assim, nenhum link
+  (com a chave antiga: `-H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY"` no lugar do `apikey`); com 502, repetir
+  depois de 10 minutos. A chave fica só no segredo do agendador, nunca no repositório.
+- **Sem agendamento nenhum:** um ZIP vencido de empresa que nunca mais gera links fica no bucket. Mesmo assim, nenhum link
   novo é assinado depois do vencimento.
 
+- As limpezas de PDFs e de fotos tratam até 200 envios por vez e também levam `timeout_milliseconds` (o padrão de 2.000 ms
+  não basta). Se a chamada for cortada, o que ficou volta a ser tentado depois de 15 minutos, na execução seguinte.
 - RDO em PDF: as tentativas antigas (`app.daily_report_pdf_attempts`) são apagadas dentro de cada
   preparação; não há agendamento.
 - Relatórios: nada a agendar. A reserva de geração (`app.report_pdf_leases`) é uma linha por relatório, vence em 2 minutos e sai
@@ -292,7 +397,7 @@ Desligado, o recurso não envia e não quebra nada, mesmo publicado.
 obra (obra e empresa ativas), remetente pelo nome do produto (`EMAIL_APP_NAME`). O corpo tem só o nome do produto, o nome
 da obra e o link `<EMAIL_APP_URL>/portal/obras/<obra>`, que exige login.
 
-Os comandos `supabase ...` rodam no terminal, na pasta do projeto, depois de `supabase login` e `supabase link` (seção 0).
+Os comandos `npx supabase ...` rodam no terminal, na pasta do projeto, depois de `npx supabase login` e `npx supabase link` (seção 0).
 "SQL Editor" é a tela do painel da Supabase. Seguir os passos em ordem.
 
 ### Passo 1. Domínio e DNS (R12)
@@ -305,28 +410,29 @@ Resolver com o advogado o DPA do provedor e a transferência internacional (ADR-
 
 ### Passo 3. Aplicar a migração
 ```bash
-supabase db push --dry-run   # só mostra; conferir que aparece 20261227000100_us18_email_nova_atualizacao
-supabase db push
+npx supabase migration list      # 20261227000100 tem de aparecer também na coluna do projeto remoto
 ```
+Seguindo a ordem da seção 0, ela já entrou. Se não entrou: `npx supabase db push --dry-run` e depois `npx supabase db push`.
 
 ### Passo 4. Segredos da função
-Criar um arquivo **fora da pasta do projeto** (por exemplo `segredos-email.env` na área de trabalho) com estas linhas,
-trocando o que está entre `< >`:
+Como na seção 2: `notepad ../segredos-email.env` (fora da pasta do projeto), com estas linhas, trocando os valores de exemplo (a chave do Resend é só de envio e restrita ao domínio):
 ```
-RESEND_API_KEY=<chave do Resend, só de envio e restrita ao domínio>
-EMAIL_FROM_ADDRESS=avisos@avisos.<domínio>
-EMAIL_APP_URL=https://<domínio do app>
-EMAIL_APP_NAME=<nome do produto>
+RESEND_API_KEY=re_EXEMPLO
+EMAIL_FROM_ADDRESS=avisos@avisos.exemplo.com.br
+EMAIL_APP_URL=https://app.exemplo.com.br
+EMAIL_APP_NAME=Obra360
 ```
 `EMAIL_APP_URL` é só o endereço do site (`https://...`), sem caminho; com caminho, a função não envia.
 ```bash
-supabase secrets set --env-file <caminho do arquivo>
+npx supabase secrets set --env-file ../segredos-email.env
+npx supabase secrets list    # deu certo se os quatro nomes aparecem
+rm ../segredos-email.env     # só depois de conferir
 ```
-Depois **apagar o arquivo**. A chave nunca vai à linha de comando, ao frontend nem ao repositório.
+A chave nunca vai à linha de comando, ao frontend nem ao repositório.
 
 ### Passo 5. Publicar a função
 ```bash
-supabase functions deploy email-dispatch --no-verify-jwt
+npx supabase functions deploy email-dispatch --no-verify-jwt
 ```
 
 ### Passo 6. Chave do agendador no Vault
@@ -341,11 +447,14 @@ select cron.schedule('obra360-email-dispatch', '*/5 * * * *', $$
     url := 'https://SEUPROJETO.supabase.co/functions/v1/email-dispatch',
     headers := jsonb_build_object('apikey',
       (select decrypted_secret from vault.decrypted_secrets where name = 'obra360_service_key')),
-    body := '{}'::jsonb)
+    body := '{}'::jsonb,
+    timeout_milliseconds := 100000)
 $$);
 ```
+O tempo limite fica acima do orçamento do lote da função (60 s para começar envios, mais até 20 s do último). O padrão do
+`net.http_post` é 2.000 ms.
 Com a chave antiga, trocar por `jsonb_build_object('Authorization', 'Bearer ' || (select ...))`.
-Sem `pg_cron`, usar o agendador externo da seção 4 (`curl -X POST "$SUPABASE_URL/functions/v1/email-dispatch"` com o mesmo
+Sem `pg_cron` ou sem `pg_net`, usar o agendador externo da seção 4 (`curl -fsS --max-time 100 -X POST "$SUPABASE_URL/functions/v1/email-dispatch"` com o mesmo
 cabeçalho e a chave no segredo do agendador). É o agendador que faz a atualização agendada sair e que reenvia falhas.
 
 ### Passo 8. Ligar
@@ -358,7 +467,8 @@ update app.email_settings set updates_enabled = true, enabled_since = now(), dai
 ### Passo 9. Testar na hora
 1. Publicar uma atualização **DEMONSTRATIVO** numa obra DEMONSTRATIVO que tenha um cliente DEMONSTRATIVO com e-mail seu.
 2. Sem esperar o agendador, rodar no SQL Editor só o `select net.http_post(...)` do passo 7 (sem o `cron.schedule`).
-3. Alguns segundos depois: `select status_code, content from net._http_response order by created desc limit 1;`
+3. O `select net.http_post(...)` devolve um número. Alguns segundos depois, conferir a resposta **desse** número (trocar 123):
+   `select status_code, content, timed_out from net._http_response where id = 123;`
    - `200` com `"sent":1`: enviado;
    - `200` com `"status":"not_configured"`: falta um segredo ou `EMAIL_APP_URL` está errado (passo 4);
    - `403`: chave errada no Vault ou no cabeçalho errado (passo 6).
@@ -396,14 +506,14 @@ select status, error_code, attempts, count(*) from app.email_outbox group by 1, 
 
 ### Teste local com o Mailpit (para quem programa)
 Com o Supabase local no ar e `"smtp_port"` habilitado em `supabase/config.jsonc`:
-`supabase functions serve email-dispatch --env-file <arquivo>` com `EMAIL_PROVIDER=smtp`,
+`npx supabase functions serve email-dispatch --env-file ../email-local.env` com `EMAIL_PROVIDER=smtp`,
 `EMAIL_SMTP_URL=smtp://inbucket:1025`, `EMAIL_FROM_ADDRESS`, `EMAIL_APP_URL=http://localhost:5173`, `EMAIL_APP_NAME`;
 ligar no banco local (passo 8), publicar e chamar a função com a service key local. A mensagem aparece na interface web do
 Mailpit (porta `local_smtp.port`).
 
 ## 5. Ordem de aplicação das migrações
 
-Aplicar em ordem de nome (é a ordem do `supabase db push`). Cada uma tem a reversão no próprio cabeçalho ou no doc
+Aplicar em ordem de nome (é a ordem do `npx supabase db push`). Cada uma tem a reversão no próprio cabeçalho ou no doc
 de delegação do módulo.
 
 1. `20261201000100_m01_helpers` → `20261201000200_m01_identidade` → `20261201000300_m01_rpcs` →
@@ -422,32 +532,81 @@ de delegação do módulo.
     exportação do C-04) → `20261224000100_trilha_ciencia_leitura` → `20261225000100_trilha_ciencia_papeis`
 11. `20261226000100_us22_rdo_servicos_fotos` → `20261227000100_us18_email_nova_atualizacao` (a segunda cria a fila
     desligada; sem efeito até a seção 4b)
+12. `20261228000100_mfa_admin_plataforma` (seção 6b) → `20261229000100_acesso_suspenso_removido_arquivada` →
+    `20261230000100_senha_nao_usada` (conferir o gatilho, abaixo)
+13. `20261231000100_grants_data_api` (#118; conferir os acessos, abaixo)
+
+**Acessos da Data API.** Projeto novo da Supabase não concede acesso automático ao schema `public` (changelog 45329,
+<https://supabase.com/changelog/45329-breaking-change-tables-not-exposed-to-data-and-graphql-api-automatically>, consultado
+em 18/12/2026): o app só lê o que as migrações concedem. **Na homologação, antes de qualquer outra conferência**, deixar
+**Automatically expose new tables** desmarcado ao criar o projeto, como em produção, e conferir:
+```sql
+select has_column_privilege('authenticated', 'public.organizations', 'name', 'SELECT') as empresas,
+       has_column_privilege('authenticated', 'public.organization_members', 'role', 'SELECT') as membros,
+       has_column_privilege('authenticated', 'public.profiles', 'full_name', 'SELECT') as perfis,
+       has_column_privilege('service_role', 'public.attachments', 'storage_key', 'SELECT') as anexos,
+       has_column_privilege('service_role', 'public.data_exports', 'parts', 'SELECT') as exportacoes,
+       has_column_privilege('service_role', 'public.document_versions', 'attachment_id', 'SELECT') as documentos;
+```
+As seis colunas vêm `true`. Depois, **entrar com um usuário comum** (engenheiro convidado, não administrador da plataforma): deu
+certo se a tela inicial mostra o nome da empresa. Se o app mostrar "permission denied for table", faltou GRANT: parar e chamar quem mantém o código.
+
+**Gatilho `drop_unused_password`** (remove a senha não usada quando o e-mail é confirmado). Conferir na primeira publicação e
+**depois de cada atualização do Supabase Auth**, porque a tabela `auth.users` é gerida pela Supabase e pode mudar:
+```sql
+select tgname, tgenabled from pg_trigger where tgname = 'drop_unused_password' and tgrelid = 'auth.users'::regclass;
+```
+Tem de vir uma linha com `tgenabled = O`. O teste de comportamento roda no CI (pgTAP 31 e o passo "E2E com confirmação de
+e-mail") com a versão do Auth da CLI do projeto, que pode ser diferente da do projeto hospedado.
 
 Antes de aplicar em produção:
 1. **Homologação primeiro:**
    - aplicar as mesmas migrações num projeto de homologação e rodar o checklist da seção 6;
-   - os testes do banco (pgTAP) já rodam no CI da revisão aprovada; `supabase test db` sem flag usa só o banco local.
-2. **Conferir o projeto ligado** (seção 0) e rodar `supabase db push --dry-run`. Ele lista as migrações que vão entrar.
+   - os testes do banco (pgTAP) já rodam no CI da revisão aprovada; `npx supabase test db` sem flag usa só o banco local.
+2. **Conferir o projeto ligado** (seção 0) e rodar `npx supabase db push --dry-run`. Ele lista as migrações que vão entrar; em projeto novo, a
+   última é `20261231000100_grants_data_api`.
 3. **Backup:**
    - Com PITR ou backups diários do plano: anotar o horário antes do push (plano e retenção: conferir na data).
-   - Sem eles: `supabase db dump -f ../copia.sql` (estrutura) e `supabase db dump --data-only -f ../copia-dados.sql`
-     (dados).
+   - Sem eles, três arquivos (documentação da Supabase, "Backup and Restore using the CLI",
+     <https://supabase.com/docs/guides/platform/migrating-within-supabase/backup-restore>, consultada em 18/12/2026):
+     `npx supabase db dump -f ../papeis.sql --role-only`, `npx supabase db dump -f ../estrutura.sql` e
+     `npx supabase db dump -f ../dados.sql --use-copy --data-only`. O de dados tem de trazer as contas (`auth.users`):
+     conferir que o arquivo menciona `"auth"."users"`.
    - O dump tem dado pessoal: tratar como descrito na seção 0.
    - **O dump não inclui os arquivos do Storage** (fotos, PDFs, ZIPs): só o registro deles no banco. Copiar os arquivos à
      parte e testar a restauração em homologação.
-4. **Aplicar:** `supabase db push`.
+4. **Aplicar:** `npx supabase db push`.
+5. **Conferir:** `npx supabase migration list` mostra todas as versões nas duas colunas (local e remoto), e
+   `20261231000100` aparece na remota.
 
 Se o `db push` falhar no meio:
 - cada migração roda na própria transação, então as que já entraram ficam e a que falhou não fica;
-- ler o erro, corrigir com uma migração nova (nunca editar uma já aplicada) e rodar de novo;
-- conferir o histórico com `supabase migration list`.
+- uma migração corretiva **posterior não resolve**: o `db push` segue a ordem e para de novo na que falhou, antes de chegar
+  à nova;
+- **em projeto novo e vazio: parar e chamar quem mantém o código**, com a mensagem de erro e o resultado de
+  `npx supabase migration list`. Não editar migração já mergeada por conta própria; a correção passa por revisão e CI;
+- em projeto com dados, também parar: a saída depende do erro e é decidida com o backup em mãos.
 
 Restauração:
 - Pelo painel (Database > Backups ou PITR), se o plano tiver.
-- Sem o painel: com `psql` e o arquivo do dump, num banco limpo. Conferir antes em homologação.
+- Sem o painel: num **projeto Supabase novo e limpo** (nunca sobre o que está em uso), com `psql`, na ordem e com as opções da
+  mesma documentação. O `psql` não vem com o Git Bash: instalar o PostgreSQL (só os "Command Line Tools") e conferir com
+  `psql --version`.
+  ```bash
+  psql --single-transaction --variable ON_ERROR_STOP=1 --file ../papeis.sql --file ../estrutura.sql \
+    --command 'SET session_replication_role = replica' --file ../dados.sql --dbname "TEXTO_DE_CONEXAO"
+  ```
+  - **Gatilhos em `auth` e `storage` não vêm no dump** (mesma fonte, "Schema changes to auth and storage"). Recriar, copiando o
+    `create trigger` das migrações: o que cria o perfil (`20261201000200_m01_identidade`), `drop_unused_password`
+    (`20261230000100`) e `protect_photo_objects`, `protect_rdo_pdf_objects` e `protect_c03_report_object` (`m04b_fotos`,
+    `c02_rdo_pdf`, `c03_relatorios_ciencia`). Conferir:
+    `select tgname from pg_trigger where tgrelid in ('auth.users'::regclass, 'storage.objects'::regclass) and not tgisinternal;`
+  - Segredos, autenticação, chaves, Vault e agendamentos também não vêm: refazer pelas seções 0, 2 e 4.
+  - **Só considerar restaurado depois de um login** de uma conta que existia antes, vendo os dados dela.
+- Ensaiar em homologação antes de precisar.
 
 Depois de reverter uma migração à mão (seção 7), alinhar o histórico com
-`supabase migration repair --status reverted 20261225000100` (exemplo: a versão da migração revertida).
+`npx supabase migration repair --status reverted 20261225000100` (exemplo: a versão da migração revertida).
 
 ## 5b. Frontend estático e cabeçalhos de segurança **[DEPLOY-01]**
 
@@ -460,10 +619,8 @@ próprio, e `not_found_handling = "404-page"` (página própria em `public/404.h
 - Endereço fora das rotas do app dá 404.
 
 1. Build com as variáveis **do ambiente de destino** (todas públicas; ver seção 2):
-   - Linux, macOS ou Git Bash:
+   - No Git Bash:
      `VITE_SUPABASE_URL=https://SEUPROJETO.supabase.co VITE_SUPABASE_ANON_KEY=sb_publishable_EXEMPLO VITE_APP_NAME=Obra360 VITE_PRIVACY_CONTACT_EMAIL=privacidade@exemplo.com.br npm run build`.
-   - Windows PowerShell:
-     `$env:VITE_SUPABASE_URL='https://SEUPROJETO.supabase.co'; $env:VITE_SUPABASE_ANON_KEY='sb_publishable_EXEMPLO'; $env:VITE_APP_NAME='Obra360'; $env:VITE_PRIVACY_CONTACT_EMAIL='privacidade@exemplo.com.br'; npm run build`.
    - Antes do build, rodar `npm ci` na revisão aprovada (seção 0). Trocar os valores de exemplo pelos do ambiente; a chave
      pública é a `sb_publishable_*` (ou a `anon` antiga). Sem e-mail de privacidade decidido, omitir a variável.
    - O build gera `dist/_headers` a partir do modelo `public/_headers`, com a origem de `VITE_SUPABASE_URL` na CSP
@@ -471,12 +628,17 @@ próprio, e `not_found_handling = "404-page"` (página própria em `public/404.h
    - **Sem a variável, o build falha.** Nada de origem fixa no código.
    - Build feito para um projeto e publicado em outro quebra a API e as fotos por CSP. Refazer o build por ambiente.
 2. Conferir `dist/_headers` antes de publicar: nenhum `{{SUPABASE_ORIGIN}}` sobrando, e a origem é a do projeto certo.
-3. Publicar: `npx wrangler deploy`, ou a action no CI quando existir.
+3. Publicar: `npx wrangler@4.176.0 deploy`, ou a action no CI quando existir.
    - A publicação usa `CLOUDFLARE_API_TOKEN` e `CLOUDFLARE_ACCOUNT_ID` como segredos do GitHub, nunca no repositório.
    - Esse é o **token de deploy**, só com permissão de editar Workers. Não é o token de Browser Rendering da seção 2.
    - A hospedagem é **Workers Static Assets**, não Cloudflare Pages. Não criar um projeto Pages no painel: o
      `wrangler deploy` cria e atualiza o Worker sozinho.
-4. Conferir na URL publicada (no Windows PowerShell, usar `curl.exe`, porque `curl` é outro comando ali):
+4. Conferir na URL publicada. **Primeiro no
+   endereço que o próprio deploy devolveu** (`https://obra360-web.suaconta.workers.dev`), com `*_ALLOWED_ORIGIN`, `EMAIL_APP_URL`
+   (se usado) e as URLs da autenticação apontando para ele (`VITE_SUPABASE_URL` continua sendo o endereço da Supabase); **repetir tudo no domínio próprio** depois de associado. Nos exemplos,
+   `app.exemplo.com.br` é o endereço que está sendo conferido.
+   - **Obrigatório antes do primeiro acesso do administrador:** `curl -sI https://app.exemplo.com.br/auth/callback` dá 200 com
+     `content-type: text/html` (o E2E usa um servidor local que imita a reescrita; a da Cloudflare só se confere aqui).
    - `curl -sI https://app.exemplo.com.br/` traz `content-security-policy`, `strict-transport-security`,
      `x-content-type-options: nosniff`, `referrer-policy` e `permissions-policy`, e `cache-control: no-cache`;
    - `curl -sI https://app.exemplo.com.br/assets/index-EXEMPLO.js` traz `cache-control: public, max-age=86400` (o valor de
@@ -488,7 +650,7 @@ próprio, e `not_found_handling = "404-page"` (página própria em `public/404.h
    - **Cabeçalhos do 404:** no primeiro deploy, conferir com `curl -sI https://app.exemplo.com.br/nao-existe` e com o `/assets/nao-existe.js` se o
      `_headers` também vale na resposta 404: CSP, HSTS, `nosniff`, COOP e, em `/assets/*`, CORP.
    - no console do navegador, nenhuma violação de CSP (o E2E `playwright.headers.config.ts` cobre isso no CI).
-5. PWA: `sw.js`, `registerSW.js` e `manifest.webmanifest` já saem com `no-cache, must-revalidate`, e a CSP já
+5. PWA: `sw.js` e `manifest.webmanifest` já saem com `no-cache, must-revalidate`, e a CSP já
    tem `worker-src 'self'` e `manifest-src 'self'`.
 6. CSP sem `wss://`: o app não usa Realtime. Logotipo do portal só do Storage do projeto: URL de outro domínio cai
    no monograma, e a CSP não é afrouxada para ele.
@@ -499,7 +661,9 @@ próprio, e `not_found_handling = "404-page"` (página própria em `public/404.h
      - decidir entre `www` e o domínio raiz e redirecionar o outro.
    - HSTS: depois que o navegador recebe o cabeçalho, só aceita HTTPS no domínio pelo tempo do `max-age`. Antes de
      incluir subdomínios na regra, confirmar que todos têm HTTPS.
-   - Ao trocar a origem temporária pelo domínio próprio, atualizar também `*_ALLOWED_ORIGIN` (seção 2) e as URLs da
+   - Ao trocar a origem temporária pelo domínio próprio, atualizar também `EMAIL_APP_URL` (seção 4b), se os avisos por e-mail
+     estiverem ligados: senão os e-mails continuam levando ao endereço antigo.
+   - E `*_ALLOWED_ORIGIN` (seção 2) e as URLs da
      autenticação (seção 0).
    - Se entrar um serviço externo (ex.: monitoramento de erros), a origem dele precisa ser acrescentada à CSP no
      modelo `public/_headers`. Sem isso, o navegador bloqueia.
@@ -510,12 +674,37 @@ Usar uma empresa e uma obra **DEMONSTRATIVO**, nunca dados de cliente real.
 
 - [ ] **Login**:
   - entrar com e-mail; o link chega e volta ao domínio certo, não a `localhost`;
+  - pedir de novo e, desta vez, entrar **pelo código** do mesmo e-mail, sem tocar no link (testar com um e-mail novo, que
+    usa o modelo "Confirm sign up", e com um já cadastrado, que usa "Magic link or OTP");
+  - num **iPhone real**, com o app instalado na tela de início, entrar pelo código dentro do app;
   - o aceite de termos grava a versão;
   - criar empresa;
   - convidar engenheiro e cliente; copiar o link de cada convite, enviar à mão e conferir que os dois aceitam.
+- [ ] **Administrador da plataforma** (seção 6b): o `/dev` pede o cadastro do segundo fator na primeira vez e só o código nos
+  logins seguintes; recarregar a tela não pede de novo. Quem não é administrador não chega ao `/dev`.
+- [ ] **Convite protegido**:
+  - gerar um convite para um e-mail, entrar com **outro** e-mail e abrir o link: a resposta é "Este convite foi enviado
+    para outro e-mail";
+  - conta sem e-mail confirmado não entra, então não aceita convite. Conferir a configuração (Git Bash; a chave é a
+    pública, e o e-mail é um endereço seu, que você não vai confirmar):
+    ```bash
+    curl -s "https://SEUPROJETO.supabase.co/auth/v1/signup" -H "apikey: sb_publishable_EXEMPLO" \
+      -H "Content-Type: application/json" -d '{"email":"seu-email+teste@exemplo.com.br","password":"Demonstrativo-123"}'
+    curl -s "https://SEUPROJETO.supabase.co/auth/v1/token?grant_type=password" -H "apikey: sb_publishable_EXEMPLO" \
+      -H "Content-Type: application/json" -d '{"email":"seu-email+teste@exemplo.com.br","password":"Demonstrativo-123"}'
+    ```
+    A primeira resposta **não** pode trazer `access_token`; a segunda é recusada por e-mail não confirmado. Se vier
+    `access_token`, a confirmação está desligada: ligar antes de qualquer convite. Depois, apagar o usuário em
+    Authentication > Users.
 - [ ] **Qualidade**: preencher uma FVS com item reprovado; a NC abre vinculada; aprovar depois da correção.
-- [ ] **Storage fechado**: abrir direto
-  `https://SEUPROJETO.supabase.co/storage/v1/object/public/org-files/qualquer-caminho`; a resposta é erro, não arquivo.
+- [ ] **Storage fechado** (depois do item **Foto**, abaixo): no SQL Editor, pegar o caminho de uma foto **DEMONSTRATIVO** já
+  enviada pelo app: `select storage_key from public.attachments where kind::text = 'photo' and upload_status = 'complete' order by created_at desc limit 1;`
+  e conferir `select public from storage.buckets where id = 'org-files';` (tem de vir `false`). No Git Bash, trocando o
+  caminho pelo resultado; deu certo se **não** vier 200:
+  ```bash
+  CAMINHO='cole-aqui-o-storage_key'
+  curl -s -o /dev/null -w '%{http_code}\n' "https://SEUPROJETO.supabase.co/storage/v1/object/public/org-files/$CAMINHO"
+  ```
 - [ ] **HTTPS**: `http://app.exemplo.com.br/` redireciona para `https://`.
 - [ ] **Obra e EAP**: criar obra, aplicar modelo de EAP, lançar progresso; o percentual da obra muda.
 - [ ] **Foto**: no celular (modo campo), foto do serviço em até 3 toques; aparece na obra; a variante do cliente não
@@ -569,13 +758,13 @@ O painel `/dev` e as RPCs `platform_*` só respondem a sessão com segundo fator
 Antes de qualquer comando abaixo, conferir o projeto ligado (seção 0).
 
 - **Frontend**: publicar de novo o build anterior (o app não guarda estado no servidor do frontend). No Workers:
-  `npx wrangler rollback`, ou `wrangler deploy` a partir do commit anterior. Se uma CSP nova bloquear algo, reverter
+  `npx wrangler@4.176.0 rollback`, ou `npx wrangler@4.176.0 deploy` a partir do commit anterior. Se uma CSP nova bloquear algo, reverter
   o `public/_headers` e refazer o build.
-  - **Voltar para uma versão anterior ao PWA (#39):** não usar `wrangler rollback` nem publicar o build puro. Sem `/sw.js` no
+  - **Voltar para uma versão anterior ao PWA (#39):** não usar `npx wrangler@4.176.0 rollback` nem publicar o build puro. Sem `/sw.js` no
     servidor, o service worker já instalado continua servindo a versão ruim nos aparelhos. Passos:
     1. gerar o build do commit anterior;
     2. copiar `scripts/sw-desligamento.js` (do commit atual) para `dist/sw.js`;
-    3. `wrangler deploy` e conferir com `curl -s https://<domínio>/sw.js` que o arquivo publicado é o de desligamento.
+    3. `npx wrangler@4.176.0 deploy` e conferir com `curl -s https://app.exemplo.com.br/sw.js` que o arquivo publicado é o de desligamento.
 
     Ao abrir ou voltar ao app, o aparelho troca o worker antigo por este, que apaga o código guardado e se remove. A aba sem
     edição aberta recarrega sozinha; se a versão ruim nem abrir, a abertura seguinte já vem da rede. A fila de envios
@@ -588,19 +777,18 @@ Antes de qualquer comando abaixo, conferir o projeto ligado (seção 0).
   - Se é **anterior às chaves novas**, ele só aceita as antigas. Nesta ordem:
     1. No painel, deixar as chaves antigas (`anon`, `service_role`) ativas.
     2. Refazer e publicar o frontend com a `anon` em `VITE_SUPABASE_ANON_KEY` (senão o link compartilhado é recusado).
-    3. Publicar as funções **sem** `--no-verify-jwt` (`supabase functions deploy project-pdf` e, uma por comando,
+    3. Publicar as funções **sem** `--no-verify-jwt` (`npx supabase functions deploy project-pdf` e, uma por comando,
        `project-photo`, `rdo-pdf`, `report-pdf`, `data-export`).
-    4. Vault e agendador externo com a `service_role`, e os jobs com `Authorization: Bearer`.
-  - Remover uma função nova: `supabase functions delete nome-da-funcao` (os dados no banco ficam).
+    4. Vault (e agendador externo, se houver) com a `service_role`, e os jobs com `Authorization: Bearer`.
+  - Remover uma função nova: `npx supabase functions delete nome-da-funcao` (os dados no banco ficam).
 - **Banco**: não há "down" automático. Cada migração documenta a reversão (cabeçalho do arquivo ou
   `docs/delegacao/NOME-DO-MODULO-execucao.md`). Reverter na ordem inversa da aplicação, só as migrações novas, e sempre
   depois do backup. Registros críticos (RDO fechado, FVS aprovada, ciência, auditoria) são imutáveis por desenho:
   reverter estrutura não pode apagar evidência (ADR-0004); na dúvida, desligar a funcionalidade no frontend e manter
   as tabelas.
 - **Agendamentos**: `select cron.unschedule('obra360-cleanup-project-pdf');` (um por job).
-  O **agendador externo** (GitHub Actions ou outro) não é parado por nada no banco, nem por restaurar um dump: desativá-lo
-  à parte.
-- **Segredos**: `supabase secrets unset <NOME>` para os que deixarem de ser usados; trocar a service key se ela tiver
+  Se houver **agendador externo**, ele não é parado por nada no banco, nem por restaurar um dump: desativá-lo à parte.
+- **Segredos**: `npx supabase secrets unset RESEND_API_KEY` (um nome por vez; este é o exemplo) para os que deixarem de ser usados; trocar a service key se ela tiver
   sido exposta.
 
 ## Pendências
@@ -622,7 +810,7 @@ Antes de qualquer comando abaixo, conferir o projeto ligado (seção 0).
   - tempo e memória das Edge Functions (ZIP de até 100 MB, PDFs);
   - egress e armazenamento;
   - limite de e-mails da autenticação.
-- Agendar a rotina externa `cleanup` da exportação (seção 4), obrigatória.
+- Criar o job `obra360-cleanup-data-export` (seção 4), obrigatório, e fazer a conferência semanal.
 - E-mail "nova atualização" (US-18): código pronto e desligado; ligar depende do aceite do ADR-0015 e do domínio (seção 4b). O aviso do C-04 e os e-mails de autenticação (SMTP próprio) continuam fora.
 - E-mail do canal do titular LGPD (`VITE_PRIVACY_CONTACT_EMAIL`, seção 2): ainda não decidido (R12). Sem ele, o app
   mostra só um texto neutro; definir antes do uso com cliente real e conferir na tela de aceite, no perfil e no portal.
