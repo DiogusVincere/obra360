@@ -1,6 +1,6 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { hasUnsavedEdits } from '@/shared/lib/unsavedEdits'
+import { hasUnsavedEdits, LEAVE_MESSAGE } from '@/shared/lib/unsavedEdits'
 import QualityView from './QualityView.vue'
 
 const api = vi.hoisted(() => ({
@@ -256,4 +256,51 @@ it('FVS: aceitar a pergunta fecha a ficha; sem nada digitado fecha sem perguntar
   expect(view.find('input[type="radio"]').exists()).toBe(false)
   expect(confirm).toHaveBeenCalledOnce()
   confirm.mockRestore()
+})
+
+it('NC: resolver com a ação rápida igual à base não deixa pendência', async () => {
+  const { action, patches } = await openNc('awaiting_reinspection', 'Texto original')
+  await action().setValue('Texto original ')
+  await button('Marcar resolvida').trigger('click')
+  await flushPromises()
+  expect(patches).toEqual([])
+  expect(hasUnsavedEdits()).toBe(false)
+  api.listNonconformities.mockResolvedValue([])
+})
+
+it.each([
+  ['Cancelar NC', 'open', false], ['Cancelar NC', 'open', true], ['Encerrar', 'resolved', false], ['Encerrar', 'resolved', true],
+])('NC (%s, edição aberta: %s/%s): com texto não gravado pergunta antes; aceitar limpa o texto', async (label, status, editing) => {
+  const { action } = await openNc(status as string)
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  if (editing) await button('Editar NC').trigger('click')
+  await action().setValue('Ação digitada')
+  const reason = () => view.findAll('label').find((l) => l.text().startsWith('Motivo'))!.get('input')
+  await reason().setValue('Motivo DEMONSTRATIVO')
+  await button(label as string).trigger('click')
+  await flushPromises()
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(LEAVE_MESSAGE)
+  expect(api.changeNcStatus).not.toHaveBeenCalled()
+  expect(action().element.value).toBe('Ação digitada')
+
+  confirm.mockReturnValue(true)
+  await button(label as string).trigger('click')
+  await flushPromises()
+  expect(api.changeNcStatus).toHaveBeenCalledOnce()
+  expect(action().element.value).toBe('')
+  expect(hasUnsavedEdits()).toBe(false)
+  confirm.mockRestore()
+  api.listNonconformities.mockResolvedValue([])
+})
+
+it('NC: encerrar sem texto não gravado não pergunta nada', async () => {
+  await openNc('resolved')
+  const confirm = vi.spyOn(window, 'confirm')
+  await view.findAll('label').find((l) => l.text().startsWith('Motivo'))!.get('input').setValue('Motivo DEMONSTRATIVO')
+  await button('Encerrar').trigger('click')
+  await flushPromises()
+  expect(api.changeNcStatus).toHaveBeenCalledOnce()
+  expect(confirm).not.toHaveBeenCalled()
+  confirm.mockRestore()
+  api.listNonconformities.mockResolvedValue([])
 })
