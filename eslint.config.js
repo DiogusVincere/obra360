@@ -17,6 +17,8 @@ export default tseslint.config(
     rules: {
       '@typescript-eslint/no-explicit-any': 'error',
       'vue/multi-word-component-names': 'off',
+      // O build tira a Options API do Vue (vite.config.ts): um componente assim pararia de funcionar sem erro.
+      'vue/component-api-style': ['error', ['script-setup']],
     },
   },
 )
