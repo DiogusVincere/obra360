@@ -23,14 +23,14 @@
 - [ ] Testar o sinal no canteiro. Se for fraco, avisar a equipe do modo offline.
 - [ ] **Primeiro, testar a instalação em um Android e em um iPhone reais.** Isso ainda não foi feito. Anotar modelo, versão do sistema e o que aconteceu ao instalar, entrar pelo link do e-mail e abrir em modo avião.
 - [ ] No Android, ajudar cada colaborador a instalar o app. No iPhone, usar o Safari sem instalar, até o teste acima mostrar que dá para entrar pelo ícone. Passo a passo no [guia do colaborador](colaborador.md#instalar-o-app-no-celular).
-- [ ] Em cada celular, fazer o "Teste antes de ir para a obra" do guia do colaborador e salvar nos favoritos do navegador a EAP e o RDO da obra.
-- [ ] Antes de cada ida a área sem sinal: entrar (na primeira vez, aceitar antes o convite), abrir a obra, a "EAP e progresso" e o RDO do dia com internet, deixar o app aberto em uma dessas telas e não usar "Sair". Sem sinal, trocar entre EAP e RDO pelo voltar do navegador (não "Voltar à obra"), e levar papel: se o app for reaberto sem sinal com o login vencido, ele fica só para leitura.
+- [ ] Em cada celular, fazer o "Teste antes de ir para a obra" do guia do colaborador.
+- [ ] Antes de cada ida a área sem sinal: entrar (na primeira vez, aceitar antes o convite), abrir a obra, a "EAP e progresso" e o RDO do dia com internet, deixar o app aberto em uma dessas telas e não usar "Sair". Levar papel: depois de cerca de 1 hora sem internet, se o app for reaberto ou recarregado, ele fica só para leitura.
 - [ ] "Tentar novamente" busca os dados da tela outra vez; envio pendente é "Enviar agora", ou "Tentar de novo" na lista de itens com erro.
 - [ ] Saber quem atende pedidos sobre dados pessoais (o contato aparece em "Meu perfil" e no rodapé do portal, se divulgado).
 - [ ] Combinar que ficam fora do piloto a medição (boletim) e a FVM.
 - [ ] Testar no canteiro real, sem sinal e com sol forte (leitura da tela e envio depois).
 - [ ] Celular sem suporte: registrar em papel e lançar no escritório; anotar no feedback.
-- [ ] Combinar um aparelho por pessoa e não sair com pendências em aparelho compartilhado.
+- [ ] Combinar um aparelho por pessoa e não sair da conta com itens pendentes.
 - [ ] Avisar a equipe: não escrever CPF, saúde nem nomes de trabalhadores nas anotações.
 - [ ] Avisar a equipe: não fotografar pessoas, documentos, telas nem placas com dados.
 
@@ -73,13 +73,13 @@
 - [ ] Regra do piloto (não é garantia do app): nada é publicado ao cliente sem conferência do RT.
 - [ ] "Fechar RDO" registra o dia e não substitui a conferência do RT.
 - [ ] Nenhuma anotação com CPF, saúde ou nome de trabalhador.
-- [ ] Nenhuma foto com pessoa, documento ou placa com dados. Se houver, não publicar e tirar outra.
+- [ ] Nenhuma foto com pessoa, documento ou placa com dados. Se houver, não publicar e tirar outra; o app não apaga foto.
 
 ## Se der errado
 - Link de acesso não chegou ou não abre: olhar o spam, pedir outro e abrir no mesmo celular.
 - Sem sinal: continuar o trabalho; o envio acontece quando a internet voltar, com o app aberto.
 - Item com erro: "Tentar de novo". Só "Descartar" se o RT mandar.
-- Registrou ou publicou algo errado: avisar o RT e o administrador. Não apagar às escondidas.
+- Registrou ou publicou algo errado: avisar o RT e o administrador. Não tentar esconder o erro.
 - "Nova versão disponível": salvar o que está na tela antes de tocar em "Atualizar".
 - Travou: anotar a tela, o horário e o texto do erro e avisar quem conduz o piloto.
 

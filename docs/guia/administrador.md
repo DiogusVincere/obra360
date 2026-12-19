@@ -19,7 +19,7 @@
 3. Abra o e-mail **neste aparelho** e toque no link. Ele vale pouco tempo e só uma vez.
 
 ### 2. Criar a empresa
-1. Na tela inicial, toque em "Criar empresa".
+1. Na página inicial do app, toque em "Criar empresa".
 2. Preencha "Seu nome" e "Nome da empresa". "Razão social" e "CNPJ" são opcionais.
 3. Leia e aceite os documentos legais exibidos e toque em "Criar empresa". O botão só libera depois do aceite.
 
@@ -71,12 +71,13 @@ Combine com o RT o que pode ser publicado. O app não confere o conteúdo.
 6. "Ciência do cliente", na tela da obra, mostra quem deu ciência de cada aviso ou relatório, e quando. Só administrador e engenheiro veem. Confirma só a leitura. Não é aprovação técnica nem aceite da obra, e não substitui laudo ou ART/RRT/TRT.
 
 ## Antes de ir para área sem sinal
+> **Leve papel.** Depois de cerca de 1 hora sem internet, se o app for reaberto ou recarregado, tudo fica **só para leitura**.
+
 1. Com internet: entre no app e abra a obra, a tela "EAP e progresso" e o "Diário de obra (RDO)" do dia.
 2. Vá para a área sem sinal com o app aberto na "EAP e progresso" ou no "Diário de obra (RDO)", e não feche sem precisar.
 3. Não toque em "Sair".
-4. Sem sinal, não toque em "Voltar à obra" nem em "Painel". Para ir da EAP ao RDO e voltar, use o voltar/avançar do navegador.
-5. Se o celular fechar ou recarregar o app sem sinal, ele abre de novo, mas pode ficar **só para leitura**. Leve papel para anotar e lançar depois.
-6. Pelo ícone, o app abre na tela inicial, que sem internet não mostra as empresas nem as obras. Salve nos favoritos do navegador a "EAP e progresso" e o RDO; se o app fechar sem sinal, entre por eles.
+4. Sem sinal, para ir da EAP ao RDO, salve e toque em "Voltar à obra": aparecem os botões "RDO" e "EAP (serviços da obra)" da cópia guardada.
+5. Se o app fechar sem sinal, abra de novo e escolha a obra em "Obras guardadas neste aparelho".
 
 Instalar no celular, abrir sem internet, modo só para leitura e atualização do app: veja o [guia do colaborador](colaborador.md#instalar-o-app-no-celular). Vale igual para você. **No iPhone, por enquanto, use o Safari sem instalar.**
 
@@ -89,7 +90,7 @@ Instalar no celular, abrir sem internet, modo só para leitura e atualização d
 - "Sair" avisa quando há itens não enviados. Eles ficam no aparelho até a mesma pessoa entrar de novo. Prefira enviar antes de sair.
 - "Sair" sem internet funciona, mas apaga a cópia da EAP e do RDO deste aparelho, e entrar de novo exige internet. Os itens não enviados continuam guardados.
 - Aparelho compartilhado: os itens de outra pessoa ficam guardados até ela entrar. Combine um aparelho por pessoa.
-- Os itens pendentes ficam no aparelho **sem proteção extra** (sem criptografia) até serem enviados. Não saia com pendências em aparelho compartilhado ou de terceiros; envie antes.
+- Os itens pendentes ficam no aparelho **sem proteção extra** (sem criptografia) até serem enviados. Em aparelho compartilhado ou de terceiros, envie tudo antes e não deixe nada pendente. **Não saia da conta** ("Sair") com itens pendentes. Salve antes: ao sair, o texto não salvo se perde (no RDO, o app ainda tenta guardar o rascunho).
 
 ## Se der errado
 - **"Tentar novamente":** busca de novo os dados da tela. Não reenvia o que está no aparelho (isso é "Enviar agora", ou "Tentar de novo" na lista de itens com erro).

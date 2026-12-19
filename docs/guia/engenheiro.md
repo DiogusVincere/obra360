@@ -65,12 +65,13 @@
 - Na obra, toque em "Histórico interno": linha do tempo de auditoria, visível só para administrador e engenheiro. Inclui as respostas dos itens de FVS; textos livres, como observações e justificativas, não aparecem.
 
 ## Antes de ir para área sem sinal
+> **Leve papel.** Depois de cerca de 1 hora sem internet, se o app for reaberto ou recarregado, tudo fica **só para leitura**.
+
 1. Com internet: entre no app (na primeira vez, aceite antes o convite) e abra a obra, a tela "EAP e progresso" e o "Diário de obra (RDO)" do dia.
 2. Vá para a área sem sinal com o app aberto na "EAP e progresso" ou no "Diário de obra (RDO)", e não feche sem precisar.
 3. Não toque em "Sair".
-4. Sem sinal, não toque em "Voltar à obra" nem em "Painel". Para ir da EAP ao RDO e voltar, use o voltar/avançar do navegador.
-5. Se o celular fechar ou recarregar o app sem sinal, ele abre de novo, mas pode ficar **só para leitura**. Leve papel para anotar e lançar depois.
-6. Pelo ícone, o app abre na tela inicial, que sem internet não mostra as empresas nem as obras. Salve nos favoritos do navegador a "EAP e progresso" e o RDO; se o app fechar sem sinal, entre por eles.
+4. Sem sinal, para ir da EAP ao RDO, salve e toque em "Voltar à obra": aparecem os botões "RDO" e "EAP (serviços da obra)" da cópia guardada.
+5. Se o app fechar sem sinal, abra de novo e escolha a obra em "Obras guardadas neste aparelho".
 
 Instalar no celular, abrir sem internet, modo só para leitura e atualização do app: veja o [guia do colaborador](colaborador.md#instalar-o-app-no-celular). Vale igual para você. **No iPhone, por enquanto, use o Safari sem instalar.**
 
@@ -78,10 +79,10 @@ Instalar no celular, abrir sem internet, modo só para leitura e atualização d
 - Funciona sem sinal: salvar progresso e status, tirar fotos, salvar rascunho do RDO.
 - Exigem internet: fechar RDO, adendo, aprovar/reprovar FVS, publicar ao cliente, editar estrutura da EAP.
 - O envio só acontece com o app aberto.
-- Os itens pendentes ficam no aparelho **sem proteção extra** (sem criptografia) até serem enviados. Não saia com pendências em aparelho compartilhado ou de terceiros; envie antes.
+- Os itens pendentes ficam no aparelho **sem proteção extra** (sem criptografia) até serem enviados. Em aparelho compartilhado ou de terceiros, envie tudo antes e não deixe nada pendente. **Não saia da conta** ("Sair") com itens pendentes. Salve antes: ao sair, o texto não salvo se perde (no RDO, o app ainda tenta guardar o rascunho).
 - O topo mostra "itens salvos no aparelho". Toque em "Enviar agora" com internet. Com erro: "Tentar de novo" ou "Descartar".
 - Erro em RDO: "Ver dados locais do RDO" antes de "Descartar dados locais".
-- "Sair" avisa se há itens não enviados. A fila não é apagada; sai no próximo login seu.
+- "Sair" avisa se há itens não enviados. Os itens ficam guardados e são enviados no seu próximo login.
 - "Sair" sem internet funciona, mas apaga a cópia da EAP e do RDO deste aparelho, e entrar de novo exige internet. Os itens não enviados continuam guardados.
 
 ## Se der errado
