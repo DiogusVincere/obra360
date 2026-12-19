@@ -137,6 +137,47 @@ it('rascunho com serviços ou fotos usa o tipo próprio, inclusive sobre um envi
   expect(saveDraft).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ photos: ['foto-1'] }), expect.any(String), expect.any(AbortSignal))
 })
 
+// Rascunho recusado que a pessoa revisou: o novo entra e o antigo sai na mesma transação.
+async function refused(status: 'error' | 'pending' = 'error') {
+  await queueDraft(draft, false)
+  const [op] = await db.outbox.toArray()
+  await db.outbox.update(op!.op_id, { status })
+  return op!.op_id
+}
+const rows = () => db.outbox.toArray()
+
+it('salvar o rascunho revisado deixa só o novo na fila', async () => {
+  const old = await refused()
+  expect(await queueDraft(newer, false, old)).toBe('queued')
+  expect(await rows()).toMatchObject([{ status: 'pending', payload: { workforce: [{ quantity: 4 }] } }])
+  expect((await rows())[0]!.op_id).not.toBe(old)
+})
+
+it('falha ao gravar o novo mantém o recusado na fila', async () => {
+  const old = await refused()
+  vi.spyOn(db.outbox, 'add').mockRejectedValueOnce(new Error('sem espaço'))
+  await expect(queueDraft(newer, false, old)).rejects.toThrow('sem espaço')
+  expect(await rows()).toMatchObject([{ op_id: old, status: 'error', payload: { workforce: [{ quantity: 2 }] } }])
+})
+
+it('envio que outra aba mandou de novo não é apagado nem coberto', async () => {
+  const old = await refused('pending')
+  await expect(queueDraft(newer, false, old)).rejects.toThrow('Resolva o envio anterior do RDO')
+  expect(await rows()).toMatchObject([{ op_id: old, payload: { workforce: [{ quantity: 2 }] } }])
+})
+
+it('envio que outra aba já tirou da fila: o revisado é gravado normalmente', async () => {
+  expect(await queueDraft(newer, false, 'sumiu')).toBe('queued')
+  expect(await rows()).toHaveLength(1)
+})
+
+it('troca de conta durante a revisão guarda o novo no lugar do recusado', async () => {
+  const old = await refused()
+  expect(await persistDraftForOwner('user', newer, false, old)).toBe(true)
+  expect(await rows()).toMatchObject([{ status: 'pending', payload: { workforce: [{ quantity: 4 }] } }])
+  expect(await rows()).toHaveLength(1)
+})
+
 it('app que não conhece o tipo novo mantém o envio na fila com o conteúdo, sem enviar', async () => {
   expect(await queueDraft({ ...draft, services: [], photos: ['foto-1'] }, false)).toBe('queued')
   resetSyncForTests()
