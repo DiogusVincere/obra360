@@ -184,6 +184,8 @@ toda leitura do app, inclusive o portal, e precisa de medição em rede lenta.
 - **Dado** a EAP da obra 1 e a da obra 2 ainda carregando
 - **Quando** a limpeza apaga as cópias da obra 2
 - **Então** a leitura da obra 1 termina e guarda a cópia, e a da obra 2 não traz a cópia de volta
+- Limite aceito: vale na mesma aba. Outra aba com leitura já iniciada pode regravar a cópia, que sai na próxima abertura da tela
+  inicial com internet.
 
 **B5. Recusa**
 - **Dado** obras guardadas
