@@ -14,7 +14,8 @@ vi.mock('@/services/supabase', () => ({
     signInWithOtp: vi.fn(),
   } },
 }))
-vi.mock('@/features/offline/lazy', () => ({ clearCacheOnSignOut: vi.fn(async () => undefined), freezeQueue: vi.fn() }))
+vi.mock('@/features/offline/lazy', () => ({ clearCacheOnSignOut: vi.fn(async () => undefined), clearAllCacheLazy: vi.fn(async () => undefined),
+  clearUserCacheLazy: vi.fn(async () => undefined), freezeQueue: vi.fn() }))
 vi.mock('@/features/offline/cleanupBarrier', () => ({ cleanupBarrier: async () => undefined }))
 vi.mock('./navigation', () => ({ goTo: h.goTo, currentPath: () => h.path, onCallbackPage: () => h.path.startsWith('/auth/callback') }))
 

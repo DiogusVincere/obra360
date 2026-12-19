@@ -5,6 +5,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import ProjectView from './ProjectView.vue'
 import { workspaceAccess } from './access'
 import { db } from '@/features/offline/db'
+import SavedProjects from '@/features/offline/SavedProjects.vue'
 import { OFFLINE_DB_NAME } from '@/features/offline/rawDb'
 
 vi.mock('vue-router', () => ({ useRouter: () => ({ replace: vi.fn() }) }))
@@ -42,9 +43,8 @@ it('recusa mostra só o erro', async () => {
   vi.mocked(workspaceAccess).mockRejectedValue({ code: '42501', message: 'permission denied' })
   const view = open('p1')
   await flushPromises()
-  await new Promise((resolve) => setTimeout(resolve, 30))
   expect(view.find('[role="alert"]').exists()).toBe(true)
-  expect(view.text()).not.toMatch(/DEMONSTRATIVA|guardad/)
+  expect(view.findComponent(SavedProjects).exists()).toBe(false)
 })
 
 it('sem banco local, explica e não o cria; em "Nova obra", só o erro', async () => {
@@ -56,5 +56,5 @@ it('sem banco local, explica e não o cria; em "Nova obra", só o erro', async (
   const fresh = open()
   await flushPromises()
   expect(fresh.find('[role="alert"]').exists()).toBe(true)
-  expect(fresh.text()).not.toMatch(/guardad/)
+  expect(fresh.findComponent(SavedProjects).exists()).toBe(false)
 })

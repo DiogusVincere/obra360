@@ -41,6 +41,7 @@ it('obra não encontrada em uma das cópias, ou RDO de quem não é da equipe, n
   await put('ana:wbs-access:org:p2', access('Outra'))
   await put('ana:wbs-tree:org:p2', {})
   await put('ana:rdo:org:p3', rdo('Cliente', false))
+  await put('ana:rdo:org:p4', null)
   expect(await listed()).toEqual([])
 })
 

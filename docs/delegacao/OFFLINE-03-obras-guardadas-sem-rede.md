@@ -17,8 +17,9 @@ por perda de acesso (B4, B4a e B4b).
 - **Árvore da EAP:** a lista lê a árvore para saber a validade e a data da cópia dela, que as chaves não trazem.
 - **Demora sem cópias:** com mais de 2,5 s e nada guardado, a tela continua em "Carregando", com "Tentar novamente". A frase
   "Nenhuma obra guardada" só aparece depois da falha, para não alarmar quem só está com a rede lenta, inclusive o cliente.
-- **Empresa e permissões:** `getOrganization` e `myPermissions` também passam a usar `.retry(false)`, senão o painel da empresa
-  levaria cerca de 7 s para mostrar a lista.
+- **Sem nova tentativa automática:** só a tela inicial e o painel da empresa pedem `.retry(false)`, por parâmetro de
+  `myMemberships`, `getOrganization` e `myPermissions`. Avisos, membros e exportação continuam tentando de novo.
+- **Login vencido (#52):** nas três telas a lista aparece logo, sem consultar o servidor. O dono é o da sessão guardada.
 
 ## Problema
 [FATO] RDO e EAP têm cópia no aparelho (ADR-0003), mas o caminho até eles não tem: a tela inicial, o painel da empresa, a lista

@@ -3,8 +3,9 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { getOrganization, myPermissions, type MyPermissions } from '@/features/organizations/api'
 import { useSessionStore } from '@/features/auth/session'
-import { classifyFailure } from '@/features/offline/errors'
+import { allPreferRefusal, classifyFailure } from '@/features/offline/errors'
 import { startOfflineQueue } from '@/features/offline/lazy'
+import { ReadOnlyError, readOnlyOffline } from '@/features/offline/readOnlyMode'
 import { errorMessage } from '@/shared/lib/errors'
 import { formatDate, ROLE_LABELS } from '@/shared/lib/format'
 import PageStamp from '@/shared/ui/PageStamp.vue'
@@ -31,10 +32,12 @@ async function load() {
   loaded.value = false
   error.value = ''
   try {
+    if (readOnlyOffline.value) throw new ReadOnlyError()
     const uid = session.user?.id
-    ;[org.value, me.value] = await Promise.all([
-      getOrganization(props.orgId),
-      uid ? myPermissions(props.orgId, uid) : Promise.resolve(null),
+    // Recusa de uma consulta vence a falha de rede da outra: acesso revogado não mostra a lista guardada.
+    ;[org.value, me.value] = await allPreferRefusal([
+      getOrganization(props.orgId, false),
+      uid ? myPermissions(props.orgId, uid, false) : Promise.resolve(null),
     ])
     if (me.value?.role === 'client') {
       await router.replace('/portal/obras')
@@ -42,7 +45,7 @@ async function load() {
     }
     if (me.value) void startOfflineQueue().catch(() => undefined)
   } catch (e) {
-    noAnswer.value = classifyFailure(e) === 'network'
+    noAnswer.value = readOnlyOffline.value || classifyFailure(e) === 'network'
     error.value = errorMessage(e)
   } finally {
     loaded.value = true
