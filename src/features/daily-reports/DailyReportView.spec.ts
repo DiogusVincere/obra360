@@ -800,6 +800,46 @@ it.each([[false, 'digitado na tela'], [true, 'do aparelho']])('com texto não sa
   expect(readReport).toHaveBeenCalledTimes(answer ? 2 : 1)
 })
 
+it('com foto sendo salva não recupera; durante a recuperação não começa foto', async () => {
+  await rejected({ visitsNote: 'do aparelho' })
+  await open({ ...snapshot(draft), services: [withService] })
+  await vi.waitFor(() => expect(button('Recuperar para revisar').attributes('disabled')).toBeUndefined())
+  const photo = view.getComponent(PhotoButton)
+  photo.vm.$emit('busy', true)
+  await flushPromises()
+  expect(button('Recuperar para revisar').attributes('disabled')).toBeDefined()
+  photo.vm.$emit('busy', false)
+  await flushPromises()
+
+  let answer!: (value: object) => void
+  vi.mocked(readReport).mockReturnValue(new Promise((resolve) => { answer = resolve as (value: object) => void }))
+  await button('Recuperar para revisar').trigger('click')
+  expect(view.getComponent(PhotoButton).element.closest('fieldset')!.disabled).toBe(true)
+  answer({ ...snapshot(draft), services: [withService] })
+  await vi.waitFor(() => expect(visits()).toContain('do aparelho'))
+})
+
+it('a saída da pergunta vale: cancelar, descartar e salvar leva o texto da tela', async () => {
+  vi.mocked(queueDraft).mockResolvedValue('queued')
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true)
+  await rejected({ visitsNote: 'do aparelho' })
+  await open(snapshot(draft))
+  const field = view.findAll('label').find((item) => item.text().startsWith('Visitas'))!.get('textarea')
+  await field.setValue('digitado na tela')
+  await vi.waitFor(() => expect(button('Recuperar para revisar').attributes('disabled')).toBeUndefined())
+  await button('Recuperar para revisar').trigger('click')
+  expect(confirm.mock.calls[0]![0]).toContain('cancele, descarte os dados locais e salve')
+
+  await button('Descartar dados locais').trigger('click')
+  await vi.waitFor(() => expect(button('Salvar rascunho').attributes('disabled')).toBeUndefined())
+  await flushPromises()
+  expect(field.element.value).toBe('digitado na tela')
+  expect(readReport).toHaveBeenCalledOnce()
+  await save()
+  await vi.waitFor(() => expect(queueDraft).toHaveBeenCalledOnce())
+  expect(vi.mocked(queueDraft).mock.calls[0]![0]).toMatchObject({ visitsNote: 'digitado na tela' })
+})
+
 it('sem edição na tela, recuperar não pergunta nada', async () => {
   const confirm = vi.spyOn(window, 'confirm')
   await review()

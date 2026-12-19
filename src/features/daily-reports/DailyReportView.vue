@@ -511,8 +511,8 @@ async function saveToQueue() {
 async function recoverDraft() {
   const op = failedHere.value
   const local = rejectedDraft.value
-  if (!op || !local || !online.value || busy.value || loading.value) return
-  if (dirty.value && !window.confirm('Substituir o que está digitado na tela pelos dados locais?')) return
+  if (!op || !local || !online.value || busy.value || loading.value || capturing.value) return
+  if (dirty.value && !window.confirm('Substituir o que está digitado na tela pelos dados locais? Para ficar com o que está na tela, cancele, descarte os dados locais e salve.')) return
   busy.value = true
   const request = loadRequest + 1
   try {
@@ -791,7 +791,7 @@ watch([online, () => syncState.sentCount, failedHere], () => {
           v-if="!closed && writable && !queuedHere"
           type="button"
           class="button-secondary"
-          :disabled="!online || busy || loading"
+          :disabled="!online || busy || loading || capturing > 0"
           @click="recoverDraft"
         >
           Recuperar para revisar
