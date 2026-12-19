@@ -7,7 +7,7 @@ const api = vi.hoisted(() => ({
   qualityAccess: vi.fn(async () => ({ userId: 'eng', manager: true, field: false, canValidate: true })),
   listServices: vi.fn(), listInspections: vi.fn(), listTemplates: vi.fn(),
   listNonconformities: vi.fn(async (): Promise<unknown[]> => []), listNcPhotos: vi.fn(async () => []), listInspectionPhotos: vi.fn(async () => []),
-  listResponsibles: vi.fn(async () => []), saveAnswers: vi.fn(), changeQualityStatus: vi.fn(),
+  listResponsibles: vi.fn(async () => []), saveAnswers: vi.fn(), changeQualityStatus: vi.fn(), updateNonconformity: vi.fn(),
 }))
 vi.mock('./api', async (original) => ({ ...await original<typeof import('./api')>(), ...api }))
 vi.mock('./EvidencePhotos.vue', () => ({ default: { render: () => null } }))
@@ -97,4 +97,78 @@ it('ação corretiva digitada deixa de contar se outra pessoa encerrar a NC (o c
   await button('Iniciar correção').trigger('click')
   await flushPromises()
   expect(hasUnsavedEdits()).toBe(false)
+})
+
+it('FVS com resposta não salva: fechar pergunta, e reabrir a mesma ficha não recarrega', async () => {
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  await button('Continuar FVS').trigger('click')
+  await flushPromises()
+  await view.get('input[value="conforming"]').setValue(true)
+  await button('Fechar ficha').trigger('click')
+  expect(confirm).toHaveBeenCalledOnce()
+  await button('Continuar FVS').trigger('click')
+  await flushPromises()
+  expect(confirm).toHaveBeenCalledOnce()
+  expect((view.get('input[value="conforming"]').element as HTMLInputElement).checked).toBe(true)
+  confirm.mockRestore()
+})
+
+it('NC em edição: abrir outra pergunta antes de descartar o que foi digitado', async () => {
+  view.unmount()
+  const nc = (id: string) => ({
+    id, title: `NC ${id} DEMONSTRATIVA`, description: null, severity: 'medium', probable_cause: null, corrective_action: null,
+    responsible_id: null, due_on: null, visible_to_client: false, status: 'open', wbs_node_id: null, inspection_id: null,
+    origin: 'inspection_visit', created_by: 'eng', created_at: '2026-12-01T10:00:00Z',
+  })
+  api.listNonconformities.mockResolvedValue([nc('um'), nc('dois')])
+  view = mount(QualityView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  const edit = () => view.findAll('button').filter((b) => b.text() === 'Editar NC')
+  await edit()[0]!.trigger('click')
+  const title = () => view.findAll('input').find((i) => (i.element as HTMLInputElement).value.startsWith('NC um'))
+  await title()!.setValue('NC um DEMONSTRATIVA, digitado')
+  await edit()[0]!.trigger('click')
+  expect(confirm).toHaveBeenCalledOnce()
+  expect((title()!.element as HTMLInputElement).value).toBe('NC um DEMONSTRATIVA, digitado')
+  confirm.mockRestore()
+  api.listNonconformities.mockResolvedValue([])
+})
+
+it('abrir outra ficha com resposta não salva pergunta antes', async () => {
+  const draft = (id: string, node: string) => ({ id, wbs_node_id: node, template_version_id: 'v1', status: 'draft', created_by: 'eng',
+    attempt: 1, notes: null, answers: [] })
+  view.unmount()
+  api.listServices.mockResolvedValue([service('a', 'awaiting_inspection'), service('c', 'awaiting_inspection')])
+  api.listInspections.mockResolvedValue([draft('fvs', 'a'), draft('outra', 'c')])
+  view = mount(QualityView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  const [first, second] = view.findAll('button').filter((b) => b.text() === 'Continuar FVS')
+  await first!.trigger('click')
+  await view.get('textarea').setValue('Observação DEMONSTRATIVA')
+  await second!.trigger('click')
+  expect(confirm).toHaveBeenCalledOnce()
+  expect(view.get('textarea').element.value).toBe('Observação DEMONSTRATIVA')
+  confirm.mockRestore()
+})
+
+it('NC: a base da edição é a de quando ela abriu, mesmo com a lista relida no meio', async () => {
+  const nc = (probable_cause: string | null) => ({ id: 'nc', title: 'NC DEMONSTRATIVA', status: 'open', severity: 'medium',
+    origin: 'inspection_visit', wbs_node_id: null, inspection_id: null, responsible_id: null, corrective_action: null,
+    description: null, due_on: null, visible_to_client: false, probable_cause, created_at: '2026-12-01T10:00:00Z' })
+  view.unmount()
+  api.listNonconformities.mockResolvedValue([nc(null)])
+  view = mount(QualityView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  await button('Editar NC').trigger('click')
+  // Outra pessoa grava a causa; uma ação nesta tela relê a lista com a edição aberta.
+  api.listNonconformities.mockResolvedValue([nc('Causa da outra pessoa')])
+  await button('Iniciar correção').trigger('click')
+  await flushPromises()
+  await button('Salvar alterações').element.closest('form')!.dispatchEvent(new Event('submit'))
+  await flushPromises()
+  expect(api.updateNonconformity).toHaveBeenCalledWith(expect.objectContaining({ probable_cause: null }),
+    expect.objectContaining({ probable_cause: null }))
+  api.listNonconformities.mockResolvedValue([])
 })

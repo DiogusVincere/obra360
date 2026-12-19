@@ -4,7 +4,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { supabase } from '@/services/supabase'
 import { errorMessage } from '@/shared/lib/errors'
-import { trackUnsavedForm } from '@/shared/lib/unsavedEdits'
+import { LEAVE_MESSAGE, trackUnsavedForm } from '@/shared/lib/unsavedEdits'
 import { formatDateTime } from '@/shared/lib/format'
 import { uuidv7 } from '@/shared/lib/uuid'
 import type { Enums, Tables } from '@/shared/types/database'
@@ -132,6 +132,9 @@ watch([() => props.orgId, () => props.projectId], async () => {
 }, { immediate: true })
 
 async function startEdit(row: Update) {
+  if (editingId.value === row.id) return
+  if (markSaved.dirty()
+    && !(await ask({ title: LEAVE_MESSAGE, confirmLabel: 'Descartar', cancelLabel: 'Voltar e revisar', messages: [] }))) return
   editingId.value = row.id
   const state = updateState(row)
   form.value = { type: row.type, title: row.title, body: row.body, wbsNodeId: row.wbs_node_id ?? '',
