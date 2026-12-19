@@ -370,6 +370,8 @@ async function moveQuality(node: ServiceRow, to: 'in_correction' | 'awaiting_rei
 async function saveNc(base: NcRow, patch: NcPatch) {
   try {
     await updateNonconformity(base, patch)
+    // Já gravado: se o passo seguinte falhar, a nova tentativa parte daqui, e não acusa outra pessoa pelo próprio texto.
+    Object.assign(base, patch)
   } catch (err) {
     if (err instanceof NcConflict) Object.assign(base, err.theirs)
     throw err
