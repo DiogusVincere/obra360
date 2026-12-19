@@ -130,7 +130,7 @@ it('arquivar pergunta antes de descartar o que foi digitado, e só quando há ed
   await name.setValue('Nome digitado')
   await archive()
   await flushPromises()
-  expect(confirm).toHaveBeenCalledOnce()
+  expect(confirm).toHaveBeenCalledExactlyOnceWith('Arquivar a obra e descartar o que não foi salvo na ficha?')
   expect(server.row.archived_at).toBeNull()
   expect(name.element.value).toBe('Nome digitado')
 
