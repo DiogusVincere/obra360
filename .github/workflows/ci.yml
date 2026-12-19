@@ -57,6 +57,37 @@ jobs:
       - run: npm ci
       - name: Subir Supabase local (aplica todas as migrações do zero)
         run: npx supabase start
+      - name: TEMPORÁRIO - privilégios com e sem os padrões
+        run: |
+          cat > /tmp/priv.sql <<'SQL'
+          with r(r) as (values ('anon'), ('authenticated'), ('service_role')),
+          o as (select c.oid, c.relname, c.relkind from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public')
+          select format('T %s %s %s', r, relname, p) as linha from o, r,
+            (values ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE')) x(p)
+            where relkind in ('r', 'v', 'm', 'p') and has_table_privilege(r, oid, p)
+          union all
+          select format('C %s %s %s %s', r, relname, p, a.attname) from o, r, (values ('SELECT'), ('INSERT'), ('UPDATE')) x(p), pg_attribute a
+            where relkind in ('r', 'v', 'm', 'p') and a.attrelid = o.oid and a.attnum > 0 and not a.attisdropped
+              and has_column_privilege(r, o.oid, a.attnum, p) and not has_table_privilege(r, o.oid, p)
+          union all
+          select format('S %s %s', r, relname) from o, r where relkind = 'S' and has_sequence_privilege(r, o.oid, 'USAGE')
+          union all
+          select format('F %s %s.%s(%s)', r, n.nspname, f.proname, pg_get_function_identity_arguments(f.oid))
+            from pg_proc f join pg_namespace n on n.oid = f.pronamespace, r
+            where n.nspname in ('public', 'app') and has_function_privilege(r, f.oid, 'execute')
+          order by 1;
+          SQL
+          npx supabase db query -f /tmp/priv.sql > /tmp/com.txt
+          sed -i 's|// "auto_expose_new_tables": true,|"auto_expose_new_tables": false,|' supabase/config.jsonc
+          grep -n auto_expose supabase/config.jsonc
+          npx supabase stop --no-backup
+          npx supabase start
+          npx supabase db query -f /tmp/priv.sql > /tmp/sem.txt
+          echo "linhas com=$(wc -l < /tmp/com.txt) sem=$(wc -l < /tmp/sem.txt)"
+          head -20 /tmp/sem.txt
+          echo '--- DIFF (< só com os padrões; > só sem) ---'
+          diff /tmp/com.txt /tmp/sem.txt | grep '^[<>]' || true
+          echo '--- FIM ---'
       - name: Testes pgTAP (RLS, sentinela, imutabilidade)
         run: npx supabase test db
       - name: Tipos gerados estão em dia com o schema
