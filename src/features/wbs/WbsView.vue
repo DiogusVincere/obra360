@@ -264,14 +264,17 @@ async function runOnline(action: () => Promise<unknown>, done = '', fields: Part
   return run(action, done, fields, reason)
 }
 // O que a ação em curso está gravando. Não conta como texto a descartar; se ela falhar, volta a contar.
-let inFlight: { item: string | null; fields: Partial<typeof synced>; reason?: Ref<string>; text?: string } | null = null
+// opening: número desta abertura do item; muda ao fechar, reabrir ou trocar.
+let opening = 0
+let inFlight: { opening: number; fields: Partial<typeof synced>; reason?: Ref<string>; text?: string } | null = null
 // fields: campos que esta ação grava; depois do sucesso a recarga põe neles o valor do servidor. reason: o motivo dela.
 async function run(action: () => Promise<unknown>, done: string | ((result: unknown) => string) = '',
   fields: Partial<typeof synced> = {}, reason?: Ref<string>) {
   const item = selectedId.value
   const name = selected.value?.name
   const text = reason?.value
-  inFlight = { item, fields, reason, text }
+  const openedAs = opening
+  inFlight = { opening, fields, reason, text }
   busy.value = true
   error.value = ''
   notice.value = ''
@@ -285,12 +288,10 @@ async function run(action: () => Promise<unknown>, done: string | ((result: unkn
     busy.value = false
     return false
   } finally { inFlight = null }
-  // Só no item da ação: com outro aberto, o valor gravado passaria por base do novo e apagaria o que foi digitado nele.
-  // Campo ainda igual à base (item fechado e reaberto durante o envio) recebe o valor do servidor na recarga.
-  if (selectedId.value === item) {
-    for (const key of Object.keys(fields) as (keyof typeof synced)[]) {
-      if (typed()[key] !== synced[key]) synced[key] = fields[key] ?? synced[key]
-    }
+  // Só na mesma abertura do item: com outro aberto, o valor gravado passaria por base do novo e apagaria o que foi
+  // digitado nele; reaberto, os campos mostram o valor antigo e recebem o do servidor na recarga.
+  if (opening === openedAs) {
+    Object.assign(synced, fields)
     // Motivo reescrito durante o envio já é de outra ação: fica.
     if (reason && reason.value === text) reason.value = ''
   }
@@ -334,9 +335,9 @@ const typed = (): typeof synced => ({
 const newNodeSaved = trackUnsavedForm(() => [newNode.value.name, newNode.value.weight, newNode.value.unit, newNode.value.plannedQty])
 const itemDirty = () => {
   if (!selectedId.value) return false
-  const sent = inFlight?.item === selectedId.value ? inFlight : null
+  const sent = inFlight?.opening === opening ? inFlight : null
   const now = typed()
-  return (Object.keys(now) as (keyof typeof synced)[]).some((k) => now[k] !== synced[k] && now[k] !== sent?.fields[k])
+  return (Object.keys(now) as (keyof typeof synced)[]).some((k) => now[k] !== (sent?.fields[k] ?? synced[k]))
     || [justification, statusReason, weightReason, planReason]
       .some((r) => !!r.value.trim() && !(r === sent?.reason && r.value === sent.text))
 }
@@ -362,6 +363,7 @@ function syncValues(node: WbsRow, force = false) {
 function select(node: WbsRow) {
   if ((itemDirty() || photoPanels.value.some((panel) => panel.hasDraft()))
     && !window.confirm('Fechar este item e descartar o que foi digitado nele?')) return
+  opening += 1
   selectedId.value = selectedId.value === node.id ? null : node.id
   progressForm.value.justification = ''
   statusReason.value = ''

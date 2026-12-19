@@ -25,6 +25,7 @@ it.each([[false, 1], [true, 0]])('descartar foto com erro pergunta antes (respos
   await view.get('button').trigger('click')
   await view.findAll('button').find((item) => item.text() === 'Descartar')!.trigger('click')
   expect(confirm).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Foto: Armadura DEMONSTRATIVA'))
+  expect(confirm.mock.calls[0]![0]).toContain('desvincule-a')
   await vi.waitFor(async () => expect(await db.files.count()).toBe(left))
   expect(await db.outbox.count()).toBe(left)
 })

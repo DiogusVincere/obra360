@@ -11,7 +11,7 @@ vi.mock('@/features/offline/useOutbox', async () => {
 })
 vi.mock('./api', () => ({ listServicePhotos: async () => [], photoStorage: {}, setPhotoVisibility: vi.fn() }))
 vi.mock('./offline', () => ({ localThumbUrl: vi.fn(), PHOTO_OP: 'photo' }))
-const capture = vi.hoisted(() => vi.fn(async () => ({ kind: 'notice', text: 'Foto enviada.' })))
+const capture = vi.hoisted(() => vi.fn(async (): Promise<{ kind: string; text: string; photoId?: string }> => ({ kind: 'notice', text: 'Foto enviada.' })))
 vi.mock('./useCapture', async () => {
   const { ref } = await import('vue')
   return { useCapture: () => ({ working: ref(false), capture }) }
@@ -44,5 +44,17 @@ it('descrição escrita durante o envio fica para a próxima foto', async () => 
   sent()
   await flushPromises()
   expect(description.element.value).toBe('Foto 2 DEMONSTRATIVA')
+  view.unmount()
+})
+
+it.each([['guardada na fila', 'foto', ''], ['não guardada', undefined, 'Foto 1 DEMONSTRATIVA']])('descrição de foto recusada e %s', async (_, photoId, left) => {
+  capture.mockResolvedValueOnce({ kind: 'error', text: 'Recusada.', photoId })
+  const view = mount(ServicePhotos, { props: { orgId: 'o', projectId: 'p', nodeId: 'n', nodeName: 'Reboco', canCapture: true, manage: true } })
+  await flushPromises()
+  const description = view.findAll('input')[1]!
+  await description.setValue('Foto 1 DEMONSTRATIVA')
+  await view.get('input[type="file"]').trigger('change')
+  await flushPromises()
+  expect(description.element.value).toBe(left)
   view.unmount()
 })

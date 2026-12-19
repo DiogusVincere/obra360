@@ -128,7 +128,8 @@ async function onFile(event: Event) {
   target.value = ''
   if (!status) return
   emit('status', status)
-  if (status.kind === 'notice') {
+  // photoId sem 'notice': recusada, mas guardada na fila com este texto.
+  if (status.kind === 'notice' || status.photoId) {
     // Texto escrito durante o envio já é da próxima foto.
     if (form.value.description === description) form.value.description = ''
     sentLocation = locationText

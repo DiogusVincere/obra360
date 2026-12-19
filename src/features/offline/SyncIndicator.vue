@@ -20,7 +20,8 @@ const online = ref(typeof navigator === 'undefined' ? true : navigator.onLine)
 const open = ref(false)
 function askDiscard(op: OutboxOp) {
   const question = isRdoOp(op) ? 'Descartar os dados locais deste envio do RDO?'
-    : `Descartar “${op.label}”? O item será apagado deste aparelho e não poderá ser recuperado.`
+    : `Descartar “${op.label}”? O item será apagado deste aparelho e não poderá ser recuperado.${
+      op.type === 'attachment.upload' ? ' Se a foto estiver em um RDO, desvincule-a lá também.' : ''}`
   if (window.confirm(question)) void discard(op.op_id)
 }
 // Pendências de outra pessoa neste aparelho: não são enviadas com esta sessão; só avisamos.

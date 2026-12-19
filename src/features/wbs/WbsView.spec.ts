@@ -229,6 +229,26 @@ it('peso digitado em outro serviço durante a gravação não volta ao antigo, m
   expect(hasOpenEdits()).toBe(true)
 })
 
+it('peso devolvido ao valor original durante a gravação fica como foi digitado', async () => {
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  await openTwo()
+  let saved!: () => void
+  setWeight.mockImplementationOnce(() => new Promise((resolve) => { saved = () => resolve(undefined) }))
+  const original = input('Peso').element.value
+  await input('Peso').setValue('7')
+  await input('Motivo da mudança').setValue('motivo')
+  await view.findAll('form').find((f) => f.element.contains(input('Peso').element))!.trigger('submit')
+  await input('Peso').setValue(original)
+  await item('outro').trigger('click')
+  expect(confirm).toHaveBeenCalledOnce()
+  // O servidor já devolve o valor gravado.
+  answers.weight = 7
+  saved()
+  await vi.waitFor(() => expect(view.text()).toContain('Peso atualizado.'))
+  expect(input('Peso').element.value).toBe(original)
+  expect(hasOpenEdits()).toBe(true)
+})
+
 it('progresso digitado em outro serviço não volta ao antigo ao salvar o peso dele', async () => {
   vi.spyOn(window, 'confirm').mockReturnValue(true)
   const { answer } = await openTwo()
