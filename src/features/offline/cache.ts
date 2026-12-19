@@ -6,9 +6,9 @@ import { readOnlyIdentity, readOnlyOffline } from './readOnlyMode'
 
 /** Cache de leitura vale 30 dias; depois disso a tela pede conexão (minimização de dados no aparelho). */
 import { noteCacheLoaded } from './lazy'
-import { CACHE_TTL_MS, cacheUntrusted } from './rawDb'
+import { CACHE_READ_TIMEOUT_MS, CACHE_TTL_MS, cacheUntrusted } from './rawDb'
 
-export { CACHE_TTL_MS }
+export { CACHE_READ_TIMEOUT_MS, CACHE_TTL_MS }
 
 /** Sem cópia deste dado no aparelho (modo só leitura). O nome faz `classifyFailure` tratá-lo como falta de rede. */
 export class NoLocalCopyError extends Error {
@@ -31,12 +31,6 @@ export function bumpCacheEpoch() {
   running.clear()
 }
 
-/**
- * Tempo-limite de uma leitura quando HÁ cópia no aparelho: Wi-Fi sem internet ou rede que descarta pacotes deixam o
- * fetch pendurado por dezenas de segundos, e o modo campo não espera. Sem cópia, a leitura segue esperando a rede
- * (no 4G lento ela pode passar disso e ainda assim responder).
- */
-export const CACHE_READ_TIMEOUT_MS = 2_500
 /** Limite de uma leitura que continua em segundo plano depois de a tela usar a cópia (ou que não tem cópia). */
 export const BACKGROUND_READ_LIMIT_MS = 30_000
 
@@ -175,6 +169,36 @@ export async function clearAllCache() {
 /** Há alguma leitura guardada no aparelho? */
 export async function hasCachedData() {
   return (await db.cache.count()) > 0
+}
+
+export type SavedProject = { orgId: string; projectId: string; name: string; rdoSavedAt: string | null; wbsSavedAt: string | null }
+
+/**
+ * Obras que abrem sem rede neste aparelho, montadas a partir das cópias do RDO e da EAP (nada novo é guardado). Cada
+ * data só vem se aquela tela abre: RDO com pessoa da equipe; EAP com acesso e árvore. Cópia que diz que a obra não foi
+ * encontrada tira a obra da lista. Validade, dono e limpeza que falhou: regras do readCopy.
+ */
+export async function listSavedProjects(userId: string): Promise<SavedProject[]> {
+  const keys = await db.cache.where('user_id').equals(userId).primaryKeys()
+  // <usuário>:<tipo>:<empresa>:<obra>: as chaves do dia e da lista de serviços do RDO têm um trecho a mais.
+  const ids = new Set(keys.map((k) => k.split(':')).filter((k) => k.length === 4 && (k[1] === 'rdo' || k[1] === 'wbs-access'))
+    .map((k) => `${k[2]}:${k[3]}`))
+  const found = await Promise.all([...ids].map(async (id): Promise<SavedProject | null> => {
+    try {
+      const [rdo, access, tree] = await Promise.all([
+        readCopy(userId, `rdo:${id}`, (v) => v as [{ name: string } | null, { staff: boolean }]),
+        readCopy(userId, `wbs-access:${id}`, (v) => v as { found: boolean; name: string }),
+        readCopy(userId, `wbs-tree:${id}`, () => null),
+      ])
+      if ((rdo && !rdo.value[0]) || (access && !access.value.found)) return null
+      const rdoSavedAt = rdo?.value[1].staff ? rdo.savedAt : null
+      const wbsSavedAt = access && tree ? tree.savedAt : null
+      if (!rdoSavedAt && !wbsSavedAt) return null
+      const [orgId = '', projectId = ''] = id.split(':')
+      return { orgId, projectId, name: rdo?.value[0]?.name ?? access?.value.name ?? '', rdoSavedAt, wbsSavedAt }
+    } catch { return null } // cópia ilegível: some só esta obra
+  }))
+  return found.filter((p) => p !== null).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
 }
 
 /** No login: cache de outra pessoa e cache vencido saem do aparelho. */

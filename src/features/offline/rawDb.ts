@@ -5,6 +5,12 @@
 export const OFFLINE_DB_NAME = 'obra360-offline'
 /** Validade da cópia de leitura no aparelho (o plano B da limpeza também respeita, sem o Dexie). */
 export const CACHE_TTL_MS = 30 * 24 * 60 * 60_000
+/**
+ * Tempo-limite de uma leitura quando HÁ cópia no aparelho: Wi-Fi sem internet ou rede que descarta pacotes deixam o
+ * fetch pendurado por dezenas de segundos, e o modo campo não espera. Sem cópia, a leitura segue esperando a rede
+ * (no 4G lento ela pode passar disso e ainda assim responder).
+ */
+export const CACHE_READ_TIMEOUT_MS = 2_500
 
 /** 'incerto': o navegador não lista os bancos (sem `indexedDB.databases()`, ou com erro). */
 export type OfflineDbState = 'sim' | 'nao' | 'incerto'
