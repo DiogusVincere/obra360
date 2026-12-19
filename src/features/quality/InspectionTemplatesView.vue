@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { errorMessage } from '@/shared/lib/errors'
-import { trackUnsavedEdits, trackUnsavedForm } from '@/shared/lib/unsavedEdits'
+import { LEAVE_MESSAGE, trackUnsavedEdits, trackUnsavedForm } from '@/shared/lib/unsavedEdits'
 import { formatDate } from '@/shared/lib/format'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 import {
@@ -70,16 +70,29 @@ async function run(action: () => Promise<unknown>, done: string) {
 
 async function create() {
   if (!newName.value.trim()) { error.value = 'Informe o nome do modelo.'; return }
+  // Antes de gravar: o modelo novo abre no lugar do que está em edição.
+  if (!mayDiscard()) return
   let id = ''
   if (await run(async () => { id = await createTemplate(props.orgId, newName.value.trim(), newCategory.value.trim()) }, 'Modelo criado.')) {
     newName.value = ''
     newCategory.value = ''
     const t = templates.value.find((x) => x.id === id)
-    if (t) edit(t)
+    if (t) show(t)
   }
 }
 
+/** Os itens digitados são trabalho longo: nada os troca ou fecha sem perguntar. */
+const mayDiscard = () => !markSaved.dirty() || window.confirm(LEAVE_MESSAGE)
+
 function edit(t: TemplateWithVersions) {
+  if (t.id !== editingId.value && mayDiscard()) show(t)
+}
+
+function close() {
+  if (mayDiscard()) editingId.value = null
+}
+
+function show(t: TemplateWithVersions) {
   const { draft, published } = versionsOf(t)
   const source = draft ?? published
   rows.value = source?.items.length ? source.items.map((i) => ({ text: i.text, required: i.required, requires_photo: i.requires_photo }))
@@ -123,6 +136,8 @@ async function publish(t: TemplateWithVersions) {
 }
 
 async function archive(t: TemplateWithVersions) {
+  const lost = markSaved.dirty() ? ' Os itens não salvos se perdem.' : ''
+  if (!window.confirm(`Arquivar o modelo "${t.name}"? Ele deixa de aparecer para aplicar e não há como restaurar pela tela.${lost}`)) return
   if (await run(() => archiveTemplate(t.id), 'Modelo arquivado.')) editingId.value = null
 }
 </script>
@@ -278,7 +293,7 @@ async function archive(t: TemplateWithVersions) {
               <button
                 class="button-secondary"
                 type="button"
-                @click="editingId = null"
+                @click="close"
               >
                 Fechar
               </button>
