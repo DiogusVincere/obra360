@@ -11,8 +11,7 @@ Legenda: **na main** = código e teste achados em `origin/main`; **em PR #N** = 
 Marcações: **[FATO]** conferido em arquivo; **[HIPÓTESE]** inferido por busca de texto, sem leitura completa do código.
 Testes citados: pgTAP em `supabase/tests/NN_*.sql`; Vitest `*.spec.ts`; E2E em `e2e/*.spec.ts`. Onde só consta o arquivo pgTAP, não há E2E da história.
 
-Resumo (33 histórias): **29 na main** e **4 parciais** (US-14, US-18, US-28 e US-33). Nenhuma história sem código algum;
-um critério sem código **e sem decisão registrada**: fotos antes e depois na não conformidade (US-28).
+Resumo (33 histórias): **29 na main** e **4 parciais** (US-14, US-18, US-28 e US-33). Nenhuma história sem código algum.
 
 ## E1. Acesso e empresa
 
@@ -65,7 +64,7 @@ um critério sem código **e sem decisão registrada**: fotos antes e depois na 
 
 | US | Status | Critério não atendido | Teste |
 |---|---|---|---|
-| US-18 | parcial | (1) E-mail "nova atualização" pronto e **desligado** (`updates_enabled = false`); ligar depende do ADR-0015 (proposto), do domínio (R12) e do passo 4b do roteiro. (2) A história pede fotos; `project_updates` não tem foto, só o vínculo ao serviço, cujas fotos o portal abre. O modelo de domínio aprovado lista os campos sem foto (decisão só implícita) | `ProjectUpdatesView.spec.ts`; `email-dispatch_test.ts`; pgTAP 18, 20, 30; E2E `avisos` |
+| US-18 | parcial | E-mail "nova atualização" pronto e **desligado** (`updates_enabled = false`); ligar depende do ADR-0015 (proposto), do domínio (R12) e do passo 4b do roteiro. Fotos dentro da atualização: **fora do MVP** (decisão de 18/12/2026, conforme o modelo de domínio); o cliente vê as fotos liberadas na galeria da obra | `ProjectUpdatesView.spec.ts`; `email-dispatch_test.ts`; pgTAP 18, 20, 30; E2E `avisos` |
 | US-19 | na main | — (capa e previsão de entrega em `PortalProjectSummaryView.vue`) | E2E `portal-cliente` (isolamento A/B); pgTAP 16 |
 | US-20 | na main | — (filtro "Serviços ocultos" em `PortalStagesView`) | E2E `portal-cliente`; `client-portal/*.spec.ts` |
 | US-21 | na main | — (inclui respostas de FVS; textos livres nunca saem) | pgTAP 23; `project-audit/rules.spec.ts`; E2E `auditoria-obra` |
@@ -90,7 +89,7 @@ um critério sem código **e sem decisão registrada**: fotos antes e depois na 
 
 | US | Status | Critério não atendido | Teste |
 |---|---|---|---|
-| US-28 | parcial | Pede "fotos antes/depois": `nonconformity_photos` não tem fase e a tela tem um só grupo, "Fotos da NC" (`QualityView.vue`). Sem decisão registrada. O aviso de alta/crítica oculta existe, sem teste; regras abertas ao RT em R22–R27, R29, R30 | pgTAP 14, 27; E2E `qualidade` |
+| US-28 | parcial | "Fotos antes/depois" **atendido em parte** (decisão de 18/12/2026): no piloto é um grupo só, em ordem, e cada foto passa a mostrar a data (em preparo pela US-22); separação explícita só se o Renan pedir no piloto. O aviso de alta/crítica oculta existe, sem teste; regras abertas ao RT em R22–R27, R29, R30 | pgTAP 14, 27; E2E `qualidade` |
 
 ## E11. Ciência e relatórios
 
@@ -137,7 +136,7 @@ um critério sem código **e sem decisão registrada**: fotos antes e depois na 
 
 **Código** (merge só com o OK do usuário):
 1. **GRANTs explícitos (#118).** Impede o app de funcionar em projeto novo.
-2. US-28: distinguir fotos antes e depois, ou registrar a decisão de não fazer. Tamanho P-M.
+2. US-28: mostrar a data em cada foto da não conformidade (US-22). Tamanho P.
 3. Linha de efetivo ou equipamento incompleta se perde na troca de conta na mesma aba. Tamanho P.
 4. `revalidate_on_change` existe nas configurações e nenhuma regra a usa. Tamanho P-M (depende de R3).
 5. Menores: teste do aviso de NC alta ou crítica oculta; paginação da trilha de ciência por cursor; limite por IP para
@@ -151,7 +150,7 @@ um critério sem código **e sem decisão registrada**: fotos antes e depois na 
 - dizer quem é o administrador da plataforma e cadastrar o segundo fator no próprio celular;
 - cadastrar os segredos, ligar `pg_cron` e `pg_net`, criar os agendamentos e o backup externo das fotos (R15);
 - decidir: nome definitivo do produto; resumo ou um e-mail por atualização (R13); regras com o RT (R1, R3, R22 a R30);
-  serviços, fotos, equipamentos e anotações no RDO (R18); fotos na atualização ao cliente (US-18).
+  serviços, fotos, equipamentos e anotações no RDO (R18); confirmar no piloto se falta separar fotos antes e depois (US-28).
 
 **Resposta externa** (advogado ou RT):
 - IP e user-agent na ciência: controlador, base legal e prazo (A2 a A4);
