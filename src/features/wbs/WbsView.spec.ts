@@ -229,6 +229,23 @@ it('peso digitado em outro serviço durante a gravação não volta ao antigo, m
   expect(hasOpenEdits()).toBe(true)
 })
 
+it('progresso digitado em outro serviço não volta ao antigo ao salvar o peso dele', async () => {
+  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  const { answer } = await openTwo()
+  const submitFormOf = (label: string) => view.findAll('form').find((f) => f.element.contains(input(label).element))!.trigger('submit')
+  await input('Percentual executado').setValue('100')
+  await submitFormOf('Percentual executado')
+  await item('outro').trigger('click')
+  answer('sent')
+  await vi.waitFor(() => expect(view.text()).toContain('Progresso salvo.'))
+  await input('Percentual executado').setValue('100')
+  await input('Peso').setValue('5')
+  await input('Motivo da mudança').setValue('motivo')
+  await submitFormOf('Peso')
+  await vi.waitFor(() => expect(view.text()).toContain('Peso atualizado.'))
+  expect(input('Percentual executado').element.value).toBe('100')
+})
+
 it('motivo escrito em outro serviço durante o envio não é apagado', async () => {
   const { answer } = await openTwo()
   await view.findAll('button').find((b) => b.text().startsWith('Concluir'))!.trigger('click')
