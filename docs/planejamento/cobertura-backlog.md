@@ -2,9 +2,9 @@
 
 > A ordem de merge está em [ordem-de-merge.md](ordem-de-merge.md).
 
-**Data:** 18/12/2026 · **Base:** `origin/main` em `dedeaf0` · Backlog de referência: [05-backlog-mvp.md](05-backlog-mvp.md).
+**Data:** 19/12/2026 · **Base:** `origin/main` em `374056a` · Backlog de referência: [05-backlog-mvp.md](05-backlog-mvp.md).
 
-Entraram na main desde a versão anterior (`be8052c`): #23, #32 a #34, #36, #38, #48, #66 a #77, #79, #89, #90, #93 a #95, #97 a #101, #104, #105 e #108 a #113 (entre outros).
+Entraram na main desde a versão anterior (`be8052c`): #23, #32 a #34, #36, #38, #48, #66 a #77, #79, #89, #90, #93 a #95, #97 a #101, #104, #105, #108 a #113, #116 e #119 (entre outros).
 PRs abertos estão na tabela própria; o que só existe neles **não** conta como pronto.
 
 Legenda: **na main** = código e teste achados em `origin/main`; **em PR #N** = só no PR; **parcial** = parte na main ou no PR, com lacuna descrita; **faltando** = nada encontrado.
@@ -89,7 +89,7 @@ Resumo (33 histórias): **29 na main** e **4 parciais** (US-14, US-18, US-28 e U
 
 | US | Status | Critério não atendido | Teste |
 |---|---|---|---|
-| US-28 | parcial | "Fotos antes/depois" **atendido em parte** (decisão de 18/12/2026): no piloto é um grupo só, em ordem, e cada foto passa a mostrar a data (em preparo pela US-22); separação explícita só se o Renan pedir no piloto. O aviso de alta/crítica oculta existe, sem teste; regras abertas ao RT em R22–R27, R29, R30 | pgTAP 14, 27; E2E `qualidade` |
+| US-28 | parcial | "Fotos antes/depois" **atendido em parte** (decisão de 18/12/2026): no piloto é um grupo só, em ordem, e cada foto passa a mostrar a data (no #122); separação explícita só se o Renan pedir no piloto. O aviso de alta/crítica oculta existe, sem teste; regras abertas ao RT em R22–R27, R29, R30 | pgTAP 14, 27; E2E `qualidade` |
 
 ## E11. Ciência e relatórios
 
@@ -106,18 +106,18 @@ Resumo (33 histórias): **29 na main** e **4 parciais** (US-14, US-18, US-28 e U
 | US-32 | na main | E-mail ao admin sem provedor (a tela mostra os links); falta medir 2.000 fotos reais; limpeza dos ZIPs depende de agendador externo | pgTAP 21, `data-export/*.spec.ts` |
 | US-33 | parcial | A tela mostra o canal no aceite, no perfil e no portal (`PrivacyContact.vue`, #93), mas o e-mail ainda não foi decidido (R12): sem `VITE_PRIVACY_CONTACT_EMAIL`, aparece só um texto neutro | E2E `canal-titular`; `PrivacyContact.spec.ts`, `contactEmail.spec.ts` |
 
-## Ainda aberto (18/12/2026)
+## Ainda aberto (19/12/2026)
 
 | Item | Assunto | Situação |
 |---|---|---|
-| #118 | GRANTs explícitos para projeto novo da Supabase | **bloqueia a publicação**: sem eles o app não lê o banco num projeto criado agora; em preparo |
+| #118 | GRANTs explícitos para projeto novo da Supabase | **bloqueia a publicação**: sem eles o app não lê o banco num projeto criado agora; primeiro da fila de merge |
 | #107 | Roteiro de implantação | em revisão |
-| #116 | Entrar pelo código do e-mail (app instalado no iPhone) | em revisão |
+| #120, #121 | Mostrar sem internet as obras guardadas e apagar as que a pessoa perdeu o acesso (OFFLINE-03) | em PR; entram depois do #118 e do #52 |
+| #122 | Data em cada foto de FVS e não conformidade, num grupo só (US-28 no piloto) | em PR |
 | #115 | Guia do piloto | em PR |
 | #52 | Cópia do aparelho só para leitura com login vencido | em PR |
 | #106, #82 | Atualizações de dependências | em PR |
 | #78 | Plano OFFLINE-03 | em PR (documento) |
-| sem PR | Lista de obras sem internet | em construção |
 | sem PR | Correção da rede lenta | em construção |
 
 ## Requisitos transversais
@@ -136,7 +136,7 @@ Resumo (33 histórias): **29 na main** e **4 parciais** (US-14, US-18, US-28 e U
 
 **Código** (merge só com o OK do usuário):
 1. **GRANTs explícitos (#118).** Impede o app de funcionar em projeto novo.
-2. US-28: mostrar a data em cada foto da não conformidade (US-22). Tamanho P.
+2. US-28: mesclar o #122 (data em cada foto).
 3. Linha de efetivo ou equipamento incompleta se perde na troca de conta na mesma aba. Tamanho P.
 4. `revalidate_on_change` existe nas configurações e nenhuma regra a usa. Tamanho P-M (depende de R3).
 5. Menores: teste do aviso de NC alta ou crítica oculta; paginação da trilha de ciência por cursor; limite por IP para
@@ -172,7 +172,7 @@ Tudo foi testado em Supabase local, no CI e em navegador emulado. **Nunca** foi 
 
 ## Pendências
 
-- [FATO] Situação conferida por leitura e busca no código de `dedeaf0`, sem executar testes aqui (eles rodam no CI).
+- [FATO] Situação conferida por leitura e busca no código de `374056a`, sem executar testes aqui (eles rodam no CI).
 - [HIPÓTESE] US-05, 11, 16, 17, 20, 21, 27, 29, 30 e 31 foram conferidas pela existência do código e do teste, ou em parte, não
   linha a linha. US-12 "em até 3 toques" no progresso não tem teste que conte os toques.
 
