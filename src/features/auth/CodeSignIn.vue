@@ -5,9 +5,11 @@ import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { supabase } from '@/services/supabase'
 import { isTabCondemned } from '@/services/pinnedUser'
+import { readOnlyOffline } from '@/features/offline/readOnlyMode'
 import { errorMessage } from '@/shared/lib/errors'
 import { bindNextEmail, consumeNext, normalizeEmail } from './next'
 import { signingInHere } from './navigation'
+import { leavePage } from './transition'
 
 const props = defineProps<{ email: string }>()
 const router = useRouter()
@@ -36,7 +38,10 @@ async function submit() {
     if (refused) throw refused
     // Havia outra pessoa conectada: a sessão já está recarregando a aba.
     if (isTabCondemned()) return
-    await router.replace(consumeNext(data.session?.user.email))
+    const next = consumeNext(data.session?.user.email)
+    // Com a cópia só para leitura aberta, só uma página nova sai desse modo.
+    if (readOnlyOffline.value) leavePage(next)
+    else await router.replace(next)
   } catch (e) {
     const { code: reason, status } = (e ?? {}) as { code?: string; status?: number }
     if (reason === 'otp_expired') error.value = 'Código errado ou vencido. Confira o e-mail mais recente ou peça um novo.'
