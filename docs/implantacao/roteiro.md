@@ -42,14 +42,17 @@ anterior não envia nem mostra essas listas e pode fechar o RDO sem que a pessoa
   ```
 - `npx supabase login` e `npx supabase link --project-ref SEUPROJETO` (trocar `SEUPROJETO` pelo id do projeto, aqui e nos demais
   exemplos).
-- `npx wrangler@4.176.0 login`, ou o token de deploy da seção 5b.
+- `npx wrangler@4.176.0 login` (abre o navegador). Publicando deste computador, usar só o login: token digitado no
+  terminal fica no histórico, e token em arquivo pode ir parar no repositório. O token de deploy é só para o CI (seção 5b).
 - **Antes de todo comando que altera o ambiente** (`npx supabase db push`, `npx supabase functions deploy`, `npx supabase
   functions delete`, `npx supabase secrets set` e `npx supabase secrets unset`):
   - conferir o projeto ligado com `npx supabase projects list`; o ligado aparece marcado;
   - confirmar se é homologação ou produção.
 
 ### Depois do primeiro acesso: administrador da plataforma e textos legais
-1. Entrar uma vez no app publicado, pelo link de acesso, com o e-mail de quem responde pela plataforma.
+1. **Antes:** conferir que `/auth/callback` responde na URL publicada (seção 5b, item 4). Depois, entrar uma vez no app, pelo
+   link de acesso, com o e-mail de quem responde pela plataforma, **pedindo e abrindo o link no mesmo navegador** (o link só
+   vale onde foi pedido).
 2. No SQL Editor, liberar o painel `/dev` para esse usuário (ADR-0009):
    ```sql
    insert into app.platform_admins (profile_id, note)
@@ -226,8 +229,9 @@ com `public = false`). O limite global de upload do projeto precisa ser de pelo 
 ## 4. Agendamentos
 
 A migração `m03_eap_progresso` tenta criar o snapshot semanal com `pg_cron` e segue com aviso se a extensão não
-existir. **Conferir na data se o plano do projeto tem `pg_cron` e `pg_net`.** Sem eles:
-- as limpezas (chamadas HTTP, inclusive a dos ZIPs de exportação) precisam então de um agendador externo;
+existir. **Conferir na data se o plano do projeto tem `pg_cron` e `pg_net`.** Faltando **qualquer um dos dois**:
+- todas as chamadas HTTP agendadas (limpeza de PDFs, de fotos e dos ZIPs de exportação, e o envio de e-mail) precisam de
+  um agendador externo, com a mesma URL, o mesmo cabeçalho e o mesmo corpo dos blocos abaixo;
 - o **snapshot semanal de progresso** (base do relatório semanal) **não tem alternativa HTTP**: exige `pg_cron` ou um SQL
   agendado fora do banco, com conexão direta, que rode `select app.take_weekly_progress_snapshots();` toda semana.
 
@@ -322,7 +326,7 @@ Os blocos usam a chave nova (cabeçalho `apikey`). Com a chave antiga, trocar, e
   from cron.job where jobname = 'obra360-cleanup-data-export') order by start_time desc limit 12;` e o log da função no
   painel. Projeto pausado ou sem `pg_cron` não roda nada.
 - **Desligar:** `select cron.unschedule('obra360-cleanup-data-export');`
-- **Sem `pg_cron`:** um agendador externo, uma vez por dia:
+- **Sem `pg_cron` ou sem `pg_net`:** um agendador externo, uma vez por dia:
   `curl -fsS -X POST "$SUPABASE_URL/functions/v1/data-export" -H "apikey: $SUPABASE_SECRET_KEY" -H "Content-Type: application/json" -d '{"action":"cleanup"}'`
   (com a chave antiga: `-H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY"` no lugar do `apikey`); com 502, repetir
   depois de 10 minutos. A chave fica só no segredo do agendador, nunca no repositório.
@@ -393,11 +397,14 @@ select cron.schedule('obra360-email-dispatch', '*/5 * * * *', $$
     url := 'https://SEUPROJETO.supabase.co/functions/v1/email-dispatch',
     headers := jsonb_build_object('apikey',
       (select decrypted_secret from vault.decrypted_secrets where name = 'obra360_service_key')),
-    body := '{}'::jsonb)
+    body := '{}'::jsonb,
+    timeout_milliseconds := 100000)
 $$);
 ```
+O tempo limite fica acima do orçamento do lote da função (60 s para começar envios, mais até 20 s do último). O padrão do
+`net.http_post` é 2.000 ms.
 Com a chave antiga, trocar por `jsonb_build_object('Authorization', 'Bearer ' || (select ...))`.
-Sem `pg_cron`, usar o agendador externo da seção 4 (`curl -X POST "$SUPABASE_URL/functions/v1/email-dispatch"` com o mesmo
+Sem `pg_cron` ou sem `pg_net`, usar o agendador externo da seção 4 (`curl -X POST "$SUPABASE_URL/functions/v1/email-dispatch"` com o mesmo
 cabeçalho e a chave no segredo do agendador). É o agendador que faz a atualização agendada sair e que reenvia falhas.
 
 ### Passo 8. Ligar
@@ -492,8 +499,11 @@ Antes de aplicar em produção:
 2. **Conferir o projeto ligado** (seção 0) e rodar `npx supabase db push --dry-run`. Ele lista as migrações que vão entrar.
 3. **Backup:**
    - Com PITR ou backups diários do plano: anotar o horário antes do push (plano e retenção: conferir na data).
-   - Sem eles: `npx supabase db dump -f ../copia.sql` (estrutura) e `npx supabase db dump --data-only -f ../copia-dados.sql`
-     (dados).
+   - Sem eles, três arquivos (documentação da Supabase, "Backup and Restore using the CLI",
+     <https://supabase.com/docs/guides/platform/migrating-within-supabase/backup-restore>, consultada em 18/12/2026):
+     `npx supabase db dump -f ../papeis.sql --role-only`, `npx supabase db dump -f ../estrutura.sql` e
+     `npx supabase db dump -f ../dados.sql --use-copy --data-only`. O de dados tem de trazer as contas (`auth.users`):
+     conferir que o arquivo menciona `"auth"."users"`.
    - O dump tem dado pessoal: tratar como descrito na seção 0.
    - **O dump não inclui os arquivos do Storage** (fotos, PDFs, ZIPs): só o registro deles no banco. Copiar os arquivos à
      parte e testar a restauração em homologação.
@@ -502,12 +512,28 @@ Antes de aplicar em produção:
 
 Se o `db push` falhar no meio:
 - cada migração roda na própria transação, então as que já entraram ficam e a que falhou não fica;
-- ler o erro, corrigir com uma migração nova (nunca editar uma já aplicada) e rodar de novo;
-- conferir o histórico com `npx supabase migration list`.
+- uma migração corretiva **posterior não resolve**: o `db push` segue a ordem e para de novo na que falhou, antes de chegar
+  à nova;
+- **em projeto novo e vazio: parar e chamar quem mantém o código**, com a mensagem de erro e o resultado de
+  `npx supabase migration list`. Não editar migração já mergeada por conta própria; a correção passa por revisão e CI;
+- em projeto com dados, também parar: a saída depende do erro e é decidida com o backup em mãos.
 
 Restauração:
 - Pelo painel (Database > Backups ou PITR), se o plano tiver.
-- Sem o painel: com `psql` e o arquivo do dump, num banco limpo. Conferir antes em homologação.
+- Sem o painel: num **projeto Supabase novo e limpo** (nunca sobre o que está em uso), com `psql`, na ordem e com as opções da
+  mesma documentação:
+  ```bash
+  psql --single-transaction --variable ON_ERROR_STOP=1 --file papeis.sql --file estrutura.sql \
+    --command 'SET session_replication_role = replica' --file dados.sql --dbname "TEXTO_DE_CONEXAO"
+  ```
+  - **Gatilhos em `auth` e `storage` não vêm no dump** (mesma fonte, "Schema changes to auth and storage"). Recriar, copiando o
+    `create trigger` das migrações: o que cria o perfil (`20261201000200_m01_identidade`), `drop_unused_password`
+    (`20261230000100`) e `protect_photo_objects`, `protect_rdo_pdf_objects` e `protect_c03_report_object` (`m04b_fotos`,
+    `c02_rdo_pdf`, `c03_relatorios_ciencia`). Conferir:
+    `select tgname from pg_trigger where tgrelid in ('auth.users'::regclass, 'storage.objects'::regclass) and not tgisinternal;`
+  - Segredos, autenticação, chaves, Vault e agendamentos também não vêm: refazer pelas seções 0, 2 e 4.
+  - **Só considerar restaurado depois de um login** de uma conta que existia antes, vendo os dados dela.
+- Ensaiar em homologação antes de precisar.
 
 Depois de reverter uma migração à mão (seção 7), alinhar o histórico com
 `npx supabase migration repair --status reverted 20261225000100` (exemplo: a versão da migração revertida).
@@ -539,7 +565,12 @@ próprio, e `not_found_handling = "404-page"` (página própria em `public/404.h
    - Esse é o **token de deploy**, só com permissão de editar Workers. Não é o token de Browser Rendering da seção 2.
    - A hospedagem é **Workers Static Assets**, não Cloudflare Pages. Não criar um projeto Pages no painel: o
      `wrangler deploy` cria e atualiza o Worker sozinho.
-4. Conferir na URL publicada (no Windows PowerShell, usar `curl.exe`, porque `curl` é outro comando ali):
+4. Conferir na URL publicada (no Windows PowerShell, usar `curl.exe`, porque `curl` é outro comando ali). **Primeiro no
+   endereço que o próprio deploy devolveu** (`https://obra360-web.<conta>.workers.dev`), com `VITE_*`, `*_ALLOWED_ORIGIN` e as
+   URLs da autenticação apontando para ele; **repetir tudo no domínio próprio** depois de associado. Nos exemplos,
+   `app.exemplo.com.br` é o endereço que está sendo conferido.
+   - **Obrigatório antes do primeiro acesso do administrador:** `curl -sI https://app.exemplo.com.br/auth/callback` dá 200 com
+     `content-type: text/html` (o E2E usa um servidor local que imita a reescrita; a da Cloudflare só se confere aqui).
    - `curl -sI https://app.exemplo.com.br/` traz `content-security-policy`, `strict-transport-security`,
      `x-content-type-options: nosniff`, `referrer-policy` e `permissions-policy`, e `cache-control: no-cache`;
    - `curl -sI https://app.exemplo.com.br/assets/index-EXEMPLO.js` traz `cache-control: public, max-age=86400` (o valor de
@@ -562,7 +593,9 @@ próprio, e `not_found_handling = "404-page"` (página própria em `public/404.h
      - decidir entre `www` e o domínio raiz e redirecionar o outro.
    - HSTS: depois que o navegador recebe o cabeçalho, só aceita HTTPS no domínio pelo tempo do `max-age`. Antes de
      incluir subdomínios na regra, confirmar que todos têm HTTPS.
-   - Ao trocar a origem temporária pelo domínio próprio, atualizar também `*_ALLOWED_ORIGIN` (seção 2) e as URLs da
+   - Ao trocar a origem temporária pelo domínio próprio, atualizar também `EMAIL_APP_URL` (seção 4b), se os avisos por e-mail
+     estiverem ligados: senão os e-mails continuam levando ao endereço antigo.
+   - E `*_ALLOWED_ORIGIN` (seção 2) e as URLs da
      autenticação (seção 0).
    - Se entrar um serviço externo (ex.: monitoramento de erros), a origem dele precisa ser acrescentada à CSP no
      modelo `public/_headers`. Sem isso, o navegador bloqueia.
