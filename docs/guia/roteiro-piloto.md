@@ -21,14 +21,16 @@
 - [ ] Separar o PDF de ART/RRT/TRT e o número do alvará da obra, se houver (só na obra real).
 - [ ] Combinar com o RT quais itens de FVS valem como ponto de partida. Modelos de exemplo são DEMONSTRATIVO.
 - [ ] Testar o sinal no canteiro. Se for fraco, avisar a equipe do modo offline.
-- [ ] Ajudar cada colaborador a abrir o endereço do app no navegador do celular e adicionar à tela inicial (no menu do navegador, procure "Adicionar à tela inicial"; o nome varia conforme o aparelho). É só um atalho: o app ainda não se instala nem abre sem internet.
-- [ ] Antes de cada ida a área sem sinal: entrar (na primeira vez, aceitar antes o convite), abrir a obra, a "EAP e progresso" e o RDO do dia com internet, deixar o app aberto, não recarregar e não usar "Sair". Sem sinal, trocar entre EAP e RDO pelo voltar do navegador (não "Voltar à obra"), e levar papel caso o celular recarregue a aba.
+- [ ] **Primeiro, testar a instalação em um Android e em um iPhone reais.** Isso ainda não foi feito. Anotar modelo, versão do sistema e o que aconteceu ao instalar, entrar pelo link e pelo código do e-mail e abrir em modo avião.
+- [ ] No Android, ajudar cada colaborador a instalar o app. No iPhone, usar o Safari sem instalar, até o teste acima mostrar que dá para entrar pelo ícone. Passo a passo no [guia do colaborador](colaborador.md#instalar-o-app-no-celular).
+- [ ] Em cada celular, fazer o "Teste antes de ir para a obra" do guia do colaborador.
+- [ ] Antes de cada ida a área sem sinal: entrar (na primeira vez, aceitar antes o convite), abrir a obra, a "EAP e progresso" e o RDO do dia com internet, deixar o app aberto em uma dessas telas e não usar "Sair". Levar papel: depois de cerca de 1 hora sem internet, se o app for reaberto ou recarregado, ele fica só para leitura.
 - [ ] "Tentar novamente" busca os dados da tela outra vez; envio pendente é "Enviar agora", ou "Tentar de novo" na lista de itens com erro.
 - [ ] Saber quem atende pedidos sobre dados pessoais (o contato aparece em "Meu perfil" e no rodapé do portal, se divulgado).
 - [ ] Combinar que ficam fora do piloto a medição (boletim) e a FVM.
 - [ ] Testar no canteiro real, sem sinal e com sol forte (leitura da tela e envio depois).
 - [ ] Celular sem suporte: registrar em papel e lançar no escritório; anotar no feedback.
-- [ ] Combinar um aparelho por pessoa e não sair com pendências em aparelho compartilhado.
+- [ ] Combinar um aparelho por pessoa e não sair da conta com itens pendentes.
 - [ ] Avisar a equipe: não escrever CPF, saúde nem nomes de trabalhadores nas anotações.
 - [ ] Avisar a equipe: não fotografar pessoas, documentos, telas nem placas com dados.
 
@@ -55,7 +57,7 @@
 - [ ] "Iniciar" um serviço e lançar o progresso.
 - [ ] Tirar uma foto do serviço, com local e descrição. Sem pessoas, documentos ou placas na imagem.
 - [ ] Preencher e "Salvar rascunho" do RDO do dia.
-- [ ] Teste offline: ligar o modo avião, salvar um progresso, ver "itens salvos no aparelho", desligar e conferir "Tudo enviado".
+- [ ] Teste offline, logo depois de entrar com internet: ligar o modo avião, salvar um progresso, ver "itens salvos no aparelho", recarregar a página e ver que o item continua lá, desligar o modo avião e conferir "Tudo enviado".
 
 ## Dia 1: cliente
 - [ ] Aceitar o convite e entrar no portal.
@@ -71,13 +73,14 @@
 - [ ] Regra do piloto (não é garantia do app): nada é publicado ao cliente sem conferência do RT.
 - [ ] "Fechar RDO" registra o dia e não substitui a conferência do RT.
 - [ ] Nenhuma anotação com CPF, saúde ou nome de trabalhador.
-- [ ] Nenhuma foto com pessoa, documento ou placa com dados. Se houver, não publicar e tirar outra.
+- [ ] Nenhuma foto com pessoa, documento ou placa com dados. Se houver, não publicar e tirar outra; o app não apaga foto.
 
 ## Se der errado
 - Link de acesso não chegou ou não abre: olhar o spam, pedir outro e abrir no mesmo celular.
 - Sem sinal: continuar o trabalho; o envio acontece quando a internet voltar, com o app aberto.
 - Item com erro: "Tentar de novo". Só "Descartar" se o RT mandar.
-- Registrou ou publicou algo errado: avisar o RT e o administrador. Não apagar às escondidas.
+- Registrou ou publicou algo errado: avisar o RT e o administrador. Não tentar esconder o erro.
+- "Nova versão disponível": salvar o que está na tela antes de tocar em "Atualizar".
 - Travou: anotar a tela, o horário e o texto do erro e avisar quem conduz o piloto.
 
 ## Dúvida técnica: a quem recorrer
