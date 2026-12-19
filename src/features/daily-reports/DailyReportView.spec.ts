@@ -717,6 +717,23 @@ it('recusa sem mudança no servidor não traz de volta o que foi removido no apa
   expect((await recover()).sent).toMatchObject({ services: [], photos: [] })
 })
 
+it('recuperar com o envio recusado já tirado da fila por outra aba não traz o rascunho antigo de volta', async () => {
+  await rejected({ visitsNote: 'do aparelho' })
+  await open(snapshot(draft))
+  let answer!: (value: ReturnType<typeof snapshot>) => void
+  vi.mocked(readReport).mockReturnValue(new Promise((resolve) => { answer = resolve }))
+  await vi.waitFor(() => expect(button('Recuperar para revisar').attributes('disabled')).toBeUndefined())
+  await button('Recuperar para revisar').trigger('click')
+  // A outra aba descarta, ou recupera e salva: o item sai da fila enquanto esta espera o servidor.
+  await db.outbox.delete('recusado')
+  await vi.waitFor(() => expect(view.text()).not.toContain('Recuperar para revisar'))
+  answer(snapshot({ ...draft, revision: 2 }))
+  await vi.waitFor(() => expect(button('Salvar rascunho').attributes('disabled')).toBeUndefined())
+  await flushPromises()
+  expect(view.findAll('textarea').map((field) => field.element.value)).not.toContain('do aparelho')
+  expect(view.text()).not.toContain('Outra pessoa salvou')
+})
+
 it('rede lenta: recuperar espera o servidor mesmo havendo cópia no aparelho', async () => {
   vi.mocked(queueDraft).mockResolvedValue('queued')
   await rejected({ visitsNote: 'do aparelho' })

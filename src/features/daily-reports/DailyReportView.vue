@@ -509,7 +509,8 @@ async function recoverDraft() {
   try {
     // A recuperação não serve com a cópia: em rede lenta, espera o servidor em vez de desistir no tempo-limite da tela.
     const loaded = await load(true, false, false, BACKGROUND_READ_LIMIT_MS)
-    if (!loaded || closed.value || !writable.value || queuedHere.value) return
+    // Durante a espera, outra aba pode ter descartado ou recuperado este envio: o rascunho antigo não volta.
+    if (!loaded || closed.value || !writable.value || queuedHere.value || failedHere.value?.op_id !== op.op_id) return
     const theirs = form.value
     applyDraft(local, theirs)
     // Outra gravação desde a base do rascunho: o que ela acrescentou em serviços e fotos fica; nos demais, vale o aparelho.
