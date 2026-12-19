@@ -43,6 +43,13 @@ it('foto em preparo segura a recarga, mesmo se a tela sair, até ficar gravada n
 
 it('foto que não pôde ser preparada libera a recarga', async () => {
   prepare.mockRejectedValue(new Error('Arquivo inválido.'))
-  await expect(useCapture().capture(file, input)).resolves.toMatchObject({ kind: 'error' })
+  await expect(useCapture().capture(file, input)).resolves.toEqual({ kind: 'error', text: 'Arquivo inválido.' })
   expect(hasUnsavedEdits()).toBe(false)
+})
+
+it('foto recusada depois de guardada: a mensagem diz que ela continua no aparelho', async () => {
+  prepare.mockResolvedValue({})
+  submitPhoto.mockImplementation(async (_: unknown, onSaved: () => void) => { onSaved(); throw new Error('Serviço inativo.') })
+  const status = await useCapture().capture(file, input)
+  expect(status).toMatchObject({ kind: 'error', text: expect.stringContaining('continua neste aparelho') })
 })

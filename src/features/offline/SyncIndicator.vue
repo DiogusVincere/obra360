@@ -7,7 +7,7 @@ import { isRdoOp } from '@/features/daily-reports/offline'
 import type { DraftInput } from '@/features/daily-reports/api'
 import { formatDateTime } from '@/shared/lib/format'
 import { foreignPendingCount } from './cache'
-import { db } from './db'
+import { db, type OutboxOp } from './db'
 import { offlineDbExists } from './rawDb'
 import { orphanText } from './orphanText'
 import { discard, flush, retry, syncState } from './sync'
@@ -18,8 +18,10 @@ const session = useSessionStore()
 const { pending, failed, stale } = useOutbox(computed(() => session.user?.id))
 const online = ref(typeof navigator === 'undefined' ? true : navigator.onLine)
 const open = ref(false)
-function discardRdo(opId: string) {
-  if (window.confirm('Descartar os dados locais deste envio do RDO?')) void discard(opId)
+function askDiscard(op: OutboxOp) {
+  const question = isRdoOp(op) ? 'Descartar os dados locais deste envio do RDO?'
+    : `Descartar “${op.label}”? O item será apagado deste aparelho e não poderá ser recuperado.`
+  if (window.confirm(question)) void discard(op.op_id)
 }
 // Pendências de outra pessoa neste aparelho: não são enviadas com esta sessão; só avisamos.
 const foreign = ref(0)
@@ -147,7 +149,7 @@ const visible = computed(() => !online.value || !!status.value || syncState.sess
             type="button"
             class="link"
             :disabled="writesBlocked"
-            @click="discardRdo(op.op_id)"
+            @click="askDiscard(op)"
           >
             Descartar dados locais
           </button>
@@ -164,7 +166,7 @@ const visible = computed(() => !online.value || !!status.value || syncState.sess
               type="button"
               class="link"
               :disabled="writesBlocked"
-              @click="discard(op.op_id)"
+              @click="askDiscard(op)"
             >
               Descartar
             </button>
