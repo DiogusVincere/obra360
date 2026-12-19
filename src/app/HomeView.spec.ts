@@ -11,7 +11,7 @@ import { myMemberships, readableProjects } from '@/features/organizations/api'
 const replace = vi.hoisted(() => vi.fn())
 const auth = vi.hoisted(() => ({ user: { id: 'user' } as { id: string } | null }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ replace }) }))
-vi.mock('@/features/auth/session', () => ({ useSessionStore: () => ({ user: auth.user }) }))
+vi.mock('@/features/auth/session', () => ({ useSessionStore: () => ({ get user() { return auth.user } }) }))
 vi.mock('@/features/organizations/api', () => ({ myMemberships: vi.fn(), readableProjects: vi.fn(async (ids: string[]) => ids) }))
 vi.mock('@/features/offline/lazy', () => ({ startOfflineQueue: vi.fn(async () => undefined), noteCacheLoaded: vi.fn(), noteSyncLoaded: vi.fn() }))
 
