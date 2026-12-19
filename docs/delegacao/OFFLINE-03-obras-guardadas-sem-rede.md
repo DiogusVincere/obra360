@@ -21,6 +21,10 @@ por perda de acesso (B4, B4a e B4b).
   `myMemberships`, `getOrganization` e `myPermissions`. Avisos, membros e exportação continuam tentando de novo.
 - **Login vencido (#52):** nas três telas a lista aparece logo, sem consultar o servidor. O dono é o da sessão guardada.
 
+- **Limpeza por perda de acesso:** ficou em uma função só, `dropLostProjects`, no lugar de `dropProjectCopies`. A sessão não
+  precisa de conferência à parte antes do pedido: o `guardedFetch` já recusa pedido com o token de outra pessoa ou sem dono.
+- **Ordem das leituras:** vale o número da leitura, e não o relógio, para saber se a cópia é mais nova que a consulta.
+
 ## Problema
 [FATO] RDO e EAP têm cópia no aparelho (ADR-0003), mas o caminho até eles não tem: a tela inicial, o painel da empresa, a lista
 de obras e a página da obra (`ProjectView.vue`) dependem do servidor. Quem abre o app sem rede para antes de chegar à obra.
@@ -180,6 +184,8 @@ toda leitura do app, inclusive o portal, e precisa de medição em rede lenta.
 - **Dado** a EAP da obra 1 e a da obra 2 ainda carregando
 - **Quando** a limpeza apaga as cópias da obra 2
 - **Então** a leitura da obra 1 termina e guarda a cópia, e a da obra 2 não traz a cópia de volta
+- Limite aceito: vale na mesma aba. Outra aba com leitura já iniciada pode regravar a cópia, que sai na próxima abertura da tela
+  inicial com internet.
 
 **B5. Recusa**
 - **Dado** obras guardadas

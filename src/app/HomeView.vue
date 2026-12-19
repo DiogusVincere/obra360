@@ -3,9 +3,9 @@ import { onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { classifyFailure } from '@/features/offline/errors'
 import { startOfflineQueue } from '@/features/offline/lazy'
-import { CACHE_READ_TIMEOUT_MS } from '@/features/offline/rawDb'
+import { CACHE_READ_TIMEOUT_MS, offlineDbState } from '@/features/offline/rawDb'
 import { ReadOnlyError, readOnlyOffline } from '@/features/offline/readOnlyMode'
-import { myMemberships } from '@/features/organizations/api'
+import { myMemberships, readableProjects } from '@/features/organizations/api'
 import { useSessionStore } from '@/features/auth/session'
 import { errorMessage } from '@/shared/lib/errors'
 import { ROLE_LABELS } from '@/shared/lib/format'
@@ -37,6 +37,7 @@ async function load() {
     if (current !== request) return
     orgs.value = answer
     noAnswer.value = false
+    if (uid) void dropLostCopies(uid).catch(() => undefined)
   } catch (e) {
     if (current !== request) return
     noAnswer.value = readOnlyOffline.value || classifyFailure(e) === 'network'
@@ -55,6 +56,12 @@ async function load() {
   if (orgs.value.length > 0) void startOfflineQueue().catch(() => undefined)
   const only = orgs.value[0]
   if (orgs.value.length === 1 && only) await router.replace(`/org/${only.organization_id}`)
+}
+/** Em segundo plano: cópias de obras a que a pessoa perdeu o acesso saem do aparelho. Sem banco local, nem pergunta. */
+async function dropLostCopies(uid: string) {
+  if (await offlineDbState() !== 'sim') return
+  const { dropLostProjects } = await import('@/features/offline/cache')
+  await dropLostProjects(uid, readableProjects, () => session.user?.id === uid)
 }
 onMounted(load)
 // Resposta que chega depois de a pessoa abrir uma obra guardada não pode levá-la a outra tela.

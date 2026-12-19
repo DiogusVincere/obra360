@@ -6,12 +6,13 @@ import { db } from '@/features/offline/db'
 import { enterReadOnly, leaveReadOnly } from '@/features/offline/readOnlyMode'
 import SavedProjects from '@/features/offline/SavedProjects.vue'
 import { CACHE_READ_TIMEOUT_MS, OFFLINE_DB_NAME } from '@/features/offline/rawDb'
-import { myMemberships } from '@/features/organizations/api'
+import { myMemberships, readableProjects } from '@/features/organizations/api'
 
 const replace = vi.hoisted(() => vi.fn())
+const auth = vi.hoisted(() => ({ user: { id: 'user' } as { id: string } | null }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ replace }) }))
-vi.mock('@/features/auth/session', () => ({ useSessionStore: () => ({ user: { id: 'user' } }) }))
-vi.mock('@/features/organizations/api', () => ({ myMemberships: vi.fn() }))
+vi.mock('@/features/auth/session', () => ({ useSessionStore: () => ({ get user() { return auth.user } }) }))
+vi.mock('@/features/organizations/api', () => ({ myMemberships: vi.fn(), readableProjects: vi.fn(async (ids: string[]) => ids) }))
 vi.mock('@/features/offline/lazy', () => ({ startOfflineQueue: vi.fn(async () => undefined), noteCacheLoaded: vi.fn(), noteSyncLoaded: vi.fn() }))
 
 type Memberships = Awaited<ReturnType<typeof myMemberships>>
@@ -30,6 +31,8 @@ function hang() {
 
 beforeEach(async () => {
   vi.resetAllMocks()
+  auth.user = { id: 'user' }
+  vi.mocked(readableProjects).mockImplementation(async (ids) => ids)
   await db.delete()
 })
 afterEach(() => { vi.useRealTimers(); leaveReadOnly() })
@@ -143,6 +146,42 @@ it('"Tentar novamente": a resposta da tentativa anterior não vale mais', async 
   await flushPromises()
   expect(view.text()).toContain('Carregando suas empresas')
   expect(view.text()).not.toContain('Criar empresa')
+})
+
+it('com a lista de empresas respondida, tira as cópias da obra perdida, mesmo de quem virou cliente (B4)', async () => {
+  await saveProject()
+  await db.cache.put({ key: 'user:rdo:org:p2', user_id: 'user', value: {}, saved_at: new Date(Date.now() - 1000).toISOString() })
+  vi.mocked(myMemberships).mockResolvedValue(engineer.map((m) => ({ ...m, role: 'client' as const })))
+  vi.mocked(readableProjects).mockResolvedValue(['p1'])
+  open()
+  await vi.waitFor(async () => expect(await db.cache.toCollection().primaryKeys()).toEqual(['user:rdo:org:p1']))
+  expect(replace).toHaveBeenCalledWith('/portal/obras')
+})
+
+it('sem uid, sem banco local ou sem resposta das empresas, nem pergunta pelas obras (B4a)', async () => {
+  vi.mocked(myMemberships).mockResolvedValue(engineer)
+  open()
+  await new Promise((resolve) => setTimeout(resolve, 30))
+  expect((await indexedDB.databases()).map((d) => d.name)).not.toContain(OFFLINE_DB_NAME)
+  await saveProject()
+  auth.user = null
+  open()
+  auth.user = { id: 'user' }
+  vi.mocked(myMemberships).mockRejectedValue(offline)
+  open()
+  await new Promise((resolve) => setTimeout(resolve, 30))
+  expect(readableProjects).not.toHaveBeenCalled()
+  expect(await db.cache.count()).toBe(1)
+})
+
+it('a conta muda antes da resposta: não apaga (B4a)', async () => {
+  await saveProject()
+  vi.mocked(myMemberships).mockResolvedValue(engineer)
+  vi.mocked(readableProjects).mockImplementation(async () => { auth.user = { id: 'outra' }; return [] })
+  open()
+  await vi.waitFor(() => expect(readableProjects).toHaveBeenCalled())
+  await new Promise((resolve) => setTimeout(resolve, 30))
+  expect(await db.cache.count()).toBe(1)
 })
 
 it('login vencido e sem rede: mostra logo as cópias do dono da sessão guardada, sem consultar o servidor', async () => {

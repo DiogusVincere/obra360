@@ -32,6 +32,13 @@ export async function myMemberships(profileId: string, retry = true) {
   return data ?? []
 }
 
+/** Das obras pedidas, as que a pessoa ainda pode abrir (RLS `projects_select`). Até 100 por vez. */
+export async function readableProjects(ids: string[]): Promise<string[]> {
+  const { data, error } = await supabase.from('projects').select('id').in('id', ids).retry(false)
+  if (error) throw error
+  return data.map((p) => p.id)
+}
+
 export async function getOrganization(orgId: string, retry = true) {
   const { data, error } = await supabase.from('organizations').select('id, name, legal_name').eq('id', orgId).retry(retry).maybeSingle()
   if (error) throw error
