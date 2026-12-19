@@ -117,6 +117,18 @@ export async function magicLink(email: string, since: number): Promise<string> {
   throw new Error(`link mágico não chegou para ${email}`)
 }
 
+/** Código do mesmo e-mail do link, para entrar sem abrir o link (app instalado). */
+export async function emailCode(email: string, since: number): Promise<string> {
+  await magicLink(email, since) // espera a mensagem chegar
+  const res = await fetch(`${MAILPIT}/api/v1/search?query=${encodeURIComponent(`to:${email}`)}`)
+  const list = await res.json() as { messages: MailpitSummary[] }
+  const latest = list.messages.sort((x, y) => Date.parse(y.Created) - Date.parse(x.Created))[0] as MailpitSummary
+  const msg = await (await fetch(`${MAILPIT}/api/v1/message/${latest.ID}`)).json() as { HTML: string }
+  const code = msg.HTML.match(/id="codigo">\s*(\d+)\s*</)?.[1]
+  if (!code) throw new Error(`e-mail sem código para ${email}`)
+  return code
+}
+
 /** Pede o link de acesso pela tela de login. */
 export async function requestLink(page: Page, email: string) {
   await page.getByLabel('E-mail').fill(email)
