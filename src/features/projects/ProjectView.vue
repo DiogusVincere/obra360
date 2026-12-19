@@ -135,9 +135,18 @@ async function save(archive?: boolean) {
       const { error } = await supabase.rpc('restore_c01_project', { p_org: orgId, p_project: projectId })
       if (error) throw error
       result = await supabase.from('projects').select('*').eq('organization_id', orgId).eq('id', projectId).single()
+    } else if (projectId && archive) {
+      result = await supabase.from('projects').update({ archived_at: new Date().toISOString() })
+        .eq('organization_id', orgId).eq('id', projectId).select('*').single()
     } else if (projectId) {
-      const changes = archive ? { archived_at: new Date().toISOString() } : fields
-      result = await supabase.from('projects').update(changes).eq('organization_id', orgId).eq('id', projectId).select('*').single()
+      // O formulário vai inteiro: só grava se a obra ainda é a que está na tela, para não desfazer outra gravação.
+      const saved = await supabase.from('projects').update(fields).eq('organization_id', orgId).eq('id', projectId)
+        .eq('updated_at', project.value!.updated_at).select('*').maybeSingle()
+      if (!saved.error && !saved.data) {
+        throw new Error('A obra não foi salva: ela pode ter mudado depois que você abriu esta tela, ou o seu acesso mudou. '
+          + 'Anote o que digitou, porque recarregar descarta o que não foi salvo. Depois recarregue a página e salve de novo.')
+      }
+      result = { error: saved.error, data: saved.data! }
     } else {
       result = await supabase.from('projects').insert({ ...fields, organization_id: orgId }).select('*').single()
     }
