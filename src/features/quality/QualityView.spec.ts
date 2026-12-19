@@ -7,7 +7,7 @@ const api = vi.hoisted(() => ({
   qualityAccess: vi.fn(async () => ({ userId: 'eng', manager: true, field: false, canValidate: true })),
   listServices: vi.fn(), listInspections: vi.fn(), listTemplates: vi.fn(),
   listNonconformities: vi.fn(async (): Promise<unknown[]> => []), listNcPhotos: vi.fn(async () => []), listInspectionPhotos: vi.fn(async () => []),
-  listResponsibles: vi.fn(async () => []), saveAnswers: vi.fn(), changeQualityStatus: vi.fn(), updateNonconformity: vi.fn(),
+  listResponsibles: vi.fn(async () => []), saveAnswers: vi.fn(), changeQualityStatus: vi.fn(), updateNonconformity: vi.fn(), changeNcStatus: vi.fn(),
 }))
 vi.mock('./api', async (original) => ({ ...await original<typeof import('./api')>(), ...api }))
 vi.mock('./EvidencePhotos.vue', () => ({ default: { render: () => null } }))
@@ -170,5 +170,25 @@ it('NC: a base da edição é a de quando ela abriu, mesmo com a lista relida no
   await flushPromises()
   expect(api.updateNonconformity).toHaveBeenCalledWith(expect.objectContaining({ probable_cause: null }),
     expect.objectContaining({ probable_cause: null }))
+  api.listNonconformities.mockResolvedValue([])
+})
+
+it('NC: se a mudança de status falha depois de gravar, a nova tentativa parte do que já foi gravado', async () => {
+  const nc = { id: 'nc', title: 'NC DEMONSTRATIVA', status: 'awaiting_reinspection', severity: 'medium', origin: 'inspection_visit',
+    wbs_node_id: null, inspection_id: null, responsible_id: null, corrective_action: null, description: null, due_on: null,
+    visible_to_client: false, probable_cause: null, created_at: '2026-12-01T10:00:00Z' }
+  view.unmount()
+  api.listNonconformities.mockResolvedValue([nc])
+  view = mount(QualityView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  api.updateNonconformity.mockReset()
+  api.changeNcStatus.mockRejectedValue(new Error('sem rede'))
+  const action = () => view.findAll('label').find((l) => l.text().startsWith('Ação corretiva'))!.get('input')
+  for (const value of ['Primeira ação', 'Segunda ação']) {
+    await action().setValue(value)
+    await button('Marcar resolvida').trigger('click')
+    await flushPromises()
+  }
+  expect(api.updateNonconformity.mock.calls[1]![0]).toMatchObject({ corrective_action: 'Primeira ação' })
   api.listNonconformities.mockResolvedValue([])
 })
