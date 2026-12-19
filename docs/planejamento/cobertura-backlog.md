@@ -2,9 +2,9 @@
 
 > A ordem de merge está em [ordem-de-merge.md](ordem-de-merge.md).
 
-**Data:** 19/12/2026 · **Base:** `origin/main` em `951906a` · Backlog de referência: [05-backlog-mvp.md](05-backlog-mvp.md).
+**Data:** 19/12/2026 · **Base:** `origin/main` em `dbb1d9a` · Backlog de referência: [05-backlog-mvp.md](05-backlog-mvp.md).
 
-Entraram na main desde a versão anterior (`be8052c`): #23, #32 a #34, #36, #38, #48, #66 a #77, #79, #89, #90, #93 a #95, #97 a #101, #104, #105, #107 a #113, #115, #116, #118 a #122 e #52 (entre outros).
+Entraram na main desde a versão anterior (`be8052c`): #23, #32 a #34, #36, #38, #48, #66 a #77, #79, #89, #90, #93 a #95, #97 a #101, #104, #105, #107 a #113, #115, #116, #118 a #125 e #52 (entre outros). Fechados sem merge: #78 (o plano entrou pelo #120) e #127 (substituído pelo #129).
 PRs abertos estão na tabela própria; o que só existe neles **não** conta como pronto.
 
 Legenda: **na main** = código e teste achados em `origin/main`; **em PR #N** = só no PR; **parcial** = parte na main ou no PR, com lacuna descrita; **faltando** = nada encontrado.
@@ -106,15 +106,24 @@ Resumo (33 histórias): **29 na main** e **4 parciais** (US-14, US-18, US-28 e U
 | US-32 | na main | E-mail ao admin sem provedor (a tela mostra os links); falta medir 2.000 fotos reais; limpeza dos ZIPs depende de agendador externo | pgTAP 21, `data-export/*.spec.ts` |
 | US-33 | parcial | A tela mostra o canal no aceite, no perfil e no portal (`PrivacyContact.vue`, #93), mas o e-mail ainda não foi decidido (R12): sem `VITE_PRIVACY_CONTACT_EMAIL`, aparece só um texto neutro | E2E `canal-titular`; `PrivacyContact.spec.ts`, `contactEmail.spec.ts` |
 
-## Ainda aberto (19/12/2026)
+## Ainda aberto
 
 | Item | Assunto | Situação |
 |---|---|---|
-| sem PR na consulta | Preservar o texto do RDO | em fila |
-| sem PR na consulta | Realtime | em fila |
-| #106 | Atualização de 8 dependências (menores e correções) | aberto |
-| #82 | `vue-router` 4 para 5 | aberto |
-| #78 | Plano OFFLINE-03 (documento; a implementação entrou nos #120 e #121) | aberto |
+| #129 | Qualidade, avisos, clientes e Sair: não perder o que foi digitado | na fila |
+| #126 | Foto recusada, descarte e texto digitado | na fila |
+| #128 | Não gravar a obra por cima (contém o #129) | na fila |
+| sem número | Modelos de FVS (US-22) | a caminho |
+| #106 | Atualização de 8 dependências (menores e correções) | na fila |
+| #82 | `vue-router` 4 para 5 | depois do piloto |
+
+## Limites registrados (aceitos para depois do piloto)
+
+- Duas pessoas editando ao mesmo tempo, a última gravação desfaz a da outra em: cliente, aviso em rascunho ou agendado,
+  responsável técnico e modelo de FVS (além da EAP, já aceito).
+- NC: entre reler e gravar ainda cabe, por instantes, a gravação de outra pessoa.
+- O que for digitado ou escolhido nos segundos de um envio pode se perder em convites, documentos, plataforma e login.
+- Nome e quantidade do próximo item da EAP digitados durante a inclusão do anterior (`WbsView.vue`).
 
 ## Requisitos transversais
 
@@ -166,7 +175,7 @@ Tudo foi testado em Supabase local, no CI e em navegador emulado. **Nunca** foi 
 
 ## Pendências
 
-- [FATO] Situação conferida por leitura e busca no código de `951906a`, sem executar testes aqui (eles rodam no CI).
+- [FATO] Situação conferida por leitura e busca no código de `dbb1d9a`, sem executar testes aqui (eles rodam no CI).
 - [HIPÓTESE] US-05, 11, 16, 17, 20, 21, 27, 29, 30 e 31 foram conferidas pela existência do código e do teste, ou em parte, não
   linha a linha. US-12 "em até 3 toques" no progresso não tem teste que conte os toques.
 
