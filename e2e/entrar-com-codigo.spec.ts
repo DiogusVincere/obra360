@@ -1,0 +1,20 @@
+// App instalado no iPhone: o link do e-mail abre em outro navegador, então a pessoa digita o código na própria tela.
+import { expect, test } from '@playwright/test'
+import { emailCode, fieldScenario, requestLink } from './support'
+
+test('entra pelo código e volta à página de origem; código errado é explicado', async ({ page }) => {
+  const s = await fieldScenario()
+  const origin = `/org/${s.orgId}/obras/${s.projectId}/eap`
+  await page.goto(origin)
+  await expect(page).toHaveURL(/\/entrar$/)
+  const since = Date.now()
+  await requestLink(page, s.email)
+  const code = await emailCode(s.email, since)
+  const field = page.getByLabel('Código do e-mail')
+  await field.fill(code === '000000' ? '111111' : '000000')
+  await page.getByRole('button', { name: 'Entrar com o código' }).click()
+  await expect(page.getByRole('alert')).toContainText('Código errado ou vencido')
+  await field.fill(code)
+  await page.getByRole('button', { name: 'Entrar com o código' }).click()
+  await expect(page).toHaveURL(new RegExp(`${origin}$`))
+})

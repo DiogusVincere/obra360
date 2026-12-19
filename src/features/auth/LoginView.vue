@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useSessionStore } from './session'
+import CodeSignIn from './CodeSignIn.vue'
 import { errorMessage } from '@/shared/lib/errors'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 
@@ -42,8 +43,13 @@ async function submit() {
       role="status"
     >
       <p>Link enviado para <strong>{{ email }}</strong>.</p>
-      <p>Abra o e-mail neste aparelho e toque no link. Ele vale por pouco tempo e só uma vez.</p>
+      <p>Abra o e-mail neste aparelho e toque no link. Se usa o app instalado, digite abaixo o código que veio no e-mail.</p>
+      <p>Link e código valem por pouco tempo e só uma vez.</p>
     </div>
+    <CodeSignIn
+      v-if="sent"
+      :email="email"
+    />
     <div
       v-if="sent"
       class="actions"
