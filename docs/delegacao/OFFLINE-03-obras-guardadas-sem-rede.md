@@ -20,6 +20,10 @@ por perda de acesso (B4, B4a e B4b).
 - **Empresa e permissões:** `getOrganization` e `myPermissions` também passam a usar `.retry(false)`, senão o painel da empresa
   levaria cerca de 7 s para mostrar a lista.
 
+- **Limpeza por perda de acesso:** ficou em uma função só, `dropLostProjects`, no lugar de `dropProjectCopies`. A sessão não
+  precisa de conferência à parte antes do pedido: o `guardedFetch` já recusa pedido com o token de outra pessoa ou sem dono.
+- **Ordem das leituras:** vale o número da leitura, e não o relógio, para saber se a cópia é mais nova que a consulta.
+
 ## Problema
 [FATO] RDO e EAP têm cópia no aparelho (ADR-0003), mas o caminho até eles não tem: a tela inicial, o painel da empresa, a lista
 de obras e a página da obra (`ProjectView.vue`) dependem do servidor. Quem abre o app sem rede para antes de chegar à obra.

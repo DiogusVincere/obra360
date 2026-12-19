@@ -51,6 +51,17 @@ const latest = new Map<string, number>()
 // Última leitura que o servidor atendeu: recusa de uma leitura anterior a ela não vale mais. Recusa com a leitura nova
 // ainda sem resposta vale: a permissão pode ter sido revogada.
 const answered = new Map<string, number>()
+// Obras cujas cópias saíram por perda de acesso (valor: o número da consulta). Leitura ou envio iniciado antes dela não
+// grava a cópia de volta; o que começa depois já passou pelo servidor com o acesso atual.
+const dropped = new Map<string, number>()
+/** Número de ordem de uma leitura, de um envio ou da consulta de acesso. */
+export const nextSequence = () => ++sequence
+/** Obra da chave: <usuário>:<tipo>:<empresa>:<obra>[:<data>] ou <usuário>:rdo:services:<empresa>:<obra>. */
+const projectOf = (key: string) => {
+  const k = key.split(':')
+  return k[2] === 'services' ? k[4] : k[3]
+}
+export const droppedSince = (key: string, id: number) => (dropped.get(`${key.split(':')[0]}:${projectOf(key)}`) ?? 0) > id
 type Running = { controller: AbortController; userId: string | null; invalid: boolean }
 const running = new Map<number, Running>()
 
@@ -103,7 +114,7 @@ export async function cachedRead<T>(key: string, userId: string | null, fetcher:
   // Pela fila de microtarefas: um erro síncrono do fetcher vira rejeição e passa pela mesma regra (rede x recusa).
   const live = Promise.resolve().then(() => fetcher(controller.signal)).then(async (value) => {
     answered.set(fullKey, Math.max(id, answered.get(fullKey) ?? 0))
-    if (userId && current()) await db.cache.put({ key: fullKey, user_id: userId, value: pack(value), saved_at: new Date().toISOString() })
+    if (userId && current() && !droppedSince(fullKey, id)) await db.cache.put({ key: fullKey, user_id: userId, value: pack(value), saved_at: new Date().toISOString() })
     return { value, fromCache: false, savedAt: null } as Cached<T>
   })
   // A leitura pendurada pode terminar (ou falhar) depois que a tela já usou a cópia: não vira rejeição solta.
@@ -181,6 +192,34 @@ export async function listSavedProjects(userId: string): Promise<SavedProject[]>
     return { orgId, projectId, name: rdo?.value[0]?.name ?? access?.value.name ?? '', rdoSavedAt, wbsSavedAt }
   }))
   return found.filter((p) => p !== null).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
+}
+
+/**
+ * Perda de acesso (saiu da obra ou da empresa, virou cliente, empresa suspensa): a RLS não recusa, só deixa de devolver a
+ * obra. Pergunta ao servidor quais das obras com cópia ainda abrem e apaga todas as cópias das outras. Na dúvida (erro,
+ * outra conta, limpeza no meio) não apaga. A fila de envios não muda, nem as leituras das outras obras.
+ */
+export async function dropLostProjects(userId: string, readable: (ids: string[]) => Promise<string[]>, sameUser: () => boolean) {
+  const asked = ++sequence
+  const askedAt = Date.now()
+  const epoch = cacheEpoch
+  const mine = () => db.cache.where('user_id').equals(userId)
+  const ids = [...new Set((await mine().primaryKeys()).map(projectOf))].filter((id) => id !== undefined)
+  // Lotes: resposta cortada pelo limite de linhas do servidor pareceria perda de acesso.
+  for (let i = 0; i < ids.length; i += 100) {
+    const batch = ids.slice(i, i + 100)
+    const kept = await readable(batch).catch(() => null)
+    if (!sameUser() || isTabCondemned() || epoch !== cacheEpoch) return
+    const lost = kept ? batch.filter((id) => !kept.includes(id)) : []
+    if (!lost.length) continue
+    for (const id of lost) dropped.set(`${userId}:${id}`, asked)
+    // Cópia gravada por uma leitura que começou depois da pergunta já passou pelo servidor: fica.
+    const newer = (key: string, savedAt: string) => {
+      const id = answered.get(key)
+      return id === undefined ? Date.parse(savedAt) > askedAt : id > asked
+    }
+    await mine().filter((c) => lost.includes(projectOf(c.key) ?? '') && !newer(c.key, c.saved_at)).delete()
+  }
 }
 
 /** No login: cache de outra pessoa e cache vencido saem do aparelho. */

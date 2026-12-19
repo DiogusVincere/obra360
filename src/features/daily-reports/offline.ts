@@ -1,5 +1,5 @@
 import { db, type OutboxOp } from '@/features/offline/db'
-import { CACHE_TTL_MS } from '@/features/offline/cache'
+import { CACHE_TTL_MS, droppedSince, nextSequence } from '@/features/offline/cache'
 import { cacheUntrusted } from '@/features/offline/rawDb'
 import { enqueueAs, registerHandler, submit, type Handler, type NewOp } from '@/features/offline/sync'
 import { saveDraft, type DraftInput, type Workforce } from './api'
@@ -61,11 +61,14 @@ export function registerRdoHandlers() {
     })
     if (!payload) return
     if (!await isCurrent()) throw Object.assign(new Error('Sessão alterada.'), { status: 401 })
+    const sending = nextSequence()
     try {
       const revision = await saveDraft(payload, op.op_id, signal)
       if (!await isCurrent()) return
       const key = confirmationKey(op.user_id, payload.orgId, payload.projectId, payload.date)
       await db.transaction('rw', db.cache, async () => {
+        // Acesso à obra perdido durante o envio: a cópia apagada não volta.
+        if (droppedSince(key, sending)) return
         const previous = await db.cache.get(key)
         if (previous && (previous.value as DraftInput).revision >= revision) return
         const clean = (entries: Workforce[]) => entries.map((entry) =>

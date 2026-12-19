@@ -85,4 +85,7 @@ Não mudam a decisão; registram um detalhe de leitura sem rede.
   aparelho. A lista é montada a partir das cópias do RDO e da EAP que já existiam: nada novo é guardado, e o aparelho do cliente
   continua sem banco local.
 - Recusa do servidor (401, 403) não mostra a lista.
+- Perda de acesso: com a lista de empresas respondida, a tela inicial pergunta ao servidor quais das obras com cópia ainda abrem
+  e apaga as cópias das outras, sem tocar na fila de envios. Vale para quem saiu da obra ou da empresa, virou cliente ou teve a
+  empresa suspensa. Falha ou dúvida na consulta não apaga nada.
 - Limite que resta: aparelho que não abre mais o app com rede mantém a cópia por até 30 dias.
