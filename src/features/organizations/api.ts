@@ -17,15 +17,17 @@ export async function latestLegalDocuments(kinds: Array<LegalDocument['kind']>):
   return (data ?? []).filter((d) => (seen.has(d.kind) ? false : (seen.add(d.kind), true)))
 }
 
-/** Vínculos ativos do PRÓPRIO usuário (a RLS deixa a equipe ver todos os membros da org). */
-export async function myMemberships(profileId: string) {
+/**
+ * Vínculos ativos do PRÓPRIO usuário (a RLS deixa a equipe ver todos os membros da org). `retry` falso, aqui e nas duas
+ * leituras seguintes: sem rede falha na hora, para a tela oferecer as obras guardadas no aparelho (ADR-0003).
+ */
+export async function myMemberships(profileId: string, retry = true) {
   const { data, error } = await supabase
     .from('organization_members')
     .select('id, role, status, organization_id, organizations(name)')
     .eq('profile_id', profileId)
     .eq('status', 'active')
-    // Sem nova tentativa automática: sem rede, a tela oferece as obras guardadas no aparelho (ADR-0003).
-    .retry(false)
+    .retry(retry)
   if (error) throw error
   return data ?? []
 }
@@ -37,8 +39,8 @@ export async function readableProjects(ids: string[]): Promise<string[]> {
   return data.map((p) => p.id)
 }
 
-export async function getOrganization(orgId: string) {
-  const { data, error } = await supabase.from('organizations').select('id, name, legal_name').eq('id', orgId).retry(false).maybeSingle()
+export async function getOrganization(orgId: string, retry = true) {
+  const { data, error } = await supabase.from('organizations').select('id, name, legal_name').eq('id', orgId).retry(retry).maybeSingle()
   if (error) throw error
   return data
 }
@@ -68,14 +70,14 @@ export async function listMembers(orgId: string) {
 export type MyPermissions = { memberId: string; role: MemberRole; canManageUsers: boolean }
 
 /** Permissões do usuário na organização (a autorização real é da RLS; isto só ajusta a interface). */
-export async function myPermissions(orgId: string, profileId: string): Promise<MyPermissions | null> {
+export async function myPermissions(orgId: string, profileId: string, retry = true): Promise<MyPermissions | null> {
   const { data, error } = await supabase
     .from('organization_members')
     .select('id, role, can_manage_users')
     .eq('organization_id', orgId)
     .eq('profile_id', profileId)
     .eq('status', 'active')
-    .retry(false)
+    .retry(retry)
     .maybeSingle()
   if (error) throw error
   if (!data) return null

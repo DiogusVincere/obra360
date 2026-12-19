@@ -3,6 +3,8 @@ import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import HomeView from './HomeView.vue'
 import { db } from '@/features/offline/db'
+import { enterReadOnly, leaveReadOnly } from '@/features/offline/readOnlyMode'
+import SavedProjects from '@/features/offline/SavedProjects.vue'
 import { CACHE_READ_TIMEOUT_MS, OFFLINE_DB_NAME } from '@/features/offline/rawDb'
 import { myMemberships, readableProjects } from '@/features/organizations/api'
 
@@ -33,7 +35,7 @@ beforeEach(async () => {
   vi.mocked(readableProjects).mockImplementation(async (ids) => ids)
   await db.delete()
 })
-afterEach(() => { vi.useRealTimers() })
+afterEach(() => { vi.useRealTimers(); leaveReadOnly() })
 
 async function saveProject() {
   await db.open()
@@ -87,9 +89,8 @@ it('recusa do servidor (401 ou 403) não mostra as obras guardadas (B5)', async 
     vi.mocked(myMemberships).mockRejectedValue(refusal)
     const view = open()
     await flushPromises()
-    await new Promise((resolve) => setTimeout(resolve, 30))
     expect(view.find('[role="alert"]').exists()).toBe(true)
-    expect(view.text()).not.toMatch(/guardad/)
+    expect(view.findComponent(SavedProjects).exists()).toBe(false)
     view.unmount()
   }
 })
@@ -100,8 +101,9 @@ it('servidor que demora: a lista aparece em 2,5 s e dá lugar à tela normal qua
   const answer = hang()
   const view = open()
   await vi.advanceTimersByTimeAsync(CACHE_READ_TIMEOUT_MS - 1)
-  expect(view.text()).not.toContain('guardad')
+  expect(view.findComponent(SavedProjects).exists()).toBe(false)
   await vi.advanceTimersByTimeAsync(1)
+  expect(view.findComponent(SavedProjects).exists()).toBe(true)
   vi.useRealTimers()
   await vi.waitFor(() => expect(links(view)).toEqual(savedLinks))
   expect(replace).not.toHaveBeenCalled()
@@ -180,4 +182,13 @@ it('a conta muda antes da resposta: não apaga (B4a)', async () => {
   await vi.waitFor(() => expect(readableProjects).toHaveBeenCalled())
   await new Promise((resolve) => setTimeout(resolve, 30))
   expect(await db.cache.count()).toBe(1)
+})
+
+it('login vencido e sem rede: mostra logo as cópias do dono da sessão guardada, sem consultar o servidor', async () => {
+  await saveProject()
+  enterReadOnly({ uid: 'user', email: null, expiresAtMs: Date.now(), iatMs: null })
+  const view = open()
+  await vi.waitFor(() => expect(links(view)).toEqual(savedLinks))
+  expect(view.get('[role="alert"]').text()).toContain('Somente leitura')
+  expect(myMemberships).not.toHaveBeenCalled()
 })

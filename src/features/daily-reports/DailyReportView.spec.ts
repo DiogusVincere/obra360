@@ -5,6 +5,7 @@ import { db } from '@/features/offline/db'
 import { syncState } from '@/features/offline/sync'
 import { addAddendum, closeReport, readReport, type Addendum, type Report } from './api'
 import { reactive } from 'vue'
+import { enterReadOnly, leaveReadOnly } from '@/features/offline/readOnlyMode'
 import { resetTransitionForTests, runTransitionHooks, switching } from '@/features/auth/transition'
 import { hasUnsavedEdits } from '@/shared/lib/unsavedEdits'
 import DailyReportView from './DailyReportView.vue'
@@ -30,7 +31,7 @@ vi.mock('./offline', async (original) => {
 vi.mock('./api', () => ({
   addAddendum: vi.fn(), closeReport: vi.fn(), readReport: vi.fn(), canSendPhotos: vi.fn(),
   readProject: async () => { await waits.project; return { name: 'Obra DEMONSTRATIVA', status: 'in_progress', archived_at: null } },
-  listReportDates: async () => [],
+  listReportDates: async () => [{ report_date: '2020-01-02', status: 'closed' }, { report_date: '2020-01-03', status: 'draft' }],
   listServiceOptions: vi.fn(),
 }))
 
@@ -55,6 +56,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   view?.unmount()
+  leaveReadOnly()
   vi.restoreAllMocks()
 })
 
@@ -238,6 +240,28 @@ it('troca de conta ou saída: o adendo não enviado é guardado sob o dono e vol
   view.unmount()
   await open(snapshot(closed))
   await vi.waitFor(() => expect(view.get<HTMLTextAreaElement>('textarea[maxlength="4000"]').element.value).toBe('Adendo DEMONSTRATIVO'))
+})
+
+it('recarga da página: adendo já guardado no aparelho não pergunta; texto novo pergunta', async () => {
+  await open(snapshot(closed))
+  const field = () => view.get<HTMLTextAreaElement>('textarea[maxlength="4000"]')
+  await field().setValue('Adendo DEMONSTRATIVO')
+  expect(hasUnsavedEdits()).toBe(true)
+  await runTransitionHooks('user')
+  view.unmount()
+  await open(snapshot(closed))
+  await vi.waitFor(() => expect(field().element.value).toBe('Adendo DEMONSTRATIVO'))
+  expect(hasUnsavedEdits()).toBe(false)
+  // No modo só leitura o adendo volta igual, sem campo para editar: a recarga da recuperação não pode perguntar.
+  view.unmount()
+  enterReadOnly({ uid: 'user', email: null, expiresAtMs: Date.now() - 1, iatMs: null })
+  await open(snapshot(closed))
+  expect(hasUnsavedEdits()).toBe(false)
+  view.unmount()
+  leaveReadOnly()
+  await open(snapshot(closed))
+  await field().setValue('Adendo DEMONSTRATIVO com mais texto')
+  expect(hasUnsavedEdits()).toBe(true)
 })
 
 it('ignora a sugestão de efetivo de um RDO anterior à véspera', async () => {
@@ -827,4 +851,48 @@ it('lista de serviços que chega com a câmera aberta: o serviço inativo trava 
   photo.vm.$emit('status', { kind: 'notice', text: 'ok', photoId: 'foto-1' })
   await flushPromises()
   expect(view.get('[data-testid="rdo-fotos"]').text()).toContain('1 foto(s)')
+})
+
+it.each([
+  ['com a cópia da lista de serviços', true],
+  ['sem a cópia da lista de serviços', false],
+])('somente leitura %s: serviços e fotos aparecem, sem nada para editar', async (_nome, withOptions) => {
+  await open({ ...snapshot(draft), services: [withService], photos: ['f1'] })
+  await vi.waitFor(async () => expect(await db.cache.count()).toBe(3))
+  view.unmount()
+  if (!withOptions) await db.cache.delete('user:rdo:services:org:obra')
+  enterReadOnly({ uid: 'user', email: null, expiresAtMs: Date.now() - 1, iatMs: null })
+  view = mount(DailyReportView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
+  await vi.waitFor(() => expect(view.text()).toContain('Alvenaria DEMONSTRATIVA'))
+  await flushPromises()
+  expect(view.get('[data-testid="rdo-fotos"]').text()).toContain('1 foto(s)')
+  expect(view.find('p.error[role="alert"]').exists()).toBe(false)
+  expect(view.findAllComponents(PhotoButton)).toHaveLength(0)
+  const labels = view.findAll('button').map((item) => item.text())
+  for (const label of ['Remover serviço', 'Adicionar serviço', 'Desvincular', 'Salvar rascunho', 'Fechar RDO']) expect(labels).not.toContain(label)
+  expect(view.get('input[placeholder^="Ex.: 3º"]').element.closest('fieldset')!.disabled).toBe(true)
+})
+
+it('somente leitura: dia sem cópia mostra o aviso, sem formulário, e dá para voltar a um dia guardado', async () => {
+  await open({ ...snapshot({ ...draft, report_date: '2020-01-02', morning_note: 'nota de hoje' } as Report), services: [withService] })
+  await vi.waitFor(async () => expect(await db.cache.count()).toBe(3))
+  const history = (day: string) => view.findAll('li').find((item) => item.text().startsWith(day))!.get('button')
+  // Guarda também o dia 02/01/2020.
+  await history('02/01/2020').trigger('click')
+  await vi.waitFor(async () => expect(await db.cache.count()).toBe(4))
+  view.unmount()
+  enterReadOnly({ uid: 'user', email: null, expiresAtMs: Date.now() - 1, iatMs: null })
+  view = mount(DailyReportView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
+  await vi.waitFor(() => expect(view.text()).toContain('Alvenaria DEMONSTRATIVA'))
+
+  await history('03/01/2020').trigger('click')
+  await vi.waitFor(() => expect(view.text()).toContain('Este dia não está salvo neste aparelho'))
+  expect(view.text()).not.toContain('Alvenaria DEMONSTRATIVA')
+  expect(view.findAll('fieldset')).toHaveLength(0)
+  expect(view.findAll('button').map((item) => item.text())).not.toContain('Salvar rascunho')
+
+  await history('02/01/2020').trigger('click')
+  await vi.waitFor(() => expect(view.text()).toContain('Alvenaria DEMONSTRATIVA'))
+  expect(view.text()).not.toContain('Este dia não está salvo neste aparelho')
+  expect(view.get('fieldset').element.disabled).toBe(true)
 })

@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { classifyFailure } from '@/features/offline/errors'
 import { startOfflineQueue } from '@/features/offline/lazy'
 import { CACHE_READ_TIMEOUT_MS, offlineDbState } from '@/features/offline/rawDb'
+import { ReadOnlyError, readOnlyOffline } from '@/features/offline/readOnlyMode'
 import { myMemberships, readableProjects } from '@/features/organizations/api'
 import { useSessionStore } from '@/features/auth/session'
 import { errorMessage } from '@/shared/lib/errors'
@@ -29,15 +30,17 @@ async function load() {
   clearTimeout(timer)
   timer = setTimeout(() => { noAnswer.value = true }, CACHE_READ_TIMEOUT_MS)
   try {
+    // Login vencido e sem rede: não pergunta ao servidor, vai direto ao que está guardado.
+    if (readOnlyOffline.value) throw new ReadOnlyError()
     const uid = session.user?.id
-    const answer = uid ? await myMemberships(uid) : []
+    const answer = uid ? await myMemberships(uid, false) : []
     if (current !== request) return
     orgs.value = answer
     noAnswer.value = false
     if (uid) void dropLostCopies(uid).catch(() => undefined)
   } catch (e) {
     if (current !== request) return
-    noAnswer.value = classifyFailure(e) === 'network'
+    noAnswer.value = readOnlyOffline.value || classifyFailure(e) === 'network'
     error.value = errorMessage(e)
     return
   } finally {

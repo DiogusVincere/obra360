@@ -3,6 +3,7 @@ import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { beforeEach, expect, it, vi } from 'vitest'
 import OrgHomeView from './OrgHomeView.vue'
 import { db } from '@/features/offline/db'
+import SavedProjects from '@/features/offline/SavedProjects.vue'
 import { getOrganization, myPermissions } from '@/features/organizations/api'
 
 vi.mock('vue-router', () => ({ useRouter: () => ({ replace: vi.fn() }) }))
@@ -53,10 +54,11 @@ it('falha de rede mostra só as obras guardadas desta empresa; recusa não mostr
   await vi.waitFor(() => expect(view.text()).toContain('Obra de org'))
   expect(view.text()).not.toContain('Obra de outra')
 
-  vi.mocked(getOrganization).mockRejectedValueOnce({ code: '42501', message: 'permission denied' })
+  // A recusa vence a falha de rede da outra consulta.
+  vi.mocked(getOrganization).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+  vi.mocked(myPermissions).mockRejectedValueOnce({ code: '42501', message: 'permission denied' })
   const refused = open()
   await flushPromises()
-  await new Promise((resolve) => setTimeout(resolve, 30))
   expect(refused.find('[role="alert"]').exists()).toBe(true)
-  expect(refused.text()).not.toMatch(/guardad/)
+  expect(refused.findComponent(SavedProjects).exists()).toBe(false)
 })

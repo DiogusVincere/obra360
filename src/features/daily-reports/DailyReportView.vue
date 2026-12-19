@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { readOnlyOffline } from '@/features/offline/readOnlyMode'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useSessionStore } from '@/features/auth/session'
@@ -80,7 +81,10 @@ const saved = ref('')
 const dirty = computed(() => JSON.stringify(form.value) !== saved.value)
 // Segura a recarga do app (pwa.ts) e faz a troca de tela perguntar (unsavedGuard.ts). Sem obra carregada ou com a gravação
 // já confirmada à espera da releitura, "dirty" não é texto a perder. Foto em captura conta até entrar na lista do RDO.
-trackUnsavedEdits(() => (dirty.value && !!project.value && !closed.value && !refreshRequired.value) || !!addendum.value.trim() || !!capturing.value)
+// Adendo igual ao guardado no aparelho volta sozinho depois da recarga: também não há o que perder.
+const addendumKept = () => !!ownerId && !!report.value && addendum.value === keptAddendum(ownerId, report.value.id)
+trackUnsavedEdits(() => (dirty.value && !!project.value && !closed.value && !refreshRequired.value) 
+  || (!!addendum.value.trim() && !addendumKept()) || !!capturing.value)
 const conflictingWorkforce = computed(() => form.value.noActivity && form.value.workforce.some((entry) => entry.quantity > 0))
 const closed = computed(() => report.value?.status === 'closed')
 const canManage = ref(false)
@@ -95,10 +99,11 @@ const online = ref(navigator.onLine)
 const error = ref('')
 const notice = ref('')
 // Tela montada com a cópia do aparelho (sem rede): aviso com a data, como na EAP. A origem de cada leitura decide o
-// texto: o dia salvo no aparelho, o dia que não está no aparelho (formulário vazio) ou só os dados da obra.
+// texto: o dia salvo no aparelho, o dia que não está no aparelho (formulário vazio; em só leitura, sem formulário) ou só
+// os dados da obra.
 const fromCache = ref(false)
 const cachedAt = ref<string | null>(null)
-const cacheSource = ref<'dia' | 'dia-ausente' | 'obra' | null>(null)
+const cacheSource = ref<'dia' | 'dia-ausente' | 'sem-copia' | 'obra' | null>(null)
 // Leituras da carga atual: canceladas quando outra carga começa, a conta muda ou a tela sai.
 let reads = new AbortController()
 // Aviso de rascunho no aparelho: só vale enquanto o rascunho desta data ainda estiver na fila.
@@ -114,7 +119,7 @@ const rejectedDraft = computed(() => failedHere.value?.payload as DraftInput | u
 const refusedPhotos = computed(() => failed.value.filter((op) => form.value.photos.includes(op.op_id))
   .map((op) => ({ number: form.value.photos.indexOf(op.op_id) + 1, reason: op.last_error })))
 const writable = computed(() => !!project.value && !project.value.archived_at
-  && !['archived', 'cancelled'].includes(project.value.status))
+  && !['archived', 'cancelled'].includes(project.value.status) && !readOnlyOffline.value)
 let loadRequest = 0
 
 function updateOnline() { online.value = navigator.onLine }
@@ -264,7 +269,7 @@ async function load(requireFresh = false, force = false, keepEdits = false) {
       if (requireFresh && awaitedWrite && !awaitedWrite.landed(data)) throw new Error('A releitura ainda não mostra a gravação.')
       project.value = projectRow
       fromCache.value = workspace.fromCache || day.fromCache
-      cacheSource.value = day.fromCache ? (day.savedAt ? 'dia' : 'dia-ausente') : workspace.fromCache ? 'obra' : null
+      cacheSource.value = day.fromCache ? (day.savedAt ? 'dia' : readOnlyOffline.value && !queued && !confirmed ? 'sem-copia' : 'dia-ausente') : workspace.fromCache ? 'obra' : null
       cachedAt.value = cacheSource.value === 'obra' ? workspace.savedAt : day.savedAt
       canManage.value = access.edit
       // Cópia de antes desta leitura não a traz: também é "não se sabe".
@@ -585,7 +590,14 @@ watch([online, () => syncState.sentCount, failedHere], () => {
       {{ error }}
     </p>
     <p
-      v-if="fromCache && project"
+      v-if="project && cacheSource === 'sem-copia'"
+      class="warning"
+      role="status"
+    >
+      Este dia não está salvo neste aparelho. Escolha outro dia ou conecte-se e entre de novo para carregar.
+    </p>
+    <p
+      v-else-if="fromCache && project"
       class="warning"
       role="status"
     >
@@ -603,7 +615,7 @@ watch([online, () => syncState.sentCount, failedHere], () => {
       <button
         type="button"
         class="button-secondary"
-        :disabled="loading || busy"
+        :disabled="readOnlyOffline || loading || busy"
         @click="load(false, true, true)"
       >
         Tentar de novo
@@ -775,13 +787,17 @@ watch([online, () => syncState.sentCount, failedHere], () => {
         <button
           type="button"
           class="button-secondary"
-          :disabled="busy || loading"
+          :disabled="readOnlyOffline || busy || loading"
+          :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
           @click="discardDraft"
         >
           Descartar dados locais
         </button>
       </section>
-      <form @submit.prevent="save">
+      <form
+        v-if="cacheSource !== 'sem-copia'"
+        @submit.prevent="save"
+      >
         <fieldset :disabled="!writable || closed || busy || loading || refreshRequired">
           <legend>Clima e condição de trabalho</legend>
           <div
@@ -1067,14 +1083,18 @@ watch([online, () => syncState.sentCount, failedHere], () => {
           v-if="!closed && writable"
           class="actions"
         >
-          <button :disabled="busy || loading || refreshRequired || !!failedHere || capturing > 0">
+          <button
+            :disabled="readOnlyOffline || busy || loading || refreshRequired || !!failedHere || capturing > 0"
+            :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
+          >
             Salvar rascunho
           </button>
           <button
             v-if="report && canManage"
             type="button"
             class="button-secondary"
-            :disabled="busy || loading || refreshRequired || !online || dirty || queuedHere || !!failedHere || capturing > 0"
+            :disabled="readOnlyOffline || busy || loading || refreshRequired || !online || dirty || queuedHere || !!failedHere || capturing > 0"
+            :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
             @click="close"
           >
             Fechar RDO
@@ -1117,11 +1137,15 @@ watch([online, () => syncState.sentCount, failedHere], () => {
           <p>O adendo registra uma assinatura eletrônica simples com autoria, data e hora do servidor e hash SHA-256.</p>
           <label>Texto do adendo <textarea
             v-model="addendum"
-            :disabled="busy || loading || refreshRequired"
+            :disabled="readOnlyOffline || busy || loading || refreshRequired"
+            :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
             maxlength="4000"
             required
           /></label>
-          <button :disabled="busy || loading || refreshRequired || !online">
+          <button
+            :disabled="readOnlyOffline || busy || loading || refreshRequired || !online"
+            :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
+          >
             Registrar adendo
           </button>
         </form>
