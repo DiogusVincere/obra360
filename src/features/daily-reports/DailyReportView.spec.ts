@@ -467,8 +467,15 @@ it('rede lenta: RDO recusado (403) não volta à tela quando a leitura da obra c
   await vi.waitFor(() => expect(view.text()).toContain('O servidor ainda não respondeu. Mostrando o RDO salvo'), { timeout: 5_000 })
   refuse(Object.assign(new Error('permission denied'), { code: '42501', status: 403 }))
   await vi.waitFor(() => expect(view.find('[role="alert"]').exists()).toBe(true))
+  const put = vi.spyOn(db.cache, 'put')
   arrive()
-  await new Promise((resolve) => setTimeout(resolve, 50))
+  // Espera a resposta tardia ser gravada; a tela só a mostraria depois de ler a fila, então estas leituras vêm atrás.
+  await vi.waitFor(() => expect(put).toHaveBeenCalled())
+  await put.mock.results[0]!.value
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  await db.outbox.toArray()
+  await db.cache.toArray()
+  await flushPromises()
   expect(view.text()).not.toContain('Obra DEMONSTRATIVA')
   expect(view.findAll('textarea')).toHaveLength(0)
 }, 15_000)
