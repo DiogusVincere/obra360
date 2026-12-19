@@ -51,7 +51,11 @@ export default defineConfig(({ mode }) => {
         },
       }),
     ],
-    resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
+    resolve: { alias: {
+      '@': fileURLToPath(new URL('./src', import.meta.url)),
+      // O app não usa o Realtime, e o supabase-js o inclui sempre: sem ele, cada tela baixa 16 KB a menos (gzip).
+      '@supabase/realtime-js': fileURLToPath(new URL('./src/services/realtimeStub.ts', import.meta.url)),
+    } },
     build: {
       manifest: true,
       rolldownOptions: {
@@ -82,6 +86,8 @@ export default defineConfig(({ mode }) => {
     server: { port: 5173, strictPort: true },
     test: {
       environment: 'jsdom',
+      // Passa o supabase-js pelos mesmos aliases do build: os testes rodam com o Realtime substituído, como o app.
+      server: { deps: { inline: [/@supabase[\\/]supabase-js/] } },
       include: ['src/**/*.spec.ts', 'supabase/functions/rdo-pdf/rdo-pdf_test.ts', 'supabase/functions/report-pdf/report-pdf_test.ts', 'supabase/functions/email-dispatch/email-dispatch_test.ts', 'supabase/functions/_shared/server-key_test.ts'],
       // As funções importam `npm:` (Deno); no teste, o pacote instalado (simulado com vi.mock) ou um substituto.
       alias: {
