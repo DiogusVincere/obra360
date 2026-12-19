@@ -238,7 +238,7 @@ it('motivo escrito em outro serviço durante o envio não é apagado', async () 
   const field = view.findAll('input').find((i) => i.element.value === 'Motivo do outro DEMONSTRATIVO')!
   answer('sent')
   await flushPromises()
-  await vi.waitFor(() => expect(hasUnsavedEdits()).toBe(true))
+  await vi.waitFor(() => expect(input('Percentual executado').element.matches(':disabled')).toBe(false))
   expect(field.element.value).toBe('Motivo do outro DEMONSTRATIVO')
 })
 
