@@ -79,6 +79,12 @@ jobs:
           SQL
           npx supabase db query -f /tmp/priv.sql > /tmp/com.txt
           sed -i 's|// "auto_expose_new_tables": true,|"auto_expose_new_tables": false,|' supabase/config.jsonc
+          sed -i 's|"auto_expose_new_tables": false,|"auto_expose_new_tables": true,|' supabase/config.jsonc
+          npx supabase stop --no-backup
+          npx supabase start
+          npx supabase db query -f /tmp/priv.sql > /tmp/com.txt
+          echo '--- HOJE ---'; grep -E '[TC] (anon|authenticated) ' /tmp/com.txt; echo '--- FIMHOJE ---'
+          sed -i 's|"auto_expose_new_tables": true,|"auto_expose_new_tables": false,|' supabase/config.jsonc
           grep -n auto_expose supabase/config.jsonc
           npx supabase stop --no-backup
           npx supabase start
