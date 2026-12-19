@@ -116,6 +116,10 @@ const addendumId = ref(uuidv7())
 const queuedHere = computed(() => pending.value.some((op) => matchesRdo(op, props.orgId, props.projectId, date.value)))
 const failedHere = computed(() => failed.value.find((op) => matchesRdo(op, props.orgId, props.projectId, date.value)))
 const rejectedDraft = computed(() => failedHere.value?.payload as DraftInput | undefined)
+// Envio recusado aberto para revisão: fica na fila até o novo rascunho ser salvo (a aba pode ser encerrada antes).
+const recovering = ref('')
+const reviewing = computed(() => !!failedHere.value && failedHere.value.op_id === recovering.value)
+const blockedByRefusal = computed(() => !!failedHere.value && !reviewing.value)
 const refusedPhotos = computed(() => failed.value.filter((op) => form.value.photos.includes(op.op_id))
   .map((op) => ({ number: form.value.photos.indexOf(op.op_id) + 1, reason: op.last_error })))
 const writable = computed(() => !!project.value && !project.value.archived_at
@@ -355,6 +359,7 @@ function openDay(value: string) {
   serviceOptions.value = []
   optionsKnown.value = false
   resetAddendum()
+  recovering.value = ''
   date.value = value
   dateInput.value = value
   notice.value = ''
@@ -428,7 +433,7 @@ async function act(action: () => Promise<void>, message: string, landed: (data: 
 }
 
 function save() {
-  if (busy.value || loading.value || refreshRequired.value || failedHere.value || !writable.value || closed.value || capturing.value) return
+  if (busy.value || loading.value || refreshRequired.value || blockedByRefusal.value || !writable.value || closed.value || capturing.value) return
   if (form.value.workforce.some((entry) => !entry.role_name.trim() || !Number.isInteger(entry.quantity) || entry.quantity < 0)) {
     error.value = 'Informe a função e uma quantidade inteira não negativa em cada linha do efetivo.'
     return
@@ -469,12 +474,14 @@ watch(() => session.user?.id, (uid) => { if (!ownerId && uid && !switching.value
 const completeEntry = (entry: { role_name: string; quantity: number }) => !!entry.role_name.trim() && Number.isInteger(entry.quantity) && entry.quantity >= 0
 const stopTransitionHook = onIdentityTransition(async () => {
   if (ownerId && report.value) keepAddendum(ownerId, report.value.id, addendum.value)
-  if (!ownerId || !dirty.value || !project.value || !writable.value || closed.value || failedHere.value || refreshRequired.value) return
+  if (!ownerId || !dirty.value || !project.value || !writable.value || closed.value || blockedByRefusal.value || refreshRequired.value) return
   // Linhas incompletas ficam de fora; o resto do rascunho é preservado.
   const draft = currentDraft()
   draft.workforce = draft.workforce.filter(completeEntry)
   draft.equipment = draft.equipment?.filter(completeEntry)
-  await persistDraftForOwner(ownerId, draft, onlyNewEntries())
+  const replaces = recovering.value
+  recovering.value = ''
+  await persistDraftForOwner(ownerId, draft, onlyNewEntries(), replaces || undefined)
 })
 
 async function saveToQueue() {
@@ -485,7 +492,8 @@ async function saveToQueue() {
   const request = loadRequest
   try {
     const values = currentDraft()
-    const outcome = await queueDraft(values, onlyNewEntries())
+    const outcome = await queueDraft(values, onlyNewEntries(), recovering.value || undefined)
+    recovering.value = ''
     if (request !== loadRequest) return
     // A fila já leva estas listas: removê-las depois, sem reabrir o RDO, precisa enviar a lista vazia.
     if (values.services) loadedSides = true
@@ -504,6 +512,7 @@ async function recoverDraft() {
   const op = failedHere.value
   const local = rejectedDraft.value
   if (!op || !local || !online.value || busy.value || loading.value) return
+  if (dirty.value && !window.confirm('Substituir o que está digitado na tela pelos dados locais?')) return
   busy.value = true
   const request = loadRequest + 1
   try {
@@ -522,8 +531,9 @@ async function recoverDraft() {
       message = 'Outra pessoa salvou este RDO. Serviços e fotos dela foram mantidos; revise os demais campos, que estão como neste aparelho.'
         + (Math.max(services.length, photos.length) > 100 ? ' Há mais de 100 serviços ou fotos: remova o excesso antes de salvar.' : '')
     }
-    await discard(op.op_id)
-    if (request === loadRequest) notice.value = message
+    if (request !== loadRequest) return
+    recovering.value = op.op_id
+    notice.value = message
   } catch (err) { if (request === loadRequest) error.value = errorMessage(err) }
   finally { busy.value = false }
 }
@@ -562,10 +572,10 @@ watch([() => props.orgId, () => props.projectId, () => session.user?.id],
   () => openDay(requestedDay()), { immediate: true })
 watch(() => route.query.date, () => { if (route.query.date) chooseDay(requestedDay()) })
 watch([online, () => syncState.sentCount, failedHere], () => {
-  if (failedHere.value) notice.value = ''
+  if (blockedByRefusal.value) notice.value = ''
   // Com releitura pendente, a edição está travada e o que está no formulário já foi gravado: reler não perde nada.
   // Durante a captura a releitura apagaria o vínculo da foto que está sendo preparada.
-  if (online.value && (!dirty.value || refreshRequired.value) && !busy.value && !capturing.value) {
+  if (online.value && (!dirty.value || refreshRequired.value) && !reviewing.value && !busy.value && !capturing.value) {
     // Com a câmera já aberta, a foto pode ficar pronta durante a releitura: o formulário com edição não é trocado.
     void load(refreshRequired.value, false, !refreshRequired.value)
   }
@@ -719,14 +729,14 @@ watch([online, () => syncState.sentCount, failedHere], () => {
         Alterações do RDO aguardam envio.
       </p>
       <p
-        v-if="failedHere"
+        v-if="failedHere && !reviewing"
         class="error"
         role="alert"
       >
         {{ failedHere.last_error }}
       </p>
       <section
-        v-if="rejectedDraft"
+        v-if="rejectedDraft && !reviewing"
         aria-label="Dados locais do envio recusado"
       >
         <h2>Dados locais do envio recusado</h2>
@@ -1086,7 +1096,7 @@ watch([online, () => syncState.sentCount, failedHere], () => {
           class="actions"
         >
           <button
-            :disabled="readOnlyOffline || busy || loading || refreshRequired || !!failedHere || capturing > 0"
+            :disabled="readOnlyOffline || busy || loading || refreshRequired || blockedByRefusal || capturing > 0"
             :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
           >
             Salvar rascunho

@@ -747,6 +747,65 @@ it('rede lenta: recuperar espera o servidor mesmo havendo cópia no aparelho', a
   expect(view.find('[role="alert"]').exists()).toBe(false)
 }, 15_000)
 
+const visits = () => view.findAll('textarea').map((field) => field.element.value)
+async function review() {
+  await rejected({ visitsNote: 'do aparelho' })
+  await open(snapshot({ ...draft, revision: 2 }))
+  await vi.waitFor(() => expect(button('Recuperar para revisar').attributes('disabled')).toBeUndefined())
+  await button('Recuperar para revisar').trigger('click')
+  await vi.waitFor(() => expect(button('Salvar rascunho').attributes('disabled')).toBeUndefined())
+}
+
+it('rascunho recuperado fica na fila até ser salvo: reabrir a tela oferece Recuperar de novo', async () => {
+  await review()
+  expect(visits()).toContain('do aparelho')
+  expect(view.text()).toContain('Outra pessoa salvou este RDO')
+  expect(view.text()).not.toContain('Recuperar para revisar')
+  expect(button('Fechar RDO').attributes('disabled')).toBeDefined()
+  view.unmount()
+  await open(snapshot({ ...draft, revision: 2 }))
+  await vi.waitFor(() => expect(button('Recuperar para revisar')).toBeDefined())
+  expect(button('Descartar dados locais')).toBeDefined()
+})
+
+it('salvar o rascunho recuperado leva a revisão do servidor e diz qual envio substitui', async () => {
+  vi.mocked(queueDraft).mockResolvedValue('queued')
+  await review()
+  await save()
+  await vi.waitFor(() => expect(queueDraft).toHaveBeenCalledOnce())
+  const [sent, , replaces] = vi.mocked(queueDraft).mock.calls[0]!
+  expect(sent).toMatchObject({ revision: 2, visitsNote: 'do aparelho' })
+  expect(replaces).toBe('recusado')
+})
+
+it('troca de conta durante a revisão: o texto é guardado no lugar do recusado', async () => {
+  await review()
+  await runTransitionHooks('user')
+  const ops = await db.outbox.toArray()
+  expect(ops).toMatchObject([{ status: 'pending', user_id: 'user', payload: { visitsNote: 'do aparelho' } }])
+  expect(ops[0]!.op_id).not.toBe('recusado')
+})
+
+it.each([[false, 'digitado na tela'], [true, 'do aparelho']])('com texto não salvo, recuperar pergunta antes (resposta %s)', async (answer, expected) => {
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(answer)
+  await rejected({ visitsNote: 'do aparelho' })
+  await open(snapshot(draft))
+  const field = view.findAll('label').find((item) => item.text().startsWith('Visitas'))!.get('textarea')
+  await field.setValue('digitado na tela')
+  await vi.waitFor(() => expect(button('Recuperar para revisar').attributes('disabled')).toBeUndefined())
+  await button('Recuperar para revisar').trigger('click')
+  await vi.waitFor(() => expect(visits()).toContain(expected))
+  expect(confirm).toHaveBeenCalledOnce()
+  expect(await db.outbox.count()).toBe(1)
+  expect(readReport).toHaveBeenCalledTimes(answer ? 2 : 1)
+})
+
+it('sem edição na tela, recuperar não pergunta nada', async () => {
+  const confirm = vi.spyOn(window, 'confirm')
+  await review()
+  expect(confirm).not.toHaveBeenCalled()
+})
+
 it('durante a captura não deixa sair da tela nem recarregar sem aviso', async () => {
   await open({ ...snapshot(draft), services: [withService] })
   expect(leaveGuard.current?.()).toBe(true)

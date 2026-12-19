@@ -102,25 +102,35 @@ function draftOp(input: DraftInput, onlyNewEntries: boolean): NewOp {
   }
 }
 
-export function queueDraft(input: DraftInput, onlyNewEntries: boolean) {
-  return submit(draftOp(input, onlyNewEntries), undefined, { save: saveQueuedDraft, keepRejected: true })
+/** `replaces`: envio recusado que a pessoa revisou; só sai da fila quando o novo entra. */
+export function queueDraft(input: DraftInput, onlyNewEntries: boolean, replaces?: string) {
+  return submit(draftOp(input, onlyNewEntries), undefined,
+    { save: (op, userId) => saveQueuedDraft(op, userId, replaces), keepRejected: true })
 }
 
 /** Guarda a edição ainda fora da fila sob o dono da tela, sem enviar (troca de conta obrigatória). Falha de conflito não derruba o reload. */
-export async function persistDraftForOwner(ownerId: string, input: DraftInput, onlyNewEntries: boolean): Promise<boolean> {
+export async function persistDraftForOwner(ownerId: string, input: DraftInput, onlyNewEntries: boolean,
+  replaces?: string): Promise<boolean> {
   try {
-    await saveQueuedDraft(draftOp(input, onlyNewEntries), ownerId)
+    await saveQueuedDraft(draftOp(input, onlyNewEntries), ownerId, replaces)
     return true
   } catch {
     return false
   }
 }
 
-function saveQueuedDraft(input: NewOp, userId: string) {
+function saveQueuedDraft(input: NewOp, userId: string, replaces?: string) {
   const draft = input.payload as DraftPayload
   return db.transaction('rw', db.outbox, db.files, async () => {
-    const ops = await db.outbox.where('user_id').equals(userId)
+    let ops = await db.outbox.where('user_id').equals(userId)
       .filter((op) => matchesRdo(op, draft.orgId, draft.projectId, draft.date)).toArray()
+    // Na mesma transação: ou o novo entra e o recusado sai, ou nada muda. Mandado de novo por outra aba, ele fica.
+    const old = ops.find((entry) => entry.op_id === replaces)
+    if (old) {
+      if (old.status !== 'error') throw conflict('Resolva o envio anterior do RDO antes de salvar novas alterações.')
+      await db.outbox.delete(old.op_id)
+      ops = ops.filter((entry) => entry !== old)
+    }
     const [op] = ops
     if (!op) return enqueueAs(input, userId)
     const previous = op.payload as DraftPayload
