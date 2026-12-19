@@ -444,6 +444,8 @@ select throws_ok($$ delete from public.attachments where id = tests.c01_id(51) $
   '42501', 'Anexo imutável', 'Postgres não exclui anexo');
 select throws_ok($$ truncate public.document_versions, public.attachments cascade $$,
   '42501', null, 'Postgres não pode truncar anexos junto com dependências');
+-- Privilégio só deste teste (desfeito no rollback): prova que o gatilho barra mesmo quem pode atualizar.
+grant update on public.attachments to service_role;
 set local role service_role;
 select throws_ok($$ update public.attachments set sha256_stored = repeat('b',64)
   where id = '10000000-0000-7000-8000-000000000051' $$, '42501', 'Anexo imutável', 'Service role não altera o hash de anexo');

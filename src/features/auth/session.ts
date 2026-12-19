@@ -224,7 +224,8 @@ export const useSessionStore = defineStore('session', () => {
       if (frozenNow && s && s.user.id === frozenNow.uid) {
         session.value = s
         if (confirmed(event, s)) unlockWrites()
-        setTimeout(() => void tryRecover(), 0)
+        // Login pelo código nesta aba: quem abre a página nova é a tela dele, no destino guardado.
+        if (!onCallbackPage()) setTimeout(() => void tryRecover(), 0)
         return
       }
       // Em modo só leitura o dono da tela é a identidade congelada: logout ou troca em outra aba também recarrega esta.
