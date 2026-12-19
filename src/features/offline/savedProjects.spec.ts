@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { cachedRead, clearAllCache, dropLostProjects, droppedSince, listSavedProjects, nextSequence } from './cache'
 import { db } from './db'
 import { CACHE_TTL_MS, markCacheUntrusted, unmarkCacheCleanupPending } from './rawDb'
+import { enterReadOnly, leaveReadOnly } from './readOnlyMode'
 
 const now = new Date().toISOString()
 const put = (key: string, value: unknown, saved_at = now) =>
@@ -88,6 +89,9 @@ describe('limpeza por perda de acesso', () => {
     await copies()
     await dropLostProjects('ana', async () => { throw new TypeError('Failed to fetch') }, same)
     await dropLostProjects('ana', lose('p1', 'p2'), () => false)
+    // O login venceu sem rede enquanto a pergunta estava no ar: no modo só leitura nada é apagado (#52).
+    await dropLostProjects('ana', async () => { enterReadOnly({ uid: 'ana', email: null, expiresAtMs: Date.now(), iatMs: null }); return [] }, same)
+    leaveReadOnly()
     expect(await db.cache.count()).toBe(12)
     await dropLostProjects('ana', async () => { await clearAllCache(); await put('ana:rdo:org:p1', {}, new Date(0).toISOString()); return [] }, same)
     expect(await keys()).toEqual(['ana:rdo:org:p1'])

@@ -227,7 +227,7 @@ export async function dropLostProjects(userId: string, readable: (ids: string[])
   for (let i = 0; i < ids.length; i += 100) {
     const batch = ids.slice(i, i + 100)
     const kept = await readable(batch).catch(() => null)
-    if (!sameUser() || isTabCondemned() || epoch !== cacheEpoch) return
+    if (!sameUser() || isTabCondemned() || readOnlyOffline.value || epoch !== cacheEpoch) return
     const lost = kept ? batch.filter((id) => !kept.includes(id)) : []
     if (!lost.length) continue
     for (const id of lost) dropped.set(`${userId}:${id}`, asked)
