@@ -56,6 +56,7 @@ anterior não envia nem mostra essas listas e pode fechar o RDO sem que a pessoa
   git clone https://github.com/DiogusVincere/obra360.git
   cd obra360
   git checkout a1b2c3d
+  ls supabase/migrations/20261231000100*   # a revisão tem de trazer este arquivo
   npm ci
   ```
 - `npx supabase login` e `npx supabase link --project-ref SEUPROJETO` (trocar `SEUPROJETO` pelo id do projeto, aqui e nos demais
@@ -277,7 +278,9 @@ existir. **Conferir na data se o plano do projeto tem `pg_cron` e `pg_net`.** Fa
 **Quais agendamentos ligar:** os quatro desta seção (snapshot semanal e limpezas de PDFs, de fotos e dos ZIPs). O do e-mail
 (seção 4b) só se os avisos forem ligados.
 
-Conferir antes e depois: `select jobname, schedule, command from cron.job;` (no fim, deu certo se os quatro aparecem).
+Conferir antes e depois: `select jobname, schedule, command from cron.job;` (no fim, deu certo se os quatro aparecem). Sem
+`pg_cron` ou `pg_net`, não há essa tabela ou não há chamada: conferir no agendador externo, pelo código HTTP (200) e pelo
+registro de cada execução.
 
 **A service key no Vault:**
 - **De onde tirar:** painel do projeto, Project Settings > API Keys. Preferir a secret key nova
@@ -321,7 +324,8 @@ Os blocos usam a chave nova (cabeçalho `apikey`). Com a chave antiga, trocar, e
 --     url := 'https://SEUPROJETO.supabase.co/functions/v1/project-pdf?action=cleanup',
 --     headers := jsonb_build_object('apikey',
 --       (select decrypted_secret from vault.decrypted_secrets where name = 'obra360_service_key')),
---     body := '{}'::jsonb)
+--     body := '{}'::jsonb,
+--     timeout_milliseconds := 120000)
 -- $$);
 
 -- Limpeza de fotos com envio não concluído há 7 dias (main), diária às 03h10 UTC.
@@ -330,7 +334,8 @@ Os blocos usam a chave nova (cabeçalho `apikey`). Com a chave antiga, trocar, e
 --     url := 'https://SEUPROJETO.supabase.co/functions/v1/project-photo?action=cleanup',
 --     headers := jsonb_build_object('apikey',
 --       (select decrypted_secret from vault.decrypted_secrets where name = 'obra360_service_key')),
---     body := '{}'::jsonb)
+--     body := '{}'::jsonb,
+--     timeout_milliseconds := 120000)
 -- $$);
 
 -- ZIPs de exportação vencidos (obrigatória): 12 tentativas por dia, a cada 15 min das 03h às 05h45 UTC.
@@ -354,12 +359,15 @@ Os blocos usam a chave nova (cabeçalho `apikey`). Com a chave antiga, trocar, e
   `timeout_milliseconds := 60000` (assinatura e padrão: documentação da Supabase, "pg_net: Async Networking",
   <https://supabase.com/docs/guides/database/extensions/pg_net>, consultada em 18/12/2026; conferir na data).
 - **Não há alerta automático.** As respostas em `net._http_response` ficam só 6 horas (mesma fonte). **Toda semana**, rodar
-  no SQL Editor; o resultado tem de vir vazio:
+  no SQL Editor; o resultado tem de vir vazio (linha `running` ou `requested` de hoje: a limpeza da noite a fecha; conferir de
+  novo no dia seguinte):
   ```sql
   select id, organization_id, status, expires_at, finished_at from public.data_exports
   where files_removed_at is null
     and ((status = 'ready' and expires_at < now() - interval '48 hours')
-      or (status in ('failed', 'expired') and coalesce(finished_at, created_at) < now() - interval '48 hours'));
+      or (status in ('failed', 'expired') and coalesce(finished_at, created_at) < now() - interval '48 hours')
+      or (status = 'running' and lease_until < now() - interval '10 minutes')
+      or (status = 'requested' and created_at < now() - interval '10 minutes'));
   ```
   Se vier linha: ver `select status, return_message, start_time from cron.job_run_details where jobid = (select jobid
   from cron.job where jobname = 'obra360-cleanup-data-export') order by start_time desc limit 12;` e o log da função no
@@ -372,6 +380,8 @@ Os blocos usam a chave nova (cabeçalho `apikey`). Com a chave antiga, trocar, e
 - **Sem agendamento nenhum:** um ZIP vencido de empresa que nunca mais gera links fica no bucket. Mesmo assim, nenhum link
   novo é assinado depois do vencimento.
 
+- As limpezas de PDFs e de fotos tratam até 200 envios por vez e também levam `timeout_milliseconds` (o padrão de 2.000 ms
+  não basta). Se a chamada for cortada, o que ficou volta a ser tentado depois de 15 minutos, na execução seguinte.
 - RDO em PDF: as tentativas antigas (`app.daily_report_pdf_attempts`) são apagadas dentro de cada
   preparação; não há agendamento.
 - Relatórios: nada a agendar. A reserva de geração (`app.report_pdf_leases`) é uma linha por relatório, vence em 2 minutos e sai
@@ -405,12 +415,12 @@ npx supabase migration list      # 20261227000100 tem de aparecer também na col
 Seguindo a ordem da seção 0, ela já entrou. Se não entrou: `npx supabase db push --dry-run` e depois `npx supabase db push`.
 
 ### Passo 4. Segredos da função
-Como na seção 2: `notepad ../segredos-email.env` (fora da pasta do projeto), com estas linhas, trocando o que está entre `< >`:
+Como na seção 2: `notepad ../segredos-email.env` (fora da pasta do projeto), com estas linhas, trocando os valores de exemplo (a chave do Resend é só de envio e restrita ao domínio):
 ```
-RESEND_API_KEY=<chave do Resend, só de envio e restrita ao domínio>
-EMAIL_FROM_ADDRESS=avisos@avisos.<domínio>
-EMAIL_APP_URL=https://<domínio do app>
-EMAIL_APP_NAME=<nome do produto>
+RESEND_API_KEY=re_EXEMPLO
+EMAIL_FROM_ADDRESS=avisos@avisos.exemplo.com.br
+EMAIL_APP_URL=https://app.exemplo.com.br
+EMAIL_APP_NAME=Obra360
 ```
 `EMAIL_APP_URL` é só o endereço do site (`https://...`), sem caminho; com caminho, a função não envia.
 ```bash
@@ -444,7 +454,7 @@ $$);
 O tempo limite fica acima do orçamento do lote da função (60 s para começar envios, mais até 20 s do último). O padrão do
 `net.http_post` é 2.000 ms.
 Com a chave antiga, trocar por `jsonb_build_object('Authorization', 'Bearer ' || (select ...))`.
-Sem `pg_cron` ou sem `pg_net`, usar o agendador externo da seção 4 (`curl -X POST "$SUPABASE_URL/functions/v1/email-dispatch"` com o mesmo
+Sem `pg_cron` ou sem `pg_net`, usar o agendador externo da seção 4 (`curl -fsS --max-time 100 -X POST "$SUPABASE_URL/functions/v1/email-dispatch"` com o mesmo
 cabeçalho e a chave no segredo do agendador). É o agendador que faz a atualização agendada sair e que reenvia falhas.
 
 ### Passo 8. Ligar
@@ -457,7 +467,8 @@ update app.email_settings set updates_enabled = true, enabled_since = now(), dai
 ### Passo 9. Testar na hora
 1. Publicar uma atualização **DEMONSTRATIVO** numa obra DEMONSTRATIVO que tenha um cliente DEMONSTRATIVO com e-mail seu.
 2. Sem esperar o agendador, rodar no SQL Editor só o `select net.http_post(...)` do passo 7 (sem o `cron.schedule`).
-3. Alguns segundos depois: `select status_code, content from net._http_response order by created desc limit 1;`
+3. O `select net.http_post(...)` devolve um número. Alguns segundos depois, conferir a resposta **desse** número (trocar 123):
+   `select status_code, content, timed_out from net._http_response where id = 123;`
    - `200` com `"sent":1`: enviado;
    - `200` com `"status":"not_configured"`: falta um segredo ou `EMAIL_APP_URL` está errado (passo 4);
    - `403`: chave errada no Vault ou no cabeçalho errado (passo 6).
@@ -495,7 +506,7 @@ select status, error_code, attempts, count(*) from app.email_outbox group by 1, 
 
 ### Teste local com o Mailpit (para quem programa)
 Com o Supabase local no ar e `"smtp_port"` habilitado em `supabase/config.jsonc`:
-`npx supabase functions serve email-dispatch --env-file <arquivo>` com `EMAIL_PROVIDER=smtp`,
+`npx supabase functions serve email-dispatch --env-file ../email-local.env` com `EMAIL_PROVIDER=smtp`,
 `EMAIL_SMTP_URL=smtp://inbucket:1025`, `EMAIL_FROM_ADDRESS`, `EMAIL_APP_URL=http://localhost:5173`, `EMAIL_APP_NAME`;
 ligar no banco local (passo 8), publicar e chamar a função com a service key local. A mensagem aparece na interface web do
 Mailpit (porta `local_smtp.port`).
@@ -552,7 +563,8 @@ Antes de aplicar em produção:
 1. **Homologação primeiro:**
    - aplicar as mesmas migrações num projeto de homologação e rodar o checklist da seção 6;
    - os testes do banco (pgTAP) já rodam no CI da revisão aprovada; `npx supabase test db` sem flag usa só o banco local.
-2. **Conferir o projeto ligado** (seção 0) e rodar `npx supabase db push --dry-run`. Ele lista as migrações que vão entrar.
+2. **Conferir o projeto ligado** (seção 0) e rodar `npx supabase db push --dry-run`. Ele lista as migrações que vão entrar; em projeto novo, a
+   última é `20261231000100_grants_data_api`.
 3. **Backup:**
    - Com PITR ou backups diários do plano: anotar o horário antes do push (plano e retenção: conferir na data).
    - Sem eles, três arquivos (documentação da Supabase, "Backup and Restore using the CLI",
@@ -564,7 +576,8 @@ Antes de aplicar em produção:
    - **O dump não inclui os arquivos do Storage** (fotos, PDFs, ZIPs): só o registro deles no banco. Copiar os arquivos à
      parte e testar a restauração em homologação.
 4. **Aplicar:** `npx supabase db push`.
-5. **Conferir:** `npx supabase migration list` mostra todas as versões nas duas colunas (local e remoto).
+5. **Conferir:** `npx supabase migration list` mostra todas as versões nas duas colunas (local e remoto), e
+   `20261231000100` aparece na remota.
 
 Se o `db push` falhar no meio:
 - cada migração roda na própria transação, então as que já entraram ficam e a que falhou não fica;
@@ -577,10 +590,11 @@ Se o `db push` falhar no meio:
 Restauração:
 - Pelo painel (Database > Backups ou PITR), se o plano tiver.
 - Sem o painel: num **projeto Supabase novo e limpo** (nunca sobre o que está em uso), com `psql`, na ordem e com as opções da
-  mesma documentação:
+  mesma documentação. O `psql` não vem com o Git Bash: instalar o PostgreSQL (só os "Command Line Tools") e conferir com
+  `psql --version`.
   ```bash
-  psql --single-transaction --variable ON_ERROR_STOP=1 --file papeis.sql --file estrutura.sql \
-    --command 'SET session_replication_role = replica' --file dados.sql --dbname "TEXTO_DE_CONEXAO"
+  psql --single-transaction --variable ON_ERROR_STOP=1 --file ../papeis.sql --file ../estrutura.sql \
+    --command 'SET session_replication_role = replica' --file ../dados.sql --dbname "TEXTO_DE_CONEXAO"
   ```
   - **Gatilhos em `auth` e `storage` não vêm no dump** (mesma fonte, "Schema changes to auth and storage"). Recriar, copiando o
     `create trigger` das migrações: o que cria o perfil (`20261201000200_m01_identidade`), `drop_unused_password`
@@ -620,8 +634,8 @@ próprio, e `not_found_handling = "404-page"` (página própria em `public/404.h
    - A hospedagem é **Workers Static Assets**, não Cloudflare Pages. Não criar um projeto Pages no painel: o
      `wrangler deploy` cria e atualiza o Worker sozinho.
 4. Conferir na URL publicada. **Primeiro no
-   endereço que o próprio deploy devolveu** (`https://obra360-web.<conta>.workers.dev`), com `VITE_*`, `*_ALLOWED_ORIGIN` e as
-   URLs da autenticação apontando para ele; **repetir tudo no domínio próprio** depois de associado. Nos exemplos,
+   endereço que o próprio deploy devolveu** (`https://obra360-web.suaconta.workers.dev`), com `*_ALLOWED_ORIGIN`, `EMAIL_APP_URL`
+   (se usado) e as URLs da autenticação apontando para ele (`VITE_SUPABASE_URL` continua sendo o endereço da Supabase); **repetir tudo no domínio próprio** depois de associado. Nos exemplos,
    `app.exemplo.com.br` é o endereço que está sendo conferido.
    - **Obrigatório antes do primeiro acesso do administrador:** `curl -sI https://app.exemplo.com.br/auth/callback` dá 200 com
      `content-type: text/html` (o E2E usa um servidor local que imita a reescrita; a da Cloudflare só se confere aqui).
@@ -636,7 +650,7 @@ próprio, e `not_found_handling = "404-page"` (página própria em `public/404.h
    - **Cabeçalhos do 404:** no primeiro deploy, conferir com `curl -sI https://app.exemplo.com.br/nao-existe` e com o `/assets/nao-existe.js` se o
      `_headers` também vale na resposta 404: CSP, HSTS, `nosniff`, COOP e, em `/assets/*`, CORP.
    - no console do navegador, nenhuma violação de CSP (o E2E `playwright.headers.config.ts` cobre isso no CI).
-5. PWA: `sw.js`, `registerSW.js` e `manifest.webmanifest` já saem com `no-cache, must-revalidate`, e a CSP já
+5. PWA: `sw.js` e `manifest.webmanifest` já saem com `no-cache, must-revalidate`, e a CSP já
    tem `worker-src 'self'` e `manifest-src 'self'`.
 6. CSP sem `wss://`: o app não usa Realtime. Logotipo do portal só do Storage do projeto: URL de outro domínio cai
    no monograma, e a CSP não é afrouxada para ele.
@@ -683,8 +697,14 @@ Usar uma empresa e uma obra **DEMONSTRATIVO**, nunca dados de cliente real.
     `access_token`, a confirmação está desligada: ligar antes de qualquer convite. Depois, apagar o usuário em
     Authentication > Users.
 - [ ] **Qualidade**: preencher uma FVS com item reprovado; a NC abre vinculada; aprovar depois da correção.
-- [ ] **Storage fechado**: abrir direto
-  `https://SEUPROJETO.supabase.co/storage/v1/object/public/org-files/qualquer-caminho`; a resposta é erro, não arquivo.
+- [ ] **Storage fechado** (depois do item **Foto**, abaixo): no SQL Editor, pegar o caminho de uma foto **DEMONSTRATIVO** já
+  enviada pelo app: `select storage_key from public.attachments where kind::text = 'photo' and upload_status = 'complete' order by created_at desc limit 1;`
+  e conferir `select public from storage.buckets where id = 'org-files';` (tem de vir `false`). No Git Bash, trocando o
+  caminho pelo resultado; deu certo se **não** vier 200:
+  ```bash
+  CAMINHO='cole-aqui-o-storage_key'
+  curl -s -o /dev/null -w '%{http_code}\n' "https://SEUPROJETO.supabase.co/storage/v1/object/public/org-files/$CAMINHO"
+  ```
 - [ ] **HTTPS**: `http://app.exemplo.com.br/` redireciona para `https://`.
 - [ ] **Obra e EAP**: criar obra, aplicar modelo de EAP, lançar progresso; o percentual da obra muda.
 - [ ] **Foto**: no celular (modo campo), foto do serviço em até 3 toques; aparece na obra; a variante do cliente não
@@ -744,7 +764,7 @@ Antes de qualquer comando abaixo, conferir o projeto ligado (seção 0).
     servidor, o service worker já instalado continua servindo a versão ruim nos aparelhos. Passos:
     1. gerar o build do commit anterior;
     2. copiar `scripts/sw-desligamento.js` (do commit atual) para `dist/sw.js`;
-    3. `npx wrangler@4.176.0 deploy` e conferir com `curl -s https://<domínio>/sw.js` que o arquivo publicado é o de desligamento.
+    3. `npx wrangler@4.176.0 deploy` e conferir com `curl -s https://app.exemplo.com.br/sw.js` que o arquivo publicado é o de desligamento.
 
     Ao abrir ou voltar ao app, o aparelho troca o worker antigo por este, que apaga o código guardado e se remove. A aba sem
     edição aberta recarrega sozinha; se a versão ruim nem abrir, a abertura seguinte já vem da rede. A fila de envios
@@ -768,7 +788,7 @@ Antes de qualquer comando abaixo, conferir o projeto ligado (seção 0).
   as tabelas.
 - **Agendamentos**: `select cron.unschedule('obra360-cleanup-project-pdf');` (um por job).
   Se houver **agendador externo**, ele não é parado por nada no banco, nem por restaurar um dump: desativá-lo à parte.
-- **Segredos**: `npx supabase secrets unset <NOME>` para os que deixarem de ser usados; trocar a service key se ela tiver
+- **Segredos**: `npx supabase secrets unset RESEND_API_KEY` (um nome por vez; este é o exemplo) para os que deixarem de ser usados; trocar a service key se ela tiver
   sido exposta.
 
 ## Pendências
