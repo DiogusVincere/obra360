@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, expect, it, vi } from 'vitest'
+import { hasUnsavedEdits } from '@/shared/lib/unsavedEdits'
 import { saveNext } from './next'
 import { onCallbackPage } from './navigation'
 import CodeSignIn from './CodeSignIn.vue'
@@ -79,6 +80,8 @@ it('"Já tenho um código" entra com o e-mail digitado, sem pedir outro envio e 
   await view.findAll('button').find((b) => b.text() === 'Já tenho um código')!.trigger('click')
   const code = view.get('#codigo')
   const form = view.findAll('form').find((f) => f.find('#codigo').exists())!
+  // A saída da tela depois do login não pode perguntar sobre texto não salvo.
+  h.replace.mockImplementationOnce(() => { expect(hasUnsavedEdits()).toBe(false) })
   await code.setValue('123456')
   await form.trigger('submit')
   expect(view.get('[role="alert"]').text()).toContain('Digite o seu e-mail')
@@ -88,5 +91,7 @@ it('"Já tenho um código" entra com o e-mail digitado, sem pedir outro envio e 
   await flushPromises()
   expect(h.verifyOtp).toHaveBeenCalledExactlyOnceWith({ email, token: '123456', type: 'email' })
   expect(h.sendMagicLink).not.toHaveBeenCalled()
+  expect(h.replace).toHaveBeenCalledOnce()
+  expect(view.find('[role="alert"]').exists()).toBe(false)
   expect(sessionStorage.length + localStorage.length).toBe(0)
 })
