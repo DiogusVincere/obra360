@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useSessionStore } from './session'
+import CodeSignIn from './CodeSignIn.vue'
 import { errorMessage } from '@/shared/lib/errors'
 import { trackUnsavedEdits } from '@/shared/lib/unsavedEdits'
 import PageStamp from '@/shared/ui/PageStamp.vue'
@@ -14,6 +15,8 @@ const sent = ref(false)
 trackUnsavedEdits(() => !sent.value && !!email.value.trim())
 const error = ref('')
 const loading = ref(false)
+// O iOS pode descarregar o app instalado enquanto a pessoa lê o e-mail: na volta, o código vale sem pedir outro envio.
+const hasCode = ref(false)
 
 // O destino pós-login vem só do armazenamento da aba (next.ts), nunca da URL.
 onMounted(() => { if ('next' in route.query) void router.replace({ path: route.path }) })
@@ -44,8 +47,13 @@ async function submit() {
       role="status"
     >
       <p>Link enviado para <strong>{{ email }}</strong>.</p>
-      <p>Abra o e-mail neste aparelho e toque no link. Ele vale por pouco tempo e só uma vez.</p>
+      <p>Abra o e-mail neste aparelho e toque no link. Se usa o app instalado, digite abaixo o código que veio no e-mail.</p>
+      <p>Link e código valem por pouco tempo e só uma vez.</p>
     </div>
+    <CodeSignIn
+      v-if="sent"
+      :email="email"
+    />
     <div
       v-if="sent"
       class="actions"
@@ -77,6 +85,13 @@ async function submit() {
       >
         {{ loading ? 'Enviando link…' : 'Enviar link de acesso' }}
       </button>
+      <button
+        type="button"
+        class="link"
+        @click="hasCode = true"
+      >
+        Já tenho um código
+      </button>
       <p
         v-if="error"
         role="alert"
@@ -85,5 +100,9 @@ async function submit() {
         {{ error }}
       </p>
     </form>
+    <CodeSignIn
+      v-if="hasCode && !sent"
+      :email="email"
+    />
   </main>
 </template>
