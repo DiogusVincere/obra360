@@ -520,14 +520,15 @@ de delegação do módulo.
 em 18/12/2026): o app só lê o que as migrações concedem. **Na homologação, antes de qualquer outra conferência**, deixar
 **Automatically expose new tables** desmarcado ao criar o projeto, como em produção, e conferir:
 ```sql
-select has_table_privilege('authenticated', 'public.organizations', 'SELECT') as empresas,
-       has_table_privilege('authenticated', 'public.organization_members', 'SELECT') as membros,
-       has_table_privilege('authenticated', 'public.profiles', 'SELECT') as perfis,
-       has_table_privilege('service_role', 'public.attachments', 'SELECT') as anexos,
-       has_table_privilege('service_role', 'public.data_exports', 'SELECT') as exportacoes,
-       has_table_privilege('service_role', 'public.document_versions', 'SELECT') as documentos;
+select has_column_privilege('authenticated', 'public.organizations', 'name', 'SELECT') as empresas,
+       has_column_privilege('authenticated', 'public.organization_members', 'role', 'SELECT') as membros,
+       has_column_privilege('authenticated', 'public.profiles', 'full_name', 'SELECT') as perfis,
+       has_column_privilege('service_role', 'public.attachments', 'storage_key', 'SELECT') as anexos,
+       has_column_privilege('service_role', 'public.data_exports', 'parts', 'SELECT') as exportacoes,
+       has_column_privilege('service_role', 'public.document_versions', 'attachment_id', 'SELECT') as documentos;
 ```
-As seis colunas vêm `true`. Se o app mostrar "permission denied for table", faltou GRANT: parar e chamar quem mantém o código.
+As seis colunas vêm `true`. Depois, **entrar com um usuário comum** (engenheiro convidado, não administrador da plataforma): deu
+certo se a tela inicial mostra o nome da empresa. Se o app mostrar "permission denied for table", faltou GRANT: parar e chamar quem mantém o código.
 
 **Gatilho `drop_unused_password`** (remove a senha não usada quando o e-mail é confirmado). Conferir na primeira publicação e
 **depois de cada atualização do Supabase Auth**, porque a tabela `auth.users` é gerida pela Supabase e pode mudar:
