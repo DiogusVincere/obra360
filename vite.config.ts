@@ -13,7 +13,8 @@ export default defineConfig(({ mode }) => {
   const appName = loadEnv(mode, process.cwd(), 'VITE_').VITE_APP_NAME || process.env.VITE_APP_NAME || 'Obra360'
   return {
     plugins: [
-      vue(),
+      // Só <script setup> no projeto (regra de lint): sem o suporte à Options API, o portal fica 1,6 KB menor.
+      vue({ features: { optionsAPI: false } }),
       // securityHeaders: dist/_headers com a CSP apontando para a origem de VITE_SUPABASE_URL (DEPLOY-01, ADR-0007).
       securityHeaders(),
       // ADR-0016: só precache do código; sem runtimeCaching (API e URLs assinadas nunca entram no cache).
