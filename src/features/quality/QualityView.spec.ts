@@ -182,6 +182,9 @@ it('NC: se a mudança de status falha depois de gravar, a nova tentativa parte d
   view = mount(QualityView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
   await flushPromises()
   api.updateNonconformity.mockReset()
+  // A base é um objeto que a tela atualiza depois: copia o que chegou em cada chamada.
+  const bases: unknown[] = []
+  api.updateNonconformity.mockImplementation(async (base: object) => { bases.push({ ...base }) })
   api.changeNcStatus.mockRejectedValue(new Error('sem rede'))
   const action = () => view.findAll('label').find((l) => l.text().startsWith('Ação corretiva'))!.get('input')
   for (const value of ['Primeira ação', 'Segunda ação']) {
@@ -189,6 +192,6 @@ it('NC: se a mudança de status falha depois de gravar, a nova tentativa parte d
     await button('Marcar resolvida').trigger('click')
     await flushPromises()
   }
-  expect(api.updateNonconformity.mock.calls[1]![0]).toMatchObject({ corrective_action: 'Primeira ação' })
+  expect(bases[1]).toMatchObject({ corrective_action: 'Primeira ação' })
   api.listNonconformities.mockResolvedValue([])
 })
