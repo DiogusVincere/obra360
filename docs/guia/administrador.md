@@ -45,7 +45,7 @@
 
 ### 6. Montar a EAP
 1. Na obra, abra "EAP e progresso".
-2. Para partir de um modelo: em "Templates", escolha o modelo (DEMONSTRATIVO, editável) e toque em "Aplicar".
+2. Para partir de um modelo: em "Modelos", escolha o modelo (DEMONSTRATIVO, editável) e toque em "Aplicar".
 3. Ou use "Incluir item": nome, tipo (Grupo ou Serviço), peso e medição. O peso define quanto cada serviço conta no avanço da obra. "Não se aplica" tira o serviço do cálculo.
 4. "Exige inspeção para contar como validado": quem decide quais serviços precisam de inspeção é o RT. Combine com ele antes de marcar.
 5. Editar estrutura exige internet.

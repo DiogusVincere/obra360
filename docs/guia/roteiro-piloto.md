@@ -46,7 +46,7 @@
 
 ## Dia 1: engenheiro / RT
 - [ ] Aceitar o convite e entrar.
-- [ ] Montar a EAP (modelo DEMONSTRATIVO, em "Templates", ou "Incluir item"). Marcar "Exige inspeção" onde você decidir.
+- [ ] Montar a EAP (modelo DEMONSTRATIVO, em "Modelos", ou "Incluir item"). Marcar "Exige inspeção" onde você decidir.
 - [ ] Revisar o modelo de FVS (modelo de exemplo = DEMONSTRATIVO) e "Publicar versão".
 - [ ] Registrar a ART/RRT/TRT em "ART, RRT e TRT" (na obra real). Conferir o número no conselho.
 - [ ] Na obra DEMONSTRATIVO, fazer uma FVS de teste em um serviço com execução finalizada ("Aguardando inspeção") e concluir.
