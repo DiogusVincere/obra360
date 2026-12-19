@@ -1,6 +1,7 @@
 // Decisão do produto (ADR-0003): sem rede e com o login vencido, o app mostra a cópia do aparelho só para leitura.
 import { expect, test, type Page } from '@playwright/test'
-import { authStorageKey, fieldScenario, loginSession, signIn } from './support'
+import { authStorageKey, emailCode, fieldScenario, loginSession, signIn } from './support'
+import { PWA_URL, waitForControlled } from './pwa-support'
 
 const MAILPIT = process.env.E2E_MAILPIT_URL ?? 'http://127.0.0.1:54324'
 
@@ -277,4 +278,36 @@ test('Sair durante a verificação de conexão é imediato e limpa o aparelho', 
   expect(Date.now() - t0).toBeLessThan(5000)
   expect(await page.evaluate(() => Object.keys(localStorage).some((k) => k.endsWith('-auth-token')))).toBe(false)
   await expect.poll(() => cacheCount(page)).toBe(0)
+})
+
+test('código em /entrar com a cópia só para leitura aberta pelo service worker: volta ao destino e libera a gravação', async ({ context, page }) => {
+  const s = await fieldScenario()
+  const eap = `/org/${s.orgId}/obras/${s.projectId}/eap`
+  await signInOnce(context, s)
+  await page.goto(PWA_URL + eap)
+  await expect(page.getByRole('button', { name: 'Alvenaria DEMONSTRATIVO', exact: true })).toBeVisible()
+  await waitForControlled(page)
+  await expect.poll(() => cacheCount(page)).toBeGreaterThan(0)
+
+  await expireStoredSession(page)
+  await cutApiOnly(page)
+  await page.goto(`${PWA_URL}/entrar`)
+  await expect(page.getByRole('status').filter({ hasText: /Verificando conexão|só para leitura/ })).toBeVisible()
+
+  // A rede volta, menos a renovação da sessão antiga: só o código pode tirar a pessoa do modo.
+  for (const g of API) await page.unroute(g)
+  await page.route('**/auth/v1/token**', (r) => r.abort('internetdisconnected'))
+  await page.evaluate(([path, email]) => {
+    const now = Date.now()
+    sessionStorage.setItem('obra360.postLoginNext', JSON.stringify({ path, email, at: now, exp: now + 600_000 }))
+  }, [eap, s.email] as const)
+  const since = Date.now()
+  await requestLink(page, s.email)
+  await page.getByLabel('Código do e-mail').fill(await emailCode(s.email, since))
+  await page.getByRole('button', { name: 'Entrar com o código' }).click()
+
+  await expect(page).toHaveURL(PWA_URL + eap)
+  await page.getByRole('button', { name: 'Alvenaria DEMONSTRATIVO', exact: true }).click()
+  await expect(page.getByRole('button', { name: /Salvar progresso/i })).toBeEnabled()
+  await expect(page.getByText(/só para leitura/)).toHaveCount(0)
 })
