@@ -1,9 +1,8 @@
 # Roteiro de implantação (Supabase + frontend)
 
 Data: 18/12/2026 · Base: `origin/main` em `be8052c`.
-- RDO em PDF (#12), relatórios, ciência e links (#21), exportação dos dados (#22) e cabeçalhos com CSP (#45) já estão na main.
-- Ainda abertos: #34 (PERF-03, capas do portal) e #39 (PWA).
-- Itens marcados **[PR #N]** só valem depois do merge desse PR.
+- RDO em PDF (#12), relatórios, ciência e links (#21), exportação dos dados (#22), cabeçalhos com CSP (#45), capas do portal (#34) e
+  PWA (#39) já estão na main.
 
 Preços, limites e planos de fornecedor (Supabase, Cloudflare): **conferir na data**. Este roteiro lista só nomes de
 variáveis e segredos, nunca valores; os valores ficam no cofre do ambiente.
@@ -117,7 +116,7 @@ supabase functions deploy data-export --no-verify-jwt
 supabase functions deploy email-dispatch --no-verify-jwt   # US-18: pode ser publicada antes do domínio; sem segredos, não envia
 ```
 
-**[PR #34] PERF-03: publicar a Edge Function `project-photo` junto com o front.** O portal passa a pedir as
+**PERF-03 (#34): publicar a Edge Function `project-photo` junto com o front.** O portal passa a pedir as
 capas pelo modo `{ covers: true }` da função. Front novo com a função antiga não quebra a tela: o pedido de capas falha,
 e cada miniatura cai no pedido normal. Mas aí o ganho de LCP some. Publicar a função antes, ou no mesmo deploy do front.
 
@@ -489,7 +488,7 @@ próprio, e `not_found_handling = "404-page"` (página própria em `public/404.h
    - **Cabeçalhos do 404:** no primeiro deploy, conferir com `curl -sI https://app.exemplo.com.br/nao-existe` e com o `/assets/nao-existe.js` se o
      `_headers` também vale na resposta 404: CSP, HSTS, `nosniff`, COOP e, em `/assets/*`, CORP.
    - no console do navegador, nenhuma violação de CSP (o E2E `playwright.headers.config.ts` cobre isso no CI).
-5. **[PR #39]** PWA: `sw.js`, `registerSW.js` e `manifest.webmanifest` já saem com `no-cache, must-revalidate`, e a CSP já
+5. PWA: `sw.js`, `registerSW.js` e `manifest.webmanifest` já saem com `no-cache, must-revalidate`, e a CSP já
    tem `worker-src 'self'` e `manifest-src 'self'`.
 6. CSP sem `wss://`: o app não usa Realtime. Logotipo do portal só do Storage do projeto: URL de outro domínio cai
    no monograma, e a CSP não é afrouxada para ele.
@@ -541,6 +540,30 @@ Usar uma empresa e uma obra **DEMONSTRATIVO**, nunca dados de cliente real.
 - [ ] **E-mail "nova atualização"** (só depois da seção 4b): a atualização DEMONSTRATIVO publicada gera um e-mail só com o nome da obra e o link; a mesma atualização não gera um segundo.
 - [ ] **Isolamento**: com um usuário da empresa B, nenhuma obra, foto ou exportação da empresa A aparece.
 
+## 6b. Segundo fator do administrador da plataforma
+
+O painel `/dev` e as RPCs `platform_*` só respondem a sessão com segundo fator (AAL2, ADR-0009; migração
+`20261228000100_mfa_admin_plataforma`). Só afeta quem está em `app.platform_admins`.
+- O TOTP (aplicativo autenticador) é gratuito e vem ligado nos projetos hospedados (documentação da Supabase,
+  "Multi-Factor Authentication (TOTP)", <https://supabase.com/docs/guides/auth/auth-mfa/totp>, consultada em 18/12/2026).
+  Não ligar o fator por telefone, que é pago.
+- **Cadastrar logo depois de liberar o administrador:** entrar, abrir `/dev`, ler o QR code e confirmar o código. Até o
+  primeiro cadastro, quem tiver acesso à caixa de e-mail do administrador pode cadastrar o próprio aplicativo.
+- Ao confirmar o fator, as outras sessões abertas dessa pessoa podem ser encerradas: enviar antes o que estiver pendente
+  no modo campo.
+- Publicar a migração e o frontend juntos: o frontend antigo abre o `/dev` e só mostra erro depois da migração.
+
+**Perdeu o celular** (quem tem acesso ao painel da Supabase; não há atalho no app):
+1. Confirmar por outro meio que o pedido é mesmo do administrador.
+2. No SQL Editor, apagar o fator e encerrar as sessões (trocar o e-mail):
+   ```sql
+   delete from auth.mfa_factors where user_id = (select id from auth.users where email = 'seu-email@exemplo.com');
+   delete from auth.sessions where user_id = (select id from auth.users where email = 'seu-email@exemplo.com');
+   ```
+3. A pessoa entra de novo pelo link, abre `/dev` e cadastra o aparelho novo. Um token já emitido ainda vale até vencer
+   (tempo do JWT do projeto). Se o celular foi roubado com o e-mail aberto: tirar a linha de `app.platform_admins`, proteger o
+   e-mail, fazer o passo 2, devolver a linha e cadastrar o aparelho novo na mesma hora (sem a linha, o `/dev` não abre).
+
 ## 7. Reversão
 
 Antes de qualquer comando abaixo, conferir o projeto ligado (seção 0).
@@ -548,6 +571,18 @@ Antes de qualquer comando abaixo, conferir o projeto ligado (seção 0).
 - **Frontend**: publicar de novo o build anterior (o app não guarda estado no servidor do frontend). No Workers:
   `npx wrangler rollback`, ou `wrangler deploy` a partir do commit anterior. Se uma CSP nova bloquear algo, reverter
   o `public/_headers` e refazer o build.
+  - **Voltar para uma versão anterior ao PWA (#39):** não usar `wrangler rollback` nem publicar o build puro. Sem `/sw.js` no
+    servidor, o service worker já instalado continua servindo a versão ruim nos aparelhos. Passos:
+    1. gerar o build do commit anterior;
+    2. copiar `scripts/sw-desligamento.js` (do commit atual) para `dist/sw.js`;
+    3. `wrangler deploy` e conferir com `curl -s https://<domínio>/sw.js` que o arquivo publicado é o de desligamento.
+
+    Ao abrir ou voltar ao app, o aparelho troca o worker antigo por este, que apaga o código guardado e se remove. A aba sem
+    edição aberta recarrega sozinha; se a versão ruim nem abrir, a abertura seguinte já vem da rede. A fila de envios
+    (IndexedDB) não é tocada. Manter esse `/sw.js` em todo deploy até publicar de novo uma versão com PWA, que o substitui:
+    aparelhos que ficaram sem abrir o app ainda têm o worker antigo.
+  - **Voltar para outra versão com PWA:** publicar normalmente; o `/sw.js` dela aparece como "Nova versão disponível". Se a versão
+    ruim não chegar a mostrar o aviso, publicar antes o de desligamento, como acima.
 - **Edge Functions**: voltar para o commit anterior aprovado (`git checkout a1b2c3d`) e publicar de novo.
   - Se ele tem `_shared/server-key.ts` (chaves novas): os mesmos comandos da seção 1, com `--no-verify-jwt`.
   - Se é **anterior às chaves novas**, ele só aceita as antigas. Nesta ordem:

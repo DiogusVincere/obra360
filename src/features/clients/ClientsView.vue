@@ -3,6 +3,7 @@ import { formatDateTime } from '@/shared/lib/format'
 import { computed, nextTick, reactive, ref, shallowRef, watch } from 'vue'
 import { supabase } from '@/services/supabase'
 import { errorMessage } from '@/shared/lib/errors'
+import { trackUnsavedForm } from '@/shared/lib/unsavedEdits'
 import type { Tables } from '@/shared/types/database'
 import { workspaceAccess } from '@/features/projects/access'
 import PageStamp from '@/shared/ui/PageStamp.vue'
@@ -19,6 +20,7 @@ const count = ref(0)
 const canEdit = ref(false)
 const canInvite = ref(false)
 const loading = ref(false)
+const loadFailed = ref(false)
 const saving = ref(false)
 const invitingId = ref('')
 const error = ref('')
@@ -49,12 +51,15 @@ const notice = ref('')
 const editing = ref<string | null>(null)
 const showForm = ref(false)
 const form = reactive({ name: '', person_type: 'PF' as 'PF' | 'PJ', email: '', phone: '', notes: '', registration: '' })
+const markSaved = trackUnsavedForm(() => form, () => showForm.value)
 const current = computed(() => rows.value.find((row) => row.id === editing.value))
 let loadRequest = 0
 
 async function load() {
   const request = ++loadRequest
   loading.value = true
+  if (loadFailed.value) error.value = ''
+  loadFailed.value = false
   try {
     const access = await workspaceAccess(props.orgId)
     const first = page.value * pageSize
@@ -82,7 +87,7 @@ async function load() {
     canEdit.value = access.edit
     canInvite.value = access.manageUsers
   } catch (err) {
-    if (request === loadRequest) error.value = errorMessage(err)
+    if (request === loadRequest) { error.value = errorMessage(err); loadFailed.value = true }
   } finally {
     if (request === loadRequest) loading.value = false
   }
@@ -97,6 +102,7 @@ function open(row?: Tables<'clients'>) {
     name: row?.name ?? '', person_type: row?.person_type ?? 'PF', email: row?.email ?? '',
     phone: row?.phone ?? '', notes: row?.notes ?? '', registration: '',
   })
+  markSaved()
 }
 
 async function action(run: () => Promise<void>) {
@@ -218,7 +224,10 @@ watch([() => props.orgId, page, query, archived], load, { immediate: true })
     </button>
     <section v-if="showForm && canEdit">
       <h2>{{ editing ? 'Editar cliente' : 'Novo cliente' }}</h2>
-      <form @submit.prevent="save">
+      <form
+        :inert="saving || undefined"
+        @submit.prevent="save"
+      >
         <label>Nome ou razão social <input
           v-model="form.name"
           required
@@ -303,7 +312,7 @@ watch([() => props.orgId, page, query, archived], load, { immediate: true })
     >
       Carregando clientes…
     </p>
-    <p v-else-if="!rows.length && !contacts.length">
+    <p v-else-if="!rows.length && !contacts.length && !loadFailed">
       Nenhum cliente encontrado.
     </p>
     <ul

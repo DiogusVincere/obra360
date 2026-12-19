@@ -1,20 +1,22 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import { isPlatformAdmin } from '@/features/platform/api'
-import AnnouncementsBar from '@/shared/ui/AnnouncementsBar.vue'
+import { useRoute } from 'vue-router'
+import { loadUpdateBanner, needRefresh, reloadBlocked, reloading } from './pwa'
 import { useSessionStore } from '@/features/auth/session'
 import { config } from '@/shared/config'
 import { pendingOpsCount, queueStarted } from '@/features/offline/lazy'
-import { switching } from '@/features/auth/transition'
+import { leavePage, leaving, stuckUrl, switching } from '@/features/auth/transition'
 import LoadFailureNotice from './LoadFailureNotice.vue'
 
 const session = useSessionStore()
 const route = useRoute()
-const router = useRouter()
 const isPortal = computed(() => route.meta.portal === true)
 const platform = ref(false)
 const overlayRef = ref<HTMLElement | null>(null)
+// "Sessão encerrada" vale para quem saiu e para sessão vencida. Função, não computed: a rede é conferida de novo a cada tentativa.
+const switchingText = () => !stuckUrl.value ? 'Trocando de conta…'
+  : (stuckUrl.value === '/entrar' ? 'Sessão encerrada. ' : 'A conta mudou neste aparelho. ')
+    + (navigator.onLine ? 'A entrada ainda não abriu.' : 'Sem internet para abrir a entrada.')
 // O resto da tela fica inerte: o foco vai para a sobreposição, senão cai no body.
 watch(switching, async (on) => { if (on) { await nextTick(); overlayRef.value?.focus() } })
 // O portal do cliente não consulta permissão de plataforma; antes de a rota resolver, também não. Resposta de uma
@@ -23,12 +25,15 @@ let platformRequest = 0
 watch([() => session.user?.id, isPortal, () => route.matched.length > 0], async ([uid, portal, resolved]) => {
   const request = ++platformRequest
   if (!uid || portal || !resolved) { platform.value = false; return }
-  const admin = await isPlatformAdmin().catch(() => false)
+  const admin = await import('@/features/platform/api').then((m) => m.isPlatformAdmin()).catch(() => false)
   if (request === platformRequest) platform.value = admin
 }, { immediate: true })
 
 // Indicador da fila só depois de ela ser ligada (lazy.ts) e fora do portal: o cliente não baixa o Dexie (PERF-02a).
 const SyncIndicator = defineAsyncComponent(() => import('@/features/offline/SyncIndicator.vue'))
+// Fora da entrada do app, para não pesar no portal (limite em bundle-budget.json).
+const AnnouncementsBar = defineAsyncComponent(() => import('@/shared/ui/AnnouncementsBar.vue'))
+const UpdateBanner = defineAsyncComponent(loadUpdateBanner)
 const signingOut = ref(false)
 async function signOut() {
   if (signingOut.value) return
@@ -40,10 +45,9 @@ async function signOut() {
     // Sair não apaga a fila: os itens ficam no aparelho e são enviados no próximo login desta pessoa.
     if (count === null && !window.confirm('Não foi possível conferir se há itens ainda não enviados neste aparelho. '
       + 'Se houver, eles ficam guardados até você entrar de novo. Sair mesmo assim?')) return
-    if (count && !window.confirm(`Há ${count} ${count === 1 ? 'item' : 'itens'} ainda não `
-      + 'enviados. Eles ficam guardados neste aparelho até você entrar de novo. Sair mesmo assim?')) return
+    if (count && !window.confirm(`Há ${count} ${count === 1 ? 'item ainda não enviado. Ele fica guardado'
+      : 'itens ainda não enviados. Eles ficam guardados'} neste aparelho até você entrar de novo. Sair mesmo assim?`)) return
     await session.signOut()
-    await router.replace('/entrar')
   } finally {
     signingOut.value = false
   }
@@ -51,8 +55,10 @@ async function signOut() {
 </script>
 
 <template>
+  <!-- A página não trocou (stuckUrl): a tela da conta anterior sai do documento de vez, não fica só oculta. -->
   <div
-    :inert="switching || undefined"
+    v-if="!stuckUrl"
+    :inert="switching || reloading || undefined"
     :aria-hidden="switching || undefined"
     :class="{ 'app-switching': switching }"
   >
@@ -96,10 +102,12 @@ async function signOut() {
         </button>
       </div>
     </header>
+    <UpdateBanner v-if="needRefresh || reloadBlocked" />
     <!-- route.matched: com a rota ainda vazia não se sabe se é portal; nada da equipe monta antes disso (PERF-02a). -->
     <SyncIndicator v-if="queueStarted && route.matched.length && !isPortal" />
     <AnnouncementsBar v-if="route.matched.length && !isPortal" />
-    <RouterView />
+    <!-- Outra empresa ou obra é outra tela: sem a chave, o texto digitado em uma passaria para a outra. -->
+    <RouterView :key="`${route.params.orgId}/${route.params.projectId}`" />
   </div>
   <div
     class="sr-only"
@@ -107,16 +115,24 @@ async function signOut() {
     aria-live="assertive"
     aria-atomic="true"
   >
-    {{ switching ? 'Trocando de conta…' : '' }}
+    {{ switching ? switchingText() : reloading ? 'Atualizando o app…' : '' }}
   </div>
   <div
     v-if="switching"
     ref="overlayRef"
     class="switching-overlay"
     tabindex="-1"
-    aria-busy="true"
+    :aria-busy="!stuckUrl || leaving"
   >
-    Trocando de conta…
+    <p>{{ switchingText() }}</p>
+    <button
+      v-if="stuckUrl"
+      type="button"
+      :aria-disabled="leaving"
+      @click="leaving || leavePage(stuckUrl)"
+    >
+      {{ leaving ? 'Tentando…' : 'Tentar novamente' }}
+    </button>
   </div>
 </template>
 
@@ -126,7 +142,11 @@ async function signOut() {
   position: fixed;
   inset: 0;
   display: grid;
-  place-items: center;
+  place-content: center;
+  justify-items: center;
+  gap: 1rem;
+  padding: 1rem;
+  text-align: center;
   background: var(--fundo, #fff);
   color: var(--nanquim, #111);
   font-size: 1.125rem;

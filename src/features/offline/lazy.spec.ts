@@ -254,6 +254,25 @@ describe('correções da revisão (portal, limpeza pendente, eventos de sessão)
   })
 })
 
+it('navegador sem indexedDB.databases(), fila desligada e cache já na aba: a limpeza cancela a leitura da conta que saiu', async () => {
+  const original = indexedDB.databases
+  Object.defineProperty(indexedDB, 'databases', { value: undefined, configurable: true })
+  try {
+    const lazy = await import('./lazy')
+    const { cachedRead } = await import('./cache')
+    const { db } = await import('./db')
+    let answer!: (value: string) => void
+    const read = cachedRead('rdo', 'sai', () => new Promise<string>((resolve) => { answer = resolve }))
+    await Promise.resolve()
+    await lazy.clearUserCacheLazy('sai')
+    answer('dado de quem saiu')
+    await read
+    expect(await db.cache.count()).toBe(0)
+  } finally {
+    Object.defineProperty(indexedDB, 'databases', { value: original, configurable: true })
+  }
+})
+
 describe('código da fila que falha ou pendura', () => {
   afterEach(() => {
     vi.doUnmock('./boot')
@@ -352,8 +371,12 @@ describe('quando a fila liga (o cliente não baixa o Dexie nem passando pelo log
   afterEach(() => { vi.doUnmock('./boot') })
   const visit = async (path: string, portal = false) => {
     const lazy = await import('./lazy')
+    const databases = vi.spyOn(indexedDB, 'databases')
     await lazy.queueForRoute({ path, meta: portal ? { portal } : {} })
-    await new Promise((resolve) => setTimeout(resolve, 20))
+    // Na entrada a decisão não é esperada pela rota: aqui espera a consulta dos bancos e o que ela mandar carregar.
+    await Promise.all(databases.mock.results.map((result) => result.value))
+    await vi.dynamicImportSettled()
+    databases.mockRestore()
     return lazy.queueStarted.value
   }
 

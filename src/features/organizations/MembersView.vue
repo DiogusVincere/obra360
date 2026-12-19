@@ -7,6 +7,7 @@ import {
 import { useSessionStore } from '@/features/auth/session'
 import { canOfferValidate, defaultCanValidate, inviteExpiryLabel } from './rules'
 import { errorMessage } from '@/shared/lib/errors'
+import { NEW_LINK_HINT, trackOpenLink, trackUnsavedEdits } from '@/shared/lib/unsavedEdits'
 import { formatDateTime, ROLE_LABELS } from '@/shared/lib/format'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 
@@ -14,10 +15,12 @@ const props = defineProps<{ orgId: string }>()
 const members = ref<Awaited<ReturnType<typeof listMembers>>>([])
 const invitations = ref<Awaited<ReturnType<typeof listInvitations>>>([])
 const email = ref('')
+trackUnsavedEdits(() => !!email.value.trim())
 const role = ref<MemberRole>('collaborator')
 const inviteCanValidate = ref(false)
 watch(role, (value) => (inviteCanValidate.value = defaultCanValidate(value)))
 const lastLink = ref('')
+trackOpenLink(() => !!lastLink.value && NEW_LINK_HINT)
 const lastExpiry = ref('')
 // O link só existe no navegador de quem acabou de gerar (o banco guarda apenas o hash).
 const knownLinks = ref<Record<string, string>>({})

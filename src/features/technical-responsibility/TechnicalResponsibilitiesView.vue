@@ -2,6 +2,7 @@
 import { ref, watch } from 'vue'
 import { supabase } from '@/services/supabase'
 import { errorMessage } from '@/shared/lib/errors'
+import { trackUnsavedForm } from '@/shared/lib/unsavedEdits'
 import { formatDate } from '@/shared/lib/format'
 import type { Tables } from '@/shared/types/database'
 import { workspaceAccess } from '@/features/projects/access'
@@ -41,6 +42,7 @@ function registrationDate(value: string) {
   return Number.isNaN(date.getTime()) ? '—' : formatDate(date)
 }
 const existingVersion = ref('')
+const markSaved = trackUnsavedForm(() => [form.value, existingVersion.value], () => showForm.value)
 const availablePdfs = ref<{ id: string; label: string }[]>([])
 
 async function loadRows() {
@@ -85,6 +87,7 @@ function open(row?: Responsibility) {
   editing.value = row ?? null
   uploaded.value = null
   existingVersion.value = ''
+  markSaved()
   showForm.value = true
   error.value = ''
 }

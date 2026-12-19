@@ -7,7 +7,7 @@ import { workspaceAccess } from './access'
 const { getSession, from, query } = vi.hoisted(() => ({
   getSession: vi.fn(),
   from: vi.fn(),
-  query: { select: vi.fn(), eq: vi.fn(), retry: vi.fn(), maybeSingle: vi.fn() },
+  query: { select: vi.fn(), eq: vi.fn(), retry: vi.fn(), abortSignal: vi.fn(), maybeSingle: vi.fn() },
 }))
 vi.mock('@/services/supabase', () => ({ supabase: { auth: { getSession }, from } }))
 
@@ -19,6 +19,7 @@ describe('workspaceAccess', () => {
     query.select.mockReturnValue(query)
     query.eq.mockReturnValue(query)
     query.retry.mockReturnValue(query)
+    query.abortSignal.mockReturnValue(query)
   })
 
   it('sessão que sumiu (saída em outra aba) falha a leitura e não grava "sem permissão" na cópia do aparelho', async () => {

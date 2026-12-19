@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { errorMessage } from '@/shared/lib/errors'
+import { trackUnsavedEdits, trackUnsavedForm } from '@/shared/lib/unsavedEdits'
 import { formatDate } from '@/shared/lib/format'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 import {
@@ -22,6 +23,8 @@ const editingId = ref<string | null>(null)
 const rows = ref<{ text: string; required: boolean; requires_photo: boolean }[]>([])
 // updated_at do rascunho quando a edição abriu; '-infinity' se não havia rascunho.
 const draftBase = ref('-infinity')
+const markSaved = trackUnsavedForm(() => rows.value, () => !!editingId.value)
+trackUnsavedEdits(() => !!(newName.value.trim() || newCategory.value.trim()))
 
 // Troca de empresa invalida cargas anteriores: resposta atrasada de outra empresa não entra na tela.
 let generation = 0
@@ -83,6 +86,7 @@ function edit(t: TemplateWithVersions) {
     : [{ text: '', required: true, requires_photo: false }]
   draftBase.value = draft?.updated_at ?? '-infinity'
   editingId.value = t.id
+  markSaved()
 }
 
 function move(index: number, delta: number) {
@@ -97,6 +101,7 @@ async function saveDraft(t: TemplateWithVersions) {
   const items = templateItemsPayload(rows.value)
   if (!items.length) { error.value = 'Inclua ao menos um item.'; return }
   if (await run(() => saveTemplateDraft(t.id, items, draftBase.value), 'Rascunho salvo. Publique para usar nas FVS.')) {
+    markSaved()
     const fresh = templates.value.find((x) => x.id === t.id)
     if (fresh) draftBase.value = versionsOf(fresh).draft?.updated_at ?? '-infinity'
   }

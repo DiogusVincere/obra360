@@ -1,7 +1,7 @@
 -- Painel da plataforma (ADR-0009): acesso só para administradores da plataforma, sem leitura de dados de negócio,
 -- suspensão de empresa, avisos e publicação de documentos legais.
 begin;
-select plan(35);
+select plan(41);
 \ir _fixtures.inc
 
 insert into auth.users (id, email, aud, role, email_confirmed_at)
@@ -12,10 +12,20 @@ create or replace function tests.login_plat() returns void language plpgsql as $
 begin
   perform set_config('role', 'postgres', true);
   perform set_config('request.jwt.claims', json_build_object(
-    'sub', '00000000-0000-7000-8000-0000000000d0', 'role', 'authenticated', 'email', 'plataforma@teste.local')::text, true);
+    'sub', '00000000-0000-7000-8000-0000000000d0', 'role', 'authenticated', 'email', 'plataforma@teste.local',
+    'aal', 'aal2')::text, true);
   perform set_config('role', 'authenticated', true);
 end $$;
 grant execute on function tests.login_plat() to authenticated;
+-- O mesmo administrador sem o segundo fator.
+create or replace function tests.login_plat_aal1() returns void language plpgsql as $$
+begin
+  perform set_config('role', 'postgres', true);
+  perform set_config('request.jwt.claims', json_build_object(
+    'sub', '00000000-0000-7000-8000-0000000000d0', 'role', 'authenticated', 'aal', 'aal1')::text, true);
+  perform set_config('role', 'authenticated', true);
+end $$;
+grant execute on function tests.login_plat_aal1() to authenticated;
 create temp table anuncio (id uuid);
 grant select, insert on anuncio to authenticated;
 create temp table conv (invitation_id uuid, token text, expires_at timestamptz);
@@ -42,6 +52,15 @@ select throws_ok($$ select public.platform_create_announcement('Aviso', 'Texto d
 select throws_ok($$ select public.platform_publish_legal_document('terms', '9.0', repeat('x', 30)) $$, '42501', null, 'Publicar termos negado a não-admin');
 select throws_ok(format($$ insert into app.platform_admins (profile_id) values (%L) $$, tests.uid('admin_a')), '42501', null,
                  'Ninguém se promove a admin da plataforma');
+
+-- ---------------------------------------------------------------- administrador sem segundo fator (aal1): nada é liberado
+select tests.login_plat_aal1();
+select is(public.platform_is_admin(), true, 'Em aal1 o app sabe que a pessoa é administradora, para pedir o código');
+select throws_ok($$ select public.platform_overview() $$, '42501', null, 'aal1: visão geral negada');
+select throws_ok($$ select * from public.platform_organizations() $$, '42501', null, 'aal1: lista de empresas negada');
+select throws_ok(format($$ select public.platform_set_suspension(%L, true, 'x') $$, tests.org('B')), '42501', null, 'aal1: suspensão negada');
+select throws_ok($$ select public.platform_create_announcement('Aviso', 'Texto do aviso') $$, '42501', null, 'aal1: aviso negado');
+select throws_ok($$ select public.platform_publish_legal_document('terms', '9.0', repeat('x', 30)) $$, '42501', null, 'aal1: publicar termos negado');
 
 -- ---------------------------------------------------------------- admin da plataforma: agregados, sem dados de negócio
 select tests.login_plat();

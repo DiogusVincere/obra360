@@ -13,7 +13,8 @@ export default defineConfig({
   ...base,
   testDir: 'e2e/build',
   testIgnore: undefined,
-  use: { ...base.use, baseURL: `http://localhost:${port}` },
+  // Sem service worker: com ele, a tela que "não baixa" viria do precache (isso é dos specs pwa-*).
+  use: { ...base.use, baseURL: `http://localhost:${port}`, serviceWorkers: 'block' },
   webServer: {
     command: `npx vite build && npx vite preview --port ${port} --strictPort`,
     url: `http://localhost:${port}`,

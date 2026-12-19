@@ -54,6 +54,7 @@ test('engenheiro publica aviso, cliente vê no portal; arquivar retira do portal
   await page.getByRole('alertdialog').getByRole('button', { name: 'Arquivar aviso' }).click()
   await expect(page.getByText('Aviso arquivado. Ele não aparece mais no portal.')).toBeVisible()
   await portal.reload()
-  await expect(portal.getByRole('heading', { level: 1 })).toBeVisible()
+  // O título aparece antes de a linha do tempo carregar: só o estado vazio prova que a lista veio sem o aviso.
+  await expect(portal.getByText('Nenhuma atualização foi publicada nesta obra até o momento.')).toBeVisible({ timeout: 20_000 })
   await expect(portal.getByText('Laje concluída DEMONSTRATIVO')).toHaveCount(0)
 })

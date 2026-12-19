@@ -1,6 +1,6 @@
 # PWA-01 — App instalável que abre sem rede
 
-**Decisão:** ADR-0016 (Proposto, aguarda aceite). Não implementar antes do aceite.
+**Decisão:** ADR-0016 (Aceito em 12/12/2026).
 **Dependências:** de preferência depois do #36 e do #32. Se o #32 ainda estiver aberto, este módulo não depende dele, mas o E2E de chunk sob demanda só faz sentido com ele.
 **Escopo:** só frontend e build. Sem migração e sem tabela.
 
@@ -19,7 +19,7 @@
    - registra via `virtual:pwa-register` só em produção;
    - expõe `needRefresh` e `update()`;
    - checa atualização ao abrir e em `visibilitychange`;
-   - trata `vite:preloadError` com um único reload por sessão (marca em `sessionStorage`).
+   - não trata código de tela que não baixa: isso é do #48 (`src/app/loadFailure.ts`).
 4. `src/app/UpdateBanner.vue`, uma faixa acessível (`role="status"`, foco no botão) com o texto "Nova versão disponível" e o botão "Atualizar". Se houver itens na fila, mostra antes a confirmação "Há N itens ainda não enviados. Eles continuam guardados neste aparelho. Atualizar agora?". Se a contagem falhar, mostra o texto genérico (ver revisão do #32).
 5. Ajustes:
    - `package.json`;
@@ -63,8 +63,8 @@
 
 **A7. Chunk velho sem service worker**
 - **Dado** uma aba aberta antes do deploy e um chunk que não existe mais no servidor
-- **Quando** a navegação dispara `vite:preloadError`
-- **Então** a página recarrega uma única vez. Se o erro se repetir, mostra a mensagem de erro, sem laço.
+- **Quando** a pessoa navega para a tela desse chunk
+- **Então** a tela atual continua aberta, com o texto digitado, e um aviso oferece recarregar (#48).
 
 **A8. Portal não guarda dados**
 - **Dado** um cliente que usou o portal
@@ -81,7 +81,7 @@
 - `e2e/pwa-offline.spec.ts`: A2 (primeiro acesso logado, `context.setOffline(true)`, nova página no mesmo contexto) e A3.
 - `e2e/pwa-atualizacao.spec.ts`: A5 e A6. Gerar o "build N+1" mudando um define de versão e servindo o novo `dist` no mesmo origin; usar `registration.update()`.
 - `e2e/portal.spec.ts` (já existe): acrescentar A8.
-- Vitest: `src/app/pwa.spec.ts` (reload único em `vite:preloadError`; `update()` pergunta só quando a contagem é maior que 0; texto genérico quando a contagem falha).
+- Vitest: `src/app/pwa.spec.ts` (`update()` pergunta só quando a contagem é maior que 0; texto genérico quando a contagem falha).
 
 ## Fora do escopo
 Push notifications, Background Sync, `runtimeCaching` de qualquer tipo, cache de fotos, ícones definitivos da marca e tela de instruções de instalação dentro do app.

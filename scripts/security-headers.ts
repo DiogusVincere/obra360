@@ -1,5 +1,6 @@
 // DEPLOY-01 (ADR-0007): gera dist/_headers a partir do modelo public/_headers, com a origem do Supabase vinda de
 // VITE_SUPABASE_URL no build (nada fixo no código), e confere os limites do Cloudflare.
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Plugin } from 'vite'
@@ -44,6 +45,16 @@ export function renderHeaders(template: string, supabaseUrl: string | undefined)
   if (long) throw new Error(`_headers: linha com ${long.length} caracteres (limite do Cloudflare: 2.000).`)
   if (out.includes('{{')) throw new Error('_headers: marcador sem valor no modelo.')
   return out
+}
+
+/**
+ * Precache (ADR-0016): a cópia guardada do index.html leva junto os cabeçalhos da resposta, inclusive a CSP. Com o hash do
+ * _headers na revisão, um deploy que muda só os cabeçalhos também gera versão nova.
+ */
+export function headersInRevision<T extends { url: string; revision: string | null }>(entries: T[], template: string): T[] {
+  const hash = createHash('sha256').update(template).digest('hex').slice(0, 16)
+  if (!entries.some((e) => e.url === 'index.html')) throw new Error('precache sem index.html: a CSP ficaria presa no cache.')
+  return entries.map((e) => e.url === 'index.html' ? { ...e, revision: `${e.revision ?? ''}-${hash}` } : e)
 }
 
 /** Plugin do Vite: só no build, reescreve o _headers copiado de public/ para o diretório de saída. */

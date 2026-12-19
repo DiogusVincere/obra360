@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { isActive, listAnnouncements, type Announcement } from '@/features/platform/api'
+import { myMemberships } from '@/features/organizations/api'
 import { useSessionStore } from '@/features/auth/session'
 
-// Avisos da plataforma no topo do app. Dispensar vale só para esta aba e para o usuário que dispensou.
+// Avisos da plataforma no topo do app, só para quem tem vínculo de equipe: o cliente também passa por telas fora do
+// portal (perfil). Dispensar vale só para esta aba e para o usuário que dispensou.
 const session = useSessionStore()
 const items = ref<Announcement[]>([])
 const dismissed = ref<string[]>([])
@@ -17,7 +19,13 @@ function readDismissed(uid: string): string[] {
 
 watch(() => session.user?.id, async (uid) => {
   dismissed.value = uid ? readDismissed(uid) : []
-  items.value = uid ? (await listAnnouncements().catch(() => [])).filter((a) => isActive(a)) : []
+  items.value = []
+  if (!uid) return
+  try {
+    if (!(await myMemberships(uid)).some((m) => m.role !== 'client')) return
+    const active = (await listAnnouncements()).filter((a) => isActive(a))
+    if (uid === session.user?.id) items.value = active // a conta pode ter sido trocada durante a consulta
+  } catch { /* sem rede: fica sem avisos */ }
 }, { immediate: true })
 
 function dismiss(id: string) {
