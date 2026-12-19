@@ -355,7 +355,8 @@ function syncValues(node: WbsRow, force = false) {
 
 function select(node: WbsRow) {
   if ((itemDirty() || photoPanels.value.some((panel) => panel.hasDraft()))
-    && !window.confirm('Fechar este item e descartar o que foi digitado nele?')) return
+    && !window.confirm(busy.value ? 'Este item ainda está sendo gravado. Fechar agora e descartar o que não for gravado nele?'
+      : 'Fechar este item e descartar o que foi digitado nele?')) return
   selectedId.value = selectedId.value === node.id ? null : node.id
   progressForm.value.justification = ''
   statusReason.value = ''
