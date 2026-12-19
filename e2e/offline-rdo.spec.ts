@@ -1,6 +1,7 @@
+import { randomUUID } from 'node:crypto'
 import { createClient } from '@supabase/supabase-js'
 import { expect, test, type Page } from '@playwright/test'
-import { admin, fieldScenario, signIn, type FieldScenario } from './support'
+import { addUser, admin, fieldScenario, signIn, userClient, type FieldScenario } from './support'
 
 const api = /127\.0\.0\.1:\d+\/(rest|auth)\//
 const rdoPath = (s: FieldScenario) => `/org/${s.orgId}/obras/${s.projectId}/rdo`
@@ -99,4 +100,37 @@ test('RDO fechado enquanto o aparelho editava rejeita a fila e orienta adendo', 
   await expect(local).toContainText('Equipe DEMONSTRATIVA · Própria · 4 pessoa(s)')
   await expect(local.getByRole('button', { name: 'Descartar dados locais' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Salvar rascunho' })).toBeHidden()
+})
+
+test('envio recusado recuperado e não salvo continua recuperável depois de recarregar', async ({ context, page }) => {
+  const scenario = await fieldScenario()
+  await signIn(context, scenario)
+  await openDraft(page, scenario)
+  await context.setOffline(true)
+  await saveOffline(page)
+
+  // Outra pessoa salva o mesmo RDO: o envio deste aparelho será recusado.
+  const engineer = await userClient(await addUser(scenario, 'engineer'))
+  const { data: rdo, error: readError } = await engineer.from('daily_reports').select('id, revision, report_date')
+    .eq('project_id', scenario.projectId).single()
+  if (readError) throw readError
+  const { error } = await engineer.rpc('save_daily_report_draft', {
+    p_org: scenario.orgId, p_project: scenario.projectId, p_report: rdo.id, p_date: rdo.report_date,
+    p_revision: rdo.revision, p_morning: 'sun', p_afternoon: 'cloud', p_workable_morning: true,
+    p_workable_afternoon: true,
+    p_workforce: [{ id: randomUUID(), role_name: 'Equipe DEMONSTRATIVA', own_or_third: 'own', quantity: 5 }],
+  })
+  if (error) throw error
+
+  // Recarregar com o formulário alterado dispara o aviso do navegador.
+  page.on('dialog', (dialog) => dialog.accept())
+  await context.setOffline(false)
+  const recover = page.getByRole('button', { name: 'Recuperar para revisar' })
+  const people = page.getByLabel('Pessoas', { exact: true })
+  await recover.click()
+  await expect(people).toHaveValue('4')
+  await page.reload()
+  await expect(people).toHaveValue('5')
+  await recover.click()
+  await expect(people).toHaveValue('4')
 })
