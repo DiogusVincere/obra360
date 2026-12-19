@@ -59,6 +59,8 @@ const qualityReason = ref<Record<string, string>>({})
 const ncReason = ref<Record<string, string>>({})
 const ncAction = ref<Record<string, string>>({})
 const editingNcId = ref<string | null>(null)
+// A NC como estava ao abrir a edição: a lista pode ser relida enquanto a pessoa digita.
+let ncEditBase: NcRow | null = null
 const ncEdit = ref<NcEditDraft>({
   title: '', description: '', severity: 'medium', probable_cause: '', corrective_action: '',
   responsible_id: '', due_on: '', visible_to_client: false,
@@ -79,15 +81,20 @@ const ncRequestId = ref(uuidv7())
 const showNcForm = ref(false)
 
 // answerOf() cria respostas vazias ao desenhar a ficha: só as preenchidas contam.
-const markAnswersSaved = trackUnsavedForm(
-  () => [notes.value, Object.entries(answers.value).filter(([, a]) => a.answer || a.justification)], () => !!activeId.value)
+const answersNow = () => JSON.stringify([notes.value, Object.entries(answers.value).filter(([, a]) => a.answer || a.justification)])
+let savedAnswers = answersNow()
+const markAnswersSaved = () => { savedAnswers = answersNow() }
+const inspectionDirty = () => !!activeId.value && (answersNow() !== savedAnswers || !!reason.value.trim())
+trackUnsavedEdits(inspectionDirty)
+const canLeaveInspection = () => !inspectionDirty()
+  || window.confirm('Fechar a ficha aberta e descartar o que não foi salvo nela?')
 const ncEditable = (nc: NcRow) => !['closed', 'cancelled'].includes(nc.status)
 const markNcEditSaved = trackUnsavedForm(() => ncEdit.value,
   () => ncs.value.some((nc) => nc.id === editingNcId.value && ncEditable(nc)))
 const markNcFormSaved = trackUnsavedForm(() => ncForm.value)
-trackUnsavedEdits(() => (!!activeId.value && !!reason.value.trim())
+trackUnsavedEdits(() =>
   // Só campos que ainda estão na tela: outra pessoa pode ter mudado o serviço ou encerrado a NC depois da digitação.
-  || services.value.some((s) => ['rejected', 'in_correction'].includes(s.quality_status ?? '') && !!qualityReason.value[s.id]?.trim())
+  services.value.some((s) => ['rejected', 'in_correction'].includes(s.quality_status ?? '') && !!qualityReason.value[s.id]?.trim())
   || ncs.value.some((nc) => (!!ncReason.value[nc.id]?.trim() && stepsForNc(nc).length > 0)
     || (ncEditable(nc) && (ncAction.value[nc.id] ?? nc.corrective_action ?? '') !== (nc.corrective_action ?? ''))))
 
@@ -232,7 +239,13 @@ async function run(action: () => Promise<unknown>, done: string) {
   return true
 }
 
+function closeInspection() {
+  if (canLeaveInspection()) activeId.value = null
+}
+
 function openInspection(ins: Inspection) {
+  // A ficha já aberta não é recarregada: voltaria às respostas do último salvamento.
+  if (ins.id === activeId.value || !canLeaveInspection()) return
   activeId.value = ins.id
   answers.value = Object.fromEntries(ins.answers.map((a) => [a.item_id, { answer: a.answer, justification: a.justification ?? '' }]))
   notes.value = ins.notes ?? ''
@@ -351,6 +364,7 @@ async function moveQuality(node: ServiceRow, to: 'in_correction' | 'awaiting_rei
 }
 
 function startEditNc(nc: NcRow) {
+  ncEditBase = nc
   editingNcId.value = nc.id
   ncEdit.value = {
     title: nc.title,
@@ -367,7 +381,7 @@ function startEditNc(nc: NcRow) {
 
 async function saveEditNc(nc: NcRow) {
   if (!ncEdit.value.title.trim()) { error.value = 'Informe o título da NC.'; return }
-  const ok = await run(() => updateNonconformity(nc, {
+  const ok = await run(() => updateNonconformity(ncEditBase ?? nc, {
     title: ncEdit.value.title.trim(),
     description: ncEdit.value.description.trim() || null,
     severity: ncEdit.value.severity,
@@ -394,7 +408,7 @@ async function stepNc(nc: NcRow, step: NcStep) {
         error.value = 'Registre a ação corretiva antes de resolver.'
         return
       }
-      saveBefore = () => updateNonconformity(nc, {
+      saveBefore = () => updateNonconformity(ncEditBase ?? nc, {
         title: ncEdit.value.title.trim(),
         description: ncEdit.value.description.trim() || null,
         severity: ncEdit.value.severity,
@@ -789,7 +803,7 @@ async function createNc() {
         <button
           class="button-secondary"
           type="button"
-          @click="activeId = null"
+          @click="closeInspection"
         >
           Fechar ficha
         </button>

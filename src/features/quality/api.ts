@@ -206,10 +206,18 @@ export async function createNonconformity(projectId: string, f: NcInput, id: str
   return data
 }
 
-/** Atualiza a NC inteira: a RPC recebe todos os campos editáveis. */
+/**
+ * A RPC grava todos os campos editáveis. Só vai o que mudou em relação a `nc` (a NC como a pessoa a abriu); o resto é
+ * relido agora, para não desfazer o que outra pessoa gravou nesse meio-tempo.
+ * shortcut: sem conferência de versão no banco, o mesmo campo alterado pelos dois fica com o último; se incomodar, p_revision na RPC.
+ */
 export async function updateNonconformity(nc: NcRow, patch: Partial<Pick<NcRow, 'title' | 'description' | 'severity'
   | 'probable_cause' | 'corrective_action' | 'responsible_id' | 'due_on' | 'visible_to_client'>>): Promise<void> {
-  const v = { ...nc, ...patch }
+  const { data: current, error: readError } = await supabase.from('nonconformities').select('*')
+    .eq('organization_id', nc.organization_id).eq('id', nc.id).single()
+  if (readError) throw readError
+  const changed = Object.fromEntries(Object.entries(patch).filter(([field, value]) => value !== nc[field as keyof NcRow]))
+  const v: NcRow = { ...current, ...changed }
   const { error } = await supabase.rpc('update_nonconformity', {
     p_nc: nc.id,
     p_title: v.title.trim(),
