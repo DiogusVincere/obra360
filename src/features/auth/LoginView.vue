@@ -12,11 +12,12 @@ const router = useRouter()
 const store = useSessionStore()
 const email = ref('')
 const sent = ref(false)
-trackUnsavedEdits(() => !sent.value && !!email.value.trim())
 const error = ref('')
 const loading = ref(false)
 // O iOS pode descarregar o app instalado enquanto a pessoa lê o e-mail: na volta, o código vale sem pedir outro envio.
 const hasCode = ref(false)
+// Ao entrar com o código, o e-mail digitado já foi usado: perguntar antes de sair da tela travaria o login.
+trackUnsavedEdits(() => !sent.value && !hasCode.value && !!email.value.trim())
 
 // O destino pós-login vem só do armazenamento da aba (next.ts), nunca da URL.
 onMounted(() => { if ('next' in route.query) void router.replace({ path: route.path }) })
