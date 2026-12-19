@@ -66,10 +66,13 @@
 
 ## Antes de ir para área sem sinal
 1. Com internet: entre no app (na primeira vez, aceite antes o convite) e abra a obra, a tela "EAP e progresso" e o "Diário de obra (RDO)" do dia.
-2. Deixe o app aberto. Sem sinal, **não feche a aba nem recarregue**: o app ainda não abre sem internet.
+2. Vá para a área sem sinal com o app aberto na "EAP e progresso" ou no "Diário de obra (RDO)", e não feche sem precisar.
 3. Não toque em "Sair".
 4. Sem sinal, não toque em "Voltar à obra" nem em "Painel". Para ir da EAP ao RDO e voltar, use o voltar/avançar do navegador.
-5. O celular pode recarregar a aba sozinho e o app não abre sem sinal: leve papel para anotar e lançar depois.
+5. Se o celular fechar ou recarregar o app sem sinal, ele abre de novo, mas pode ficar **só para leitura**. Leve papel para anotar e lançar depois.
+6. Pelo ícone, o app abre na tela inicial, que sem internet não mostra as empresas nem as obras. Salve nos favoritos do navegador a "EAP e progresso" e o RDO; se o app fechar sem sinal, entre por eles.
+
+Instalar no celular, abrir sem internet, modo só para leitura e atualização do app: veja o [guia do colaborador](colaborador.md#instalar-o-app-no-celular). Vale igual para você. **No iPhone, por enquanto, use o Safari sem instalar.**
 
 ## Sem internet (modo offline)
 - Funciona sem sinal: salvar progresso e status, tirar fotos, salvar rascunho do RDO.
@@ -79,9 +82,11 @@
 - O topo mostra "itens salvos no aparelho". Toque em "Enviar agora" com internet. Com erro: "Tentar de novo" ou "Descartar".
 - Erro em RDO: "Ver dados locais do RDO" antes de "Descartar dados locais".
 - "Sair" avisa se há itens não enviados. A fila não é apagada; sai no próximo login seu.
+- "Sair" sem internet funciona, mas apaga a cópia da EAP e do RDO deste aparelho, e entrar de novo exige internet. Os itens não enviados continuam guardados.
 
 ## Se der errado
 - **"Tentar novamente":** busca de novo os dados da tela. Não reenvia o que está no aparelho (isso é "Enviar agora", ou "Tentar de novo" na lista de itens com erro).
+- **"Nova versão disponível":** salve o que estiver digitando e só depois toque em "Atualizar". Texto não salvo se perde se você confirmar; itens já salvos no aparelho continuam guardados. Se aparecer "Copie antes o link gerado nesta tela", copie o link antes de atualizar.
 - **"Aprovar FVS" não aparece:** falta "Pode validar serviços" no seu cadastro (peça ao administrador), ou a execução do serviço ainda não foi finalizada, ou outra pessoa já tem a FVS em preenchimento.
 - **Item com erro de envio:** "Tentar de novo". Se repetir, anote o texto do erro e o horário e avise quem conduz o piloto.
 - **Aprovou ou reprovou por engano:** não há edição. Registre nova inspeção ("Pedir reinspeção") e anote o motivo.

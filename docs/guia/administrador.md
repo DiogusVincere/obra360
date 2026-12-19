@@ -72,10 +72,13 @@ Combine com o RT o que pode ser publicado. O app não confere o conteúdo.
 
 ## Antes de ir para área sem sinal
 1. Com internet: entre no app e abra a obra, a tela "EAP e progresso" e o "Diário de obra (RDO)" do dia.
-2. Deixe o app aberto. Sem sinal, **não feche a aba nem recarregue**: o app ainda não abre sem internet.
+2. Vá para a área sem sinal com o app aberto na "EAP e progresso" ou no "Diário de obra (RDO)", e não feche sem precisar.
 3. Não toque em "Sair".
 4. Sem sinal, não toque em "Voltar à obra" nem em "Painel". Para ir da EAP ao RDO e voltar, use o voltar/avançar do navegador.
-5. O celular pode recarregar a aba sozinho e o app não abre sem sinal: leve papel para anotar e lançar depois.
+5. Se o celular fechar ou recarregar o app sem sinal, ele abre de novo, mas pode ficar **só para leitura**. Leve papel para anotar e lançar depois.
+6. Pelo ícone, o app abre na tela inicial, que sem internet não mostra as empresas nem as obras. Salve nos favoritos do navegador a "EAP e progresso" e o RDO; se o app fechar sem sinal, entre por eles.
+
+Instalar no celular, abrir sem internet, modo só para leitura e atualização do app: veja o [guia do colaborador](colaborador.md#instalar-o-app-no-celular). Vale igual para você. **No iPhone, por enquanto, use o Safari sem instalar.**
 
 ## Sem internet (modo offline)
 - Funciona sem sinal: iniciar e concluir serviço, progresso, fotos e rascunho do RDO.
@@ -84,11 +87,13 @@ Combine com o RT o que pode ser publicado. O app não confere o conteúdo.
 - Se o topo mostrar "itens salvos no aparelho" ou "envios com erro", abra o app com internet e toque em "Enviar agora". "Ver" lista os itens.
 - Item com erro: "Tentar de novo" ou "Descartar". Só descarte se o engenheiro mandar.
 - "Sair" avisa quando há itens não enviados. Eles ficam no aparelho até a mesma pessoa entrar de novo. Prefira enviar antes de sair.
+- "Sair" sem internet funciona, mas apaga a cópia da EAP e do RDO deste aparelho, e entrar de novo exige internet. Os itens não enviados continuam guardados.
 - Aparelho compartilhado: os itens de outra pessoa ficam guardados até ela entrar. Combine um aparelho por pessoa.
 - Os itens pendentes ficam no aparelho **sem proteção extra** (sem criptografia) até serem enviados. Não saia com pendências em aparelho compartilhado ou de terceiros; envie antes.
 
 ## Se der errado
 - **"Tentar novamente":** busca de novo os dados da tela. Não reenvia o que está no aparelho (isso é "Enviar agora", ou "Tentar de novo" na lista de itens com erro).
+- **"Nova versão disponível":** salve o que estiver digitando e só depois toque em "Atualizar". Texto não salvo se perde se você confirmar; itens já salvos no aparelho continuam guardados. Se aparecer "Copie antes o link gerado nesta tela", copie o link antes de atualizar.
 - **Link de acesso não chegou:** olhe a caixa de spam, confira se o e-mail está certo e peça um novo link.
 - **Link de acesso ou convite não abre:** ele vale pouco tempo e só uma vez, e precisa abrir no mesmo aparelho. Peça outro. Para convite, gere um novo em "Equipe e clientes".
 - **Enviou convite para o e-mail errado:** use "Cancelar convite" e gere outro.

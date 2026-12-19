@@ -55,10 +55,55 @@ Antes de tirar: **não enquadre pessoas, documentos, telas ou placas com dados.*
 
 ## Antes de ir para área sem sinal
 1. Com internet: entre no app (na primeira vez, aceite antes o convite) e abra a obra, a tela "EAP e progresso" e o "Diário de obra (RDO)" do dia.
-2. Deixe o app aberto. Sem sinal, **não feche a aba nem recarregue**: o app ainda não abre sem internet.
+2. Vá para a área sem sinal com o app aberto na "EAP e progresso" ou no "Diário de obra (RDO)", e não feche sem precisar.
 3. Não toque em "Sair".
 4. Sem sinal, não toque em "Voltar à obra" nem em "Painel". Para ir da EAP ao RDO e voltar, use o voltar/avançar do navegador.
-5. O celular pode recarregar a aba sozinho e o app não abre sem sinal: leve papel para anotar e lançar depois.
+5. Se o celular fechar ou recarregar o app sem sinal, ele abre de novo, mas pode ficar **só para leitura** (veja "Abrir o app sem internet"). Leve papel para anotar e lançar depois.
+
+## Instalar o app no celular
+Instalar coloca o ícone do app na tela inicial. Não é obrigatório: dá para usar só no navegador. A diferença é que o ícone sempre abre na tela inicial.
+
+> **O que ainda não foi testado:** abrir sem internet e atualizar passaram em testes automáticos no computador. A instalação em celular Android e em iPhone reais ainda não foi testada. Faça o teste abaixo antes de depender disso na obra.
+
+**Android (Chrome):**
+1. Abra o endereço do app e entre com seu e-mail.
+2. No menu do navegador, procure "Instalar app" ou "Adicionar à tela inicial". O nome varia conforme o aparelho.
+3. Abra pelo ícone novo.
+
+**iPhone: por enquanto, use o app no Safari, sem instalar.**
+- Dá para criar o ícone (no Safari, "Compartilhar" e "Adicionar à Tela de Início"), mas o iPhone costuma guardar os dados do ícone separados dos do Safari.
+- O link de acesso do e-mail costuma abrir no Safari. Aí quem pediu o link pelo ícone pode ver "Link inválido ou expirado" e não conseguir entrar.
+- Use sempre o mesmo lugar. O que foi salvo no Safari pode não aparecer no ícone, e o contrário também.
+- O navegador pode apagar dados de um site que fica dias sem uso. Envie o que está pendente no mesmo dia.
+
+**Teste antes de ir para a obra:**
+1. Com internet, entre no app, abra a "EAP e progresso" da obra e espere cerca de um minuto. Abra também o RDO do dia.
+2. Ligue o modo avião e recarregue a página, uma vez em cada tela.
+3. Se a lista de serviços e o RDO aparecerem, o app abre sem internet neste aparelho. Isso não garante o registro depois de horas sem sinal (veja "Quando o app fica só para leitura"). Se não aparecerem, desligue o modo avião, espere mais um pouco e repita.
+
+## Abrir o app sem internet
+- O app abre sem internet no aparelho em que já foi aberto antes com internet.
+- **Pelo ícone, ele abre na tela inicial, e sem internet ela não mostra as suas empresas nem as obras.** Por isso, deixe o app aberto na EAP ou no RDO.
+- Salve nos favoritos do navegador a "EAP e progresso" e o "Diário de obra (RDO)" da sua obra, mesmo que use o ícone. Se o app fechar sem internet, abra o navegador e entre pelo favorito. No RDO, confira a "Data do RDO".
+- Só aparece o que você já abriu naquele aparelho com internet, nos últimos 30 dias. A tela avisa que os dados podem estar desatualizados.
+
+### Quando o app fica só para leitura
+O login vence algum tempo depois da última vez com internet (na configuração padrão, cerca de 1 hora). Se o app for **aberto ou recarregado** sem internet depois disso, aparece a faixa "Sem conexão e com o login vencido. Você está vendo a cópia deste aparelho, só para leitura. Conecte-se e entre de novo para registrar." Antes dela, pode aparecer "Verificando conexão…".
+
+- **Dá para ver:** a EAP e os dias de RDO que já foram abertos naquele aparelho.
+- **Não dá para registrar:** progresso, status, foto, RDO, FVS e NC. Anote no papel.
+- **Sem cópia no aparelho:** Qualidade (FVS e NC), galeria de fotos, relatórios e as outras telas. Elas mostram um aviso no lugar dos dados.
+- **O que já estava salvo para envio continua guardado**, mas só sai depois que o login for renovado.
+- **Quando a internet voltar,** o app tenta renovar o login sozinho e recarrega a tela. Se não conseguir, ele pede para entrar de novo.
+- A cópia abre assim por até 7 dias depois que o login vence. Passado esse prazo, o app pede para entrar de novo, o que precisa de internet.
+
+## Quando aparece "Nova versão disponível"
+- O app não se atualiza no meio do seu trabalho. Ele espera você tocar em "Atualizar".
+- **Salve antes o que estiver digitando.** Se houver texto não salvo ou foto ainda sendo salva, o app pergunta. Se você confirmar em "Atualizar agora", isso **se perde**. Em "Cancelar", nada muda.
+- O app também pergunta se houver itens ainda não enviados. Esses não se perdem: continuam guardados e são enviados depois.
+- Com o app aberto em duas abas, atualizar uma atualiza a outra. Se a outra tiver texto não salvo, ela mostra "O app foi atualizado" e espera: salve e toque em "Recarregar".
+- Atualize assim que puder, com internet. Uma versão muito antiga pode começar a dar erro.
+- O app também pergunta antes de trocar de tela com texto não salvo.
 
 ## Sem internet (modo offline)
 - Funciona sem sinal: iniciar e concluir serviço, progresso, fotos e rascunho do RDO. A tela da EAP mostra a última cópia salva e avisa que pode estar desatualizada.
@@ -74,6 +119,9 @@ Antes de tirar: **não enquadre pessoas, documentos, telas ou placas com dados.*
 - **Aviso "Sua sessão expirou: entre de novo para enviar. Nada foi perdido.":** entre de novo com seu e-mail.
 - **Item com "erro":** toque em "Ver" e depois "Tentar de novo". Só use "Descartar" se o engenheiro mandar. No RDO, use "Ver dados locais do RDO" primeiro.
 - **"Sair" pergunta se quer sair com itens não enviados:** prefira não sair. A fila não é apagada e sai no seu próximo login.
+- **"Sair" sem internet:** funciona, mas evite. Pode levar alguns segundos. O app apaga a cópia da EAP e do RDO deste aparelho, e você só entra de novo com internet. Os itens não enviados ficam guardados até o seu próximo login.
+- **Texto digitado na hora de "Sair":** o app tenta guardar o rascunho do RDO; linhas incompletas ficam de fora. Nas outras telas, o que não foi salvo se perde, sem pergunta.
+- **Aparece "Sessão encerrada. Sem internet para abrir a entrada.":** você já saiu. Quando a internet voltar, toque em "Tentar novamente".
 - **Link de acesso não chegou ou não abre:** olhe o spam, peça outro e abra no mesmo celular. Se o convite venceu, peça outro ao administrador.
 - **Errou um número, foto ou texto:** avise o engenheiro. Não apague às escondidas.
 - **Travou e não sabe o que fazer:** anote a tela, o horário e o texto do erro e avise o administrador.
