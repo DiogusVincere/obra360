@@ -1,7 +1,12 @@
+<script lang="ts">
+// Blocos do mesmo serviço (itens da FVS) montados juntos dividem a mesma consulta.
+const pending = new Map<string, Promise<ServicePhoto[]>>()
+</script>
+
 <script setup lang="ts">
 // Evidência da FVS ou da NC: escolhe, entre as fotos já enviadas do serviço (módulo 4b), quais entram no registro.
 // Foto nova sai pelo botão de foto do serviço (fila offline) e aparece na lista depois do envio.
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { errorMessage } from '@/shared/lib/errors'
 import { formatDateTime } from '@/shared/lib/format'
 import PhotoButton from '@/features/photos/PhotoButton.vue'
@@ -24,20 +29,41 @@ const picking = ref(false)
 const options = ref<ServicePhoto[]>([])
 const thumbs = ref(new Map<string, string>())
 const problem = ref('')
+/** Data de cada foto do serviço; a seleção continua vindo de quem chama (na FVS concluída, o registro dela). */
+const dates = ref(new Map<string, string>())
+const ordered = computed(() => [...props.selected].sort((a, b) =>
+  Date.parse(dates.value.get(a) ?? '') - Date.parse(dates.value.get(b) ?? '') || 0))
+
+async function loadPhotos() {
+  const node = props.nodeId
+  let request = pending.get(node)
+  if (!request) {
+    request = listServicePhotos(node).finally(() => pending.delete(node))
+    pending.set(node, request)
+  }
+  const sent = (await request).filter((p) => p.uploaded_at)
+  for (const p of sent) dates.value.set(p.id, (p.captured_at ?? p.uploaded_at) as string)
+  return sent
+}
 
 async function thumb(id: string) {
   if (thumbs.value.has(id)) return
   const url = await photoStorage.getSignedUrl(id, 'thumb').catch(() => null)
   if (url) thumbs.value = new Map(thumbs.value).set(id, url)
 }
-watch(() => props.selected, (ids) => { for (const id of ids) void thumb(id) }, { immediate: true })
+// Pela lista em texto: quem chama entrega um array novo a cada desenho.
+watch(() => [props.nodeId, ...props.selected].join(), () => {
+  for (const id of props.selected) void thumb(id)
+  // Sem a data (rede, permissão), a foto aparece mesmo assim.
+  if (props.selected.some((id) => !dates.value.has(id))) loadPhotos().catch(() => undefined)
+}, { immediate: true })
 
 async function togglePicker() {
   if (picking.value) { picking.value = false; return }
   picking.value = true
   problem.value = ''
   try {
-    options.value = (await listServicePhotos(props.nodeId)).filter((p) => p.uploaded_at)
+    options.value = await loadPhotos()
     for (const p of options.value) void thumb(p.id)
   } catch (err) {
     problem.value = errorMessage(err)
@@ -55,14 +81,18 @@ async function togglePicker() {
       class="photo-grid"
     >
       <li
-        v-for="id in selected"
+        v-for="id in ordered"
         :key="id"
       >
         <img
           v-if="thumbs.get(id)"
           :src="thumbs.get(id)"
-          alt="Foto anexada"
+          :alt="dates.has(id) ? `Foto anexada de ${formatDateTime(dates.get(id))}` : 'Foto anexada'"
         >
+        <span
+          v-if="dates.has(id)"
+          class="muted"
+        >{{ formatDateTime(dates.get(id)) }}</span>
         <button
           v-if="editable && removable"
           type="button"

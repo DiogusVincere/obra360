@@ -107,6 +107,15 @@ test('telas de campo da equipe: 0 violações WCAG serious/critical no celular',
   await page.getByRole('button', { name: 'Iniciar FVS' }).click()
   await expect(page.getByRole('group', { name: /^1\. Prumo conferido/ })).toBeVisible()
   await expectNoSevereAxeViolations(page, 'FVS em preenchimento')
+
+  // Sem resposta do servidor: as telas com as obras guardadas no aparelho (OFFLINE-03).
+  await page.route('**/rest/v1/organization_members*', (route) => route.abort('internetdisconnected'))
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'Obras guardadas neste aparelho' })).toBeVisible()
+  await expectNoSevereAxeViolations(page, 'início sem rede (obras guardadas)')
+  await page.goto(base)
+  await expect(page.getByRole('heading', { name: 'Obra guardada neste aparelho' })).toBeVisible()
+  await expectNoSevereAxeViolations(page, 'obra sem rede')
 })
 
 test('membros da empresa: 0 violações WCAG serious/critical no celular', async ({ context, page }) => {

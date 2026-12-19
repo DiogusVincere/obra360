@@ -78,3 +78,57 @@ Não mudam a decisão; registram um detalhe de leitura sem rede.
   tela é apagada. Permissão revogada não continua valendo offline.
 - **`navigator.onLine` falso por engano** (VPN, WebView): o aviso de cópia na EAP e no RDO tem "Tentar de novo",
   que vai ao servidor ignorando o `navigator.onLine`.
+
+## Decisão do produto: sem rede e com o login vencido, só leitura (dezembro/2026)
+**[FATO]** Decidido pelo usuário (produto): "sem rede e login vencido: só leitura".
+- Quando o aparelho está sem rede **e** a sessão está vencida (o refresh falha por falta de rede), o app não manda para
+  `/entrar`: mostra a cópia do aparelho do último usuário, só para leitura, com uma faixa persistente (`role="status"`).
+- Só vale se (a) a sessão vencida ainda está guardada no aparelho e (b) **todo** o cache de leitura pertence ao uid dessa
+  sessão. Sem sessão guardada (logout explícito), cache vazio, de outra conta ou misto: vai para `/entrar` como antes.
+  O logout explícito continua apagando sessão e cache, inclusive sem rede.
+- Nenhuma gravação nova entra na fila e nada é enviado ou apagado enquanto o modo vale (a fila pendente fica intacta).
+  Decisão: **bloquear** gravações, em vez de enfileirá-las no uid congelado (mais simples e sem risco de uid errado).
+  Botões de gravação (progresso, status, foto, RDO, FVS, NC) ficam desabilitados.
+- Rede de volta (evento `online`, volta ao primeiro plano ou sondagem a cada 10 s): renova a sessão. Mesmo usuário: sai do
+  modo, recarrega a tela e a fila volta a ser enviada. Token recusado ou revogado (com rede): `/entrar` limpo
+  (`loginRedirect`, sem query nem token). A resposta definitiva (401/403) sempre vence. Portal do cliente fora do escopo.
+- Implementação: `src/features/offline/readOnlyMode.ts` (flag `readOnlyOffline`, decisão e recuperação), guard em
+  `src/features/auth/guard.ts`, faixa `ReadOnlyBanner.vue`. O `cachedRead` não muda.
+- Custo/limite: o supabase-js guarda a falha do refresh por 60 s; a saída do modo pode levar até esse tempo. Token vencido
+  sem rede não trava a abertura: após 3 s o app segue como "sem rede" (o supabase-js tentaria ~25 s).
+- **[FATO]** Decidido pelo usuário (produto) em 12/12/2026: com rede lenta, a cópia só para leitura aparece aos 3 s, antes
+  da resposta do servidor, com a faixa "Verificando conexão…". Isso vale inclusive para quem teve o acesso revogado: a
+  cópia fica visível, sem poder gravar, até a recusa do servidor chegar; então o app vai para `/entrar`.
+- Endurecimento (revisão do #52): a cópia só abre até 7 dias depois do `expires_at` (`READ_ONLY_MAX_AGE_MS`); a sessão
+  guardada precisa ter tokens, `expires_at` e `sub` do JWT igual ao `user.id`; registro de cache sem dono recusa o modo;
+  resposta definitiva de autenticação (401/403, token recusado) vence sempre, mesmo com `navigator.onLine` falso.
+  Barreira central de gravação: `guardedFetch` recusa tudo que não seja GET/HEAD (exceto `/auth/v1/token`) com erro de
+  rede; `cachedRead` não grava no cache. O modo só termina no recarregamento (no máximo um por aba a cada 2 min, para
+  não haver laço com rede lenta ou relógio errado) ou na troca de identidade; até lá as gravações ficam bloqueadas.
+  "Sair" em qualquer modo apaga sessão guardada e cópia e, em modo só leitura, recarrega em `/entrar`; sem rede o
+  refresh token continua válido no servidor até expirar (a tela não avisa isso).
+- Sair em modo só leitura é imediato (sem esperar o supabase-js; revogação no servidor descartada); cachedRead no modo lê só a cópia ou lança NoLocalCopyError; Qualidade mostra aviso de sem cópia. No RDO dá para trocar de dia: o dia sem cópia mostra o aviso, sem formulário.
+- Segunda revisão de segurança (#52): o prazo de "vencido" vem do `exp` do próprio JWT; `expires_at` divergente do `exp`,
+  ou relógio antes do `iat`, recusa o modo. Abertura sem confirmação do servidor com JWT vencido trava as gravações
+  (`writesBlocked`) até chegar um token novo válido, também fora do modo. O prazo de 7 dias vale com a aba aberta (timer e
+  `visibilitychange`). "Sair" avisa as outras abas por `BroadcastChannel`. Sem cópia utilizável, o refresh
+  lento é esperado quando há rede, para não mandar a `/entrar` quem ainda tem sessão,
+  por no máximo 15 s; se a renovação der certo depois disso, a pessoa volta ao endereço que abriu. Token novo vindo do servidor solta a
+  trava mesmo com o relógio do aparelho adiantado. Passados os 7 dias, abrir o app sem sessão apaga a cópia.
+  **Limite conhecido:** voltar a data do aparelho (sem passar do `iat` do JWT) reabre a cópia. "Tentar de novo" e "Descartar" ficam desabilitados e barrados.
+
+## Nota de implementação (OFFLINE-03, 18/12/2026)
+
+- Quando o servidor não responde, a tela inicial, o painel da empresa e a página da obra listam as obras que abrem com a cópia do
+  aparelho. A lista é montada a partir das cópias do RDO e da EAP que já existiam: nada novo é guardado, e o aparelho do cliente
+  continua sem banco local.
+- Recusa do servidor (401, 403) não mostra a lista.
+- Perda de acesso: com a lista de empresas respondida, a tela inicial pergunta ao servidor quais das obras com cópia ainda abrem
+  e apaga as cópias das outras, sem tocar na fila de envios. Vale para quem saiu da obra ou da empresa, virou cliente ou teve a
+  empresa suspensa. Falha ou dúvida na consulta não apaga nada.
+- Limite que resta: aparelho que não abre mais o app com rede mantém a cópia por até 30 dias.
+- Limite aceito para o piloto: a marca de obra perdida vale só para a aba que limpou. Se a EAP dessa obra estiver carregando em
+  outra aba, a resposta atrasada regrava a árvore (`wbs-tree`); sem `wbs-access` a obra não aparece na lista, e a próxima
+  abertura da tela inicial com rede apaga a cópia.
+- Com o login vencido e sem rede (seção acima), a lista aparece logo, sem consultar o servidor, só com as cópias do dono da
+  sessão guardada.

@@ -8,6 +8,7 @@ import { errorMessage } from '@/shared/lib/errors'
 import { backoffMs, classifyFailure } from './errors'
 import { noteSyncLoaded } from './lazy'
 import { expectedUser, pinUser, setExpectedUser } from '@/services/pinnedUser'
+import { assertWritable, writesBlocked } from './readOnlyMode'
 
 /** `signal` é cancelado quando o envio passa do limite: cada requisição do handler precisa levá-lo. */
 export type Handler = (payload: unknown, op: OutboxOp, isCurrent: () => Promise<boolean>, signal: AbortSignal) => Promise<void>
@@ -65,6 +66,7 @@ function assertTabOwner(userId: string) {
 }
 
 export async function enqueue(input: NewOp, userId: string, now = Date.now(), files?: FilesInput): Promise<OutboxOp> {
+  assertWritable()
   assertTabOwner(userId)
   return enqueueAs(input, userId, now, files)
 }
@@ -141,6 +143,7 @@ export async function submit(input: NewOp, files?: FilesInput, options: {
   save?: typeof enqueue
   keepRejected?: boolean
 } = {}): Promise<SubmitResult> {
+  assertWritable()
   if (frozen) throw new Error('Sua sessão mudou. Entre novamente para salvar.')
   // A tela abriu sem a fila (boot.ts não baixou): a sessão está boa; quem falta é o código, que lazy.ts tenta de novo.
   if (currentUser === notStarted) throw new Error('O envio ainda não carregou. Confira a internet e tente salvar de novo.')
@@ -169,7 +172,8 @@ export function flush(options: { force?: boolean } = {}): Promise<void> {
 }
 
 async function drain(force: boolean) {
-  if (frozen) return
+  // Modo só leitura: a fila fica intacta (nada enviado, nada apagado) até a sessão voltar.
+  if (frozen || writesBlocked.value) return
   const userId = await currentUser()
   if (!userId) return
   syncState.sessionExpired = false
@@ -269,6 +273,7 @@ function messageOf(err: unknown): string {
 
 /** "Tentar de novo" de um envio com erro: volta para a fila na mesma posição (mesmo op_id). */
 export async function retry(opId: string) {
+  assertWritable()
   if (frozen) return
   // Dono e status conferidos na mesma transação: uma ação da tela antiga não mexe em item de outra pessoa.
   const owner = expectedUser()
@@ -283,6 +288,7 @@ export async function retry(opId: string) {
 
 /** Descartar um envio recusado pelo servidor (decisão do usuário; nada foi gravado no servidor). */
 export async function discard(opId: string) {
+  assertWritable()
   if (frozen) return
   const owner = expectedUser()
   await db.transaction('rw', db.outbox, db.files, async () => {

@@ -30,6 +30,7 @@ const viteEnv = { VITE_SUPABASE_URL: stack.API_URL ?? '', VITE_SUPABASE_ANON_KEY
 
 export default defineConfig({
   testDir: 'e2e',
+  globalSetup: './e2e/global-setup.ts',
   // Rodam à parte, contra o build: Lighthouse (PERF-01, playwright.lighthouse.config.ts), falha na abertura
   // (playwright.build.config.ts) e cabeçalhos de segurança (DEPLOY-01, playwright.headers.config.ts).
   testIgnore: ['**/perf/**', '**/build/**', '**/headers/**'],
