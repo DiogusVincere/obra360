@@ -6,7 +6,7 @@
 ## O que o app faz e o que continua com o profissional habilitado
 - O app organiza obra, EAP (lista de serviços da obra), RDO (diário de obra), FVS (ficha de verificação de serviço), fotos e o que o cliente vê. Não confere norma nem projeto.
 - Fechar o RDO, concluir uma FVS e a ciência do cliente são **assinatura eletrônica simples** (Lei 14.063/2020), com data e hora do servidor. Não são assinatura qualificada, não são laudo e não substituem ART, RRT ou TRT, nem norma da ABNT.
-- Fotos e registros do app são **registro com data e hora do servidor**. Não são prova técnica, laudo nem perícia.
+- O servidor grava a data e a hora em que recebeu cada foto e registro. O horário da foto na tela é o do celular de quem tirou. Não são prova técnica, laudo nem perícia.
 - ART, RRT e TRT: o app só guarda o registro. Emissão e baixa são feitas no conselho profissional.
 - Modelos de FVS são ponto de partida. Quem valida é o responsável técnico (RT). Quem aprova ou reprova a FVS é o RT com "Pode validar serviços", não o administrador.
 - O nome na tela é "Diário de obra (RDO)".
@@ -19,7 +19,7 @@
 3. Abra o e-mail **neste aparelho** e toque no link. Ele vale pouco tempo e só uma vez.
 
 ### 2. Criar a empresa
-1. Na tela inicial, toque em "Criar empresa".
+1. Na página inicial do app, toque em "Criar empresa".
 2. Preencha "Seu nome" e "Nome da empresa". "Razão social" e "CNPJ" são opcionais.
 3. Leia e aceite os documentos legais exibidos e toque em "Criar empresa". O botão só libera depois do aceite.
 
@@ -45,7 +45,7 @@
 
 ### 6. Montar a EAP
 1. Na obra, abra "EAP e progresso".
-2. Para partir de um modelo: em "Templates", escolha o modelo (DEMONSTRATIVO, editável) e toque em "Aplicar".
+2. Para partir de um modelo: em "Modelos", escolha o modelo (DEMONSTRATIVO, editável) e toque em "Aplicar".
 3. Ou use "Incluir item": nome, tipo (Grupo ou Serviço), peso e medição. O peso define quanto cada serviço conta no avanço da obra. "Não se aplica" tira o serviço do cálculo.
 4. "Exige inspeção para contar como validado": quem decide quais serviços precisam de inspeção é o RT. Combine com ele antes de marcar.
 5. Editar estrutura exige internet.
@@ -71,11 +71,15 @@ Combine com o RT o que pode ser publicado. O app não confere o conteúdo.
 6. "Ciência do cliente", na tela da obra, mostra quem deu ciência de cada aviso ou relatório, e quando. Só administrador e engenheiro veem. Confirma só a leitura. Não é aprovação técnica nem aceite da obra, e não substitui laudo ou ART/RRT/TRT.
 
 ## Antes de ir para área sem sinal
-1. Com internet: entre no app e abra a obra, a tela "EAP e progresso" e o "Diário de obra (RDO)" do dia.
-2. Deixe o app aberto. Sem sinal, **não feche a aba nem recarregue**: o app ainda não abre sem internet.
-3. Não toque em "Sair".
-4. Sem sinal, não toque em "Voltar à obra" nem em "Painel". Para ir da EAP ao RDO e voltar, use o voltar/avançar do navegador.
-5. O celular pode recarregar a aba sozinho e o app não abre sem sinal: leve papel para anotar e lançar depois.
+> **Leve papel.** Depois de cerca de 1 hora sem internet, se o app for reaberto ou recarregado, tudo fica **só para leitura**. O celular pode recarregar o app sozinho, por exemplo quando você troca de aplicativo ou fica com a tela apagada. Por isso, depois de cerca de 1 hora sem internet, não conte com o registro no app.
+
+1. Com internet: entre no app e abra a obra, a tela "EAP e progresso" e o "Diário de obra (RDO)". Abrir o RDO já guarda o dia de hoje; confira a "Data do RDO".
+2. Vá para a área sem sinal com o app aberto na "EAP e progresso" ou no "Diário de obra (RDO)", e não feche sem precisar.
+3. Não toque em "Sair": esse botão desconecta a sua conta. Para parar de usar o app, salve e troque de aplicativo.
+4. Sem sinal, para ir da EAP ao RDO, salve e toque em "Voltar à obra": aparecem os botões "RDO" e "EAP (serviços da obra)" da cópia guardada.
+5. Se o app fechar sem sinal, abra de novo e escolha a obra em "Obras guardadas neste aparelho".
+
+Instalar no celular, abrir sem internet, modo só para leitura e atualização do app: veja o [guia do colaborador](colaborador.md#instalar-o-app-no-celular). Vale igual para você. **No iPhone, por enquanto, use o Safari sem instalar.**
 
 ## Sem internet (modo offline)
 - Funciona sem sinal: iniciar e concluir serviço, progresso, fotos e rascunho do RDO.
@@ -84,12 +88,14 @@ Combine com o RT o que pode ser publicado. O app não confere o conteúdo.
 - Se o topo mostrar "itens salvos no aparelho" ou "envios com erro", abra o app com internet e toque em "Enviar agora". "Ver" lista os itens.
 - Item com erro: "Tentar de novo" ou "Descartar". Só descarte se o engenheiro mandar.
 - "Sair" avisa quando há itens não enviados. Eles ficam no aparelho até a mesma pessoa entrar de novo. Prefira enviar antes de sair.
+- "Sair" sem internet funciona, mas apaga a cópia da EAP e do RDO deste aparelho, e entrar de novo exige internet. Os itens não enviados continuam guardados.
 - Aparelho compartilhado: os itens de outra pessoa ficam guardados até ela entrar. Combine um aparelho por pessoa.
-- Os itens pendentes ficam no aparelho **sem proteção extra** (sem criptografia) até serem enviados. Não saia com pendências em aparelho compartilhado ou de terceiros; envie antes.
+- Os itens pendentes ficam no aparelho **sem proteção extra** (sem criptografia) até serem enviados. Em aparelho compartilhado ou de terceiros, envie tudo antes e não deixe nada pendente. **Não saia da conta** ("Sair") com itens pendentes. Salve antes: ao sair, o texto não salvo se perde (no RDO, o app ainda tenta guardar o rascunho).
 
 ## Se der errado
 - **"Tentar novamente":** busca de novo os dados da tela. Não reenvia o que está no aparelho (isso é "Enviar agora", ou "Tentar de novo" na lista de itens com erro).
-- **Link de acesso não chegou:** olhe a caixa de spam, confira se o e-mail está certo e peça um novo link.
+- **"Nova versão disponível":** salve o que estiver digitando e só depois toque em "Atualizar". Texto não salvo se perde se você confirmar; itens já salvos no aparelho continuam guardados. Se aparecer "Copie antes o link gerado nesta tela", copie o link antes de atualizar.
+- **Link de acesso não chegou:** olhe a pasta de spam (lixo eletrônico), confira se o e-mail está certo e peça um novo link.
 - **Link de acesso ou convite não abre:** ele vale pouco tempo e só uma vez, e precisa abrir no mesmo aparelho. Peça outro. Para convite, gere um novo em "Equipe e clientes".
 - **Enviou convite para o e-mail errado:** use "Cancelar convite" e gere outro.
 - **"Fechar RDO" não aparece ou não funciona:** precisa de internet e de rascunho salvo. Fechado, o RDO não se edita; use "Registrar adendo".
