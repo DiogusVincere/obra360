@@ -237,9 +237,9 @@ Heads e resultados do CI ficam só em cada PR, porque mudam a cada envio.
 2. **#23:** conflita com o #36 em `DailyReportView.spec.ts`. Receber a main depois que ele entrar.
 3. **Pilha de desempenho:** #25 → #32 → #33 → #34 → #38 → #44. O #32 segue o passo a passo abaixo. O #61 trouxe um vite
    novo: medir de novo o `bundle:check`.
-4. **#39** (PWA): depende do **aceite do ADR-0016** pelo usuário.
+4. **#39** (PWA): ADR-0016 aceito em 12/12/2026. Entra depois da pilha de desempenho e da conferência no navegador.
 5. **#52:** depois do #36, do #32 e do #44.
-6. **#48:** quem entrar por último, entre ele e o #39, unifica o tratamento de `vite:preloadError`.
+6. **#48:** na main desde 12/12/2026. Só ele trata código de tela que não baixa; o #39 retirou o tratador próprio.
 7. **#31:** nunca mergear; fechar quando a fila acima terminar.
 8. **#63** (vue-router 5): aberto até decisão do usuário. O #62 foi fechado com o OK do usuário.
 
@@ -256,14 +256,6 @@ inline.
 
 O do #17 e o do #26 já estão na main. Depois do #39, unificar no `ConfirmDialog` do #17, candidato a substituir os outros dois desde o head 26fcee6. É
 melhoria de manutenção e não bloqueia nenhum merge.
-
-**Dois tratadores de `vite:preloadError` (#39 e #48):**
-- O `initPwa` do #39 recarrega uma vez por janela de tempo, só com rede (`pwa:preload-reload`).
-- O `installLoadFailureHandlers` do #48 recarrega uma vez por sessão e depois mostra a tela de falha
-  (`obra360:recarga-automatica`). Ele também trata `router.onError`.
-- No ensaio os dois convivem, e no primeiro erro com rede os dois pedem a recarga.
-- Quem mergear o segundo unifica: uma só regra de recarga e a tela de falha do #48 no fim. Também decide o caso sem
-  rede, em que o #39 não recarrega e o #48 recarrega.
 
 **`main.ts` com o #48 sobre o #32:** o `installLoadFailureHandlers` vai depois de `app.use(router)` e antes de
 `await router.isReady()`. O aviso do `index.html` fica com o texto do #48, mais o `boot-guard.js` depois dos
@@ -348,7 +340,6 @@ para o 534cf35, siga os passos acima.
 | OFFLINE-02 (cópia do aparelho) | servidor inalcançável: EAP 30 ms, RDO 78 ms; sem rede: EAP 36 ms, RDO 31 ms |
 
 ## Decisões que o usuário precisa tomar
-- **ADR-0016 (PWA):** aceitar ou pedir mudanças. Isso libera o #39.
 - **ADR-0015 (e-mail transacional):** aceitar.
 - **Perguntas ao Renan e ao RT:** R18 a R30 em `perguntas-pendentes.md`. Nenhuma bloqueia merge.
 - **Perguntas ao advogado:** A1 a A19. Bloqueiam a abertura ao público, não o merge.

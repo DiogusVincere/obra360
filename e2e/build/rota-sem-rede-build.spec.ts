@@ -9,6 +9,8 @@ test('build: rota que não baixa sem rede mantém o RDO e o texto digitado, com 
   await page.goto(rdo)
   const note = page.getByLabel('Ocorrências')
   await note.fill('Chuva parou a concretagem (DEMONSTRATIVO)')
+  // O app pergunta antes de sair com texto não salvo (unsavedGuard.ts): a pessoa confirma, e a tela não baixa.
+  page.on('dialog', (dialog) => dialog.accept())
   let loads = 0
   page.on('request', (r) => { if (r.isNavigationRequest()) loads++ })
 

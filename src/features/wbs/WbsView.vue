@@ -3,6 +3,7 @@ import { computed, nextTick, onScopeDispose, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { supabase } from '@/services/supabase'
 import { errorMessage } from '@/shared/lib/errors'
+import { trackUnsavedEdits, trackUnsavedForm } from '@/shared/lib/unsavedEdits'
 import { formatDate, formatDateTime } from '@/shared/lib/format'
 import { workspaceAccess } from '@/features/projects/access'
 import PageStamp from '@/shared/ui/PageStamp.vue'
@@ -305,16 +306,21 @@ function blockedByError(n: WbsRow) {
 // Último valor que a tela pôs em cada campo. Campo diferente disso foi digitado e não é sobrescrito por
 // recarga, fila ou ação em outro campo; só ao trocar de item (force) ou depois de gravar o próprio campo.
 const synced = { progress: '', weight: '', planned: '', name: '', parentId: '' }
+const typed = (): typeof synced => ({
+  progress: progressForm.value.value, weight: weightForm.value.value, planned: planForm.value.planned,
+  name: editForm.value.name, parentId: editForm.value.parentId,
+})
+const newNodeSaved = trackUnsavedForm(() => [newNode.value.name, newNode.value.weight, newNode.value.unit, newNode.value.plannedQty])
+trackUnsavedEdits(() => !!selectedId.value
+  && (JSON.stringify(typed()) !== JSON.stringify(synced)
+    || [progressForm.value.justification, statusReason.value, weightForm.value.reason, planForm.value.reason].some((text) => !!text.trim())))
 
 function syncValues(node: WbsRow, force = false) {
   const next = {
     progress: String(node.measurement_method === 'quantity' ? node.executed_qty ?? 0 : node.percent ?? 0),
     weight: String(node.weight), planned: String(node.planned_qty ?? ''), name: node.name, parentId: node.parent_id ?? '',
   }
-  const current = {
-    progress: progressForm.value.value, weight: weightForm.value.value, planned: planForm.value.planned,
-    name: editForm.value.name, parentId: editForm.value.parentId,
-  }
+  const current = typed()
   const keep = (k: keyof typeof synced) => !force && current[k] !== synced[k]
   const value = (k: keyof typeof synced) => (keep(k) ? current[k] : (synced[k] = next[k]))
   progressForm.value.value = value('progress')
@@ -536,7 +542,9 @@ async function addNode() {
         }
       : {}),
   }), 'Item incluído na EAP.')
-  if (ok) newNode.value = { ...newNode.value, name: '', plannedQty: '' }
+  if (!ok) return
+  newNode.value = { ...newNode.value, name: '', plannedQty: '' }
+  newNodeSaved()
 }
 
 const formatNumber = (v: number | string | null) =>

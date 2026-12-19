@@ -2,6 +2,7 @@
 // Modelos de EAP (US-09/11): aplicar um modelo à obra e salvar a EAP da obra como modelo da empresa.
 import { computed, ref, watch } from 'vue'
 import { errorMessage } from '@/shared/lib/errors'
+import { trackUnsavedEdits } from '@/shared/lib/unsavedEdits'
 import { applyTemplate, archiveTemplate, listTemplates, saveAsTemplate, type TemplateRow, type WbsRow } from './api'
 
 // groups: só grupos ativos na cadeia; hasItems: há itens ativos para salvar; reload: recarrega a EAP na tela;
@@ -14,6 +15,7 @@ const NEEDS_NETWORK = 'Precisa de internet para aplicar, salvar ou arquivar mode
 const templates = ref<TemplateRow[]>([])
 const applyForm = ref({ templateId: '', parentId: '' })
 const saveForm = ref({ name: '', description: '' })
+trackUnsavedEdits(() => !!(saveForm.value.name.trim() || saveForm.value.description.trim()))
 const busy = ref(false)
 const error = ref('')
 const notice = ref('')
