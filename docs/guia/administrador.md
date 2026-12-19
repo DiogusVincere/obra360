@@ -6,7 +6,7 @@
 ## O que o app faz e o que continua com o profissional habilitado
 - O app organiza obra, EAP (lista de serviços da obra), RDO (diário de obra), FVS (ficha de verificação de serviço), fotos e o que o cliente vê. Não confere norma nem projeto.
 - Fechar o RDO, concluir uma FVS e a ciência do cliente são **assinatura eletrônica simples** (Lei 14.063/2020), com data e hora do servidor. Não são assinatura qualificada, não são laudo e não substituem ART, RRT ou TRT, nem norma da ABNT.
-- Fotos e registros do app são **registro com data e hora do servidor**. Não são prova técnica, laudo nem perícia.
+- O servidor grava a data e a hora em que recebeu cada foto e registro. O horário da foto na tela é o do celular de quem tirou. Não são prova técnica, laudo nem perícia.
 - ART, RRT e TRT: o app só guarda o registro. Emissão e baixa são feitas no conselho profissional.
 - Modelos de FVS são ponto de partida. Quem valida é o responsável técnico (RT). Quem aprova ou reprova a FVS é o RT com "Pode validar serviços", não o administrador.
 - O nome na tela é "Diário de obra (RDO)".

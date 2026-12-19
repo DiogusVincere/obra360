@@ -6,7 +6,7 @@
 ## O que o app faz e o que continua com o profissional habilitado
 - O app registra. A decisão técnica é do responsável técnico habilitado.
 - Fechar RDO, concluir (aprovar ou reprovar) FVS e a ciência do cliente são **assinatura eletrônica simples** (Lei 14.063/2020), com data e hora do servidor e código verificador (hash, uma "impressão digital" do registro). Não são assinatura qualificada, não são laudo e não substituem ART/RRT/TRT, nem norma da ABNT.
-- Fotos e registros do app são **registro com data e hora do servidor**. Não são prova técnica, laudo nem perícia.
+- O servidor grava a data e a hora em que recebeu cada foto e registro. O horário da foto na tela é o do celular de quem tirou. Não são prova técnica, laudo nem perícia.
 - Modelos de FVS são ponto de partida: valide-os tecnicamente antes de usar. O app não traz nem confere requisito normativo.
 - ART/RRT/TRT: emissão e baixa são feitas no conselho. O app não confere número nem autenticidade.
 - O nome na tela é "Diário de obra (RDO)".
