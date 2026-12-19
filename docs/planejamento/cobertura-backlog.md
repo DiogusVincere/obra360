@@ -2,24 +2,24 @@
 
 > A ordem de merge está em [ordem-de-merge.md](ordem-de-merge.md).
 
-**Data:** 18/12/2026 · **Base:** `origin/main` em `ad25de0` · Backlog de referência: [05-backlog-mvp.md](05-backlog-mvp.md).
+**Data:** 18/12/2026 · **Base:** `origin/main` em `dedeaf0` · Backlog de referência: [05-backlog-mvp.md](05-backlog-mvp.md).
 
-Entraram na main desde a versão anterior (`be8052c`): #23, #32 a #34, #36, #38, #48, #66 a #77, #79, #89, #90, #93 a #95, #98, #100, #101, #104 e #105 (entre outros).
+Entraram na main desde a versão anterior (`be8052c`): #23, #32 a #34, #36, #38, #48, #66 a #77, #79, #89, #90, #93 a #95, #97 a #101, #104, #105 e #108 a #113 (entre outros).
 PRs abertos estão na tabela própria; o que só existe neles **não** conta como pronto.
 
 Legenda: **na main** = código e teste achados em `origin/main`; **em PR #N** = só no PR; **parcial** = parte na main ou no PR, com lacuna descrita; **faltando** = nada encontrado.
 Marcações: **[FATO]** conferido em arquivo; **[HIPÓTESE]** inferido por busca de texto, sem leitura completa do código.
 Testes citados: pgTAP em `supabase/tests/NN_*.sql`; Vitest `*.spec.ts`; E2E em `e2e/*.spec.ts`. Onde só consta o arquivo pgTAP, não há E2E da história.
 
-Resumo (33 histórias): **31 na main** e **2 parciais** (US-14 e US-33). Nenhuma
-história sem código algum.
+Resumo (33 histórias): **29 na main** e **4 parciais** (US-14, US-18, US-28 e US-33). Nenhuma história sem código algum;
+um critério sem código **e sem decisão registrada**: fotos antes e depois na não conformidade (US-28).
 
 ## E1. Acesso e empresa
 
 | US | Status | Critério não atendido | Teste |
 |---|---|---|---|
 | US-01 | na main | — (aceite grava versão, hash, IP e user-agent [FATO]) | pgTAP 02, 03 |
-| US-02 | na main | — (limite de 10 convites/h em `m01_rpcs`) | pgTAP 03, 04, 05, 08 |
+| US-02 | na main | — (limite de 10 convites/h; versão atual em `20261221000100_membros_permissoes`) | pgTAP 03, 04, 05, 08, 32 |
 | US-03 | na main | — (alerta em `MembersView`, não bloqueia) | `organizations/api.spec.ts`, pgTAP 02 |
 
 ## E2. Clientes
@@ -65,7 +65,7 @@ história sem código algum.
 
 | US | Status | Critério não atendido | Teste |
 |---|---|---|---|
-| US-18 | na main | E-mail "nova atualização" entrou **desligado**; ligar depende do ADR-0015 (proposto), do domínio (R12) e do passo 4b do roteiro. Envio real por provedor não testado | `ProjectUpdatesView.spec.ts`; `email-dispatch_test.ts`; pgTAP 18, 20, 30; E2E `avisos` |
+| US-18 | parcial | (1) E-mail "nova atualização" pronto e **desligado** (`updates_enabled = false`); ligar depende do ADR-0015 (proposto), do domínio (R12) e do passo 4b do roteiro. (2) A história pede fotos; `project_updates` não tem foto, só o vínculo ao serviço, cujas fotos o portal abre. O modelo de domínio aprovado lista os campos sem foto (decisão só implícita) | `ProjectUpdatesView.spec.ts`; `email-dispatch_test.ts`; pgTAP 18, 20, 30; E2E `avisos` |
 | US-19 | na main | — (capa e previsão de entrega em `PortalProjectSummaryView.vue`) | E2E `portal-cliente` (isolamento A/B); pgTAP 16 |
 | US-20 | na main | — (filtro "Serviços ocultos" em `PortalStagesView`) | E2E `portal-cliente`; `client-portal/*.spec.ts` |
 | US-21 | na main | — (inclui respostas de FVS; textos livres nunca saem) | pgTAP 23; `project-audit/rules.spec.ts`; E2E `auditoria-obra` |
@@ -90,7 +90,7 @@ história sem código algum.
 
 | US | Status | Critério não atendido | Teste |
 |---|---|---|---|
-| US-28 | na main | Reinspeção e FVS aprovada movem a NC (I5); o aviso de alta/crítica oculta está em `QualityView.vue`, sem teste; regras abertas ao RT em R22–R27, R29, R30 | pgTAP 14, 27; E2E `qualidade` |
+| US-28 | parcial | Pede "fotos antes/depois": `nonconformity_photos` não tem fase e a tela tem um só grupo, "Fotos da NC" (`QualityView.vue`). Sem decisão registrada. O aviso de alta/crítica oculta existe, sem teste; regras abertas ao RT em R22–R27, R29, R30 | pgTAP 14, 27; E2E `qualidade` |
 
 ## E11. Ciência e relatórios
 
@@ -107,20 +107,25 @@ história sem código algum.
 | US-32 | na main | E-mail ao admin sem provedor (a tela mostra os links); falta medir 2.000 fotos reais; limpeza dos ZIPs depende de agendador externo | pgTAP 21, `data-export/*.spec.ts` |
 | US-33 | parcial | A tela mostra o canal no aceite, no perfil e no portal (`PrivacyContact.vue`, #93), mas o e-mail ainda não foi decidido (R12): sem `VITE_PRIVACY_CONTACT_EMAIL`, aparece só um texto neutro | E2E `canal-titular`; `PrivacyContact.spec.ts`, `contactEmail.spec.ts` |
 
-## PRs abertos (18/12/2026)
+## Ainda aberto (18/12/2026)
 
-| PR | Assunto | Cobre | Situação |
-|---|---|---|---|
-| #44 | Cópia do aparelho na hora quando não há rede | Requisitos não funcionais | em PR (rascunho, ainda não está na main); o defeito apontado em revisão na EAP ganhou correção no próprio PR (`e4d823b`) |
-| #39 | App instalável que abre sem rede (depende do aceite do ADR-0016) | ADR-0003 | em PR |
-| #52 | Cópia do aparelho só para leitura com login vencido | ADR-0003 | em PR |
-| #97, #99 | Telas sem rede | ADR-0003 | em PR |
-| #78 | Plano OFFLINE-03 | Documentação | em PR |
+| Item | Assunto | Situação |
+|---|---|---|
+| #118 | GRANTs explícitos para projeto novo da Supabase | **bloqueia a publicação**: sem eles o app não lê o banco num projeto criado agora; em preparo |
+| #107 | Roteiro de implantação | em revisão |
+| #116 | Entrar pelo código do e-mail (app instalado no iPhone) | em revisão |
+| #115 | Guia do piloto | em PR |
+| #52 | Cópia do aparelho só para leitura com login vencido | em PR |
+| #106, #82 | Atualizações de dependências | em PR |
+| #78 | Plano OFFLINE-03 | em PR (documento) |
+| sem PR | Lista de obras sem internet | em construção |
+| sem PR | Correção da rede lenta | em construção |
 
 ## Requisitos transversais
 
 | Requisito | Status | Observação | Teste |
 |---|---|---|---|
+| Segundo fator do administrador da plataforma (ADR-0009) | na main | Exigido no banco (AAL2) e no `/dev` | pgTAP 06; `MfaGate.spec.ts`; E2E `mfa-plataforma` |
 | RLS + pgTAP por tabela tocada | na main para as 44 tabelas do schema public [FATO] | O pgTAP 01 e o 90 acusam tabela nova sem RLS | pgTAP 01 e 90 (sentinelas), 05 (matriz) |
 | pt-BR, BRL, dd/mm/aaaa, America/Sao_Paulo | na main | — | `shared/lib/format.spec.ts` |
 | Auditoria automática | na main (`audit_logs`, `integrity_ledger`) | Leitura por obra em "Histórico interno" (US-21) | pgTAP 03, 04, 23 |
@@ -130,21 +135,23 @@ história sem código algum.
 
 ## O que falta para o piloto
 
-**Código** (depois do OK do usuário para mesclar):
-1. Mesclar o modo campo que resta (#44).
-2. Cadastrar as chaves novas do Supabase antes do fim das antigas, no começo de 2027 (conferir na data).
+**Código** (merge só com o OK do usuário):
+1. **GRANTs explícitos (#118).** Impede o app de funcionar em projeto novo.
+2. US-28: distinguir fotos antes e depois, ou registrar a decisão de não fazer. Tamanho P-M.
 3. Linha de efetivo ou equipamento incompleta se perde na troca de conta na mesma aba. Tamanho P.
 4. `revalidate_on_change` existe nas configurações e nenhuma regra a usa. Tamanho P-M (depende de R3).
 5. Menores: teste do aviso de NC alta ou crítica oculta; paginação da trilha de ciência por cursor; limite por IP para
    token de link inválido.
 
-**Decisão do usuário:**
-- e-mail do canal LGPD, domínio de envio e DNS (R12); resumo ou um por atualização, e remetente (R13, ADR-0015);
-- serviços, fotos, equipamentos e anotações no RDO (R18); app instalável (ADR-0016, #39);
-- regras de engenharia com o RT: percentual validado (R1), serviço alterado após aprovação (R3), NC (R22 a R30);
-- backup externo das fotos antes do uso real (R15);
-- **implantar** ([roteiro](../implantacao/roteiro.md)): projeto Supabase e Cloudflare, segredos, `pg_cron` do snapshot
-  semanal (US-14) e das limpezas, **rotina externa de limpeza das exportações**, teste do PDF real e dos cabeçalhos.
+**Só o usuário pode fazer, para publicar** ([roteiro](../implantacao/roteiro.md)):
+- criar as contas e projetos (Supabase e Cloudflare), escolher plano e região, e os tokens (um para PDF, outro para publicar);
+- domínio com DNS na Cloudflare; SMTP próprio para os links de login (e, se for o caso, Resend e subdomínio de envio);
+- caixa de privacidade monitorada e o e-mail do canal LGPD (R12);
+- textos de termos, privacidade e DPA revisados por advogado, e os contratos com os fornecedores;
+- dizer quem é o administrador da plataforma e cadastrar o segundo fator no próprio celular;
+- cadastrar os segredos, ligar `pg_cron` e `pg_net`, criar os agendamentos e o backup externo das fotos (R15);
+- decidir: nome definitivo do produto; resumo ou um e-mail por atualização (R13); regras com o RT (R1, R3, R22 a R30);
+  serviços, fotos, equipamentos e anotações no RDO (R18); fotos na atualização ao cliente (US-18).
 
 **Resposta externa** (advogado ou RT):
 - IP e user-agent na ciência: controlador, base legal e prazo (A2 a A4);
@@ -152,12 +159,24 @@ história sem código algum.
 - canal do titular, termos e política de privacidade (A7, A12);
 - revisão do aviso legal dos PDFs de RDO e relatório.
 
+## Nunca testado em aparelho ou servidor real
+
+Tudo foi testado em Supabase local, no CI e em navegador emulado. **Nunca** foi testado:
+- publicação num projeto Supabase hospedado (migrações, GRANTs, gatilhos em `auth`, `pg_cron`, `pg_net`, Vault, segredos);
+- publicação na Cloudflare (reescritas, `/auth/callback`, cabeçalhos, inclusive no 404);
+- PDF real de RDO e de relatório pelo Browser Rendering;
+- envio de e-mail por provedor real (login, convite e aviso);
+- app instalado, uso sem rede, câmera e geolocalização em **celular real** (iPhone e Android);
+- segundo fator com aplicativo autenticador real;
+- exportação com volume real (2.000 fotos), backup e restauração;
+- desempenho em aparelho e rede de obra.
+
 ## Pendências
 
-- [FATO] Situação conferida por busca e leitura no código de `ad25de0`, sem executar testes aqui (eles rodam no CI).
-- [HIPÓTESE] Critérios marcados com "—" foram conferidos pela existência do código e do teste citado, não por revisão linha a
-  linha de cada um.
+- [FATO] Situação conferida por leitura e busca no código de `dedeaf0`, sem executar testes aqui (eles rodam no CI).
+- [HIPÓTESE] US-05, 11, 16, 17, 20, 21, 27, 29, 30 e 31 foram conferidas pela existência do código e do teste, ou em parte, não
+  linha a linha. US-12 "em até 3 toques" no progresso não tem teste que conte os toques.
 
 ## Próximo passo
 
-Levar as perguntas ao advogado e ao RT, decidir R12 e R13 e ensaiar o roteiro de implantação numa homologação.
+Fechar o #118 e o roteiro, ensaiar a publicação numa homologação e, em paralelo, levar as perguntas ao advogado e ao RT.
