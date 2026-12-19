@@ -122,6 +122,16 @@ anterior não envia nem mostra essas listas e pode fechar o RDO sem que a pessoa
   também pede registros no **DNS do domínio** (Cloudflare > o domínio > DNS > Records): **SPF** diz quem pode enviar pelo
   domínio, **DKIM** assina a mensagem, **DMARC** diz o que fazer quando a conferência falha. Configurar em Authentication > Emails. O envio padrão da Supabase tem limite baixo e não serve para
   produção (limite: conferir na data).
+- **Emails com link e código (#116):** no iPhone o link abre no Safari, e não no app instalado; por isso o e-mail leva
+  também um código. Depois do SMTP próprio, em Authentication > Emails, colar o conteúdo de
+  `supabase/templates/acesso.html` (da revisão aprovada) nos modelos **Magic link or OTP** e **Confirm sign up**, os dois
+  com o assunto **Seu acesso**. Sem isso, o campo do código aparece na tela, mas o e-mail não traz o código.
+  - No plano gratuito, projeto criado a partir de 03/06/2026 **não edita os modelos** enquanto usar o envio embutido:
+    precisa de SMTP próprio, do Send Email Hook ou de plano pago (documentação da Supabase, "Email templates",
+    <https://supabase.com/docs/guides/auth/auth-email-templates>, consultada em 18/12/2026; conferir na data).
+  - Conferir também que o provedor de e-mail está com o **rastreamento de links desligado**: ele reescreve o link e o
+    quebra (mesma fonte).
+  - Voltar atrás: restaurar o texto anterior dos dois modelos (copiar antes de colar o novo).
 - Usando primeiro a origem temporária (`*.workers.dev`), cadastrar a origem temporária e trocá-la quando o domínio
   próprio entrar.
 
@@ -650,6 +660,9 @@ Usar uma empresa e uma obra **DEMONSTRATIVO**, nunca dados de cliente real.
 
 - [ ] **Login**:
   - entrar com e-mail; o link chega e volta ao domínio certo, não a `localhost`;
+  - pedir de novo e, desta vez, entrar **pelo código** do mesmo e-mail, sem tocar no link (testar com um e-mail novo, que
+    usa o modelo "Confirm sign up", e com um já cadastrado, que usa "Magic link or OTP");
+  - num **iPhone real**, com o app instalado na tela de início, entrar pelo código dentro do app;
   - o aceite de termos grava a versão;
   - criar empresa;
   - convidar engenheiro e cliente; copiar o link de cada convite, enviar à mão e conferir que os dois aceitam.
