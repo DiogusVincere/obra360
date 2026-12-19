@@ -98,3 +98,39 @@ it('ação corretiva digitada deixa de contar se outra pessoa encerrar a NC (o c
   await flushPromises()
   expect(hasUnsavedEdits()).toBe(false)
 })
+
+it('FVS com resposta não salva: fechar pergunta, e reabrir a mesma ficha não recarrega', async () => {
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  await button('Continuar FVS').trigger('click')
+  await flushPromises()
+  await view.get('input[value="conforming"]').setValue(true)
+  await button('Fechar ficha').trigger('click')
+  expect(confirm).toHaveBeenCalledOnce()
+  await button('Continuar FVS').trigger('click')
+  await flushPromises()
+  expect(confirm).toHaveBeenCalledOnce()
+  expect((view.get('input[value="conforming"]').element as HTMLInputElement).checked).toBe(true)
+  confirm.mockRestore()
+})
+
+it('NC em edição: abrir outra pergunta antes de descartar o que foi digitado', async () => {
+  view.unmount()
+  const nc = (id: string) => ({
+    id, title: `NC ${id} DEMONSTRATIVA`, description: null, severity: 'medium', probable_cause: null, corrective_action: null,
+    responsible_id: null, due_on: null, visible_to_client: false, status: 'open', wbs_node_id: null, inspection_id: null,
+    origin: 'inspection_visit', created_by: 'eng', created_at: '2026-12-01T10:00:00Z',
+  })
+  api.listNonconformities.mockResolvedValue([nc('um'), nc('dois')])
+  view = mount(QualityView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  const edit = () => view.findAll('button').filter((b) => b.text() === 'Editar NC')
+  await edit()[0]!.trigger('click')
+  const title = () => view.findAll('input').find((i) => (i.element as HTMLInputElement).value.startsWith('NC um'))
+  await title()!.setValue('NC um DEMONSTRATIVA, digitado')
+  await edit()[0]!.trigger('click')
+  expect(confirm).toHaveBeenCalledOnce()
+  expect((title()!.element as HTMLInputElement).value).toBe('NC um DEMONSTRATIVA, digitado')
+  confirm.mockRestore()
+  api.listNonconformities.mockResolvedValue([])
+})

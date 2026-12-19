@@ -1,9 +1,10 @@
 import type { RouteLocationNormalized } from 'vue-router'
 import { switching } from '@/features/auth/transition'
-import { hasOpenEdits, hasUnsavedEdits } from '@/shared/lib/unsavedEdits'
+import { hasOpenEdits, hasUnsavedEdits, LEAVE_MESSAGE } from '@/shared/lib/unsavedEdits'
 import { reloading } from './pwa'
 
-export const LEAVE_MESSAGE = 'Sair desta tela e descartar o que não foi salvo?'
+// O texto mora com o registro das edições: importá-lo daqui levaria este arquivo para o pacote de cada tela.
+export { LEAVE_MESSAGE }
 
 /**
  * Pergunta antes de trocar de tela com edição não salva. Mudança só de query ou hash não troca de tela (o RDO já pergunta

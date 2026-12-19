@@ -3,7 +3,7 @@ import { formatDateTime } from '@/shared/lib/format'
 import { computed, nextTick, reactive, ref, shallowRef, watch } from 'vue'
 import { supabase } from '@/services/supabase'
 import { errorMessage } from '@/shared/lib/errors'
-import { trackUnsavedForm } from '@/shared/lib/unsavedEdits'
+import { LEAVE_MESSAGE, trackUnsavedForm } from '@/shared/lib/unsavedEdits'
 import type { Tables } from '@/shared/types/database'
 import { workspaceAccess } from '@/features/projects/access'
 import PageStamp from '@/shared/ui/PageStamp.vue'
@@ -94,6 +94,8 @@ async function load() {
 }
 
 function open(row?: Tables<'clients'>) {
+  if (showForm.value && (row?.id ?? null) === editing.value) return
+  if (markSaved.dirty() && !window.confirm(LEAVE_MESSAGE)) return
   editing.value = row?.id ?? null
   showForm.value = true
   link.value = ''
@@ -146,7 +148,8 @@ function archive(row: Tables<'clients'>) {
     const { error } = await supabase.from('clients').update({ archived_at: row.archived_at ? null : new Date().toISOString() })
       .eq('organization_id', props.orgId).eq('id', row.id).select('id').single()
     if (error) throw error
-    showForm.value = false
+    // Só fecha o formulário do próprio cliente: o de outro pode ter texto digitado.
+    if (editing.value === row.id) showForm.value = false
     if (rows.value.length === 1 && page.value > 0) page.value -= 1
     else await load()
   })

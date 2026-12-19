@@ -3,7 +3,7 @@ import { readOnlyOffline } from '@/features/offline/readOnlyMode'
 import { computed, ref, watch } from 'vue'
 import { supabase } from '@/services/supabase'
 import { errorMessage } from '@/shared/lib/errors'
-import { trackUnsavedEdits, trackUnsavedForm } from '@/shared/lib/unsavedEdits'
+import { LEAVE_MESSAGE, trackUnsavedEdits, trackUnsavedForm } from '@/shared/lib/unsavedEdits'
 import { formatDate, formatDateTime } from '@/shared/lib/format'
 import { uuidv7 } from '@/shared/lib/uuid'
 import PageStamp from '@/shared/ui/PageStamp.vue'
@@ -12,7 +12,7 @@ import EvidencePhotos from './EvidencePhotos.vue'
 import {
   addInspectionPhoto, addNcPhoto, changeNcStatus, changeQualityStatus, concludeInspection, createNonconformity, discardInspection, getInspectionDetail,
   inspectionStatus, listInspections, listNonconformities, listResponsibles, listServices, listTemplates, qualityAccess,
-  listInspectionPhotos, listNcPhotos, removeInspectionPhoto, saveAnswers, startInspection, updateNonconformity, versionsOf,
+  listInspectionPhotos, listNcPhotos, removeInspectionPhoto, saveAnswers, startInspection, updateNonconformity, versionsOf, NcConflict, type NcPatch,
   type AnswerRow, type InspectionDetail, type InspectionRow, type NcInput, type NcRow, type ServiceRow,
   type TemplateWithVersions,
 } from './api'
@@ -58,6 +58,9 @@ const severity = ref<NcSeverity>('medium')
 const qualityReason = ref<Record<string, string>>({})
 const ncReason = ref<Record<string, string>>({})
 const ncAction = ref<Record<string, string>>({})
+// O que a pessoa abriu antes de mexer: só a diferença para isto é gravada.
+const actionBase: Record<string, string | null> = {}
+let editBase: NcRow | null = null
 const editingNcId = ref<string | null>(null)
 const ncEdit = ref<NcEditDraft>({
   title: '', description: '', severity: 'medium', probable_cause: '', corrective_action: '',
@@ -186,6 +189,7 @@ watch([() => props.orgId, () => props.projectId], async () => {
   loadingDetail.value = false
   editingNcId.value = null
   ncAction.value = {}
+  for (const id of Object.keys(actionBase)) delete actionBase[id]
   ncReason.value = {}
   qualityReason.value = {}
   services.value = []
@@ -232,7 +236,18 @@ async function run(action: () => Promise<unknown>, done: string) {
   return true
 }
 
+/** Sair da ficha aberta descarta o que não foi salvo: pergunta antes. */
+const mayLeaveSheet = () => !(activeId.value && (markAnswersSaved.dirty() || reason.value.trim())) || window.confirm(LEAVE_MESSAGE)
+
+function closeSheet() {
+  if (mayLeaveSheet()) activeId.value = null
+}
+
 function openInspection(ins: Inspection) {
+  if (ins.id !== activeId.value && mayLeaveSheet()) showInspection(ins)
+}
+
+function showInspection(ins: Inspection) {
   activeId.value = ins.id
   answers.value = Object.fromEntries(ins.answers.map((a) => [a.item_id, { answer: a.answer, justification: a.justification ?? '' }]))
   notes.value = ins.notes ?? ''
@@ -244,10 +259,11 @@ function openInspection(ins: Inspection) {
 async function start(node: ServiceRow) {
   const templateId = chosenTemplate.value[node.id]
   if (!templateId) { error.value = 'Escolha o modelo de FVS.'; return }
+  if (!mayLeaveSheet()) return
   let id = ''
   if (await run(async () => { id = await startInspection(node.id, templateId) }, 'FVS iniciada.')) {
     const ins = inspections.value.find((i) => i.id === id)
-    if (ins) openInspection(ins)
+    if (ins) showInspection(ins)
   }
 }
 
@@ -350,7 +366,31 @@ async function moveQuality(node: ServiceRow, to: 'in_correction' | 'awaiting_rei
   }
 }
 
+/** Grava a diferença; no conflito, o que a outra pessoa gravou vira a nova base: salvar de novo é escolha de quem viu o aviso. */
+async function saveNc(base: NcRow, patch: NcPatch) {
+  try {
+    await updateNonconformity(base, patch)
+  } catch (err) {
+    if (err instanceof NcConflict) Object.assign(base, err.theirs)
+    throw err
+  }
+}
+
+const openedAction = (nc: NcRow) => (nc.id in actionBase ? actionBase[nc.id]! : nc.corrective_action)
+
+function typeAction(nc: NcRow, value: string) {
+  if (!(nc.id in actionBase)) actionBase[nc.id] = nc.corrective_action
+  ncAction.value[nc.id] = value
+}
+
+function forgetAction(id: string) {
+  delete ncAction.value[id]
+  delete actionBase[id]
+}
+
 function startEditNc(nc: NcRow) {
+  if (editingNcId.value === nc.id || (markNcEditSaved.dirty() && !window.confirm(LEAVE_MESSAGE))) return
+  editBase = { ...nc, corrective_action: openedAction(nc) }
   editingNcId.value = nc.id
   ncEdit.value = {
     title: nc.title,
@@ -367,7 +407,8 @@ function startEditNc(nc: NcRow) {
 
 async function saveEditNc(nc: NcRow) {
   if (!ncEdit.value.title.trim()) { error.value = 'Informe o título da NC.'; return }
-  const ok = await run(() => updateNonconformity(nc, {
+  const base = editBase ?? nc
+  const ok = await run(() => saveNc(base, {
     title: ncEdit.value.title.trim(),
     description: ncEdit.value.description.trim() || null,
     severity: ncEdit.value.severity,
@@ -378,7 +419,7 @@ async function saveEditNc(nc: NcRow) {
     visible_to_client: ncEdit.value.visible_to_client,
   }), 'NC atualizada.')
   if (ok) {
-    delete ncAction.value[nc.id]
+    forgetAction(nc.id)
     editingNcId.value = null
   }
 }
@@ -394,7 +435,8 @@ async function stepNc(nc: NcRow, step: NcStep) {
         error.value = 'Registre a ação corretiva antes de resolver.'
         return
       }
-      saveBefore = () => updateNonconformity(nc, {
+      const base = editBase ?? nc
+      saveBefore = () => saveNc(base, {
         title: ncEdit.value.title.trim(),
         description: ncEdit.value.description.trim() || null,
         severity: ncEdit.value.severity,
@@ -412,7 +454,10 @@ async function stepNc(nc: NcRow, step: NcStep) {
         return
       }
       if (draftAction !== undefined && effectiveAction !== (nc.corrective_action ?? '').trim()) {
-        saveBefore = () => updateNonconformity(nc, { corrective_action: effectiveAction })
+        const base = { ...nc, corrective_action: openedAction(nc) }
+        saveBefore = async () => {
+          try { await saveNc(base, { corrective_action: effectiveAction }) } finally { actionBase[nc.id] = base.corrective_action }
+        }
       }
     }
   }
@@ -422,16 +467,16 @@ async function stepNc(nc: NcRow, step: NcStep) {
   }, `NC: ${ncLabels[step.to]}.`)
   if (ok) {
     ncReason.value[nc.id] = ''
-    delete ncAction.value[nc.id]
+    forgetAction(nc.id)
     if (editingNcId.value === nc.id) editingNcId.value = null
   }
 }
 
 async function saveAction(nc: NcRow) {
   const action = (ncAction.value[nc.id] ?? nc.corrective_action ?? '').trim() || null
-  if (await run(() => updateNonconformity(nc, { corrective_action: action }), 'Ação corretiva salva.')) {
-    delete ncAction.value[nc.id]
-  }
+  const base = { ...nc, corrective_action: openedAction(nc) }
+  if (await run(() => saveNc(base, { corrective_action: action }), 'Ação corretiva salva.')) forgetAction(nc.id)
+  else actionBase[nc.id] = base.corrective_action
 }
 
 async function createNc() {
@@ -789,7 +834,7 @@ async function createNc() {
         <button
           class="button-secondary"
           type="button"
-          @click="activeId = null"
+          @click="closeSheet"
         >
           Fechar ficha
         </button>
@@ -1069,7 +1114,7 @@ async function createNc() {
                     <input
                       :value="ncAction[nc.id] ?? nc.corrective_action ?? ''"
                       :disabled="busy"
-                      @input="ncAction[nc.id] = ($event.target as HTMLInputElement).value"
+                      @input="typeAction(nc, ($event.target as HTMLInputElement).value)"
                     >
                     <button
                       class="button-secondary"
