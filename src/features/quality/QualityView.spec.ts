@@ -221,7 +221,7 @@ it.each([['ação rápida', false], ['edição aberta', true]])('NC (%s): avanç
   const { action, patches } = await openNc('open')
   if (editing) await button('Editar NC').trigger('click')
   await action().setValue('Ação digitada')
-  await button('Iniciar correção').trigger('click')
+  await view.findAll('button').find((b) => b.text().startsWith('Passar para'))!.trigger('click')
   await flushPromises()
   expect(api.changeNcStatus).toHaveBeenCalledOnce()
   expect(patches).toEqual([])
