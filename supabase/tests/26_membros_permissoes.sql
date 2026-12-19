@@ -137,7 +137,7 @@ select is((select i.used_at from inv_suspended join public.invitations i on i.id
 select tests.login('eng_a');
 select throws_ok($$ update public.organization_members set status = 'active'
   where organization_id = tests.org('A') and profile_id = tests.uid('outsider') $$,
-  '42501', 'Somente administradores reativam um membro suspenso', 'Engenheiro gestor não reativa membro suspenso');
+  '42501', 'Somente administradores reativam um membro suspenso ou removido', 'Engenheiro gestor não reativa membro suspenso');
 select tests.login('admin_a');
 select lives_ok($$ update public.organization_members set status = 'active'
   where organization_id = tests.org('A') and profile_id = tests.uid('outsider') $$,
