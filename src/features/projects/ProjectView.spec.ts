@@ -9,7 +9,8 @@ import SavedProjects from '@/features/offline/SavedProjects.vue'
 import { OFFLINE_DB_NAME } from '@/features/offline/rawDb'
 
 vi.mock('vue-router', () => ({ useRouter: () => ({ replace: vi.fn() }) }))
-vi.mock('@/services/supabase', () => ({ supabase: {} }))
+const supabase = vi.hoisted(() => ({}) as { from?: (table: string) => unknown })
+vi.mock('@/services/supabase', () => ({ supabase }))
 vi.mock('@/features/auth/session', () => ({ useSessionStore: () => ({ user: { id: 'user' } }) }))
 vi.mock('@/features/offline/lazy', () => ({ noteCacheLoaded: vi.fn() }))
 vi.mock('./access', () => ({ workspaceAccess: vi.fn() }))
@@ -57,4 +58,85 @@ it('sem banco local, explica e não o cria; em "Nova obra", só o erro', async (
   await flushPromises()
   expect(fresh.find('[role="alert"]').exists()).toBe(true)
   expect(fresh.findComponent(SavedProjects).exists()).toBe(false)
+})
+
+// Banco de mentira com o que importa aqui: cada gravação muda updated_at, e o filtro por updated_at é respeitado.
+function fakeProjects() {
+  const server = { row: { id: 'p1', organization_id: 'org', name: 'Obra DEMONSTRATIVA', code: 'D-1', type: 'residential_new',
+    contract_mode: 'lump_sum', status: 'planning', financed: false, approved_project: false, address: null, description: null,
+    archived_at: null, updated_at: 'v1' } as Record<string, unknown>, version: 1 }
+  supabase.from = (table) => {
+    const filters: Record<string, unknown> = {}
+    let patch: Record<string, unknown> | undefined
+    const answer = async () => {
+      if (table !== 'projects') return { data: null, error: null }
+      if (patch) {
+        if ('updated_at' in filters && filters.updated_at !== server.row.updated_at) return { data: null, error: null }
+        server.row = { ...server.row, ...patch, updated_at: `v${++server.version}` }
+      }
+      return { data: { ...server.row }, error: null }
+    }
+    const query = {
+      select: () => query, retry: () => query, single: answer, maybeSingle: answer,
+      eq: (column: string, value: unknown) => { filters[column] = value; return query },
+      update: (values: Record<string, unknown>) => { patch = values; return query },
+    }
+    return query
+  }
+  return server
+}
+
+async function openForm() {
+  vi.mocked(workspaceAccess).mockResolvedValue({ edit: true, staff: true, manageUsers: false })
+  const view = mount(ProjectView, { props: { orgId: 'org', projectId: 'p1' }, global: { stubs: {
+    RouterLink: RouterLinkStub, ProjectAlerts: true, ProjectPeople: true, ProjectDocuments: true, ProjectAcknowledgments: true } } })
+  await flushPromises()
+  const name = view.findAll('input').find((input) => input.element.value === 'Obra DEMONSTRATIVA')!
+  const save = async (value: string) => {
+    await name.setValue(value)
+    await view.get('form').trigger('submit')
+    await flushPromises()
+  }
+  return { view, name, save }
+}
+
+it('não grava por cima do que mudou no servidor, avisa e mantém o que foi digitado', async () => {
+  const server = fakeProjects()
+  const { view, name, save } = await openForm()
+  server.row = { ...server.row, description: 'Gravado por outra pessoa', updated_at: 'outra' }
+  await save('Nome digitado')
+  expect(server.row.description).toBe('Gravado por outra pessoa')
+  expect(server.row.name).toBe('Obra DEMONSTRATIVA')
+  expect(view.get('[role="alert"]').text()).toContain('recarregar descarta')
+  expect(name.element.value).toBe('Nome digitado')
+})
+
+it('salva duas vezes seguidas', async () => {
+  const server = fakeProjects()
+  const { view, save } = await openForm()
+  await save('Primeiro nome')
+  await save('Segundo nome')
+  expect(server.row.name).toBe('Segundo nome')
+  expect(view.find('[role="alert"]').exists()).toBe(false)
+  expect(view.text()).toContain('Obra salva.')
+})
+
+it('arquivar pergunta antes de descartar o que foi digitado, e só quando há edição', async () => {
+  const server = fakeProjects()
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  const { view, name } = await openForm()
+  const archive = () => view.findAll('button').find((button) => button.text() === 'Arquivar obra')!.trigger('click')
+
+  await name.setValue('Nome digitado')
+  await archive()
+  await flushPromises()
+  expect(confirm).toHaveBeenCalledExactlyOnceWith('Arquivar a obra e descartar o que não foi salvo na ficha?')
+  expect(server.row.archived_at).toBeNull()
+  expect(name.element.value).toBe('Nome digitado')
+
+  await name.setValue('Obra DEMONSTRATIVA')
+  await archive()
+  await flushPromises()
+  expect(confirm).toHaveBeenCalledOnce()
+  expect(server.row.archived_at).toBeTruthy()
 })

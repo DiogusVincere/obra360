@@ -42,6 +42,30 @@ test('admin altera a obra e vê o registro no histórico interno com autor e ró
   await expect(item.getByText('Alterado', { exact: true })).toBeVisible()
 })
 
+test('admin salva a obra duas vezes e não grava por cima do que mudou no servidor', async ({ context, page }) => {
+  const { adminUser: s } = await auditScenario()
+  await signIn(context, s)
+  await page.goto(`/org/${s.orgId}/obras/${s.projectId}`)
+  const name = page.getByRole('textbox', { name: /^Nome( \(obrigatório\))?$/ })
+  const saved = async () => (await admin().from('projects').select('name, description').eq('id', s.projectId).single()).data
+
+  // O updated_at que a API devolve casa no filtro da gravação seguinte, inclusive depois de salvar.
+  for (const value of ['Primeira DEMONSTRATIVA', 'Segunda DEMONSTRATIVA']) {
+    await name.fill(value)
+    await page.getByRole('button', { name: 'Salvar obra' }).click()
+    await expect.poll(async () => (await saved())?.name).toBe(value)
+    await expect(page.getByText('Obra salva.')).toBeVisible()
+  }
+
+  const { error } = await admin().from('projects').update({ description: 'Gravado por outra pessoa' }).eq('id', s.projectId)
+  expect(error).toBeNull()
+  await name.fill('Terceira DEMONSTRATIVA')
+  await page.getByRole('button', { name: 'Salvar obra' }).click()
+  await expect(page.getByRole('alert')).toContainText('recarregar descarta')
+  await expect(name).toHaveValue('Terceira DEMONSTRATIVA')
+  expect(await saved()).toEqual({ name: 'Segunda DEMONSTRATIVA', description: 'Gravado por outra pessoa' })
+})
+
 test('colaborador não vê o link do histórico e a URL direta mostra mensagem de permissão', async ({ context, page }) => {
   const { collaborator: s } = await auditScenario()
   await signIn(context, s)
