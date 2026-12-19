@@ -318,3 +318,14 @@ it('lembra de publicar foto quando o aviso de etapa validada não tem foto visí
   await flushPromises()
   expect(view.text()).not.toContain('ainda não tem foto')
 })
+
+it('com texto aberto, editar outro aviso pergunta antes de substituir', async () => {
+  const page = mount(ProjectUpdatesView, { attachTo: document.body, props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  await page.get('textarea').setValue('digitado e não salvo')
+  await page.get('button[aria-label^="Editar aviso"]').trigger('click')
+  await flushPromises()
+  expect(document.body.querySelector('[role="alertdialog"]')?.textContent).toContain('Sair desta tela e descartar o que não foi salvo?')
+  expect(page.get('textarea').element.value).toBe('digitado e não salvo')
+  page.unmount()
+})

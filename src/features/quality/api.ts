@@ -206,12 +206,45 @@ export async function createNonconformity(projectId: string, f: NcInput, id: str
   return data
 }
 
-/** Atualiza a NC inteira: a RPC recebe todos os campos editáveis. */
-export async function updateNonconformity(nc: NcRow, patch: Partial<Pick<NcRow, 'title' | 'description' | 'severity'
-  | 'probable_cause' | 'corrective_action' | 'responsible_id' | 'due_on' | 'visible_to_client'>>): Promise<void> {
-  const v = { ...nc, ...patch }
+export type NcPatch = Partial<Pick<NcRow, 'title' | 'description' | 'severity' | 'probable_cause' | 'corrective_action'
+  | 'responsible_id' | 'due_on' | 'visible_to_client'>>
+const NC_FIELDS: Record<keyof NcPatch, string> = {
+  title: 'o título', description: 'a descrição', severity: 'a gravidade', probable_cause: 'a causa provável',
+  corrective_action: 'a ação corretiva', responsible_id: 'o responsável', due_on: 'o prazo',
+  visible_to_client: 'a visibilidade ao cliente',
+}
+const comparable = (v: unknown) => (typeof v === 'string' ? v.trim() || null : v ?? null)
+
+/** Outra pessoa gravou o mesmo campo enquanto esta editava. `theirs`: o que está gravado agora nesses campos. */
+export class NcConflict extends Error {
+  theirs: NcPatch
+  constructor(message: string, theirs: NcPatch) {
+    super(message)
+    this.theirs = theirs
+  }
+}
+
+/**
+ * Grava só o que esta pessoa mudou em relação ao que ela abriu (`opened`), sobre a NC relida: a RPC recebe todos os
+ * campos, e a cópia da tela desfaria o que outra pessoa gravou.
+ */
+export async function updateNonconformity(opened: NcRow, patch: NcPatch): Promise<void> {
+  // shortcut: entre esta leitura e a gravação ainda cabe a gravação de outra pessoa; fechar a janela pede versão na RPC.
+  const { data: fresh, error: readError } = await supabase.from('nonconformities').select('*').eq('id', opened.id).single()
+  if (readError) throw readError
+  const mine = (Object.keys(patch) as (keyof NcPatch)[]).filter((k) => comparable(patch[k]) !== comparable(opened[k]))
+  if (!mine.length) return
+  const clash = mine.filter((k) => comparable(fresh[k]) !== comparable(opened[k]) && comparable(fresh[k]) !== comparable(patch[k]))
+  if (clash.length) {
+    const theirs = Object.fromEntries(clash.map((k) => [k, fresh[k]])) as NcPatch
+    const shown = clash.map((k) => (['title', 'description', 'probable_cause', 'corrective_action'].includes(k)
+      ? `${NC_FIELDS[k]} ("${fresh[k] ?? 'vazio'}")` : NC_FIELDS[k])).join(', ')
+    throw new NcConflict(`Outra pessoa mudou ${shown} desta NC enquanto você editava. O seu texto continua aqui: salvar de `
+      + 'novo grava o seu por cima; cancelar mantém o que ela gravou.', theirs)
+  }
+  const v = { ...fresh, ...Object.fromEntries(mine.map((k) => [k, patch[k]])) } as NcRow
   const { error } = await supabase.rpc('update_nonconformity', {
-    p_nc: nc.id,
+    p_nc: opened.id,
     p_title: v.title.trim(),
     p_description: (v.description?.trim() || null) as unknown as string,
     p_severity: v.severity,
