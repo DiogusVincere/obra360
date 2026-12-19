@@ -173,7 +173,7 @@ it('NC: a base da edição é a de quando ela abriu, mesmo com a lista relida no
   api.listNonconformities.mockResolvedValue([])
 })
 
-it('NC: se a mudança de status falha depois de gravar, a nova tentativa parte do que já foi gravado', async () => {
+it.each([['ação rápida', false], ['edição aberta', true]])('NC (%s): status que falha depois de gravar; a nova tentativa parte do gravado e grava o valor novo', async (_, editing) => {
   const nc = { id: 'nc', title: 'NC DEMONSTRATIVA', status: 'awaiting_reinspection', severity: 'medium', origin: 'inspection_visit',
     wbs_node_id: null, inspection_id: null, responsible_id: null, corrective_action: null, description: null, due_on: null,
     visible_to_client: false, probable_cause: null, created_at: '2026-12-01T10:00:00Z' }
@@ -183,15 +183,17 @@ it('NC: se a mudança de status falha depois de gravar, a nova tentativa parte d
   await flushPromises()
   api.updateNonconformity.mockReset()
   // A base é um objeto que a tela atualiza depois: copia o que chegou em cada chamada.
-  const bases: unknown[] = []
-  api.updateNonconformity.mockImplementation(async (base: object) => { bases.push({ ...base }) })
+  const calls: unknown[][] = []
+  api.updateNonconformity.mockImplementation(async (base: object, patch: object) => { calls.push([{ ...base }, { ...patch }]) })
+  if (editing) await button('Editar NC').trigger('click')
   api.changeNcStatus.mockRejectedValue(new Error('sem rede'))
-  const action = () => view.findAll('label').find((l) => l.text().startsWith('Ação corretiva'))!.get('input')
+  const action = () => view.findAll('label').find((l) => l.text().startsWith('Ação corretiva'))!.get('input, textarea')
   for (const value of ['Primeira ação', 'Segunda ação']) {
     await action().setValue(value)
     await button('Marcar resolvida').trigger('click')
     await flushPromises()
   }
-  expect(bases[1]).toMatchObject({ corrective_action: 'Primeira ação' })
+  expect(calls).toHaveLength(2)
+  expect(calls[1]).toMatchObject([{ corrective_action: 'Primeira ação' }, { corrective_action: 'Segunda ação' }])
   api.listNonconformities.mockResolvedValue([])
 })
