@@ -9,6 +9,24 @@ variáveis e segredos, nunca valores; os valores ficam no cofre do ambiente.
 
 ## 0. Antes de começar
 
+**Onde digitar.** Todo bloco `bash` roda no **Git Bash** (vem com o Git; abrir pelo menu Iniciar, procurando "Git Bash"),
+dentro da pasta do projeto. Não usar PowerShell nem Prompt de Comando. Todo bloco `sql` roda no **SQL Editor** do painel da
+Supabase (menu **SQL Editor** do projeto): colar e clicar em **Run**.
+
+**De onde copiar cada valor** (nomes de tela conferidos na documentação em 18/12/2026; podem mudar):
+
+| Valor | Onde copiar | Segredo? | Onde se usa |
+|---|---|---|---|
+| Commit aprovado (`a1b2c3d`) | GitHub > repositório > **Commits** da `main`: o mais recente com o ✓ verde | não | baixar o código |
+| Id do projeto (`SEUPROJETO`) e URL | Supabase > **Connect** (a URL é `https://SEUPROJETO.supabase.co`) | não | comandos, SQL e build |
+| Chave pública (`sb_publishable_...`) | Supabase > **Connect**, ou Settings > API Keys | não | build do site |
+| Chave de servidor (`sb_secret_...`) | Supabase > Settings > API Keys | **sim** | só no Vault (seção 4) |
+| Id da conta Cloudflare | Cloudflare > **Workers & Pages** > Account Details > Account ID | não | segredos do PDF |
+| Token da Cloudflare | Cloudflare > My Profile > API Tokens > Create Token > personalizado, só **Account > Browser Rendering > Edit** (pode aparecer como "Browser Run") | **sim** | segredos do PDF |
+| Chave do Resend (só se ligar avisos) | resend.com > API Keys, permissão **Sending access** | **sim** | segredos do e-mail |
+
+Segredo não vai em conversa, e-mail, print nem no repositório.
+
 ### Ordem de execução
 As seções abaixo são referência por assunto. Para implantar, siga esta ordem, porque buckets, tabelas, funções de
 banco e agendamentos dependem das migrações:
@@ -100,7 +118,9 @@ anterior não envia nem mostra essas listas e pode fechar o RDO sem que a pessoa
   ambiente local e tem `enable_confirmations = false` e `minimum_password_length = 6`.
 - **O convite não é enviado por e-mail pelo sistema:** a tela de membros gera um link, que o administrador copia e envia
   à mão (mensagem ou e-mail dele).
-- **SMTP próprio:** configurar em Authentication > Emails. O envio padrão da Supabase tem limite baixo e não serve para
+- **SMTP** (o servidor que envia os e-mails) **próprio:** o provedor escolhido dá endereço, porta, usuário e senha. Ele
+  também pede registros no **DNS do domínio** (Cloudflare > o domínio > DNS > Records): **SPF** diz quem pode enviar pelo
+  domínio, **DKIM** assina a mensagem, **DMARC** diz o que fazer quando a conferência falha. Configurar em Authentication > Emails. O envio padrão da Supabase tem limite baixo e não serve para
   produção (limite: conferir na data).
 - Usando primeiro a origem temporária (`*.workers.dev`), cadastrar a origem temporária e trocá-la quando o domínio
   próprio entrar.
@@ -177,11 +197,16 @@ npx supabase secrets set PROJECT_PDF_ALLOWED_ORIGIN=https://app.exemplo.com.br
 npx supabase secrets set PROJECT_PHOTO_ALLOWED_ORIGIN=https://app.exemplo.com.br
 npx supabase secrets set DATA_EXPORT_ALLOWED_ORIGIN=https://app.exemplo.com.br
 npx supabase secrets set APP_NAME=Obra360
-npx supabase secrets list   # mostra só os nomes
+npx supabase secrets list   # deu certo se os nomes aparecem (os valores não são mostrados)
 ```
 
-O token não deve ir na linha de comando, porque fica no histórico do terminal. Usar
-`npx supabase secrets set --env-file ../segredos.env`, com um arquivo fora do repositório, e apagar o arquivo em seguida.
+O token não deve ir na linha de comando, porque fica no histórico do terminal. Usar um arquivo **fora da pasta do projeto**. No Git Bash, dentro da pasta do projeto:
+```bash
+notepad ../segredos.env      # abre o Bloco de Notas; aceitar criar, colar as linhas abaixo, salvar e fechar
+npx supabase secrets set --env-file ../segredos.env
+npx supabase secrets list    # deu certo se os nomes do arquivo aparecem
+rm ../segredos.env           # só depois de conferir
+```
 Formato do arquivo (valores fictícios):
 ```
 CLOUDFLARE_ACCOUNT_ID=0123456789abcdef0123456789abcdef
@@ -236,9 +261,13 @@ existir. **Conferir na data se o plano do projeto tem `pg_cron` e `pg_net`.** Fa
   agendado fora do banco, com conexão direta, que rode `select app.take_weekly_progress_snapshots();` toda semana.
 
 **Primeiro passo, antes das migrações:** em Database > Extensions, habilitar `pg_cron`, `pg_net` e `supabase_vault`
-(Vault). Sem elas, as migrações seguem com aviso e os comandos abaixo falham.
+(Vault). Sem elas, as migrações seguem com aviso e os comandos abaixo falham. Deu certo se esta consulta traz três linhas:
+`select extname from pg_extension where extname in ('pg_cron', 'pg_net', 'supabase_vault');`
 
-Conferir o que já existe: `select jobname, schedule, command from cron.job;`
+**Quais agendamentos ligar:** os quatro desta seção (snapshot semanal e limpezas de PDFs, de fotos e dos ZIPs). O do e-mail
+(seção 4b) só se os avisos forem ligados.
+
+Conferir antes e depois: `select jobname, schedule, command from cron.job;` (no fim, deu certo se os quatro aparecem).
 
 **A service key no Vault:**
 - **De onde tirar:** painel do projeto, Project Settings > API Keys. Preferir a secret key nova
@@ -366,8 +395,7 @@ npx supabase migration list      # 20261227000100 tem de aparecer também na col
 Seguindo a ordem da seção 0, ela já entrou. Se não entrou: `npx supabase db push --dry-run` e depois `npx supabase db push`.
 
 ### Passo 4. Segredos da função
-Criar um arquivo **fora da pasta do projeto** (por exemplo `segredos-email.env` na área de trabalho) com estas linhas,
-trocando o que está entre `< >`:
+Como na seção 2: `notepad ../segredos-email.env` (fora da pasta do projeto), com estas linhas, trocando o que está entre `< >`:
 ```
 RESEND_API_KEY=<chave do Resend, só de envio e restrita ao domínio>
 EMAIL_FROM_ADDRESS=avisos@avisos.<domínio>
@@ -376,9 +404,11 @@ EMAIL_APP_NAME=<nome do produto>
 ```
 `EMAIL_APP_URL` é só o endereço do site (`https://...`), sem caminho; com caminho, a função não envia.
 ```bash
-npx supabase secrets set --env-file <caminho do arquivo>
+npx supabase secrets set --env-file ../segredos-email.env
+npx supabase secrets list    # deu certo se os quatro nomes aparecem
+rm ../segredos-email.env     # só depois de conferir
 ```
-Depois **apagar o arquivo**. A chave nunca vai à linha de comando, ao frontend nem ao repositório.
+A chave nunca vai à linha de comando, ao frontend nem ao repositório.
 
 ### Passo 5. Publicar a função
 ```bash
@@ -564,10 +594,8 @@ próprio, e `not_found_handling = "404-page"` (página própria em `public/404.h
 - Endereço fora das rotas do app dá 404.
 
 1. Build com as variáveis **do ambiente de destino** (todas públicas; ver seção 2):
-   - Linux, macOS ou Git Bash:
+   - No Git Bash:
      `VITE_SUPABASE_URL=https://SEUPROJETO.supabase.co VITE_SUPABASE_ANON_KEY=sb_publishable_EXEMPLO VITE_APP_NAME=Obra360 VITE_PRIVACY_CONTACT_EMAIL=privacidade@exemplo.com.br npm run build`.
-   - Windows PowerShell:
-     `$env:VITE_SUPABASE_URL='https://SEUPROJETO.supabase.co'; $env:VITE_SUPABASE_ANON_KEY='sb_publishable_EXEMPLO'; $env:VITE_APP_NAME='Obra360'; $env:VITE_PRIVACY_CONTACT_EMAIL='privacidade@exemplo.com.br'; npm run build`.
    - Antes do build, rodar `npm ci` na revisão aprovada (seção 0). Trocar os valores de exemplo pelos do ambiente; a chave
      pública é a `sb_publishable_*` (ou a `anon` antiga). Sem e-mail de privacidade decidido, omitir a variável.
    - O build gera `dist/_headers` a partir do modelo `public/_headers`, com a origem de `VITE_SUPABASE_URL` na CSP
@@ -580,7 +608,7 @@ próprio, e `not_found_handling = "404-page"` (página própria em `public/404.h
    - Esse é o **token de deploy**, só com permissão de editar Workers. Não é o token de Browser Rendering da seção 2.
    - A hospedagem é **Workers Static Assets**, não Cloudflare Pages. Não criar um projeto Pages no painel: o
      `wrangler deploy` cria e atualiza o Worker sozinho.
-4. Conferir na URL publicada (no Windows PowerShell, usar `curl.exe`, porque `curl` é outro comando ali). **Primeiro no
+4. Conferir na URL publicada. **Primeiro no
    endereço que o próprio deploy devolveu** (`https://obra360-web.<conta>.workers.dev`), com `VITE_*`, `*_ALLOWED_ORIGIN` e as
    URLs da autenticação apontando para ele; **repetir tudo no domínio próprio** depois de associado. Nos exemplos,
    `app.exemplo.com.br` é o endereço que está sendo conferido.
