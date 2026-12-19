@@ -483,6 +483,21 @@ de delegação do módulo.
     desligada; sem efeito até a seção 4b)
 12. `20261228000100_mfa_admin_plataforma` (seção 6b) → `20261229000100_acesso_suspenso_removido_arquivada` →
     `20261230000100_senha_nao_usada` (conferir o gatilho, abaixo)
+13. `20261231000100_grants_data_api` (#118; conferir os acessos, abaixo)
+
+**Acessos da Data API.** Projeto novo da Supabase não concede acesso automático ao schema `public` (changelog 45329,
+<https://supabase.com/changelog/45329-breaking-change-tables-not-exposed-to-data-and-graphql-api-automatically>, consultado
+em 18/12/2026): o app só lê o que as migrações concedem. **Na homologação, antes de qualquer outra conferência**, deixar
+**Automatically expose new tables** desmarcado ao criar o projeto, como em produção, e conferir:
+```sql
+select has_table_privilege('authenticated', 'public.organizations', 'SELECT') as empresas,
+       has_table_privilege('authenticated', 'public.organization_members', 'SELECT') as membros,
+       has_table_privilege('authenticated', 'public.profiles', 'SELECT') as perfis,
+       has_table_privilege('service_role', 'public.attachments', 'SELECT') as anexos,
+       has_table_privilege('service_role', 'public.data_exports', 'SELECT') as exportacoes,
+       has_table_privilege('service_role', 'public.document_versions', 'SELECT') as documentos;
+```
+As seis colunas vêm `true`. Se o app mostrar "permission denied for table", faltou GRANT: parar e chamar quem mantém o código.
 
 **Gatilho `drop_unused_password`** (remove a senha não usada quando o e-mail é confirmado). Conferir na primeira publicação e
 **depois de cada atualização do Supabase Auth**, porque a tabela `auth.users` é gerida pela Supabase e pode mudar:
