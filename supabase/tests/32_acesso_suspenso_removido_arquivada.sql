@@ -1,7 +1,7 @@
 -- Suspensão só sai por administrador; quem volta por convite depois de removido começa sem acesso antigo;
 -- empresa arquivada some do portal do cliente.
 begin;
-select plan(27);
+select plan(38);
 \ir _fixtures.inc
 
 create temp table docs as
@@ -134,6 +134,78 @@ select tests.logout();
 update public.organizations set archived_at = null where id = tests.org('A');
 select tests.login('cli_a');
 select ok(tests.ac_reads(2), 'Empresa ativa: cliente volta a ler');
+
+-- ---------------------------------------------------------------- acesso perdido: as consultas do app (#121)
+-- readableProjects e myMemberships (src/features/organizations/api.ts): o que a limpeza das cópias no aparelho recebe.
+-- Pessoa em duas empresas: o que foi perdido não volta, o resto volta, e a resposta é lista, nunca erro.
+select tests.logout();
+update public.organization_members set status = 'active', role = 'collaborator'
+where organization_id = tests.org('A') and profile_id = tests.uid('col_a');
+update public.project_members set archived_at = null
+where organization_id = tests.org('A') and profile_id = tests.uid('col_a')
+  and project_id = '32000000-0000-7000-8000-000000000001';
+insert into public.projects (id, organization_id, code, name, type, contract_mode, status, created_by) values
+  ('32000000-0000-7000-8000-000000000003', tests.org('B'), 'AC-3', 'Obra DEMONSTRATIVA 3', 'other', 'administration',
+   'in_progress', tests.uid('admin_b'));
+insert into public.organization_members (organization_id, profile_id, role, created_by)
+values (tests.org('B'), tests.uid('col_a'), 'collaborator', tests.uid('admin_b'));
+insert into public.project_members (organization_id, project_id, profile_id, created_by)
+values (tests.org('B'), '32000000-0000-7000-8000-000000000003', tests.uid('col_a'), tests.uid('admin_b'));
+
+create function tests.ap_projects() returns text language sql as $$
+  select coalesce(string_agg(right(id::text, 1), ',' order by id), '') from public.projects
+  where id in ('32000000-0000-7000-8000-000000000001', '32000000-0000-7000-8000-000000000002',
+    '32000000-0000-7000-8000-000000000003')
+$$;
+-- organizations(name) no PostgREST é uma junção à esquerda, sob a RLS de quem pergunta.
+create function tests.ap_memberships() returns text language sql as $$
+  select coalesce(string_agg(format('%s:%s:%s', case m.organization_id when tests.org('A') then 'A' else 'B' end, m.role,
+    case when o.name is null then 'sem-nome' else 'nome' end), ',' order by m.organization_id <> tests.org('A')), '')
+  from public.organization_members m left join public.organizations o on o.id = m.organization_id
+  where m.profile_id = auth.uid() and m.status = 'active'
+$$;
+grant execute on function tests.ap_projects(), tests.ap_memberships() to authenticated;
+
+select tests.login('col_a');
+select is(tests.ap_projects(), '1,3', 'Antes: a obra vinculada em cada empresa');
+select is(tests.ap_memberships(), 'A:collaborator:nome,B:collaborator:nome', 'Antes: os dois vínculos, com nome');
+
+-- saiu só da obra
+select tests.logout();
+update public.project_members set archived_at = now()
+where organization_id = tests.org('A') and profile_id = tests.uid('col_a');
+select tests.login('col_a');
+select is(tests.ap_projects(), '3', 'Fora da obra: ela não volta, a outra volta');
+select is(tests.ap_memberships(), 'A:collaborator:nome,B:collaborator:nome', 'Fora da obra: os vínculos continuam');
+select tests.logout();
+update public.project_members set archived_at = null
+where organization_id = tests.org('A') and profile_id = tests.uid('col_a')
+  and project_id = '32000000-0000-7000-8000-000000000001';
+
+-- empresa suspensa: o vínculo volta sem o nome (a tela mostra "Empresa indisponível")
+update public.organizations set suspended_at = now() where id = tests.org('A');
+select tests.login('col_a');
+select is(tests.ap_projects(), '3', 'Empresa suspensa: só a obra da outra empresa');
+select is(tests.ap_memberships(), 'A:collaborator:sem-nome,B:collaborator:nome', 'Empresa suspensa: vínculo sem nome, sem erro');
+select tests.login('admin_a');
+select is(tests.ap_projects(), '', 'Empresa suspensa: nem o administrador recebe as obras, e a lista vem vazia');
+select tests.logout();
+update public.organizations set suspended_at = null where id = tests.org('A');
+
+-- papel trocado para cliente: cliente não lê a tabela de obras
+update public.organization_members set role = 'client'
+where organization_id = tests.org('A') and profile_id = tests.uid('col_a');
+select tests.login('col_a');
+select is(tests.ap_projects(), '3', 'Virou cliente: a obra da equipe não volta');
+select is(tests.ap_memberships(), 'A:client:nome,B:collaborator:nome', 'Virou cliente: o vínculo vem com o papel novo');
+select tests.logout();
+
+-- saiu da empresa
+update public.organization_members set status = 'revoked'
+where organization_id = tests.org('A') and profile_id = tests.uid('col_a');
+select tests.login('col_a');
+select is(tests.ap_projects(), '3', 'Fora da empresa: a obra não volta, a da outra volta');
+select is(tests.ap_memberships(), 'B:collaborator:nome', 'Fora da empresa: o vínculo não volta');
 
 select * from finish();
 rollback;
