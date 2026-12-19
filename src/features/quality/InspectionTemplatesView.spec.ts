@@ -5,7 +5,7 @@ import InspectionTemplatesView from './InspectionTemplatesView.vue'
 
 const api = vi.hoisted(() => ({
   qualityAccess: vi.fn(async () => ({ manager: true })), listTemplates: vi.fn(),
-  createTemplate: vi.fn(async () => 'novo'), archiveTemplate: vi.fn(),
+  createTemplate: vi.fn(async () => 'novo'), archiveTemplate: vi.fn(), saveTemplateDraft: vi.fn(), publishTemplate: vi.fn(),
 }))
 vi.mock('./api', async (original) => ({ ...await original<typeof import('./api')>(), ...api }))
 vi.mock('@/services/supabase', () => ({ supabase: {} }))
@@ -75,4 +75,49 @@ it('Fechar pergunta só com texto não salvo', async () => {
   await all('Fechar')[0]!.trigger('click')
   expect(item().exists()).toBe(false)
   expect(confirm).toHaveBeenCalledOnce()
+})
+
+// Banco de mentira: cada gravação muda a data do rascunho, e a gravação só vale sobre a data atual.
+async function openDraft() {
+  const server = { at: 'v1', items: [{ position: 1, text: 'Item gravado', required: true, requires_photo: false }] }
+  api.listTemplates.mockImplementation(async () => [{ ...template('um'),
+    versions: [{ id: 'd', version: 1, published_at: null, updated_at: server.at, items: server.items }] }])
+  api.saveTemplateDraft.mockReset()
+  api.saveTemplateDraft.mockImplementation(async (_: string, items: typeof server.items, base: string) => {
+    if (base !== server.at) throw new Error('O rascunho foi alterado por outra pessoa.')
+    server.items = items.map((item, i) => ({ ...item, position: i + 1 }))
+    server.at += '+'
+  })
+  api.publishTemplate.mockReset()
+  view.unmount()
+  view = mount(InspectionTemplatesView, { props: { orgId: 'org' }, global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  await all('Editar itens')[0]!.trigger('click')
+  const publish = async () => { await all('Publicar versão')[0]!.trigger('click'); await flushPromises() }
+  return { server, publish }
+}
+
+it('publicação que falha depois de salvar: a tentativa seguinte grava o que mudou e publica', async () => {
+  const { server, publish } = await openDraft()
+  api.publishTemplate.mockRejectedValueOnce(new Error('sem rede'))
+  await item().setValue('Item novo')
+  await publish()
+  expect(view.get('[role="alert"]').text()).toContain('sem rede')
+  expect(view.text()).not.toContain('Rascunho salvo')
+
+  await item().setValue('Item corrigido')
+  api.publishTemplate.mockResolvedValue(1)
+  await publish()
+  expect(server.items[0]!.text).toBe('Item corrigido')
+  expect(view.text()).toContain('Versão 1 publicada')
+})
+
+it('mudança de outra pessoa continua recusada, sem publicar e sem perder o digitado', async () => {
+  const { server, publish } = await openDraft()
+  server.at = 'outra pessoa'
+  await item().setValue('Item novo')
+  await publish()
+  expect(view.get('[role="alert"]').text()).toContain('alterado por outra pessoa')
+  expect(api.publishTemplate).not.toHaveBeenCalled()
+  expect(item().element.value).toBe('Item novo')
 })

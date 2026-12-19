@@ -110,26 +110,25 @@ function move(index: number, delta: number) {
   rows.value = list
 }
 
+/** Devolve se gravou. */
 async function saveDraft(t: TemplateWithVersions) {
   const items = templateItemsPayload(rows.value)
-  if (!items.length) { error.value = 'Inclua ao menos um item.'; return }
+  if (!items.length) { error.value = 'Inclua ao menos um item.'; return false }
   if (await run(() => saveTemplateDraft(t.id, items, draftBase.value), 'Rascunho salvo. Publique para usar nas FVS.')) {
     markSaved()
     const fresh = templates.value.find((x) => x.id === t.id)
     if (fresh) draftBase.value = versionsOf(fresh).draft?.updated_at ?? '-infinity'
+    return true
   }
+  return false
 }
 
 async function publish(t: TemplateWithVersions) {
   const draft = versionsOf(t).draft
-  const dirty = !draft || templateItemsChanged(rows.value, draft.items)
-  const items = dirty ? templateItemsPayload(rows.value) : []
-  if (dirty && !items.length) { error.value = 'Inclua ao menos um item.'; return }
+  // Salva pelo mesmo caminho do botão: se a publicação falhar, a tela já tem a base do que gravou.
+  if ((!draft || templateItemsChanged(rows.value, draft.items)) && !await saveDraft(t)) return
   let version = 0
-  if (await run(async () => {
-    if (dirty) await saveTemplateDraft(t.id, items, draftBase.value)
-    version = await publishTemplate(t.id)
-  }, 'Modelo publicado.')) {
+  if (await run(async () => { version = await publishTemplate(t.id) }, 'Modelo publicado.')) {
     notice.value = `Versão ${version} publicada. FVS já concluídas continuam ligadas à versão em que foram feitas.`
     editingId.value = null
   }
