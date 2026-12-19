@@ -270,6 +270,31 @@ it('envio em curso, mesmo sem texto, conta para a pergunta ao sair; a recusa diz
   expect(hasOpenEdits()).toBe(false)
 })
 
+it('abrir outro serviço durante o envio não pergunta pelo que está sendo gravado, só pelo resto', async () => {
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  const { refuse } = await openTwo()
+  const form = (label: string) => view.findAll('form').find((f) => f.element.contains(input(label).element))!
+  // Redução: leva também a justificativa.
+  await input('Percentual executado').setValue('5')
+  await form('Percentual executado').findAll('input')[1]!.setValue('Medição corrigida DEMONSTRATIVO')
+  await form('Percentual executado').trigger('submit')
+  expect(submit).toHaveBeenCalledOnce()
+  await input('Peso').setValue('7')
+  await item('outro').trigger('click')
+  expect(confirm).toHaveBeenCalledOnce()
+  expect(input('Peso').element.value).toBe('7')
+  await input('Peso').setValue('1')
+  // Falhou: o que foi digitado volta a contar como não salvo.
+  refuse(Object.assign(new Error('Recusado.'), { code: '23514' }))
+  await vi.waitFor(() => expect(view.get('[role="alert"]').text()).toBe('Recusado.'))
+  await item('outro').trigger('click')
+  expect(confirm).toHaveBeenCalledTimes(2)
+  await form('Percentual executado').trigger('submit')
+  await item('outro').trigger('click')
+  expect(confirm).toHaveBeenCalledTimes(2)
+  expect(view.find('#wbs-painel-outro').exists()).toBe(true)
+})
+
 it('trocar de serviço ou apertar Esc com texto digitado pergunta antes, inclusive o texto da foto', async () => {
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
   await openTwo()
