@@ -29,8 +29,10 @@ watch([() => session.user?.id, isPortal, () => route.matched.length > 0], async 
   if (request === platformRequest) platform.value = admin
 }, { immediate: true })
 
-// Indicador da fila só depois de ela ser ligada (lazy.ts) e fora do portal: o cliente não baixa o Dexie (PERF-02a).
+// Indicador da fila (e faixa de só leitura) só depois de ela ser ligada (lazy.ts) e fora do portal: o cliente não baixa
+// o Dexie (PERF-02a).
 const SyncIndicator = defineAsyncComponent(() => import('@/features/offline/SyncIndicator.vue'))
+const ReadOnlyBanner = defineAsyncComponent(() => import('@/features/offline/ReadOnlyBanner.vue'))
 // Fora da entrada do app, para não pesar no portal (limite em bundle-budget.json).
 const AnnouncementsBar = defineAsyncComponent(() => import('@/shared/ui/AnnouncementsBar.vue'))
 const UpdateBanner = defineAsyncComponent(loadUpdateBanner)
@@ -104,6 +106,7 @@ async function signOut() {
     </header>
     <UpdateBanner v-if="needRefresh || reloadBlocked" />
     <!-- route.matched: com a rota ainda vazia não se sabe se é portal; nada da equipe monta antes disso (PERF-02a). -->
+    <ReadOnlyBanner v-if="(queueStarted || session.readOnly) && route.matched.length && !isPortal" />
     <SyncIndicator v-if="queueStarted && route.matched.length && !isPortal" />
     <AnnouncementsBar v-if="route.matched.length && !isPortal" />
     <!-- Outra empresa ou obra é outra tela: sem a chave, o texto digitado em uma passaria para a outra. -->

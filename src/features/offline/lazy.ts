@@ -148,10 +148,10 @@ async function withCache(action: (cache: typeof import('./cache')) => Promise<un
 /** Logout: o cache de leitura do usuário sai do aparelho, mesmo que a fila nunca tenha sido ligada nesta aba. */
 export const clearUserCacheLazy = (userId: string) =>
   withCache((c) => c.clearUserCache(userId), (e) => e.user_id !== userId)
-/** Sessão encerrada sem saber de quem: sai todo o cache. */
-export const clearAllCacheLazy = () => {
+/** Sessão encerrada sem saber de quem: sai todo o cache (`force`: sem dispensar a limpeza repetida). */
+export const clearAllCacheLazy = (force = false) => {
   // Logout pelo botão "Sair" desta aba já limpou o cache do usuário: o SIGNED_OUT que vem logo depois não repete.
-  if (signOutCleanedAt && Date.now() - signOutCleanedAt < SIGN_OUT_WINDOW_MS) {
+  if (!force && signOutCleanedAt && Date.now() - signOutCleanedAt < SIGN_OUT_WINDOW_MS) {
     signOutCleanedAt = 0
     return Promise.resolve()
   }

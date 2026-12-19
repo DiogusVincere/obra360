@@ -161,6 +161,8 @@ input[type="checkbox"] {
 .check { display: flex; align-items: center; min-height: 2.75rem; margin: 0; font-weight: 500; cursor: pointer; }
 .inline-label { display: inline; margin: 0; font-weight: 500; }
 fieldset { margin: 1.75rem 0 0; padding: 0; border: 0; }
+/* Só trava os campos de dentro (modo só leitura): não muda o espaçamento nem estica além da tela. */
+fieldset.plain { min-width: 0; margin: 0; }
 legend { padding: 0; font-family: var(--fonte-titulo); font-weight: 600; font-size: 1.25rem; }
 
 /* ------------------------------------------------------------------ botões */
