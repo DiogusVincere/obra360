@@ -1,21 +1,47 @@
+import 'fake-indexeddb/auto'
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import HomeView from './HomeView.vue'
+import { db } from '@/features/offline/db'
+import { enterReadOnly, leaveReadOnly } from '@/features/offline/readOnlyMode'
+import SavedProjects from '@/features/offline/SavedProjects.vue'
+import { CACHE_READ_TIMEOUT_MS, OFFLINE_DB_NAME } from '@/features/offline/rawDb'
 import { myMemberships } from '@/features/organizations/api'
 
 const replace = vi.hoisted(() => vi.fn())
 vi.mock('vue-router', () => ({ useRouter: () => ({ replace }) }))
 vi.mock('@/features/auth/session', () => ({ useSessionStore: () => ({ user: { id: 'user' } }) }))
 vi.mock('@/features/organizations/api', () => ({ myMemberships: vi.fn() }))
+vi.mock('@/features/offline/lazy', () => ({ startOfflineQueue: vi.fn(async () => undefined), noteCacheLoaded: vi.fn(), noteSyncLoaded: vi.fn() }))
 
 type Memberships = Awaited<ReturnType<typeof myMemberships>>
 const engineer = [{ id: 'm', role: 'engineer', status: 'active', organization_id: 'org', organizations: { name: 'DEMONSTRATIVO' } }] as Memberships
+const offline = new TypeError('Failed to fetch')
+const open = () => mount(HomeView, { global: { stubs: { RouterLink: RouterLinkStub } } })
+type View = ReturnType<typeof open>
+const links = (view: View) => view.findAllComponents(RouterLinkStub).map((l) => l.props('to'))
+const savedLinks = ['/org/org/obras/p1/rdo']
+/** Resposta que só chega quando o teste mandar. */
+function hang() {
+  let answer!: (rows: Memberships) => void
+  vi.mocked(myMemberships).mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
+  return (rows: Memberships) => answer(rows)
+}
 
-beforeEach(() => { vi.resetAllMocks() })
+beforeEach(async () => {
+  vi.resetAllMocks()
+  await db.delete()
+})
+afterEach(() => { vi.useRealTimers(); leaveReadOnly() })
+
+async function saveProject() {
+  await db.open()
+  await db.cache.put({ key: 'user:rdo:org:p1', user_id: 'user', value: [{ name: 'Obra DEMONSTRATIVA' }, { staff: true }, [], null], saved_at: new Date().toISOString() })
+}
 
 it('sem rede, mostra o erro e deixa tentar de novo, sem sugerir criar empresa', async () => {
-  vi.mocked(myMemberships).mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce(engineer)
-  const view = mount(HomeView, { global: { stubs: { RouterLink: RouterLinkStub } } })
+  vi.mocked(myMemberships).mockRejectedValueOnce(offline).mockResolvedValueOnce(engineer)
+  const view = open()
   await flushPromises()
 
   expect(view.get('[role="alert"]').text()).toContain('Sem conexão com o servidor')
@@ -31,7 +57,99 @@ it('sem rede, mostra o erro e deixa tentar de novo, sem sugerir criar empresa', 
 
 it('sem nenhuma empresa, continua oferecendo criar a primeira', async () => {
   vi.mocked(myMemberships).mockResolvedValue([])
-  const view = mount(HomeView, { global: { stubs: { RouterLink: RouterLinkStub } } })
+  const view = open()
   await flushPromises()
   expect(view.text()).toContain('Criar empresa')
+})
+
+it('sem rede, leva direto ao que está guardado, junto do erro e do "Tentar novamente" (B1)', async () => {
+  await saveProject()
+  vi.mocked(myMemberships).mockRejectedValue(offline)
+  const view = open()
+  await vi.waitFor(() => expect(view.text()).toContain('Obra DEMONSTRATIVA'))
+  expect(links(view)).toEqual(savedLinks)
+  expect(view.text()).toContain('Pode estar desatualizado')
+  expect(view.get('button').text()).toBe('Tentar novamente')
+})
+
+it('sem rede e sem cópias, explica e não cria o banco local (B7, B8)', async () => {
+  vi.mocked(myMemberships).mockRejectedValue(offline)
+  const view = open()
+  await vi.waitFor(() => expect(view.text()).toContain('Nenhuma obra guardada neste aparelho.'))
+  expect(view.text()).not.toContain('Criar empresa')
+  expect((await indexedDB.databases()).map((d) => d.name)).not.toContain(OFFLINE_DB_NAME)
+})
+
+it('recusa do servidor (401 ou 403) não mostra as obras guardadas (B5)', async () => {
+  await saveProject()
+  for (const refusal of [{ code: 'PGRST301', message: 'JWT expired' }, { code: '42501', message: 'permission denied' }]) {
+    vi.mocked(myMemberships).mockRejectedValue(refusal)
+    const view = open()
+    await flushPromises()
+    expect(view.find('[role="alert"]').exists()).toBe(true)
+    expect(view.findComponent(SavedProjects).exists()).toBe(false)
+    view.unmount()
+  }
+})
+
+it('servidor que demora: a lista aparece em 2,5 s e dá lugar à tela normal quando ele responde (B3)', async () => {
+  await saveProject()
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  const answer = hang()
+  const view = open()
+  await vi.advanceTimersByTimeAsync(CACHE_READ_TIMEOUT_MS - 1)
+  expect(view.findComponent(SavedProjects).exists()).toBe(false)
+  await vi.advanceTimersByTimeAsync(1)
+  expect(view.findComponent(SavedProjects).exists()).toBe(true)
+  vi.useRealTimers()
+  await vi.waitFor(() => expect(links(view)).toEqual(savedLinks))
+  expect(replace).not.toHaveBeenCalled()
+
+  answer([...engineer, ...engineer.map((m) => ({ ...m, id: 'm2', organization_id: 'org2' }))])
+  await flushPromises()
+  expect(view.text()).toContain('Suas empresas')
+  expect(view.text()).not.toContain('guardad')
+})
+
+it('demora sem cópias: continua carregando, sem dizer que não há obra guardada', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  hang()
+  const view = open()
+  await vi.advanceTimersByTimeAsync(CACHE_READ_TIMEOUT_MS)
+  vi.useRealTimers()
+  await new Promise((resolve) => setTimeout(resolve, 30))
+  expect(view.text()).toContain('Carregando suas empresas')
+  expect(view.text()).not.toContain('guardada')
+  expect(view.get('button').text()).toBe('Tentar novamente')
+})
+
+it('resposta que chega depois de a pessoa sair da tela não navega', async () => {
+  const answer = hang()
+  const view = open()
+  view.unmount()
+  answer(engineer)
+  await flushPromises()
+  expect(replace).not.toHaveBeenCalled()
+})
+
+it('"Tentar novamente": a resposta da tentativa anterior não vale mais', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  const first = hang()
+  hang()
+  const view = open()
+  await vi.advanceTimersByTimeAsync(CACHE_READ_TIMEOUT_MS)
+  await view.get('button').trigger('click')
+  first([])
+  await flushPromises()
+  expect(view.text()).toContain('Carregando suas empresas')
+  expect(view.text()).not.toContain('Criar empresa')
+})
+
+it('login vencido e sem rede: mostra logo as cópias do dono da sessão guardada, sem consultar o servidor', async () => {
+  await saveProject()
+  enterReadOnly({ uid: 'user', email: null, expiresAtMs: Date.now(), iatMs: null })
+  const view = open()
+  await vi.waitFor(() => expect(links(view)).toEqual(savedLinks))
+  expect(view.get('[role="alert"]').text()).toContain('Somente leitura')
+  expect(myMemberships).not.toHaveBeenCalled()
 })
