@@ -467,8 +467,15 @@ it('rede lenta: RDO recusado (403) não volta à tela quando a leitura da obra c
   await vi.waitFor(() => expect(view.text()).toContain('O servidor ainda não respondeu. Mostrando o RDO salvo'), { timeout: 5_000 })
   refuse(Object.assign(new Error('permission denied'), { code: '42501', status: 403 }))
   await vi.waitFor(() => expect(view.find('[role="alert"]').exists()).toBe(true))
+  const put = vi.spyOn(db.cache, 'put')
   arrive()
-  await new Promise((resolve) => setTimeout(resolve, 50))
+  // Espera a resposta tardia ser gravada; a tela só a mostraria depois de ler a fila, então estas leituras vêm atrás.
+  await vi.waitFor(() => expect(put).toHaveBeenCalled())
+  await put.mock.results[0]!.value
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  await db.outbox.toArray()
+  await db.cache.toArray()
+  await flushPromises()
   expect(view.text()).not.toContain('Obra DEMONSTRATIVA')
   expect(view.findAll('textarea')).toHaveLength(0)
 }, 15_000)
@@ -708,6 +715,95 @@ it('recusa sem mudança no servidor não traz de volta o que foi removido no apa
   await rejected({ services: [], photos: [] })
   await open({ ...snapshot(draft), services: [withService], photos: ['f1'] })
   expect((await recover()).sent).toMatchObject({ services: [], photos: [] })
+})
+
+it('recuperar com o envio recusado já tirado da fila por outra aba não traz o rascunho antigo de volta', async () => {
+  await rejected({ visitsNote: 'do aparelho' })
+  await open(snapshot(draft))
+  let answer!: (value: ReturnType<typeof snapshot>) => void
+  vi.mocked(readReport).mockReturnValue(new Promise((resolve) => { answer = resolve }))
+  await vi.waitFor(() => expect(button('Recuperar para revisar').attributes('disabled')).toBeUndefined())
+  await button('Recuperar para revisar').trigger('click')
+  // A outra aba descarta, ou recupera e salva: o item sai da fila enquanto esta espera o servidor.
+  await db.outbox.delete('recusado')
+  await vi.waitFor(() => expect(view.text()).not.toContain('Recuperar para revisar'))
+  answer(snapshot({ ...draft, revision: 2 }))
+  await vi.waitFor(() => expect(button('Salvar rascunho').attributes('disabled')).toBeUndefined())
+  await flushPromises()
+  expect(view.findAll('textarea').map((field) => field.element.value)).not.toContain('do aparelho')
+  expect(view.text()).not.toContain('Outra pessoa salvou')
+})
+
+it('rede lenta: recuperar espera o servidor mesmo havendo cópia no aparelho', async () => {
+  vi.mocked(queueDraft).mockResolvedValue('queued')
+  await rejected({ visitsNote: 'do aparelho' })
+  await open(snapshot(draft))
+  await vi.waitFor(async () => expect(await db.cache.count()).toBe(3))
+  // O servidor responde depois do tempo-limite em que a tela normalmente usaria a cópia (2,5 s).
+  vi.mocked(readReport).mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve(snapshot({ ...draft, revision: 2 })), 3_000)))
+  await vi.waitFor(() => expect(button('Recuperar para revisar').attributes('disabled')).toBeUndefined())
+  await button('Recuperar para revisar').trigger('click')
+  await vi.waitFor(() => expect(view.text()).toContain('Outra pessoa salvou este RDO'), { timeout: 10_000 })
+  expect(view.find('[role="alert"]').exists()).toBe(false)
+}, 15_000)
+
+const visits = () => view.findAll('textarea').map((field) => field.element.value)
+async function review() {
+  await rejected({ visitsNote: 'do aparelho' })
+  await open(snapshot({ ...draft, revision: 2 }))
+  await vi.waitFor(() => expect(button('Recuperar para revisar').attributes('disabled')).toBeUndefined())
+  await button('Recuperar para revisar').trigger('click')
+  await vi.waitFor(() => expect(button('Salvar rascunho').attributes('disabled')).toBeUndefined())
+}
+
+it('rascunho recuperado fica na fila até ser salvo: reabrir a tela oferece Recuperar de novo', async () => {
+  await review()
+  expect(visits()).toContain('do aparelho')
+  expect(view.text()).toContain('Outra pessoa salvou este RDO')
+  expect(view.text()).not.toContain('Recuperar para revisar')
+  expect(button('Fechar RDO').attributes('disabled')).toBeDefined()
+  view.unmount()
+  await open(snapshot({ ...draft, revision: 2 }))
+  await vi.waitFor(() => expect(button('Recuperar para revisar')).toBeDefined())
+  expect(button('Descartar dados locais')).toBeDefined()
+})
+
+it('salvar o rascunho recuperado leva a revisão do servidor e diz qual envio substitui', async () => {
+  vi.mocked(queueDraft).mockResolvedValue('queued')
+  await review()
+  await save()
+  await vi.waitFor(() => expect(queueDraft).toHaveBeenCalledOnce())
+  const [sent, , replaces] = vi.mocked(queueDraft).mock.calls[0]!
+  expect(sent).toMatchObject({ revision: 2, visitsNote: 'do aparelho' })
+  expect(replaces).toBe('recusado')
+})
+
+it('troca de conta durante a revisão: o texto é guardado no lugar do recusado', async () => {
+  await review()
+  await runTransitionHooks('user')
+  const ops = await db.outbox.toArray()
+  expect(ops).toMatchObject([{ status: 'pending', user_id: 'user', payload: { visitsNote: 'do aparelho' } }])
+  expect(ops[0]!.op_id).not.toBe('recusado')
+})
+
+it.each([[false, 'digitado na tela'], [true, 'do aparelho']])('com texto não salvo, recuperar pergunta antes (resposta %s)', async (answer, expected) => {
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(answer)
+  await rejected({ visitsNote: 'do aparelho' })
+  await open(snapshot(draft))
+  const field = view.findAll('label').find((item) => item.text().startsWith('Visitas'))!.get('textarea')
+  await field.setValue('digitado na tela')
+  await vi.waitFor(() => expect(button('Recuperar para revisar').attributes('disabled')).toBeUndefined())
+  await button('Recuperar para revisar').trigger('click')
+  await vi.waitFor(() => expect(visits()).toContain(expected))
+  expect(confirm).toHaveBeenCalledOnce()
+  expect(await db.outbox.count()).toBe(1)
+  expect(readReport).toHaveBeenCalledTimes(answer ? 2 : 1)
+})
+
+it('sem edição na tela, recuperar não pergunta nada', async () => {
+  const confirm = vi.spyOn(window, 'confirm')
+  await review()
+  expect(confirm).not.toHaveBeenCalled()
 })
 
 it('durante a captura não deixa sair da tela nem recarregar sem aviso', async () => {
