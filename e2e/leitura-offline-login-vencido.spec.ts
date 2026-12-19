@@ -102,6 +102,22 @@ test('sem rede e login vencido: EAP só leitura, faixa e Foto desabilitado', asy
   await expect(page.getByRole('button', { name: /Salvar progresso/i })).toBeDisabled()
 })
 
+test('OFFLINE-03: sem rede e login vencido, a tela inicial leva à EAP só leitura', async ({ context, page }) => {
+  const s = await fieldScenario()
+  await signIn(context, s)
+  await page.goto(`/org/${s.orgId}/obras/${s.projectId}/eap`)
+  await expect(page.getByRole('button', { name: 'Alvenaria DEMONSTRATIVO', exact: true })).toBeVisible()
+  await expect.poll(() => cacheCount(page)).toBeGreaterThan(1)
+
+  await expireStoredSession(page)
+  await cutNetwork(page)
+  await page.goto('/')
+  await expect(page.getByRole('status').filter({ hasText: FAIXA })).toBeVisible()
+  await page.getByRole('link', { name: /^EAP \(serviços da obra\)/ }).click()
+  await page.getByRole('button', { name: 'Alvenaria DEMONSTRATIVO', exact: true }).click()
+  await expect(page.getByRole('button', { name: /Salvar progresso/i })).toBeDisabled()
+})
+
 test('logout explícito sem rede: nada da cópia fica visível, nem ao recarregar', async ({ browser, context, page }) => {
   const s = await fieldScenario()
   await signIn(context, s)
