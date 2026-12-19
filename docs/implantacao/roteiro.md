@@ -1,6 +1,6 @@
 # Roteiro de implantação (Supabase + frontend)
 
-Data: 18/12/2026 · Base: `origin/main` em `e2201650`.
+Data: 18/12/2026 · Base: `origin/main` em `dedeaf0`.
 - RDO em PDF (#12), relatórios, ciência e links (#21), exportação dos dados (#22), cabeçalhos com CSP (#45), capas do portal (#34)
   e PWA (#39) já estão na main.
 
