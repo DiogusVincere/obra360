@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { readOnlyOffline } from '@/features/offline/readOnlyMode'
-import { computed, nextTick, onScopeDispose, ref, watch } from 'vue'
+import { computed, nextTick, onScopeDispose, ref, toRef, watch, type Ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { supabase } from '@/services/supabase'
 import { errorMessage } from '@/shared/lib/errors'
@@ -107,6 +107,9 @@ const progressForm = ref({ value: '', justification: '' })
 const statusReason = ref('')
 const weightForm = ref({ value: '', reason: '' })
 const planForm = ref({ planned: '', reason: '' })
+const justification = toRef(progressForm.value, 'justification')
+const weightReason = toRef(weightForm.value, 'reason')
+const planReason = toRef(planForm.value, 'reason')
 const editForm = ref({ name: '', parentId: '' })
 
 /** Tira da tela tudo o que veio do servidor ou do aparelho (permissão recusada, outra conta). */
@@ -256,12 +259,22 @@ async function checkClientPhotos(request = loadRequest) {
   }
 }
 /** Ação que só o servidor executa: sem rede, avisa em vez de tentar (o botão já fica desabilitado). */
-async function runOnline(action: () => Promise<unknown>, done = '', fields: Partial<typeof synced> = {}) {
+async function runOnline(action: () => Promise<unknown>, done = '', fields: Partial<typeof synced> = {}, reason?: Ref<string>) {
   if (offline.value) { error.value = NEEDS_NETWORK; return false }
-  return run(action, done, fields)
+  return run(action, done, fields, reason)
 }
-// fields: campos que esta ação grava; depois do sucesso a recarga põe neles o valor do servidor.
-async function run(action: () => Promise<unknown>, done: string | ((result: unknown) => string) = '', fields: Partial<typeof synced> = {}) {
+// O que a ação em curso está gravando. Não conta como texto a descartar; se ela falhar, volta a contar.
+// opening: número desta abertura do item; muda ao fechar, reabrir ou trocar.
+let opening = 0
+let inFlight: { opening: number; fields: Partial<typeof synced>; reason?: Ref<string>; text?: string } | null = null
+// fields: campos que esta ação grava; depois do sucesso a recarga põe neles o valor do servidor. reason: o motivo dela.
+async function run(action: () => Promise<unknown>, done: string | ((result: unknown) => string) = '',
+  fields: Partial<typeof synced> = {}, reason?: Ref<string>) {
+  const item = selectedId.value
+  const name = selected.value?.name
+  const text = reason?.value
+  const openedAs = opening
+  inFlight = { opening, fields, reason, text }
   busy.value = true
   error.value = ''
   notice.value = ''
@@ -269,11 +282,19 @@ async function run(action: () => Promise<unknown>, done: string | ((result: unkn
   try {
     result = await action()
   } catch (err) {
-    error.value = errorMessage(err)
+    // Com outro item aberto, o erro diz de qual é.
+    const other = (reason || Object.keys(fields).length) && selectedId.value !== item
+    error.value = other ? `${name}: ${errorMessage(err)}` : errorMessage(err)
     busy.value = false
     return false
+  } finally { inFlight = null }
+  // Só na mesma abertura do item: com outro aberto, o valor gravado passaria por base do novo e apagaria o que foi
+  // digitado nele; reaberto, os campos mostram o valor antigo e recebem o do servidor na recarga.
+  if (opening === openedAs) {
+    Object.assign(synced, fields)
+    // Motivo reescrito durante o envio já é de outra ação: fica.
+    if (reason && reason.value === text) reason.value = ''
   }
-  Object.assign(synced, fields)
   // A ação já foi gravada (no servidor ou no aparelho): falha ao recarregar não pode sugerir repetir a ação.
   const queued = result === ('queued' satisfies SubmitResult)
   const saved = queued && typeof done !== 'function' ? QUEUED_MESSAGE : ''
@@ -312,9 +333,18 @@ const typed = (): typeof synced => ({
   name: editForm.value.name, parentId: editForm.value.parentId,
 })
 const newNodeSaved = trackUnsavedForm(() => [newNode.value.name, newNode.value.weight, newNode.value.unit, newNode.value.plannedQty])
-trackUnsavedEdits(() => !!selectedId.value
-  && (JSON.stringify(typed()) !== JSON.stringify(synced)
-    || [progressForm.value.justification, statusReason.value, weightForm.value.reason, planForm.value.reason].some((text) => !!text.trim())))
+const itemDirty = () => {
+  if (!selectedId.value) return false
+  const sent = inFlight?.opening === opening ? inFlight : null
+  const now = typed()
+  return (Object.keys(now) as (keyof typeof synced)[]).some((k) => now[k] !== (sent?.fields[k] ?? synced[k]))
+    || [justification, statusReason, weightReason, planReason]
+      .some((r) => !!r.value.trim() && !(r === sent?.reason && r.value === sent.text))
+}
+trackUnsavedEdits(itemDirty)
+// Gravação em curso: se a pessoa sair da tela, uma recusa do servidor não teria onde aparecer.
+trackUnsavedEdits(() => !!inFlight)
+const photoPanels = ref<InstanceType<typeof ServicePhotos>[]>([])
 
 function syncValues(node: WbsRow, force = false) {
   const next = {
@@ -331,6 +361,9 @@ function syncValues(node: WbsRow, force = false) {
 }
 
 function select(node: WbsRow) {
+  if ((itemDirty() || photoPanels.value.some((panel) => panel.hasDraft()))
+    && !window.confirm('Fechar este item e descartar o que foi digitado nele?')) return
+  opening += 1
   selectedId.value = selectedId.value === node.id ? null : node.id
   progressForm.value.justification = ''
   statusReason.value = ''
@@ -348,20 +381,16 @@ async function savePlan() {
   if (!planForm.value.reason.trim()) { error.value = 'Escreva o motivo da mudança.'; return }
   const planned = parseDecimal(planForm.value.planned)
   if (planned === null || planned <= 0) { error.value = 'A quantidade planejada precisa ser maior que zero.'; return }
-  if (await runOnline(() => setPlannedQuantity(n.id, planned, planForm.value.reason), 'Quantidade planejada atualizada.',
-    { planned: planForm.value.planned })) {
-    planForm.value.reason = ''
-  }
+  await runOnline(() => setPlannedQuantity(n.id, planned, planReason.value), 'Quantidade planejada atualizada.',
+    { planned: planForm.value.planned }, planReason)
 }
 
 async function toggleInspection() {
   const n = selected.value
   if (!n) return
   if (!planForm.value.reason.trim()) { error.value = 'Escreva o motivo da mudança.'; return }
-  if (await runOnline(() => setRequiresInspection(n.id, !n.requires_inspection, planForm.value.reason),
-    n.requires_inspection ? 'Inspeção deixou de ser exigida.' : 'Inspeção passou a ser exigida.')) {
-    planForm.value.reason = ''
-  }
+  await runOnline(() => setRequiresInspection(n.id, !n.requires_inspection, planReason.value),
+    n.requires_inspection ? 'Inspeção deixou de ser exigida.' : 'Inspeção passou a ser exigida.', {}, planReason)
 }
 
 const lowering = computed(() => {
@@ -389,14 +418,13 @@ async function saveProgress() {
     nodeId: n.id,
     percent: quantity ? null : value,
     executedQty: quantity ? value : null,
-    justification: progressForm.value.justification || null,
+    justification: justification.value || null,
     source: manage.value ? 'admin' : 'field',
   }
-  const ok = await run(() => submit({
+  await run(() => submit({
     type: PROGRESS_OP, payload, org_id: props.orgId, project_id: props.projectId, target_id: n.id,
     label: `Progresso: ${n.name} → ${formatNumber(value)}${quantity ? ` ${n.unit ?? ''}` : '%'}`,
-  }), 'Progresso salvo.', { progress: progressForm.value.value })
-  if (ok) progressForm.value.justification = ''
+  }), 'Progresso salvo.', { progress: progressForm.value.value }, justification)
 }
 
 type Transition = { to: OpStatus; label: string; manager: boolean; reason: boolean }
@@ -457,8 +485,7 @@ async function applyStatus(t: Transition, confirmed = false) {
     const fresh = nodes.value.find((x) => x.id === n.id)
     return statusMessage(t.to, result === 'queued' || cachedAt.value || !fresh ? null : fresh, n.requires_inspection)
   }
-  const ok = await run(sent, confirmation)
-  if (ok) statusReason.value = ''
+  await run(sent, confirmation, {}, statusReason)
   // Se o botão acionado sumiu, o foco iria para o <body>: leva à mensagem de status.
   await nextTick()
   const active = document.activeElement
@@ -471,7 +498,7 @@ async function saveWeight() {
   const value = parseDecimal(weightForm.value.value)
   if (value === null || value < 0) { error.value = 'Informe um peso igual ou maior que zero.'; return }
   if (!weightForm.value.reason.trim()) { error.value = 'Escreva o motivo da mudança de peso.'; return }
-  if (await runOnline(() => setWeight(n.id, value, weightForm.value.reason), 'Peso atualizado.', { weight: weightForm.value.value })) weightForm.value.reason = ''
+  await runOnline(() => setWeight(n.id, value, weightReason.value), 'Peso atualizado.', { weight: weightForm.value.value }, weightReason)
 }
 
 async function saveEdit() {
@@ -1106,6 +1133,7 @@ onScopeDispose(() => {
             </fieldset>
             <ServicePhotos
               v-if="selected.kind === 'service'"
+              ref="photoPanels"
               :org-id="orgId"
               :project-id="projectId"
               :node-id="selected.id"

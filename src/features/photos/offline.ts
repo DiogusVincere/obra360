@@ -64,7 +64,10 @@ export type PhotoInput = {
   opId?: string
 }
 
-/** Salva a foto no aparelho e tenta enviar. O original fica guardado só se for serviço oculto. */
+/**
+ * Salva a foto no aparelho e tenta enviar. O original fica guardado só se for serviço oculto.
+ * Recusada pelo servidor, ela continua na fila com o erro: pode ser a única prova do serviço oculto.
+ */
 /** `onSaved`: a foto já está no aparelho (antes do envio). */
 export function submitPhoto(input: PhotoInput, onSaved?: () => void): Promise<SubmitResult> {
   const { photo } = input
@@ -89,7 +92,7 @@ export function submitPhoto(input: PhotoInput, onSaved?: () => void): Promise<Su
     project_id: input.projectId,
     target_id: input.nodeId,
     label: `Foto: ${input.nodeName}${hiddenWork ? ' (serviço oculto)' : ''}`,
-  }, files, { save: async (...args) => {
+  }, files, { keepRejected: true, save: async (...args) => {
     const op = await enqueue(...args)
     onSaved?.()
     return op

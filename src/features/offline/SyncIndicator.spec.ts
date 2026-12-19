@@ -1,0 +1,31 @@
+import 'fake-indexeddb/auto'
+import { mount } from '@vue/test-utils'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+
+vi.mock('@/features/auth/session', () => ({ useSessionStore: () => ({ user: { id: 'u1' }, ready: true }) }))
+
+import { db } from './db'
+import { enqueueAs } from './sync'
+import SyncIndicator from './SyncIndicator.vue'
+
+let view: ReturnType<typeof mount>
+beforeEach(async () => {
+  await db.outbox.clear()
+  await db.files.clear()
+})
+afterEach(() => { view.unmount(); vi.restoreAllMocks() })
+
+it.each([[false, 1], [true, 0]])('descartar foto com erro pergunta antes (resposta %s)', async (answer, left) => {
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(answer)
+  const op = await enqueueAs({ type: 'attachment.upload', payload: {}, org_id: 'o', label: 'Foto: Armadura DEMONSTRATIVA' }, 'u1',
+    Date.now(), {})
+  await db.outbox.update(op.op_id, { status: 'error', last_error: 'Serviço inativo.' })
+  view = mount(SyncIndicator, { global: { stubs: { RouterLink: true } } })
+  await vi.waitFor(() => expect(view.text()).toContain('1 envio com erro'))
+  await view.get('button').trigger('click')
+  await view.findAll('button').find((item) => item.text() === 'Descartar')!.trigger('click')
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Foto: Armadura DEMONSTRATIVA'))
+  expect(confirm.mock.calls[0]![0]).toContain('desvincule-a')
+  await vi.waitFor(async () => expect(await db.files.count()).toBe(left))
+  expect(await db.outbox.count()).toBe(left)
+})
