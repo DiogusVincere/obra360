@@ -116,6 +116,7 @@ Não mudam a decisão; registram um detalhe de leitura sem rede.
   por no máximo 15 s; se a renovação der certo depois disso, a pessoa volta ao endereço que abriu. Token novo vindo do servidor solta a
   trava mesmo com o relógio do aparelho adiantado. Passados os 7 dias, abrir o app sem sessão apaga a cópia.
   **Limite conhecido:** voltar a data do aparelho (sem passar do `iat` do JWT) reabre a cópia. "Tentar de novo" e "Descartar" ficam desabilitados e barrados.
+  **Limite aceito para o piloto:** com duas abas abertas, depois de a pessoa entrar de novo em uma, a outra pode abrir o início da empresa em vez da tela em que estava.
 
 ## Nota de implementação (OFFLINE-03, 18/12/2026)
 
