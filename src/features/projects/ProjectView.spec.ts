@@ -120,3 +120,23 @@ it('salva duas vezes seguidas', async () => {
   expect(view.find('[role="alert"]').exists()).toBe(false)
   expect(view.text()).toContain('Obra salva.')
 })
+
+it('arquivar pergunta antes de descartar o que foi digitado, e só quando há edição', async () => {
+  const server = fakeProjects()
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  const { view, name } = await openForm()
+  const archive = () => view.findAll('button').find((button) => button.text() === 'Arquivar obra')!.trigger('click')
+
+  await name.setValue('Nome digitado')
+  await archive()
+  await flushPromises()
+  expect(confirm).toHaveBeenCalledOnce()
+  expect(server.row.archived_at).toBeNull()
+  expect(name.element.value).toBe('Nome digitado')
+
+  await name.setValue('Obra DEMONSTRATIVA')
+  await archive()
+  await flushPromises()
+  expect(confirm).toHaveBeenCalledOnce()
+  expect(server.row.archived_at).toBeTruthy()
+})

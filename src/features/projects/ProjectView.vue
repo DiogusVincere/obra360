@@ -7,6 +7,7 @@ import { classifyFailure } from '@/features/offline/errors'
 import { ReadOnlyError, readOnlyOffline } from '@/features/offline/readOnlyMode'
 import { errorMessage } from '@/shared/lib/errors'
 import { trackUnsavedForm } from '@/shared/lib/unsavedEdits'
+import { LEAVE_MESSAGE } from '@/app/unsavedGuard'
 import type { Tables, TablesInsert } from '@/shared/types/database'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 import { workspaceAccess } from './access'
@@ -27,7 +28,13 @@ const defaults = () => ({
   planned_start: '', planned_end: '', actual_start: '', actual_end: '', handover_on: '', warranty_until: '',
 })
 const form = ref(defaults())
-const markSaved = trackUnsavedForm(() => form.value)
+const trackSaved = trackUnsavedForm(() => form.value)
+// Cópia da ficha como foi carregada ou salva, para arquivar e reativar saberem se há texto a perder.
+let savedForm = JSON.stringify(form.value)
+function markSaved() {
+  savedForm = JSON.stringify(form.value)
+  trackSaved()
+}
 const project = shallowRef<Tables<'projects'> | null>(null)
 const indicators = ref<Tables<'project_indicators'> | null>(null)
 const edit = ref(false)
@@ -109,6 +116,8 @@ async function loadIndicators(row: Tables<'projects'>, request = loadRequest) {
 }
 
 async function save(archive?: boolean) {
+  // Arquivar e reativar repõem a ficha com o que está no servidor.
+  if (archive !== undefined && JSON.stringify(form.value) !== savedForm && !window.confirm(LEAVE_MESSAGE)) return
   saving.value = true
   notice.value = ''
   error.value = ''
