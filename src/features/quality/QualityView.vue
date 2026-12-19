@@ -455,7 +455,7 @@ async function stepNc(nc: NcRow, step: NcStep) {
         error.value = 'Registre a ação corretiva antes de resolver.'
         return
       }
-      if (draftAction !== undefined && effectiveAction !== (nc.corrective_action ?? '').trim()) {
+      if (draftAction !== undefined && effectiveAction !== (openedAction(nc) ?? '').trim()) {
         const base = { ...nc, corrective_action: openedAction(nc) }
         saveBefore = async () => {
           try { await saveNc(base, { corrective_action: effectiveAction }) } finally { actionBase[nc.id] = base.corrective_action }
@@ -469,8 +469,11 @@ async function stepNc(nc: NcRow, step: NcStep) {
   }, `NC: ${ncLabels[step.to]}.`)
   if (ok) {
     ncReason.value[nc.id] = ''
-    forgetAction(nc.id)
-    if (editingNcId.value === nc.id) editingNcId.value = null
+    // Só o que foi gravado sai da tela: avançar o status sem gravar mantém o texto digitado.
+    if (saveBefore) {
+      forgetAction(nc.id)
+      if (editingNcId.value === nc.id) editingNcId.value = null
+    }
   }
 }
 

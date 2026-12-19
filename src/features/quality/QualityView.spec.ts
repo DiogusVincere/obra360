@@ -197,3 +197,63 @@ it.each([['ação rápida', false], ['edição aberta', true]])('NC (%s): status
   expect(calls[1]).toMatchObject([{ corrective_action: 'Primeira ação' }, { corrective_action: 'Segunda ação' }])
   api.listNonconformities.mockResolvedValue([])
 })
+
+// NC sozinha na tela, com as chamadas de gravação copiadas na hora (a base é atualizada depois).
+async function openNc(status: string, corrective_action: string | null = null) {
+  const nc = { id: 'nc', title: 'NC DEMONSTRATIVA', status, severity: 'medium', origin: 'inspection_visit', wbs_node_id: null,
+    inspection_id: null, responsible_id: null, corrective_action, description: null, due_on: null,
+    visible_to_client: false, probable_cause: null, created_at: '2026-12-01T10:00:00Z' }
+  view.unmount()
+  api.listNonconformities.mockResolvedValue([nc])
+  view = mount(QualityView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  const patches: unknown[] = []
+  api.updateNonconformity.mockReset()
+  api.updateNonconformity.mockImplementation(async (_: object, patch: object) => { patches.push({ ...patch }) })
+  api.changeNcStatus.mockReset()
+  api.changeNcStatus.mockResolvedValue(undefined)
+  const action = () => view.findAll('label').find((l) => l.text().startsWith('Ação corretiva'))!
+    .get<HTMLInputElement>('input, textarea')
+  return { action, patches }
+}
+
+it.each([['ação rápida', false], ['edição aberta', true]])('NC (%s): avançar o status sem gravar o texto não o descarta', async (_, editing) => {
+  const { action, patches } = await openNc('open')
+  if (editing) await button('Editar NC').trigger('click')
+  await action().setValue('Ação digitada')
+  await button('Iniciar correção').trigger('click')
+  await flushPromises()
+  expect(api.changeNcStatus).toHaveBeenCalledOnce()
+  expect(patches).toEqual([])
+  expect(action().element.value).toBe('Ação digitada')
+  expect(hasUnsavedEdits()).toBe(true)
+  api.listNonconformities.mockResolvedValue([])
+})
+
+it('NC (ação rápida): voltar ao texto original depois da falha grava o original', async () => {
+  const { action, patches } = await openNc('awaiting_reinspection', 'Texto original')
+  api.changeNcStatus.mockRejectedValueOnce(new Error('sem rede'))
+  // A falha deixa "Texto A" gravado; a lista na tela ainda mostra o original, para o qual a pessoa volta.
+  for (const value of ['Texto A', 'Texto original']) {
+    await action().setValue(value)
+    await button('Marcar resolvida').trigger('click')
+    await flushPromises()
+  }
+  expect(patches).toEqual([{ corrective_action: 'Texto A' }, { corrective_action: 'Texto original' }])
+  api.listNonconformities.mockResolvedValue([])
+})
+
+it('FVS: aceitar a pergunta fecha a ficha; sem nada digitado fecha sem perguntar', async () => {
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  await button('Continuar FVS').trigger('click')
+  await flushPromises()
+  await view.get('input[value="conforming"]').setValue(true)
+  await button('Fechar ficha').trigger('click')
+  expect(view.find('input[type="radio"]').exists()).toBe(false)
+  await button('Continuar FVS').trigger('click')
+  await flushPromises()
+  await button('Fechar ficha').trigger('click')
+  expect(view.find('input[type="radio"]').exists()).toBe(false)
+  expect(confirm).toHaveBeenCalledOnce()
+  confirm.mockRestore()
+})
