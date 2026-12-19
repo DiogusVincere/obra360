@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { readOnlyOffline } from '@/features/offline/readOnlyMode'
 import { computed, nextTick, onScopeDispose, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { supabase } from '@/services/supabase'
@@ -646,7 +647,7 @@ onScopeDispose(() => {
       <button
         type="button"
         class="button-secondary"
-        :disabled="loading"
+        :disabled="readOnlyOffline || loading"
         @click="load(true)"
       >
         Tentar de novo
@@ -825,7 +826,8 @@ onScopeDispose(() => {
                   v-model="progressForm.value"
                   inputmode="decimal"
                   required
-                  :disabled="busy"
+                  :disabled="readOnlyOffline || busy"
+                  :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                 >
               </label>
               <label
@@ -837,12 +839,14 @@ onScopeDispose(() => {
                   v-model="progressForm.justification"
                   required
                   maxlength="1000"
-                  :disabled="busy"
+                  :disabled="readOnlyOffline || busy"
+                  :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                 >
               </label>
               <button
                 type="submit"
-                :disabled="busy"
+                :disabled="readOnlyOffline || busy"
+                :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
               >
                 Salvar progresso
               </button>
@@ -865,6 +869,7 @@ onScopeDispose(() => {
                 Justificativa (obrigatória para suspender, reabrir, cancelar, marcar "não se aplica" ou desfazer)
                 <input
                   v-model="statusReason"
+                  :disabled="readOnlyOffline"
                   maxlength="1000"
                 >
               </label>
@@ -874,7 +879,8 @@ onScopeDispose(() => {
                 :class="{ 'button-secondary': t.to !== 'finished' && t.to !== 'in_progress' }"
                 type="button"
                 :data-transition="t.to"
-                :disabled="busy"
+                :disabled="readOnlyOffline || busy"
+                :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                 @click="applyStatus(t)"
               >
                 {{ t.label }}
@@ -895,7 +901,8 @@ onScopeDispose(() => {
               </p>
               <button
                 type="button"
-                :disabled="busy"
+                :disabled="readOnlyOffline || busy"
+                :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                 @click="applyStatus(confirming, true)"
               >
                 {{ finishConfirmation(selected.name, selected.requires_inspection).confirm }}
@@ -910,7 +917,11 @@ onScopeDispose(() => {
               </button>
             </div>
 
-            <template v-if="manage">
+            <fieldset
+              v-if="manage"
+              class="plain"
+              :disabled="readOnlyOffline"
+            >
               <p
                 v-if="offline"
                 class="hint"
@@ -946,7 +957,8 @@ onScopeDispose(() => {
                 <button
                   class="button-secondary"
                   type="submit"
-                  :disabled="busy || offline"
+                  :disabled="readOnlyOffline || busy || offline"
+                  :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                   :title="offline ? NEEDS_NETWORK : undefined"
                 >
                   Salvar nome e local
@@ -975,7 +987,8 @@ onScopeDispose(() => {
                 <button
                   class="button-secondary"
                   type="submit"
-                  :disabled="busy || offline"
+                  :disabled="readOnlyOffline || busy || offline"
+                  :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                   :title="offline ? NEEDS_NETWORK : undefined"
                 >
                   Salvar peso
@@ -1008,7 +1021,8 @@ onScopeDispose(() => {
                   v-if="selected.measurement_method === 'quantity'"
                   class="button-secondary"
                   type="submit"
-                  :disabled="busy || offline"
+                  :disabled="readOnlyOffline || busy || offline"
+                  :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                   :title="offline ? NEEDS_NETWORK : undefined"
                 >
                   Salvar planejado
@@ -1016,7 +1030,8 @@ onScopeDispose(() => {
                 <button
                   class="button-secondary"
                   type="button"
-                  :disabled="busy || offline"
+                  :disabled="readOnlyOffline || busy || offline"
+                  :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                   :title="offline ? NEEDS_NETWORK : undefined"
                   @click="toggleInspection"
                 >
@@ -1027,7 +1042,8 @@ onScopeDispose(() => {
                 <button
                   class="button-secondary"
                   type="button"
-                  :disabled="busy || offline"
+                  :disabled="readOnlyOffline || busy || offline"
+                  :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                   :title="offline ? NEEDS_NETWORK : undefined"
                   @click="runOnline(() => updateNode(orgId, selected!.id, { active: !selected!.active }), selected.active ? 'Item inativado.' : 'Item reativado.')"
                 >
@@ -1036,7 +1052,8 @@ onScopeDispose(() => {
                 <button
                   class="button-secondary"
                   type="button"
-                  :disabled="busy || offline"
+                  :disabled="readOnlyOffline || busy || offline"
+                  :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                   :title="offline ? NEEDS_NETWORK : undefined"
                   @click="toggleVisibility"
                 >
@@ -1045,7 +1062,8 @@ onScopeDispose(() => {
                 <button
                   class="button-secondary"
                   type="button"
-                  :disabled="busy || offline"
+                  :disabled="readOnlyOffline || busy || offline"
+                  :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                   :title="offline ? NEEDS_NETWORK : undefined"
                   aria-label="Subir uma posição"
                   @click="moveBy(-1)"
@@ -1055,7 +1073,8 @@ onScopeDispose(() => {
                 <button
                   class="button-secondary"
                   type="button"
-                  :disabled="busy || offline"
+                  :disabled="readOnlyOffline || busy || offline"
+                  :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                   :title="offline ? NEEDS_NETWORK : undefined"
                   aria-label="Descer uma posição"
                   @click="moveBy(1)"
@@ -1065,7 +1084,8 @@ onScopeDispose(() => {
                 <button
                   class="button-secondary"
                   type="button"
-                  :disabled="busy || offline"
+                  :disabled="readOnlyOffline || busy || offline"
+                  :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                   :title="offline ? NEEDS_NETWORK : undefined"
                   @click="runOnline(() => duplicateSubtree(selected!.id), 'Item duplicado.')"
                 >
@@ -1075,14 +1095,15 @@ onScopeDispose(() => {
                   v-if="selected.kind === 'service' && selected.op_status === 'not_started' && Number(selected.percent) === 0"
                   class="button-secondary"
                   type="button"
-                  :disabled="busy || offline"
+                  :disabled="readOnlyOffline || busy || offline"
+                  :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                   :title="offline ? NEEDS_NETWORK : undefined"
                   @click="runOnline(() => convertToGroup(selected!.id), 'Serviço convertido em grupo.')"
                 >
                   Converter em grupo
                 </button>
               </div>
-            </template>
+            </fieldset>
             <ServicePhotos
               v-if="selected.kind === 'service'"
               :org-id="orgId"
@@ -1097,105 +1118,110 @@ onScopeDispose(() => {
         </li>
       </ul>
 
-      <WbsTemplates
+      <fieldset
         v-if="manage"
-        :org-id="orgId"
-        :project-id="projectId"
-        :groups="groups.filter((g) => !inactive.has(g.id))"
-        :has-items="nodes.some((n) => !inactive.has(n.id))"
-        :reload="refresh"
-        :offline="offline"
-      />
-
-      <form
-        v-if="manage"
-        class="card-narrow"
-        aria-label="Incluir item na EAP"
-        @submit.prevent="addNode"
+        class="plain"
+        :disabled="readOnlyOffline"
       >
-        <h2>Incluir item</h2>
-        <label class="field">
-          Nome
-          <input
-            v-model="newNode.name"
-            maxlength="200"
-            required
-          >
-        </label>
-        <label class="field">
-          Tipo
-          <select v-model="newNode.kind">
-            <option value="group">Grupo (etapa)</option>
-            <option value="service">Serviço</option>
-          </select>
-        </label>
-        <label class="field">
-          Dentro de
-          <select v-model="newNode.parentId">
-            <option value="">Raiz da obra</option>
-            <option
-              v-for="g in groups"
-              :key="g.id"
-              :value="g.id"
-            >{{ g.name }}</option>
-          </select>
-        </label>
-        <label class="field">
-          Peso (relativo aos itens do mesmo nível)
-          <input
-            v-model="newNode.weight"
-            inputmode="decimal"
-          >
-        </label>
-        <template v-if="newNode.kind === 'service'">
+        <WbsTemplates
+          :org-id="orgId"
+          :project-id="projectId"
+          :groups="groups.filter((g) => !inactive.has(g.id))"
+          :has-items="nodes.some((n) => !inactive.has(n.id))"
+          :reload="refresh"
+          :offline="offline"
+        />
+
+        <form
+          class="card-narrow"
+          aria-label="Incluir item na EAP"
+          @submit.prevent="addNode"
+        >
+          <h2>Incluir item</h2>
           <label class="field">
-            Medição
-            <select v-model="newNode.method">
-              <option value="percent">Percentual</option>
-              <option value="quantity">Quantidade</option>
-            </select>
-          </label>
-          <label class="field">
-            Unidade (opcional)
+            Nome
             <input
-              v-model="newNode.unit"
-              maxlength="20"
-            >
-          </label>
-          <label
-            v-if="newNode.method === 'quantity'"
-            class="field"
-          >
-            Quantidade planejada
-            <input
-              v-model="newNode.plannedQty"
-              inputmode="decimal"
+              v-model="newNode.name"
+              maxlength="200"
               required
             >
           </label>
+          <label class="field">
+            Tipo
+            <select v-model="newNode.kind">
+              <option value="group">Grupo (etapa)</option>
+              <option value="service">Serviço</option>
+            </select>
+          </label>
+          <label class="field">
+            Dentro de
+            <select v-model="newNode.parentId">
+              <option value="">Raiz da obra</option>
+              <option
+                v-for="g in groups"
+                :key="g.id"
+                :value="g.id"
+              >{{ g.name }}</option>
+            </select>
+          </label>
+          <label class="field">
+            Peso (relativo aos itens do mesmo nível)
+            <input
+              v-model="newNode.weight"
+              inputmode="decimal"
+            >
+          </label>
+          <template v-if="newNode.kind === 'service'">
+            <label class="field">
+              Medição
+              <select v-model="newNode.method">
+                <option value="percent">Percentual</option>
+                <option value="quantity">Quantidade</option>
+              </select>
+            </label>
+            <label class="field">
+              Unidade (opcional)
+              <input
+                v-model="newNode.unit"
+                maxlength="20"
+              >
+            </label>
+            <label
+              v-if="newNode.method === 'quantity'"
+              class="field"
+            >
+              Quantidade planejada
+              <input
+                v-model="newNode.plannedQty"
+                inputmode="decimal"
+                required
+              >
+            </label>
+            <label class="check">
+              <input
+                v-model="newNode.requiresInspection"
+                type="checkbox"
+              >
+              Exige inspeção para contar como validado
+            </label>
+          </template>
           <label class="check">
             <input
-              v-model="newNode.requiresInspection"
+              v-model="newNode.visibleToClient"
               type="checkbox"
             >
-            Exige inspeção para contar como validado
+            Visível ao cliente (aparece na próxima fotografia publicada)
           </label>
-        </template>
-        <label class="check">
-          <input
-            v-model="newNode.visibleToClient"
-            type="checkbox"
+          <button
+            type="submit"
+            :disabled="readOnlyOffline || busy || offline"
+            :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
+            :title="offline ? NEEDS_NETWORK : undefined"
           >
-          Visível ao cliente (aparece na próxima fotografia publicada)
-        </label>
-        <button
-          type="submit"
-          :disabled="busy || offline"
-          :title="offline ? NEEDS_NETWORK : undefined"
-        >
-          Incluir
-        </button>
-      </form>
+            Incluir
+          </button>
+        </form>
+      </fieldset>
 
       <section
         v-if="manage || canPublish"
@@ -1212,7 +1238,8 @@ onScopeDispose(() => {
           <button
             class="button-secondary"
             type="button"
-            :disabled="busy || offline"
+            :disabled="readOnlyOffline || busy || offline"
+            :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
             :title="offline ? NEEDS_NETWORK : undefined"
             @click="runOnline(() => takeSnapshot(projectId), 'Fotografia registrada.')"
           >
@@ -1244,7 +1271,8 @@ onScopeDispose(() => {
                 v-else
                 class="button-secondary"
                 type="button"
-                :disabled="busy || offline"
+                :disabled="readOnlyOffline || busy || offline"
+                :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                 :title="offline ? NEEDS_NETWORK : undefined"
                 @click="runOnline(() => publishSnapshot(s.id), 'Fotografia publicada para o cliente.')"
               >

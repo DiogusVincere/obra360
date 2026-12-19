@@ -2,6 +2,9 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { supabase } from '@/services/supabase'
+import SavedProjects from '@/features/offline/SavedProjects.vue'
+import { classifyFailure } from '@/features/offline/errors'
+import { ReadOnlyError, readOnlyOffline } from '@/features/offline/readOnlyMode'
 import { errorMessage } from '@/shared/lib/errors'
 import { trackUnsavedForm } from '@/shared/lib/unsavedEdits'
 import type { Tables, TablesInsert } from '@/shared/types/database'
@@ -33,6 +36,8 @@ const loading = ref(false)
 const saving = ref(false)
 const error = ref('')
 const notice = ref('')
+// Falha de rede (nunca recusa) antes de a obra chegar: só o nome e os links que abrem com a cópia do aparelho.
+const noAnswer = ref(false)
 const formReady = computed(() => !!project.value || (!props.projectId && edit.value))
 const readOnly = computed(() => !!project.value && !edit.value)
 const summary = computed(() => (project.value ? projectSummary(project.value) : []))
@@ -69,13 +74,15 @@ watch([() => props.orgId, () => props.projectId], async () => {
   loading.value = true
   error.value = ''
   notice.value = ''
+  noAnswer.value = false
   try {
+    if (readOnlyOffline.value) throw new ReadOnlyError()
     const access = await workspaceAccess(props.orgId)
     if (request !== loadRequest) return
     edit.value = access.edit
     staff.value = access.staff
     if (!props.projectId) return
-    const result = await supabase.from('projects').select('*').eq('organization_id', props.orgId).eq('id', props.projectId).maybeSingle()
+    const result = await supabase.from('projects').select('*').eq('organization_id', props.orgId).eq('id', props.projectId).retry(false).maybeSingle()
     if (request !== loadRequest) return
     if (result.error) throw result.error
     if (result.data) {
@@ -84,7 +91,10 @@ watch([() => props.orgId, () => props.projectId], async () => {
       await loadIndicators(result.data, request)
     }
   } catch (err) {
-    if (request === loadRequest) error.value = errorMessage(err)
+    if (request === loadRequest) {
+      error.value = errorMessage(err)
+      noAnswer.value = !!props.projectId && !project.value && (readOnlyOffline.value || classifyFailure(err) === 'network')
+    }
   } finally {
     if (request === loadRequest) loading.value = false
   }
@@ -178,6 +188,11 @@ async function save(archive?: boolean) {
     >
       {{ error }}
     </p>
+    <SavedProjects
+      v-if="noAnswer"
+      :org-id="orgId"
+      :project-id="projectId"
+    />
     <p
       v-if="notice"
       role="status"
