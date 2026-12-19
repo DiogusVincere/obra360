@@ -125,7 +125,7 @@ anterior não envia nem mostra essas listas e pode fechar o RDO sem que a pessoa
 - **Emails com link e código (#116):** no iPhone o link abre no Safari, e não no app instalado; por isso o e-mail leva
   também um código. Depois do SMTP próprio, em Authentication > Emails, colar o conteúdo de
   `supabase/templates/acesso.html` (da revisão aprovada) nos modelos **Magic link or OTP** e **Confirm sign up**, os dois
-  com o assunto **Seu acesso**. Sem isso, o campo do código aparece na tela, mas o e-mail não traz o código.
+  com o assunto **Seu acesso**. Sem isso, o campo do código aparece na tela, mas o e-mail não traz o código. Colar **antes de avisar os usuários** sobre o código.
   - No plano gratuito, projeto criado a partir de 03/06/2026 **não edita os modelos** enquanto usar o envio embutido:
     precisa de SMTP próprio, do Send Email Hook ou de plano pago (documentação da Supabase, "Email templates",
     <https://supabase.com/docs/guides/auth/auth-email-templates>, consultada em 18/12/2026; conferir na data).
