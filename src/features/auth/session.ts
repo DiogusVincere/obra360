@@ -8,8 +8,8 @@ import { offlineDbExists } from '@/features/offline/rawDb'
 import { claimRecoveryReload, enterReadOnly, lockWrites, probeRecovery, readOnlyExpired, readOnlyIdentity, readOnlyOffline, readStoredIdentity, setReadOnlyChecking, READ_ONLY_MAX_AGE_MS, recentRecoveryReload, resolveReadOnlyStartup, tokenIsFresh, unlockWrites, type FrozenIdentity } from '@/features/offline/readOnlyMode'
 import { classifyIdentityChange, handleIdentityChange } from './identity'
 import { condemnTab, isTabCondemned, setExpectedUser } from '@/services/pinnedUser'
-import { runTransitionHooks, switching } from './transition'
-import { currentPath, goTo, onCallbackPage } from './navigation'
+import { leavePage, runTransitionHooks, switching } from './transition'
+import { currentPath, onCallbackPage } from './navigation'
 import { cleanupBarrier } from '@/features/offline/cleanupBarrier'
 
 /** Espera `promise`, no máximo `ms`. */
@@ -76,7 +76,7 @@ export const useSessionStore = defineStore('session', () => {
     },
     begin: beginTransition,
     settle: async () => { await runTransitionHooks(opts.previous ?? readOnlyIdentity.value?.uid ?? null); await cleanupBarrier() },
-    go: goTo,
+    go: leavePage,
     path: currentPath,
   })
 
@@ -246,7 +246,7 @@ export const useSessionStore = defineStore('session', () => {
       void handleIdentityChange(change, {
         ...identityDeps({ email: s?.user.email, previousEmail, previous }),
         saveResume: (path) => { if (previousEmail) saveNext(path, undefined, undefined, previousEmail) },
-        ...(!previous && late?.uid === nextId ? { go: () => goTo(late?.path ?? '/') } : {}),
+        ...(!previous && late?.uid === nextId ? { go: () => leavePage(late?.path ?? '/') } : {}),
       }, { intentional: false })
     }).data.subscription
     ready.value = true
@@ -290,7 +290,7 @@ export const useSessionStore = defineStore('session', () => {
     } finally {
       // Uma renovação que estava em curso pode ter gravado a sessão de novo durante a limpeza: sai outra vez, por último.
       dropStoredSession(uid)
-      goTo('/entrar')
+      leavePage('/entrar')
     }
   }
 

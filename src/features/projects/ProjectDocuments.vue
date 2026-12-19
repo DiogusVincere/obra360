@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { supabase } from '@/services/supabase'
 import { errorMessage } from '@/shared/lib/errors'
+import { trackUnsavedEdits } from '@/shared/lib/unsavedEdits'
 import { documentCategories } from './labels'
 import { documentStorage } from './storage'
 import type { Tables } from '@/shared/types/database'
@@ -15,6 +16,7 @@ const notes = ref('')
 const visible = ref(false)
 const archive = ref(false)
 const documentId = ref('')
+trackUnsavedEdits(() => !!(title.value.trim() || notes.value.trim()))
 const fileInput = ref<HTMLInputElement>()
 const busy = ref(false)
 const error = ref('')

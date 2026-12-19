@@ -6,7 +6,7 @@ type Listener = (event: string, session: Session | null) => void
 const h = vi.hoisted(() => ({ listener: null as null | ((e: string, s: unknown) => void), signOut: vi.fn(), path: '/org/1/obras/2/eap', goTo: vi.fn() }))
 
 vi.mock('@/services/supabase', () => ({
-  AUTH_STORAGE_KEY: 'sb-test-auth-token',
+  AUTH_STORAGE_KEY: 'sb-teste-auth-token',
   supabase: { auth: {
     getSession: async () => ({ data: { session: { user: { id: 'a', email: 'a@x.com' } } } }),
     onAuthStateChange: (cb: Listener) => { h.listener = cb as never; return { data: { subscription: { unsubscribe: vi.fn() } } } },
@@ -20,7 +20,7 @@ vi.mock('@/features/offline/cleanupBarrier', () => ({ cleanupBarrier: async () =
 vi.mock('./navigation', () => ({ goTo: h.goTo, currentPath: () => h.path, onCallbackPage: () => h.path.startsWith('/auth/callback') }))
 
 import { expectedUser, resetTabForTests } from '@/services/pinnedUser'
-import { freezeQueue } from '@/features/offline/lazy'
+import { clearCacheOnSignOut, freezeQueue } from '@/features/offline/lazy'
 import { useSessionStore } from './session'
 import { onIdentityTransition, resetTransitionForTests, switching } from './transition'
 
@@ -106,6 +106,34 @@ describe('transição de identidade no store de sessão', () => {
     await done
     expect(hook).toHaveBeenCalledWith('a')
     expect(h.goTo).toHaveBeenCalledWith('/entrar')
+  })
+
+  it('signOut: só navega depois de limpar o cache de leitura, e o token sai do aparelho mesmo com o supabase-js travado', async () => {
+    vi.useFakeTimers()
+    localStorage.setItem('sb-teste-auth-token', JSON.stringify(sess('a')))
+    h.signOut.mockImplementation(() => new Promise(() => undefined))
+    let cleared = () => {}
+    vi.mocked(clearCacheOnSignOut).mockImplementationOnce(() => new Promise<void>((resolve) => { cleared = resolve }))
+    const store = await started()
+    const done = store.signOut()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(clearCacheOnSignOut).toHaveBeenCalledWith('a')
+    expect(h.signOut).not.toHaveBeenCalled()
+    expect(h.goTo).not.toHaveBeenCalled()
+    cleared()
+    h.goTo.mockImplementationOnce(() => { expect(localStorage.getItem('sb-teste-auth-token')).toBeNull() })
+    await vi.advanceTimersByTimeAsync(8000)
+    await done
+    expect(h.goTo).toHaveBeenCalledWith('/entrar')
+    expect(h.goTo.mock.results[0]?.type).toBe('return')
+  })
+
+  it('signOut: não apaga o token de outra pessoa que entrou em outra aba durante a espera', async () => {
+    const store = await started()
+    localStorage.setItem('sb-teste-auth-token', JSON.stringify(sess('b')))
+    await store.signOut()
+    expect(localStorage.getItem('sb-teste-auth-token')).not.toBeNull()
+    localStorage.clear()
   })
 
   it('signOut repetido (duplo clique) é ignorado', async () => {

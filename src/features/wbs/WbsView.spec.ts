@@ -5,6 +5,7 @@ import { db } from '@/features/offline/db'
 import { enterReadOnly, leaveReadOnly } from '@/features/offline/readOnlyMode'
 import { syncState } from '@/features/offline/sync'
 import { listSnapshots } from './api'
+import { hasUnsavedEdits } from '@/shared/lib/unsavedEdits'
 import WbsView from './WbsView.vue'
 
 const START = vi.hoisted(() => ({ name: 'Alvenaria DEMONSTRATIVO', weight: 1, percent: 10 }))
@@ -183,6 +184,8 @@ it('somente leitura: nenhum campo da EAP aceita digitação, e abrir e fechar o 
   expect(fields.length).toBeGreaterThan(15)
   expect(fields.filter((item) => !locked(item.element)).map((item) => item.element.parentElement?.textContent?.trim())).toEqual([])
   expect(locked(button('Tentar de novo')!.element)).toBe(true)
+  // Item aberto com os campos travados: sair da tela ou recarregar não pergunta.
+  expect(hasUnsavedEdits()).toBe(false)
 
   expect(locked(button('Fechar item')!.element)).toBe(false)
   await button('Fechar item')!.trigger('click')

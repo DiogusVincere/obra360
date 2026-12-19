@@ -2,6 +2,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 import { authGuard } from '@/features/auth/guard'
 import { readOnlyOffline } from '@/features/offline/readOnlyMode'
 import { useSessionStore } from '@/features/auth/session'
+import { confirmLeave } from './unsavedGuard'
 
 export const router = createRouter({
   history: createWebHistory(),
@@ -90,3 +91,5 @@ router.beforeEach(async (to) => {
   }
   return true
 })
+// Depois da guarda acima: um redirecionamento dela recomeça a navegação e faria a pergunta duas vezes.
+router.beforeEach(confirmLeave)

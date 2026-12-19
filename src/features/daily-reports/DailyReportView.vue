@@ -10,6 +10,7 @@ import { useOutbox } from '@/features/offline/useOutbox'
 import { workspaceAccess } from '@/features/projects/access'
 import { errorMessage } from '@/shared/lib/errors'
 import { formatDateTime } from '@/shared/lib/format'
+import { trackUnsavedEdits } from '@/shared/lib/unsavedEdits'
 import { uuidv7 } from '@/shared/lib/uuid'
 import PhotoButton from '@/features/photos/PhotoButton.vue'
 import type { CaptureStatus } from '@/features/photos/useCapture'
@@ -78,6 +79,12 @@ const form = ref({
 })
 const saved = ref('')
 const dirty = computed(() => JSON.stringify(form.value) !== saved.value)
+// Segura a recarga do app (pwa.ts) e faz a troca de tela perguntar (unsavedGuard.ts). Sem obra carregada ou com a gravação
+// já confirmada à espera da releitura, "dirty" não é texto a perder. Foto em captura conta até entrar na lista do RDO.
+// Adendo igual ao guardado no aparelho volta sozinho depois da recarga: também não há o que perder.
+const addendumKept = () => !!ownerId && !!report.value && addendum.value === keptAddendum(ownerId, report.value.id)
+trackUnsavedEdits(() => (dirty.value && !!project.value && !closed.value && !refreshRequired.value) 
+  || (!!addendum.value.trim() && !addendumKept()) || !!capturing.value)
 const conflictingWorkforce = computed(() => form.value.noActivity && form.value.workforce.some((entry) => entry.quantity > 0))
 const closed = computed(() => report.value?.status === 'closed')
 const canManage = ref(false)
@@ -120,14 +127,6 @@ function readOverNetwork<T>(read: () => Promise<T>, force = false): Promise<T> {
   if (!force && !navigator.onLine) throw Object.assign(new Error('Sem conexão'), { status: 0 })
   return read()
 }
-// Edições ainda fora da fila: se a aba for recarregada (troca de conta, sessão vencida), o navegador pergunta antes.
-function warnBeforeUnload(event: BeforeUnloadEvent) {
-  // Adendo igual ao guardado no aparelho volta sozinho depois da recarga: não há o que perder.
-  const unsaved = addendum.value && !(ownerId && report.value && addendum.value === keptAddendum(ownerId, report.value.id))
-  if (switching.value || (!dirty.value && !unsaved && !capturing.value)) return
-  event.preventDefault()
-  event.returnValue = ''
-}
 // Sair da tela no meio da captura (link ou voltar do celular) perderia o vínculo da foto com o RDO.
 // Guarda do próprio router (e não onBeforeRouteLeave) para não engordar o pacote compartilhado com o portal.
 const stopLeaveGuard = useRouter().beforeEach(() => {
@@ -138,7 +137,6 @@ const stopLeaveGuard = useRouter().beforeEach(() => {
 onMounted(() => {
   window.addEventListener('online', updateOnline)
   window.addEventListener('offline', updateOnline)
-  window.addEventListener('beforeunload', warnBeforeUnload)
 })
 onUnmounted(() => {
   loadRequest++
@@ -147,7 +145,6 @@ onUnmounted(() => {
   stopLeaveGuard()
   window.removeEventListener('online', updateOnline)
   window.removeEventListener('offline', updateOnline)
-  window.removeEventListener('beforeunload', warnBeforeUnload)
 })
 
 function applyDraft(input: DraftInput, base: Pick<DraftInput, 'id' | 'revision'> = input) {

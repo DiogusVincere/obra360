@@ -7,6 +7,7 @@ import { useSessionStore } from '@/features/auth/session'
 import { syncState } from '@/features/offline/sync'
 import { useOutbox } from '@/features/offline/useOutbox'
 import { errorMessage } from '@/shared/lib/errors'
+import { trackUnsavedEdits } from '@/shared/lib/unsavedEdits'
 import { formatDateTime } from '@/shared/lib/format'
 import { listServicePhotos, photoStorage, setPhotoVisibility, type PhotoVariant, type ServicePhoto } from './api'
 import { localThumbUrl, PHOTO_OP } from './offline'
@@ -21,6 +22,10 @@ const session = useSessionStore()
 const { byTarget } = useOutbox(computed(() => session.user?.id))
 const { working, capture } = useCapture()
 const form = ref({ locationText: '', description: '', hiddenWork: false, visible: false })
+// O local fica no campo depois do envio, para a próxima foto: o que já foi com uma foto não conta como não salvo.
+let sentLocation = ''
+trackUnsavedEdits(() => !!form.value.description.trim()
+  || (!!form.value.locationText.trim() && form.value.locationText !== sentLocation))
 const input = ref<HTMLInputElement | null>(null)
 const photos = ref<ServicePhoto[]>([])
 const thumbs = ref(new Map<string, string>())
@@ -111,15 +116,16 @@ async function onFile(event: Event) {
     target.value = ''
     return
   }
+  const locationText = form.value.locationText
   const status = await capture(target.files?.[0], {
     orgId: props.orgId, projectId: props.projectId, nodeId: props.nodeId, nodeName: props.nodeName,
-    description: form.value.description, locationText: form.value.locationText,
+    description: form.value.description, locationText,
     hiddenWork: form.value.hiddenWork, visible: props.manage && form.value.visible,
   })
   target.value = ''
   if (!status) return
   emit('status', status)
-  if (status.kind === 'notice') form.value.description = ''
+  if (status.kind === 'notice') { form.value.description = ''; sentLocation = locationText }
 }
 
 // A aba abre no clique (o navegador bloqueia janela aberta depois de esperar a rede) e recebe a URL quando chega.

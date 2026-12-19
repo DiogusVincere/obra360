@@ -4,6 +4,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { supabase } from '@/services/supabase'
 import { errorMessage } from '@/shared/lib/errors'
+import { trackUnsavedForm } from '@/shared/lib/unsavedEdits'
 import { formatDateTime } from '@/shared/lib/format'
 import { uuidv7 } from '@/shared/lib/uuid'
 import type { Enums, Tables } from '@/shared/types/database'
@@ -39,6 +40,7 @@ const editingId = ref<string | null>(null)
 const defaults = () => ({ type: 'progress' as UpdateType, title: '', body: '', wbsNodeId: '', mode: 'draft' as PublishMode,
   scheduledFor: '' })
 const form = ref(defaults())
+const markSaved = trackUnsavedForm(() => form.value)
 let loadRequest = 0
 const serviceName = computed(() => new Map(services.value.map((s) =>
   [s.id, s.visible_to_client ? s.name : `${s.name} (oculto do cliente)`])))
@@ -75,6 +77,7 @@ async function focusList() {
 function resetForm() {
   editingId.value = null
   form.value = defaults()
+  markSaved()
   fieldErrors.value = {}
 }
 
@@ -134,6 +137,7 @@ async function startEdit(row: Update) {
   form.value = { type: row.type, title: row.title, body: row.body, wbsNodeId: row.wbs_node_id ?? '',
     mode: state === 'scheduled' ? 'schedule' : 'draft',
     scheduledFor: state === 'scheduled' ? toLocalInput(row.published_at) : '' }
+  markSaved()
   error.value = ''
   notice.value = ''
   fieldErrors.value = {}

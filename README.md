@@ -66,7 +66,7 @@ insert into app.platform_admins (profile_id, note)
 select id, 'responsável pela plataforma' from auth.users where email = 'seu-email@exemplo.com';
 ```
 
-Antes de produção: exigir MFA (AAL2) para administradores da plataforma.
+O painel pede segundo fator (TOTP): no primeiro acesso ao `/dev`, o app mostra o QR code para cadastrar.
 
 ## Módulo 1 — Fundação (entregue)
 - **Banco** (`supabase/migrations/20261201000*_m01_*.sql`): organizações, perfis, membros (papel fixo + flags), convites de uso único

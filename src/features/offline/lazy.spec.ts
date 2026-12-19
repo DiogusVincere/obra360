@@ -371,8 +371,12 @@ describe('quando a fila liga (o cliente não baixa o Dexie nem passando pelo log
   afterEach(() => { vi.doUnmock('./boot') })
   const visit = async (path: string, portal = false) => {
     const lazy = await import('./lazy')
+    const databases = vi.spyOn(indexedDB, 'databases')
     await lazy.queueForRoute({ path, meta: portal ? { portal } : {} })
-    await new Promise((resolve) => setTimeout(resolve, 20))
+    // Na entrada a decisão não é esperada pela rota: aqui espera a consulta dos bancos e o que ela mandar carregar.
+    await Promise.all(databases.mock.results.map((result) => result.value))
+    await vi.dynamicImportSettled()
+    databases.mockRestore()
     return lazy.queueStarted.value
   }
 

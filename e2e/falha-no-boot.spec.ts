@@ -28,9 +28,9 @@ test('código inicial que não baixa: mostra a falha', async ({ page }) => {
 test('chunk da rota inicial que não baixa depois do mount: uma recarga automática, depois a tela de falha; dados locais ficam', async ({ page }) => {
   let broken = true
   let loads = 0
-  await page.addInitScript(() => {
-    if (!localStorage.getItem('e2e-marcador')) localStorage.setItem('e2e-marcador', 'fila-intacta')
-  })
+  // Gravado uma vez, num arquivo estático da mesma origem: um init script recriaria o marcador a cada recarga.
+  await page.goto('/boot-guard.css')
+  await page.evaluate(() => localStorage.setItem('e2e-marcador', 'fila-intacta'))
   page.on('request', (r) => { if (r.isNavigationRequest()) loads++ })
   await page.route('**/features/auth/LoginView.vue*', (route) => broken ? route.abort('internetdisconnected') : route.continue())
   await page.goto('/entrar')

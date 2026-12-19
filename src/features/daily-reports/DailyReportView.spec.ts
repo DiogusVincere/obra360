@@ -7,6 +7,7 @@ import { addAddendum, closeReport, readReport, type Addendum, type Report } from
 import { reactive } from 'vue'
 import { enterReadOnly, leaveReadOnly } from '@/features/offline/readOnlyMode'
 import { resetTransitionForTests, runTransitionHooks, switching } from '@/features/auth/transition'
+import { hasUnsavedEdits } from '@/shared/lib/unsavedEdits'
 import DailyReportView from './DailyReportView.vue'
 import PhotoButton from '@/features/photos/PhotoButton.vue'
 import { queueDraft } from './offline'
@@ -242,18 +243,25 @@ it('troca de conta ou saída: o adendo não enviado é guardado sob o dono e vol
 })
 
 it('recarga da página: adendo já guardado no aparelho não pergunta; texto novo pergunta', async () => {
-  const asks = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
   await open(snapshot(closed))
   const field = () => view.get<HTMLTextAreaElement>('textarea[maxlength="4000"]')
   await field().setValue('Adendo DEMONSTRATIVO')
-  expect(asks()).toBe(true)
+  expect(hasUnsavedEdits()).toBe(true)
   await runTransitionHooks('user')
   view.unmount()
   await open(snapshot(closed))
   await vi.waitFor(() => expect(field().element.value).toBe('Adendo DEMONSTRATIVO'))
-  expect(asks()).toBe(false)
+  expect(hasUnsavedEdits()).toBe(false)
+  // No modo só leitura o adendo volta igual, sem campo para editar: a recarga da recuperação não pode perguntar.
+  view.unmount()
+  enterReadOnly({ uid: 'user', email: null, expiresAtMs: Date.now() - 1, iatMs: null })
+  await open(snapshot(closed))
+  expect(hasUnsavedEdits()).toBe(false)
+  view.unmount()
+  leaveReadOnly()
+  await open(snapshot(closed))
   await field().setValue('Adendo DEMONSTRATIVO com mais texto')
-  expect(asks()).toBe(true)
+  expect(hasUnsavedEdits()).toBe(true)
 })
 
 it('ignora a sugestão de efetivo de um RDO anterior à véspera', async () => {
@@ -661,7 +669,7 @@ async function recover() {
   await button('Recuperar para revisar').trigger('click')
   await vi.waitFor(() => expect(view.text()).toMatch(/evise/))
   const notice = view.text()
-  // O botão só libera quando o envio recusado sai da lista da fila, que se atualiza um pouco depois.
+  // A recusa sai da tela só quando a fila local avisa; até lá o botão fica preso e o envio é ignorado.
   await vi.waitFor(() => expect(button('Salvar rascunho').attributes('disabled')).toBeUndefined())
   await save()
   await vi.waitFor(() => expect(queueDraft).toHaveBeenCalledOnce())
@@ -708,9 +716,8 @@ it('durante a captura não deixa sair da tela nem recarregar sem aviso', async (
   view.getComponent(PhotoButton).vm.$emit('busy', true)
   await flushPromises()
   expect(leaveGuard.current?.()).toBe(false)
-  const unload = new Event('beforeunload', { cancelable: true })
-  window.dispatchEvent(unload)
-  expect(unload.defaultPrevented).toBe(true)
+  // O aviso do navegador e a atualização do app (unsavedGuard.ts e pwa.ts) consultam este registro.
+  expect(hasUnsavedEdits()).toBe(true)
   view.getComponent(PhotoButton).vm.$emit('busy', false)
   await flushPromises()
   expect(leaveGuard.current?.()).toBe(true)
