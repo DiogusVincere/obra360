@@ -6,6 +6,7 @@ import { syncState } from '@/features/offline/sync'
 import { addAddendum, closeReport, readReport, type Addendum, type Report } from './api'
 import { reactive } from 'vue'
 import { resetTransitionForTests, runTransitionHooks, switching } from '@/features/auth/transition'
+import { hasUnsavedEdits } from '@/shared/lib/unsavedEdits'
 import DailyReportView from './DailyReportView.vue'
 import PhotoButton from '@/features/photos/PhotoButton.vue'
 import { queueDraft } from './offline'
@@ -691,9 +692,8 @@ it('durante a captura não deixa sair da tela nem recarregar sem aviso', async (
   view.getComponent(PhotoButton).vm.$emit('busy', true)
   await flushPromises()
   expect(leaveGuard.current?.()).toBe(false)
-  const unload = new Event('beforeunload', { cancelable: true })
-  window.dispatchEvent(unload)
-  expect(unload.defaultPrevented).toBe(true)
+  // O aviso do navegador e a atualização do app (unsavedGuard.ts e pwa.ts) consultam este registro.
+  expect(hasUnsavedEdits()).toBe(true)
   view.getComponent(PhotoButton).vm.$emit('busy', false)
   await flushPromises()
   expect(leaveGuard.current?.()).toBe(true)

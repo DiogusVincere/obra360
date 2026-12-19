@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useSessionStore } from '@/features/auth/session'
 import { supabase } from '@/services/supabase'
+import { NEW_LINK_HINT, trackOpenLink } from '@/shared/lib/unsavedEdits'
 import {
   createReportLink, formatReportDay, formatReportTime, listReportLinks, listReports, reportError, reportStorage,
   reportTitle, reportTitles, revokeReportLink, withdrawReport, type InternalReport, type ReportKind, type ReportLink,
@@ -24,6 +25,7 @@ const loadFailed = ref(false)
 const listHeading = ref<HTMLElement>()
 const opened = ref<{ id: string; url: string } | null>(null)
 const shared = ref<{ id: string; url: string } | null>(null)
+trackOpenLink(() => !!shared.value && NEW_LINK_HINT)
 const whatsapp = computed(() => shared.value ? `https://wa.me/?text=${encodeURIComponent(shared.value.url)}` : '')
 // Nome para leitor de tela: a lista repete os botões, e a correção de um relatório tem o mesmo tipo e período.
 const describe = (report: InternalReport) => `${reportTitle(report.kind)}, ${formatReportDay(report.period_start)} a `

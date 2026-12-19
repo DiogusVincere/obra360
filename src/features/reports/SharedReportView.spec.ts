@@ -1,5 +1,7 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { handleNeedReload, reloadBlocked, resetPwaForTests } from '@/app/pwa'
+import { hasUnsavedEdits } from '@/shared/lib/unsavedEdits'
 import SharedReportView from './SharedReportView.vue'
 
 const { invoke } = vi.hoisted(() => ({ invoke: vi.fn() }))
@@ -21,6 +23,19 @@ function open(token: string) {
 const unavailable = () => ({ data: null, error: Object.assign(new Error('non-2xx'), {
   context: new Response(JSON.stringify({ message: 'Link indisponível' }), { status: 404 }),
 }) })
+
+it('outra aba atualiza o app: o relatório aberto não recarrega sozinho; sem link aberto, recarrega', () => {
+  const reload = vi.fn()
+  open('a'.repeat(64))
+  handleNeedReload(reload)
+  expect(reload).not.toHaveBeenCalled()
+  expect(reloadBlocked.value).toBe(true)
+  expect(hasUnsavedEdits()).toBe(false) // fechar a aba não pergunta sobre edição
+  view.unmount()
+  handleNeedReload(reload)
+  expect(reload).toHaveBeenCalledOnce()
+  resetPwaForTests()
+})
 
 it('mantém o foco no botão e ignora novo clique enquanto o relatório carrega', async () => {
   let finish!: (value: unknown) => void
