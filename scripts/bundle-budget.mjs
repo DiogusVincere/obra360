@@ -48,6 +48,12 @@ for (const [name, { routes, maxGzipKB, campo = false, maxEntryFiles, maxRouteFil
   if (leaked.length) lines.push(`|  ↳ telas internas no portal: ${leaked.join(', ')} | | | | | |`)
   if (dexie.length) lines.push(`|  ↳ Dexie (fila offline) no portal: ${dexie.map((key) => manifest[key].file).join(', ')} | | | | | |`)
 }
+// O Realtime do supabase-js fica fora do pacote (alias no vite.config.ts); "phx_join" só existe no código dele.
+const realtime = Object.values(manifest).filter(({ file }) => file.endsWith('.js') && fs.readFileSync(`dist/${file}`, 'utf8').includes('phx_join'))
+if (realtime.length) {
+  failed = true
+  lines.push(`|  ↳ Realtime no pacote: ${realtime.map(({ file }) => file).join(', ')} | | | | | |`)
+}
 const report = ['| Página | JS+CSS gzip | Limite | Chunks | Arquivos: entrada + rota | Situação |', '|---|---|---|---|---|---|', ...lines].join('\n')
 console.log(report)
 if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Orçamento de bundle (portal e modo campo)\n\n${report}\n`)
