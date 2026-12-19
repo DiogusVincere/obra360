@@ -13,6 +13,8 @@ const email = ref('')
 const sent = ref(false)
 const error = ref('')
 const loading = ref(false)
+// O iOS pode descarregar o app instalado enquanto a pessoa lê o e-mail: na volta, o código vale sem pedir outro envio.
+const hasCode = ref(false)
 
 // O destino pós-login vem só do armazenamento da aba (next.ts), nunca da URL.
 onMounted(() => { if ('next' in route.query) void router.replace({ path: route.path }) })
@@ -81,6 +83,13 @@ async function submit() {
       >
         {{ loading ? 'Enviando link…' : 'Enviar link de acesso' }}
       </button>
+      <button
+        type="button"
+        class="link"
+        @click="hasCode = true"
+      >
+        Já tenho um código
+      </button>
       <p
         v-if="error"
         role="alert"
@@ -89,5 +98,9 @@ async function submit() {
         {{ error }}
       </p>
     </form>
+    <CodeSignIn
+      v-if="hasCode && !sent"
+      :email="email"
+    />
   </main>
 </template>

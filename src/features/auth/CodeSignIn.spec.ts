@@ -3,9 +3,11 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { saveNext } from './next'
 import { onCallbackPage } from './navigation'
 import CodeSignIn from './CodeSignIn.vue'
+import LoginView from './LoginView.vue'
 
-const h = vi.hoisted(() => ({ verifyOtp: vi.fn(), replace: vi.fn() }))
-vi.mock('vue-router', () => ({ useRouter: () => ({ replace: h.replace }) }))
+const h = vi.hoisted(() => ({ verifyOtp: vi.fn(), replace: vi.fn(), sendMagicLink: vi.fn() }))
+vi.mock('vue-router', () => ({ useRoute: () => ({ query: {}, path: '/entrar' }), useRouter: () => ({ replace: h.replace }) }))
+vi.mock('./session', () => ({ useSessionStore: () => ({ sendMagicLink: h.sendMagicLink }) }))
 vi.mock('@/services/supabase', () => ({ supabase: { auth: { verifyOtp: h.verifyOtp } } }))
 
 const email = 'pessoa@example.com'
@@ -57,4 +59,34 @@ it('sem nenhum número, não chama o servidor', async () => {
   const view = await submit('abc')
   expect(view.get('[role="alert"]').text()).toContain('só os números')
   expect(h.verifyOtp).not.toHaveBeenCalled()
+})
+
+it('app reaberto: o destino perdido cai no início, sem erro', async () => {
+  const view = await submit('123456')
+  expect(h.replace).toHaveBeenCalledExactlyOnceWith('/')
+  expect(view.find('[role="alert"]').exists()).toBe(false)
+})
+
+it('destino guardado antes de haver e-mail (rota aberta de novo) vale para quem digita o código', async () => {
+  saveNext('/org/o1/obras/p1/eap')
+  await submit('123456')
+  expect(h.replace).toHaveBeenCalledExactlyOnceWith('/org/o1/obras/p1/eap')
+})
+
+it('"Já tenho um código" entra com o e-mail digitado, sem pedir outro envio e sem guardar o e-mail', async () => {
+  localStorage.clear()
+  const view = mount(LoginView, { global: { stubs: { PageStamp: true } } })
+  await view.findAll('button').find((b) => b.text() === 'Já tenho um código')!.trigger('click')
+  const code = view.get('#codigo')
+  const form = view.findAll('form').find((f) => f.find('#codigo').exists())!
+  await code.setValue('123456')
+  await form.trigger('submit')
+  expect(view.get('[role="alert"]').text()).toContain('Digite o seu e-mail')
+  await view.get('#email').setValue(email)
+  expect(sessionStorage.length + localStorage.length).toBe(0)
+  await form.trigger('submit')
+  await flushPromises()
+  expect(h.verifyOtp).toHaveBeenCalledExactlyOnceWith({ email, token: '123456', type: 'email' })
+  expect(h.sendMagicLink).not.toHaveBeenCalled()
+  expect(sessionStorage.length + localStorage.length).toBe(0)
 })

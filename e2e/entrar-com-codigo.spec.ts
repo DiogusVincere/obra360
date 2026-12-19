@@ -10,6 +10,10 @@ test('entra pelo código e volta à página de origem; código errado é explica
   const since = Date.now()
   await requestLink(page, s.email)
   const code = await emailCode(s.email, since)
+  // App descarregado enquanto a pessoa lia o e-mail: a tela recomeça e o código vale sem pedir outro envio.
+  await page.reload()
+  await page.getByRole('button', { name: 'Já tenho um código' }).click()
+  await page.getByLabel('E-mail', { exact: true }).fill(s.email)
   const field = page.getByLabel('Código do e-mail')
   await field.fill(code === '000000' ? '111111' : '000000')
   await page.getByRole('button', { name: 'Entrar com o código' }).click()

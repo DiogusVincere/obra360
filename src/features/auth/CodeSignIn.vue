@@ -6,7 +6,7 @@ import { useRouter } from 'vue-router'
 import { supabase } from '@/services/supabase'
 import { isTabCondemned } from '@/services/pinnedUser'
 import { errorMessage } from '@/shared/lib/errors'
-import { consumeNext, normalizeEmail } from './next'
+import { bindNextEmail, consumeNext, normalizeEmail } from './next'
 import { signingInHere } from './navigation'
 
 const props = defineProps<{ email: string }>()
@@ -17,6 +17,11 @@ const loading = ref(false)
 
 async function submit() {
   error.value = ''
+  const email = normalizeEmail(props.email)
+  if (!email) {
+    error.value = 'Digite o seu e-mail no campo E-mail.'
+    return
+  }
   const token = code.value.replace(/\D/g, '')
   if (!token) {
     error.value = 'Digite o código do e-mail, só os números.'
@@ -24,8 +29,10 @@ async function submit() {
   }
   loading.value = true
   try {
+    // Como no pedido do link: o destino guardado sem dono passa a valer para este e-mail.
+    bindNextEmail(email)
     const { data, error: refused } = await signingInHere(() =>
-      supabase.auth.verifyOtp({ email: normalizeEmail(props.email), token, type: 'email' }))
+      supabase.auth.verifyOtp({ email, token, type: 'email' }))
     if (refused) throw refused
     // Havia outra pessoa conectada: a sessão já está recarregando a aba.
     if (isTabCondemned()) return
