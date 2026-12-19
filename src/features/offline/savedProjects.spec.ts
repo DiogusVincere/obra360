@@ -121,6 +121,13 @@ describe('limpeza por perda de acesso', () => {
     expect((await db.cache.get('ana:wbs-tree:org:p2'))?.value).toBe('nova')
   })
 
+  it('árvore de obra perdida regravada por outra aba: não aparece na lista e sai na limpeza seguinte', async () => {
+    await put('ana:wbs-tree:org:p2', [], new Date(Date.now() - 1000).toISOString())
+    expect(await listed()).toEqual([])
+    await dropLostProjects('ana', lose('p2'), same)
+    expect(await db.cache.count()).toBe(0)
+  })
+
   it('cópia gravada por leitura iniciada depois da pergunta fica', async () => {
     await put('ana:rdo:org:p2', {}, new Date(0).toISOString())
     await dropLostProjects('ana', async () => { await cachedRead('rdo:org:p2', 'ana', async () => 'nova'); return [] }, same)

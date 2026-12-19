@@ -127,5 +127,8 @@ Não mudam a decisão; registram um detalhe de leitura sem rede.
   e apaga as cópias das outras, sem tocar na fila de envios. Vale para quem saiu da obra ou da empresa, virou cliente ou teve a
   empresa suspensa. Falha ou dúvida na consulta não apaga nada.
 - Limite que resta: aparelho que não abre mais o app com rede mantém a cópia por até 30 dias.
+- Limite aceito para o piloto: a marca de obra perdida vale só para a aba que limpou. Se a EAP dessa obra estiver carregando em
+  outra aba, a resposta atrasada regrava a árvore (`wbs-tree`); sem `wbs-access` a obra não aparece na lista, e a próxima
+  abertura da tela inicial com rede apaga a cópia.
 - Com o login vencido e sem rede (seção acima), a lista aparece logo, sem consultar o servidor, só com as cópias do dono da
   sessão guardada.
