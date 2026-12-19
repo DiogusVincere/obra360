@@ -1,6 +1,6 @@
 -- O app usa só o que as migrações concedem: o local roda sem os privilégios padrão (config.jsonc), como projeto novo.
 begin;
-select plan(3);
+select plan(4);
 
 -- Cada acesso que a tela ou uma Edge Function faz direto na tabela (o resto é por função).
 create temp table uso (papel text, tabela text, acao text);
@@ -24,6 +24,20 @@ select is(
   (select coalesce(string_agg(format('%s %s %s', papel, acao, tabela), ', ' order by 1), '') from uso
    where not has_any_column_privilege(papel, ('public.' || tabela)::regclass, acao)),
   '', 'Nenhum acesso usado pelo app ficou sem privilégio');
+
+-- Colunas lidas direto nas tabelas concedidas por coluna.
+select is(
+  (select coalesce(string_agg(format('%s %s.%s', papel, tabela, coluna), ', ' order by 1), '')
+   from (values
+  ('authenticated', 'organization_members', 'id, organization_id, profile_id, role, status, can_validate, can_publish, can_manage_users, created_at'),
+  ('authenticated', 'organizations', 'id, name, legal_name, archived_at'),
+  ('authenticated', 'profiles', 'id, full_name, professional_council, council_number, council_uf'),
+  ('service_role', 'attachments', 'id, organization_id, project_id, created_by, storage_key'),
+  ('service_role', 'document_versions', 'id, attachment_id'),
+  ('service_role', 'data_exports', 'id, parts')
+   ) v(papel, tabela, colunas), unnest(string_to_array(colunas, ', ')) coluna
+   where not has_column_privilege(papel, ('public.' || tabela)::regclass, coluna, 'SELECT')),
+  '', 'Toda coluna que o app lê está concedida');
 
 select ok(not has_column_privilege('authenticated', 'public.invitations', 'token_hash', 'SELECT'),
   'O hash do convite continua fechado');
@@ -76,12 +90,12 @@ select set_eq(
     ('authenticated legal_documents SELECT'),
     ('authenticated nonconformities SELECT'),
     ('authenticated nonconformity_photos SELECT'),
-    ('authenticated organization_members SELECT'),
+    ('authenticated organization_members SELECT(can_manage_users,can_publish,can_validate,created_at,id,organization_id,profile_id,role,status)'),
     ('authenticated organization_members UPDATE(can_manage_users,can_publish,can_validate,role,status)'),
-    ('authenticated organizations SELECT'),
+    ('authenticated organizations SELECT(archived_at,id,legal_name,name)'),
     ('authenticated organizations UPDATE(archived_at,brand_color,cnpj,legal_name,logo_path,name,settings)'),
     ('authenticated platform_announcements SELECT'),
-    ('authenticated profiles SELECT'),
+    ('authenticated profiles SELECT(council_number,council_uf,full_name,id,professional_council)'),
     ('authenticated profiles UPDATE(council_number,council_uf,full_name,phone,professional_council)'),
     ('authenticated progress_entries SELECT'),
     ('authenticated progress_snapshots SELECT'),
