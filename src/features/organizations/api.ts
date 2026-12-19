@@ -24,12 +24,14 @@ export async function myMemberships(profileId: string) {
     .select('id, role, status, organization_id, organizations(name)')
     .eq('profile_id', profileId)
     .eq('status', 'active')
+    // Sem nova tentativa automática: sem rede, a tela oferece as obras guardadas no aparelho (ADR-0003).
+    .retry(false)
   if (error) throw error
   return data ?? []
 }
 
 export async function getOrganization(orgId: string) {
-  const { data, error } = await supabase.from('organizations').select('id, name, legal_name').eq('id', orgId).maybeSingle()
+  const { data, error } = await supabase.from('organizations').select('id, name, legal_name').eq('id', orgId).retry(false).maybeSingle()
   if (error) throw error
   return data
 }
@@ -66,6 +68,7 @@ export async function myPermissions(orgId: string, profileId: string): Promise<M
     .eq('organization_id', orgId)
     .eq('profile_id', profileId)
     .eq('status', 'active')
+    .retry(false)
     .maybeSingle()
   if (error) throw error
   if (!data) return null

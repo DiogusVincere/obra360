@@ -3,11 +3,13 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { getOrganization, myPermissions, type MyPermissions } from '@/features/organizations/api'
 import { useSessionStore } from '@/features/auth/session'
+import { classifyFailure } from '@/features/offline/errors'
 import { startOfflineQueue } from '@/features/offline/lazy'
 import { errorMessage } from '@/shared/lib/errors'
 import { formatDate, ROLE_LABELS } from '@/shared/lib/format'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 import ProjectsList from '@/features/projects/ProjectsList.vue'
+import SavedProjects from '@/features/offline/SavedProjects.vue'
 
 const props = defineProps<{ orgId: string }>()
 const router = useRouter()
@@ -16,6 +18,8 @@ const org = ref<Awaited<ReturnType<typeof getOrganization>>>(null)
 const me = ref<MyPermissions | null>(null)
 const error = ref('')
 const loaded = ref(false)
+// Falha de rede (nunca recusa): oferece as obras desta empresa guardadas no aparelho.
+const noAnswer = ref(false)
 
 const cells = computed(() => [
   { label: 'Razão social', value: org.value?.legal_name || 'Não informada' },
@@ -38,6 +42,7 @@ async function load() {
     }
     if (me.value) void startOfflineQueue().catch(() => undefined)
   } catch (e) {
+    noAnswer.value = classifyFailure(e) === 'network'
     error.value = errorMessage(e)
   } finally {
     loaded.value = true
@@ -58,6 +63,10 @@ onMounted(load)
     >
       {{ error }}
     </p>
+    <SavedProjects
+      v-if="noAnswer"
+      :org-id="orgId"
+    />
     <div class="actions">
       <button
         type="button"

@@ -78,3 +78,11 @@ Não mudam a decisão; registram um detalhe de leitura sem rede.
   tela é apagada. Permissão revogada não continua valendo offline.
 - **`navigator.onLine` falso por engano** (VPN, WebView): o aviso de cópia na EAP e no RDO tem "Tentar de novo",
   que vai ao servidor ignorando o `navigator.onLine`.
+
+## Nota de implementação (OFFLINE-03, 18/12/2026)
+
+- Quando o servidor não responde, a tela inicial, o painel da empresa e a página da obra listam as obras que abrem com a cópia do
+  aparelho. A lista é montada a partir das cópias do RDO e da EAP que já existiam: nada novo é guardado, e o aparelho do cliente
+  continua sem banco local.
+- Recusa do servidor (401, 403) não mostra a lista.
+- Limite que resta: aparelho que não abre mais o app com rede mantém a cópia por até 30 dias.
