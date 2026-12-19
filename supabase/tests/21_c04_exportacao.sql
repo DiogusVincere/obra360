@@ -3,6 +3,8 @@
 begin;
 select plan(110);
 \ir _fixtures.inc
+-- Só neste teste (desfeito no rollback): o próprio teste lê colunas que o app não lê.
+grant select on public.data_exports, public.attachments, public.document_versions to service_role;
 
 create function tests.c04(n int) returns uuid language sql immutable as $$
   select ('00000000-0000-7000-8000-c04' || lpad(n::text, 9, '0'))::uuid

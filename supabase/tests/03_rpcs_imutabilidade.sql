@@ -2,6 +2,8 @@
 begin;
 select plan(34);
 \ir _fixtures.inc
+-- Só neste teste (desfeito no rollback): o próprio teste lê colunas que o app não lê.
+grant select on public.organizations, public.organization_members, public.profiles to authenticated;
 
 create temp table docs as
   select array_agg(id order by kind) filter (where kind in ('terms', 'privacy', 'dpa')) as all3,
