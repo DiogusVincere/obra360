@@ -71,11 +71,11 @@ Combine com o RT o que pode ser publicado. O app não confere o conteúdo.
 6. "Ciência do cliente", na tela da obra, mostra quem deu ciência de cada aviso ou relatório, e quando. Só administrador e engenheiro veem. Confirma só a leitura. Não é aprovação técnica nem aceite da obra, e não substitui laudo ou ART/RRT/TRT.
 
 ## Antes de ir para área sem sinal
-> **Leve papel.** Depois de cerca de 1 hora sem internet, se o app for reaberto ou recarregado, tudo fica **só para leitura**.
+> **Leve papel.** Depois de cerca de 1 hora sem internet, se o app for reaberto ou recarregado, tudo fica **só para leitura**. O celular pode recarregar o app sozinho, por exemplo quando você troca de aplicativo ou fica com a tela apagada. Por isso, depois de cerca de 1 hora sem internet, não conte com o registro no app.
 
-1. Com internet: entre no app e abra a obra, a tela "EAP e progresso" e o "Diário de obra (RDO)" do dia.
+1. Com internet: entre no app e abra a obra, a tela "EAP e progresso" e o "Diário de obra (RDO)". Abrir o RDO já guarda o dia de hoje; confira a "Data do RDO".
 2. Vá para a área sem sinal com o app aberto na "EAP e progresso" ou no "Diário de obra (RDO)", e não feche sem precisar.
-3. Não toque em "Sair".
+3. Não toque em "Sair": esse botão desconecta a sua conta. Para parar de usar o app, salve e troque de aplicativo.
 4. Sem sinal, para ir da EAP ao RDO, salve e toque em "Voltar à obra": aparecem os botões "RDO" e "EAP (serviços da obra)" da cópia guardada.
 5. Se o app fechar sem sinal, abra de novo e escolha a obra em "Obras guardadas neste aparelho".
 
@@ -95,7 +95,7 @@ Instalar no celular, abrir sem internet, modo só para leitura e atualização d
 ## Se der errado
 - **"Tentar novamente":** busca de novo os dados da tela. Não reenvia o que está no aparelho (isso é "Enviar agora", ou "Tentar de novo" na lista de itens com erro).
 - **"Nova versão disponível":** salve o que estiver digitando e só depois toque em "Atualizar". Texto não salvo se perde se você confirmar; itens já salvos no aparelho continuam guardados. Se aparecer "Copie antes o link gerado nesta tela", copie o link antes de atualizar.
-- **Link de acesso não chegou:** olhe a caixa de spam, confira se o e-mail está certo e peça um novo link.
+- **Link de acesso não chegou:** olhe a pasta de spam (lixo eletrônico), confira se o e-mail está certo e peça um novo link.
 - **Link de acesso ou convite não abre:** ele vale pouco tempo e só uma vez, e precisa abrir no mesmo aparelho. Peça outro. Para convite, gere um novo em "Equipe e clientes".
 - **Enviou convite para o e-mail errado:** use "Cancelar convite" e gere outro.
 - **"Fechar RDO" não aparece ou não funciona:** precisa de internet e de rascunho salvo. Fechado, o RDO não se edita; use "Registrar adendo".

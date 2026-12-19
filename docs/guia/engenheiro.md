@@ -65,11 +65,11 @@
 - Na obra, toque em "Histórico interno": linha do tempo de auditoria, visível só para administrador e engenheiro. Inclui as respostas dos itens de FVS; textos livres, como observações e justificativas, não aparecem.
 
 ## Antes de ir para área sem sinal
-> **Leve papel.** Depois de cerca de 1 hora sem internet, se o app for reaberto ou recarregado, tudo fica **só para leitura**.
+> **Leve papel.** Depois de cerca de 1 hora sem internet, se o app for reaberto ou recarregado, tudo fica **só para leitura**. O celular pode recarregar o app sozinho, por exemplo quando você troca de aplicativo ou fica com a tela apagada. Por isso, depois de cerca de 1 hora sem internet, não conte com o registro no app.
 
-1. Com internet: entre no app (na primeira vez, aceite antes o convite) e abra a obra, a tela "EAP e progresso" e o "Diário de obra (RDO)" do dia.
+1. Com internet: entre no app (na primeira vez, aceite antes o convite) e abra a obra, a tela "EAP e progresso" e o "Diário de obra (RDO)". Abrir o RDO já guarda o dia de hoje; confira a "Data do RDO".
 2. Vá para a área sem sinal com o app aberto na "EAP e progresso" ou no "Diário de obra (RDO)", e não feche sem precisar.
-3. Não toque em "Sair".
+3. Não toque em "Sair": esse botão desconecta a sua conta. Para parar de usar o app, salve e troque de aplicativo.
 4. Sem sinal, para ir da EAP ao RDO, salve e toque em "Voltar à obra": aparecem os botões "RDO" e "EAP (serviços da obra)" da cópia guardada.
 5. Se o app fechar sem sinal, abra de novo e escolha a obra em "Obras guardadas neste aparelho".
 

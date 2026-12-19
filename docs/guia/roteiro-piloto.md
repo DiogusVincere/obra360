@@ -22,14 +22,14 @@
 - [ ] Combinar com o RT quais itens de FVS valem como ponto de partida. Modelos de exemplo são DEMONSTRATIVO.
 - [ ] Testar o sinal no canteiro. Se for fraco, avisar a equipe do modo offline.
 - [ ] **Primeiro, testar a instalação em um Android e em um iPhone reais.** Isso ainda não foi feito. Anotar modelo, versão do sistema e o que aconteceu ao instalar, entrar pelo link e pelo código do e-mail e abrir em modo avião.
-- [ ] No Android, ajudar cada colaborador a instalar o app. No iPhone, usar o Safari sem instalar, até o teste acima mostrar que dá para entrar pelo ícone. Passo a passo no [guia do colaborador](colaborador.md#instalar-o-app-no-celular).
+- [ ] **Só depois que o teste num Android real der certo:** ajudar cada colaborador a instalar o app no Android. Até lá, usar no navegador. Quem usa o ícone entra pelo código do e-mail, não pelo link. No iPhone, usar o Safari sem instalar, até o teste acima mostrar que dá para entrar pelo ícone. Passo a passo no [guia do colaborador](colaborador.md#instalar-o-app-no-celular).
 - [ ] Em cada celular, fazer o "Teste antes de ir para a obra" do guia do colaborador.
-- [ ] Antes de cada ida a área sem sinal: entrar (na primeira vez, aceitar antes o convite), abrir a obra, a "EAP e progresso" e o RDO do dia com internet, deixar o app aberto em uma dessas telas e não usar "Sair". Levar papel: depois de cerca de 1 hora sem internet, se o app for reaberto ou recarregado, ele fica só para leitura.
+- [ ] Antes de cada ida a área sem sinal: entrar (na primeira vez, aceitar antes o convite), abrir a obra, a "EAP e progresso" e o "Diário de obra (RDO)" com internet (abrir o RDO já guarda o dia de hoje; conferir a "Data do RDO"), deixar o app aberto em uma dessas telas e não tocar em "Sair", que desconecta a conta. Levar papel: depois de cerca de 1 hora sem internet, se o app for reaberto ou recarregado, ele fica só para leitura, e o celular pode recarregar o app sozinho.
 - [ ] "Tentar novamente" busca os dados da tela outra vez; envio pendente é "Enviar agora", ou "Tentar de novo" na lista de itens com erro.
 - [ ] Saber quem atende pedidos sobre dados pessoais (o contato aparece em "Meu perfil" e no rodapé do portal, se divulgado).
 - [ ] Combinar que ficam fora do piloto a medição (boletim) e a FVM.
 - [ ] Testar no canteiro real, sem sinal e com sol forte (leitura da tela e envio depois).
-- [ ] Celular sem suporte: registrar em papel e lançar no escritório; anotar no feedback.
+- [ ] Celular sem suporte: registrar em papel e lançar no escritório; anotar nas observações do piloto.
 - [ ] Combinar um aparelho por pessoa e não sair da conta com itens pendentes.
 - [ ] Avisar a equipe: não escrever CPF, saúde nem nomes de trabalhadores nas anotações.
 - [ ] Avisar a equipe: não fotografar pessoas, documentos, telas nem placas com dados.
@@ -46,7 +46,7 @@
 
 ## Dia 1: engenheiro / RT
 - [ ] Aceitar o convite e entrar.
-- [ ] Montar a EAP (template DEMONSTRATIVO ou "Incluir item"). Marcar "Exige inspeção" onde você decidir.
+- [ ] Montar a EAP (modelo DEMONSTRATIVO, em "Templates", ou "Incluir item"). Marcar "Exige inspeção" onde você decidir.
 - [ ] Revisar o modelo de FVS (modelo de exemplo = DEMONSTRATIVO) e "Publicar versão".
 - [ ] Registrar a ART/RRT/TRT em "ART, RRT e TRT" (na obra real). Conferir o número no conselho.
 - [ ] Na obra DEMONSTRATIVO, fazer uma FVS de teste em um serviço com execução finalizada ("Aguardando inspeção") e concluir.
@@ -67,7 +67,7 @@
 
 ## Verificação no fim do dia
 - [ ] Nenhum celular mostra "itens salvos no aparelho" nem "envios com erro". Pendentes zerados.
-- [ ] Ninguém saiu do app com pendências. Se saiu, entrar de novo para enviar.
+- [ ] Ninguém tocou em "Sair" com pendências. Se tocou, entrar de novo para enviar.
 - [ ] O RT ou o administrador usou "Fechar RDO" e o RDO aparece como "Fechado". Correção só por "Registrar adendo".
 - [ ] O cliente acessou e viu a obra. Fotos sem localização.
 - [ ] Regra do piloto (não é garantia do app): nada é publicado ao cliente sem conferência do RT.
@@ -76,12 +76,12 @@
 - [ ] Nenhuma foto com pessoa, documento ou placa com dados. Se houver, não publicar e tirar outra; o app não apaga foto.
 
 ## Se der errado
-- Link de acesso não chegou ou não abre: olhar o spam, pedir outro e abrir no mesmo celular.
-- Sem sinal: continuar o trabalho; o envio acontece quando a internet voltar, com o app aberto.
+- Link de acesso não chegou ou não abre: olhar a pasta de spam (lixo eletrônico), pedir outro e abrir no mesmo celular, ou usar o código do e-mail.
+- Sem sinal: continuar o trabalho. Quando a internet voltar, abrir o app, tocar em "Enviar agora" e manter a tela acesa até aparecer "Tudo enviado".
 - Item com erro: "Tentar de novo". Só "Descartar" se o RT mandar.
-- Registrou ou publicou algo errado: avisar o RT e o administrador. Não tentar esconder o erro.
+- Errou um número, uma foto ou um texto: avisar o engenheiro. Publicou algo errado ao cliente: avisar também o administrador. Não tentar esconder o erro.
 - "Nova versão disponível": salvar o que está na tela antes de tocar em "Atualizar".
-- Travou: anotar a tela, o horário e o texto do erro e avisar quem conduz o piloto.
+- Travou: anotar a tela, o horário e o texto do erro e avisar o administrador. Durante o piloto, avisar quem conduz o piloto.
 
 ## Dúvida técnica: a quem recorrer
 - Dúvida de engenharia, norma, FVS, ART/RRT/TRT, o que pode ir ao cliente: o responsável técnico da obra.
@@ -89,7 +89,7 @@
 - Falha do app: quem conduz o piloto, com o texto do erro e o horário.
 - O app não responde dúvida normativa e não substitui o profissional habilitado.
 
-## O que anotar como feedback
+## O que anotar durante o piloto
 - [ ] Onde a pessoa travou ou perguntou "o que faço agora?" (tela e horário).
 - [ ] Quantos toques para registrar uma foto do serviço.
 - [ ] Mensagens que não ficaram claras (copie o texto da tela).
