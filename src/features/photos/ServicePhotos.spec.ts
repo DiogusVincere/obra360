@@ -11,9 +11,10 @@ vi.mock('@/features/offline/useOutbox', async () => {
 })
 vi.mock('./api', () => ({ listServicePhotos: async () => [], photoStorage: {}, setPhotoVisibility: vi.fn() }))
 vi.mock('./offline', () => ({ localThumbUrl: vi.fn(), PHOTO_OP: 'photo' }))
+const capture = vi.hoisted(() => vi.fn(async () => ({ kind: 'notice', text: 'Foto enviada.' })))
 vi.mock('./useCapture', async () => {
   const { ref } = await import('vue')
-  return { useCapture: () => ({ working: ref(false), capture: async () => ({ kind: 'notice', text: 'Foto enviada.' }) }) }
+  return { useCapture: () => ({ working: ref(false), capture }) }
 })
 
 it('local digitado conta como não salvo até ir com uma foto; mantido para a próxima, não conta', async () => {
@@ -28,5 +29,20 @@ it('local digitado conta como não salvo até ir com uma foto; mantido para a pr
   expect(hasUnsavedEdits()).toBe(false)
   await place.setValue('Parede 2 DEMONSTRATIVA')
   expect(hasUnsavedEdits()).toBe(true)
+  view.unmount()
+})
+
+it('descrição escrita durante o envio fica para a próxima foto', async () => {
+  let sent = () => {}
+  capture.mockImplementationOnce(() => new Promise((resolve) => { sent = () => resolve({ kind: 'notice', text: 'Foto enviada.' }) }))
+  const view = mount(ServicePhotos, { props: { orgId: 'o', projectId: 'p', nodeId: 'n', nodeName: 'Reboco', canCapture: true, manage: true } })
+  await flushPromises()
+  const description = view.findAll('input')[1]!
+  await description.setValue('Foto 1 DEMONSTRATIVA')
+  await view.get('input[type="file"]').trigger('change')
+  await description.setValue('Foto 2 DEMONSTRATIVA')
+  sent()
+  await flushPromises()
+  expect(description.element.value).toBe('Foto 2 DEMONSTRATIVA')
   view.unmount()
 })

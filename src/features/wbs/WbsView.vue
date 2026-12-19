@@ -12,7 +12,7 @@ import WbsTemplates from './WbsTemplates.vue'
 import { useSessionStore } from '@/features/auth/session'
 import { BACKGROUND_READ_LIMIT_MS, cachedRead, type Cached } from '@/features/offline/cache'
 import { allPreferRefusal, classifyFailure } from '@/features/offline/errors'
-import { submit, syncState, type SubmitResult } from '@/features/offline/sync'
+import { submit, syncState, type NewOp, type SubmitResult } from '@/features/offline/sync'
 import { useOutbox } from '@/features/offline/useOutbox'
 import { PROGRESS_OP, STATUS_OP, withPending, type StatusPayload } from './offline'
 import PhotoButton from '@/features/photos/PhotoButton.vue'
@@ -262,6 +262,7 @@ async function runOnline(action: () => Promise<unknown>, done = '', fields: Part
 }
 // fields: campos que esta ação grava; depois do sucesso a recarga põe neles o valor do servidor.
 async function run(action: () => Promise<unknown>, done: string | ((result: unknown) => string) = '', fields: Partial<typeof synced> = {}) {
+  const item = selectedId.value
   busy.value = true
   error.value = ''
   notice.value = ''
@@ -273,7 +274,13 @@ async function run(action: () => Promise<unknown>, done: string | ((result: unkn
     busy.value = false
     return false
   }
-  Object.assign(synced, fields)
+  // Só no item da ação: com outro aberto, o valor gravado passaria por base do novo e apagaria o que foi digitado nele.
+  // Campo ainda igual à base (item fechado e reaberto durante o envio) recebe o valor do servidor na recarga.
+  if (selectedId.value === item) {
+    for (const key of Object.keys(fields) as (keyof typeof synced)[]) {
+      if (typed()[key] !== synced[key]) synced[key] = fields[key] ?? synced[key]
+    }
+  }
   // A ação já foi gravada (no servidor ou no aparelho): falha ao recarregar não pode sugerir repetir a ação.
   const queued = result === ('queued' satisfies SubmitResult)
   const saved = queued && typeof done !== 'function' ? QUEUED_MESSAGE : ''
@@ -312,9 +319,25 @@ const typed = (): typeof synced => ({
   name: editForm.value.name, parentId: editForm.value.parentId,
 })
 const newNodeSaved = trackUnsavedForm(() => [newNode.value.name, newNode.value.weight, newNode.value.unit, newNode.value.plannedQty])
-trackUnsavedEdits(() => !!selectedId.value
+const itemDirty = () => !!selectedId.value
   && (JSON.stringify(typed()) !== JSON.stringify(synced)
-    || [progressForm.value.justification, statusReason.value, weightForm.value.reason, planForm.value.reason].some((text) => !!text.trim())))
+    || [progressForm.value.justification, statusReason.value, weightForm.value.reason, planForm.value.reason].some((text) => !!text.trim()))
+trackUnsavedEdits(itemDirty)
+// Envio de progresso ou status em curso: se a pessoa sair da tela, uma recusa do servidor não teria onde aparecer.
+const sending = ref(false)
+trackUnsavedEdits(() => sending.value)
+const photoPanels = ref<InstanceType<typeof ServicePhotos>[]>([])
+
+/** Envia pela fila. Recusa que chega com outro item aberto diz de qual item é. */
+async function send(n: WbsRow, op: Pick<NewOp, 'type' | 'payload' | 'label'>) {
+  sending.value = true
+  try {
+    return await submit({ ...op, org_id: props.orgId, project_id: props.projectId, target_id: n.id })
+  } catch (err) {
+    if (selectedId.value === n.id) throw err
+    throw new Error(`${n.name}: ${errorMessage(err)}`, { cause: err })
+  } finally { sending.value = false }
+}
 
 function syncValues(node: WbsRow, force = false) {
   const next = {
@@ -331,6 +354,8 @@ function syncValues(node: WbsRow, force = false) {
 }
 
 function select(node: WbsRow) {
+  if ((itemDirty() || photoPanels.value.some((panel) => panel.hasDraft()))
+    && !window.confirm('Fechar este item e descartar o que foi digitado nele?')) return
   selectedId.value = selectedId.value === node.id ? null : node.id
   progressForm.value.justification = ''
   statusReason.value = ''
@@ -342,26 +367,28 @@ function select(node: WbsRow) {
   void nextTick(() => document.getElementById(selectedId.value ? `wbs-painel-titulo-${selectedId.value}` : `wbs-item-${node.id}`)?.focus())
 }
 
+/** Só limpa o texto que foi enviado: durante o envio a pessoa pode ter aberto outro item ou escrito outro motivo. */
+const stillSent = (n: WbsRow, sent: string, now: string) => selectedId.value === n.id && now === sent
+
 async function savePlan() {
   const n = selected.value
   if (!n) return
   if (!planForm.value.reason.trim()) { error.value = 'Escreva o motivo da mudança.'; return }
   const planned = parseDecimal(planForm.value.planned)
   if (planned === null || planned <= 0) { error.value = 'A quantidade planejada precisa ser maior que zero.'; return }
-  if (await runOnline(() => setPlannedQuantity(n.id, planned, planForm.value.reason), 'Quantidade planejada atualizada.',
-    { planned: planForm.value.planned })) {
-    planForm.value.reason = ''
-  }
+  const { reason } = planForm.value
+  if (await runOnline(() => setPlannedQuantity(n.id, planned, reason), 'Quantidade planejada atualizada.',
+    { planned: planForm.value.planned }) && stillSent(n, reason, planForm.value.reason)) planForm.value.reason = ''
 }
 
 async function toggleInspection() {
   const n = selected.value
   if (!n) return
   if (!planForm.value.reason.trim()) { error.value = 'Escreva o motivo da mudança.'; return }
-  if (await runOnline(() => setRequiresInspection(n.id, !n.requires_inspection, planForm.value.reason),
-    n.requires_inspection ? 'Inspeção deixou de ser exigida.' : 'Inspeção passou a ser exigida.')) {
-    planForm.value.reason = ''
-  }
+  const { reason } = planForm.value
+  if (await runOnline(() => setRequiresInspection(n.id, !n.requires_inspection, reason),
+    n.requires_inspection ? 'Inspeção deixou de ser exigida.' : 'Inspeção passou a ser exigida.')
+    && stillSent(n, reason, planForm.value.reason)) planForm.value.reason = ''
 }
 
 const lowering = computed(() => {
@@ -385,18 +412,19 @@ async function saveProgress() {
     return
   }
   const quantity = n.measurement_method === 'quantity'
+  const { justification } = progressForm.value
   const payload: ProgressUpdate = {
     nodeId: n.id,
     percent: quantity ? null : value,
     executedQty: quantity ? value : null,
-    justification: progressForm.value.justification || null,
+    justification: justification || null,
     source: manage.value ? 'admin' : 'field',
   }
-  const ok = await run(() => submit({
-    type: PROGRESS_OP, payload, org_id: props.orgId, project_id: props.projectId, target_id: n.id,
+  const ok = await run(() => send(n, {
+    type: PROGRESS_OP, payload,
     label: `Progresso: ${n.name} → ${formatNumber(value)}${quantity ? ` ${n.unit ?? ''}` : '%'}`,
   }), 'Progresso salvo.', { progress: progressForm.value.value })
-  if (ok) progressForm.value.justification = ''
+  if (ok && stillSent(n, justification, progressForm.value.justification)) progressForm.value.justification = ''
 }
 
 type Transition = { to: OpStatus; label: string; manager: boolean; reason: boolean }
@@ -447,18 +475,16 @@ async function applyStatus(t: Transition, confirmed = false) {
   if (t.to === 'finished' && !manage.value && !confirmed) { await askFinish(t); return }
   confirming.value = null
   if (t.reason && !statusReason.value.trim()) { error.value = 'Escreva a justificativa desta mudança de status.'; return }
-  const payload: StatusPayload = { nodeId: n.id, to: t.to, reason: statusReason.value.trim() || null }
-  const sent = () => submit({
-    type: STATUS_OP, payload, org_id: props.orgId, project_id: props.projectId, target_id: n.id,
-    label: queueLabel(n.name, t.to, n.requires_inspection),
-  })
+  const reason = statusReason.value
+  const payload: StatusPayload = { nodeId: n.id, to: t.to, reason: reason.trim() || null }
+  const sent = () => send(n, { type: STATUS_OP, payload, label: queueLabel(n.name, t.to, n.requires_inspection) })
   const confirmation = (result: unknown) => {
     // Estado já relido do servidor (run recarrega antes do aviso); fila offline não afirma o destino.
     const fresh = nodes.value.find((x) => x.id === n.id)
     return statusMessage(t.to, result === 'queued' || cachedAt.value || !fresh ? null : fresh, n.requires_inspection)
   }
   const ok = await run(sent, confirmation)
-  if (ok) statusReason.value = ''
+  if (ok && stillSent(n, reason, statusReason.value)) statusReason.value = ''
   // Se o botão acionado sumiu, o foco iria para o <body>: leva à mensagem de status.
   await nextTick()
   const active = document.activeElement
@@ -471,7 +497,9 @@ async function saveWeight() {
   const value = parseDecimal(weightForm.value.value)
   if (value === null || value < 0) { error.value = 'Informe um peso igual ou maior que zero.'; return }
   if (!weightForm.value.reason.trim()) { error.value = 'Escreva o motivo da mudança de peso.'; return }
-  if (await runOnline(() => setWeight(n.id, value, weightForm.value.reason), 'Peso atualizado.', { weight: weightForm.value.value })) weightForm.value.reason = ''
+  const { reason } = weightForm.value
+  if (await runOnline(() => setWeight(n.id, value, reason), 'Peso atualizado.', { weight: weightForm.value.value })
+    && stillSent(n, reason, weightForm.value.reason)) weightForm.value.reason = ''
 }
 
 async function saveEdit() {
@@ -1106,6 +1134,7 @@ onScopeDispose(() => {
             </fieldset>
             <ServicePhotos
               v-if="selected.kind === 'service'"
+              ref="photoPanels"
               :org-id="orgId"
               :project-id="projectId"
               :node-id="selected.id"

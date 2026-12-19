@@ -51,5 +51,5 @@ it('foto recusada depois de guardada: a mensagem diz que ela continua no aparelh
   prepare.mockResolvedValue({})
   submitPhoto.mockImplementation(async (_: unknown, onSaved: () => void) => { onSaved(); throw new Error('Serviço inativo.') })
   const status = await useCapture().capture(file, input)
-  expect(status).toMatchObject({ kind: 'error', text: expect.stringContaining('continua neste aparelho') })
+  expect(status).toMatchObject({ kind: 'error', photoId: expect.any(String), text: expect.stringContaining('continua neste aparelho') })
 })
