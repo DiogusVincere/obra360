@@ -18,7 +18,7 @@
 3. Abra o e-mail no mesmo celular e toque no link: é ele que entra.
 4. Informe o "Nome completo", aceite os documentos e toque em "Aceitar convite".
 
-**Nas próximas vezes:** toque em "Entrar", digite o e-mail, "Enviar link de acesso" e abra o link no mesmo celular.
+**Nas próximas vezes:** toque em "Entrar", digite o e-mail, "Enviar link de acesso" e abra o link no mesmo celular. Se usa o app pelo ícone, não toque no link: digite em "Código do e-mail" o código que veio no mesmo e-mail e toque em "Entrar com o código".
 
 ### 2. Abrir sua obra
 1. No painel da empresa, em "Obras", toque na obra que você recebeu.
@@ -79,7 +79,7 @@ Instalar coloca o ícone do app na tela do celular. Não é obrigatório: dá pa
 
 **iPhone: por enquanto, use o app no Safari, sem instalar.**
 - Dá para criar o ícone (no Safari, "Compartilhar" e "Adicionar à Tela de Início"), mas o iPhone costuma guardar os dados do ícone separados dos do Safari.
-- O link de acesso do e-mail costuma abrir no Safari. Aí quem pediu o link pelo ícone pode ver "Link inválido ou expirado" e não conseguir entrar.
+- O link de acesso do e-mail costuma abrir no Safari. Aí quem pediu o link pelo ícone pode ver "Link inválido ou expirado". Para entrar pelo ícone, use o código do e-mail. Isso ainda não foi testado em iPhone real.
 - Use sempre o mesmo lugar. O que foi salvo no Safari pode não aparecer no ícone, e o contrário também.
 - O navegador pode apagar dados de um site que fica dias sem uso. Envie o que está pendente no mesmo dia.
 
@@ -130,7 +130,7 @@ O login vence algum tempo depois da última vez com internet (na configuração 
 - **"Sair" sem internet:** funciona, mas evite. Pode levar alguns segundos. O app apaga a cópia da EAP e do RDO deste aparelho, e você só entra de novo com internet. Os itens não enviados ficam guardados até o seu próximo login.
 - **Texto digitado na hora de "Sair":** o app tenta guardar o rascunho do RDO; linhas incompletas ficam de fora. Nas outras telas, o que não foi salvo se perde, sem pergunta.
 - **Aparece "Sessão encerrada. Sem internet para abrir a entrada.":** você já saiu. Quando a internet voltar, toque em "Tentar novamente".
-- **Link de acesso não chegou ou não abre:** olhe o spam, peça outro e abra no mesmo celular. Se o convite venceu, peça outro ao administrador.
+- **Link de acesso não chegou ou não abre:** olhe o spam, peça outro e abra no mesmo celular, ou use o código que veio no e-mail. Link e código valem por pouco tempo e só uma vez. Se o convite venceu, peça outro ao administrador.
 - **Errou um número, foto ou texto:** avise o engenheiro. Número: lance o total certo (se for menor, o app pede a justificativa). Não tente esconder o erro.
 - **Travou e não sabe o que fazer:** anote a tela, o horário e o texto do erro e avise o administrador.
 

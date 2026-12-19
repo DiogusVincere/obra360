@@ -21,7 +21,7 @@
 - [ ] Separar o PDF de ART/RRT/TRT e o número do alvará da obra, se houver (só na obra real).
 - [ ] Combinar com o RT quais itens de FVS valem como ponto de partida. Modelos de exemplo são DEMONSTRATIVO.
 - [ ] Testar o sinal no canteiro. Se for fraco, avisar a equipe do modo offline.
-- [ ] **Primeiro, testar a instalação em um Android e em um iPhone reais.** Isso ainda não foi feito. Anotar modelo, versão do sistema e o que aconteceu ao instalar, entrar pelo link do e-mail e abrir em modo avião.
+- [ ] **Primeiro, testar a instalação em um Android e em um iPhone reais.** Isso ainda não foi feito. Anotar modelo, versão do sistema e o que aconteceu ao instalar, entrar pelo link e pelo código do e-mail e abrir em modo avião.
 - [ ] No Android, ajudar cada colaborador a instalar o app. No iPhone, usar o Safari sem instalar, até o teste acima mostrar que dá para entrar pelo ícone. Passo a passo no [guia do colaborador](colaborador.md#instalar-o-app-no-celular).
 - [ ] Em cada celular, fazer o "Teste antes de ir para a obra" do guia do colaborador.
 - [ ] Antes de cada ida a área sem sinal: entrar (na primeira vez, aceitar antes o convite), abrir a obra, a "EAP e progresso" e o RDO do dia com internet, deixar o app aberto em uma dessas telas e não usar "Sair". Levar papel: depois de cerca de 1 hora sem internet, se o app for reaberto ou recarregado, ele fica só para leitura.
