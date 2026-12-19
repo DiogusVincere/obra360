@@ -294,6 +294,13 @@
       //   "sender_name": "Admin"
       // },
 
+      // Link e código no mesmo e-mail (quem usa o app instalado no iPhone entra pelo código). Em produção os modelos são
+      // colados no painel (docs/implantacao/roteiro.md).
+      "template": {
+        "confirmation": { "subject": "Seu acesso", "content_path": "./supabase/templates/acesso.html" },
+        "magic_link": { "subject": "Seu acesso", "content_path": "./supabase/templates/acesso.html" }
+      },
+
       // Uncomment to customize email template
       // "template": {
       //   "invite": {
