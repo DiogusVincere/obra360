@@ -1,0 +1,484 @@
+// Deploy em um comando (docs/implantacao/roteiro.md, seção "Deploy em um comando"). Segue a ordem do roteiro:
+// ligar ao projeto, extensões, migrações, conferências do banco, autenticação (só leitura), segredos, Edge Functions,
+// Vault (só confere), agendamentos, build, publicação na Cloudflare e checagem de saúde.
+//
+// Uso:
+//   node scripts/deploy.mjs            projeto Supabase hospedado + Cloudflare (valores em .env.deploy ou no ambiente)
+//   node scripts/deploy.mjs --ensaio   Supabase local (Docker) + build local, sem Cloudflare e sem serviço externo;
+//                                      no fim, deixa o app no ar em http://localhost:5173 e abre o navegador
+//   --sem-navegador                    (com --ensaio) só confere e sai, sem deixar o app no ar
+//
+// Sem domínio próprio, SITE_URL fica vazio: o site sai no endereço gratuito *.workers.dev, e as origens das funções e as
+// URLs de retorno da autenticação são calculadas a partir dele. Para trocar pelo domínio, preencher SITE_URL e rodar de novo.
+//
+// Regras: nunca imprime nem grava segredo em arquivo; para no primeiro erro dizendo o passo; pode rodar de novo
+// (migração já aplicada não roda outra vez, função e job com o mesmo nome são substituídos, segredo é regravado).
+import { spawn, spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
+import readline from 'node:readline/promises'
+
+const ENSAIO = process.argv.includes('--ensaio')
+const KEEP_RUNNING = ENSAIO && !process.argv.includes('--sem-navegador')
+// Endereço do app no ensaio: o mesmo do site_url do supabase/config.jsonc, para o link de login voltar a ele.
+const LOCAL_SITE = 'http://localhost:5173'
+const ROOT = path.resolve(import.meta.dirname, '..')
+const SUPABASE_CLI = path.join(ROOT, 'node_modules', 'supabase', 'dist', 'supabase.js')
+const WRANGLER = 'wrangler@4.176.0'
+const FUNCTIONS = ['project-pdf', 'project-photo', 'rdo-pdf', 'report-pdf', 'data-export', 'email-dispatch']
+const BUCKETS = ['org-exports', 'org-files']
+const VAULT_KEY = 'obra360_service_key'
+// Nomes que nunca vão para a tela nem para processos que não precisam deles.
+const SECRET_NAMES = ['SUPABASE_ACCESS_TOKEN', 'SUPABASE_DB_PASSWORD', 'PDF_CLOUDFLARE_API_TOKEN',
+  'DEPLOY_CLOUDFLARE_API_TOKEN', 'RESEND_API_KEY', 'CLOUDFLARE_API_TOKEN']
+
+class StepError extends Error {}
+const fail = (message) => { throw new StepError(message) }
+
+// ---------------------------------------------------------------- variáveis
+
+/** Lê .env.deploy (NOME=valor por linha). O ambiente vence o arquivo. Não imprime nada. */
+function loadEnv() {
+  const file = path.join(ROOT, '.env.deploy')
+  const env = {}
+  if (fs.existsSync(file)) {
+    for (const raw of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
+      const line = raw.trim()
+      if (!line || line.startsWith('#')) continue
+      const i = line.indexOf('=')
+      if (i < 1) continue
+      env[line.slice(0, i).trim()] = line.slice(i + 1).trim().replace(/^(['"])(.*)\1$/, '$2')
+    }
+  }
+  for (const [k, v] of Object.entries(process.env)) if (v !== undefined && v !== '') env[k] = v
+  return env
+}
+const E = loadEnv()
+const need = (...names) => {
+  const missing = names.filter((n) => !E[n])
+  if (missing.length) fail(`faltam variáveis: ${missing.join(', ')} (preencha .env.deploy; modelo em .env.deploy.example).`)
+}
+/** Ambiente para processos filhos, sem os segredos; `extra` acrescenta só o que aquele processo precisa. */
+function childEnv(extra = {}) {
+  const env = { ...process.env }
+  for (const n of SECRET_NAMES) delete env[n]
+  return { ...env, ...extra }
+}
+
+// ---------------------------------------------------------------- processos
+
+const indent = (text) => text.trim().split(/\r?\n/).map((l) => `      ${l}`).join('\n')
+const tail = (r) => indent(`${r.stderr ?? ''}\n${r.stdout ?? ''}`.trim().split(/\r?\n/).slice(-12).join('\n'))
+
+/** Roda um comando sem shell e sem ecoar a saída; devolve stdout. Erro: código e as últimas linhas da saída. */
+function run(cmd, args, { env = childEnv(), show = false } = {}) {
+  const r = spawnSync(cmd, args, { cwd: ROOT, env, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,
+    stdio: ['ignore', 'pipe', 'pipe'] })
+  if (r.error) fail(`${path.basename(cmd)}: ${r.error.message}`)
+  if (show && r.stdout.trim()) console.log(indent(r.stdout))
+  if (r.status !== 0) fail(`comando terminou com código ${r.status}: ${[path.basename(cmd), ...args.slice(0, 3)].join(' ')}\n${tail(r)}`)
+  return r.stdout
+}
+const supaEnv = () => childEnv(ENSAIO ? {} : {
+  SUPABASE_ACCESS_TOKEN: E.SUPABASE_ACCESS_TOKEN, SUPABASE_DB_PASSWORD: E.SUPABASE_DB_PASSWORD })
+const supabase = (args, opts = {}) => run(process.execPath, [SUPABASE_CLI, ...args], { env: supaEnv(), ...opts })
+
+/** SQL no banco (local no ensaio, o projeto ligado no deploy). Sem segredo no texto. Devolve as linhas. */
+function sql(text, { write = false } = {}) {
+  const args = ['db', 'query', '--output-format', 'json', text]
+  if (!ENSAIO) args.splice(2, 0, '--remote', ...(write ? ['--yes'] : ['--read-only']))
+  return rowsOf(supabase(args))
+}
+function rowsOf(out) {
+  const start = out.search(/[[{]/)
+  if (start < 0) return []
+  const data = JSON.parse(out.slice(start))
+  if (Array.isArray(data)) return data
+  for (const key of ['rows', 'result', 'data']) if (Array.isArray(data?.[key])) return data[key]
+  return []
+}
+const yes = (v) => v === true || v === 't' || v === 'true'
+
+// ---------------------------------------------------------------- APIs
+
+async function managementApi(method, route, body) {
+  const res = await fetch(`https://api.supabase.com/v1/projects/${E.SUPABASE_PROJECT_REF}${route}`, {
+    method,
+    headers: { Authorization: `Bearer ${E.SUPABASE_ACCESS_TOKEN}`, 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(60_000),
+  })
+  // A resposta de erro da API não traz valor de segredo; o corpo é cortado mesmo assim.
+  if (!res.ok) fail(`API da Supabase ${method} ${route}: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`)
+  const text = await res.text()
+  return text ? JSON.parse(text) : null
+}
+
+async function http(url, init = {}) {
+  try {
+    return await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(30_000), ...init })
+  } catch (err) {
+    return fail(`${init.method ?? 'GET'} ${url}: ${err.cause?.code ?? err.message}`)
+  }
+}
+
+// ---------------------------------------------------------------- contexto e passos
+
+const ctx = {
+  supabaseUrl: '', // URL pública da API (build, CSP e checagem)
+  functionsFromDb: '', // URL das funções vista de dentro do banco (agendamentos)
+  publishableKey: '',
+  siteUrl: '',
+  email: false,
+  startedSupabase: false,
+  authNotes: [],
+}
+const steps = []
+const step = (name, fn) => steps.push({ name, fn })
+
+step('Conferir ferramentas e variáveis', () => {
+  const [major, minor] = process.versions.node.split('.').map(Number)
+  if (major < 22 || (major === 22 && minor < 19)) fail(`Node ${process.versions.node}: precisa de 22.19 ou mais novo (wrangler).`)
+  if (!fs.existsSync(SUPABASE_CLI)) fail('Supabase CLI do projeto ausente: rode `npm ci` antes.')
+  if (ENSAIO) {
+    run('docker', ['info', '--format', '{{.ServerVersion}}'])
+    return
+  }
+  need('SUPABASE_PROJECT_REF', 'SUPABASE_ACCESS_TOKEN', 'SUPABASE_DB_PASSWORD', 'VITE_SUPABASE_ANON_KEY',
+    'VITE_APP_NAME', 'CLOUDFLARE_ACCOUNT_ID', 'PDF_CLOUDFLARE_API_TOKEN')
+  if (!/^[a-z]{20}$/.test(E.SUPABASE_PROJECT_REF)) fail('SUPABASE_PROJECT_REF precisa ser o id de 20 letras do projeto.')
+  if (E.SITE_URL) {
+    const site = URL.canParse(E.SITE_URL) ? new URL(E.SITE_URL) : null
+    if (site?.protocol !== 'https:' || site.origin !== E.SITE_URL) fail('SITE_URL precisa ser só a origem https, sem barra no fim.')
+  }
+  if (E.VITE_SUPABASE_ANON_KEY.startsWith('sb_secret_')) fail('VITE_SUPABASE_ANON_KEY recebeu a chave de servidor: use a pública.')
+  // Vazio: o endereço *.workers.dev só é conhecido depois de publicar (passo "Publicar o site").
+  ctx.siteUrl = E.SITE_URL ?? ''
+  ctx.supabaseUrl = `https://${E.SUPABASE_PROJECT_REF}.supabase.co`
+  ctx.functionsFromDb = ctx.supabaseUrl
+  ctx.publishableKey = E.VITE_SUPABASE_ANON_KEY
+  ctx.email = !!E.RESEND_API_KEY
+  if (ctx.email) need('EMAIL_FROM_ADDRESS')
+})
+
+step(ENSAIO ? 'Subir o Supabase local' : 'Confirmar o projeto de destino', async () => {
+  if (ENSAIO) {
+    const running = spawnSync(process.execPath, [SUPABASE_CLI, 'status'], { cwd: ROOT, stdio: 'ignore' }).status === 0
+    // As funções locais leem as origens de supabase/functions/.env (ignorado pelo git) ao subir, como no CI.
+    // Só origens, nenhum segredo; outras linhas do arquivo ficam como estão.
+    const envFile = path.join(ROOT, 'supabase', 'functions', '.env')
+    const before = fs.existsSync(envFile) ? fs.readFileSync(envFile, 'utf8') : ''
+    const origins = ['PROJECT_PDF_ALLOWED_ORIGIN', 'PROJECT_PHOTO_ALLOWED_ORIGIN', 'DATA_EXPORT_ALLOWED_ORIGIN']
+    const kept = before.split(/\r?\n/).filter((l) => l.trim() && !origins.some((n) => l.startsWith(`${n}=`)))
+    const after = [...kept, ...origins.map((n) => `${n}=${LOCAL_SITE}`)].join('\n') + '\n'
+    if (after !== before) {
+      fs.writeFileSync(envFile, after)
+      if (running) fail('supabase/functions/.env mudou e o Supabase local já estava no ar: rode `npx supabase stop` e de novo.')
+    }
+    if (!running) {
+      console.log('      subindo o Supabase local (na primeira vez baixa as imagens do Docker; pode levar alguns minutos)')
+      supabase(['start'])
+      ctx.startedSupabase = true
+    }
+    const vars = Object.fromEntries(supabase(['status', '-o', 'env']).split(/\r?\n/)
+      .map((l) => l.match(/^([A-Z_]+)="?(.*?)"?$/)).filter(Boolean).map((m) => [m[1], m[2]]))
+    ctx.supabaseUrl = vars.API_URL
+    ctx.publishableKey = vars.PUBLISHABLE_KEY || vars.ANON_KEY
+    ctx.localSecretKey = vars.SECRET_KEY || vars.SERVICE_ROLE_KEY
+    // O banco roda num contêiner: chega às funções pelo gateway da rede do Docker, não pelo 127.0.0.1.
+    ctx.functionsFromDb = E.DEPLOY_FUNCOES_URL_BANCO || 'http://kong:8000'
+    ctx.mailpitUrl = vars.MAILPIT_URL || vars.INBUCKET_URL
+    ctx.siteUrl = LOCAL_SITE
+    if (!ctx.supabaseUrl || !ctx.publishableKey || !ctx.localSecretKey) fail('`supabase status` não trouxe URL e chaves locais.')
+    return
+  }
+  console.log(`      Projeto: ${E.SUPABASE_PROJECT_REF}  ·  site: ${E.SITE_URL || 'endereço gratuito *.workers.dev'}`)
+  console.log('      Antes de seguir: backup feito (PITR ou dump, roteiro seção 5) ou projeto novo e vazio.')
+  if (E.DEPLOY_CONFIRMAR === E.SUPABASE_PROJECT_REF) return
+  if (!process.stdin.isTTY) fail('sem terminal para confirmar: defina DEPLOY_CONFIRMAR com o id do projeto.')
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
+  const typed = (await rl.question('      Digite o id do projeto para continuar: ')).trim()
+  rl.close()
+  if (typed !== E.SUPABASE_PROJECT_REF) fail('id digitado não confere; nada foi alterado.')
+})
+
+if (!ENSAIO) step('Ligar ao projeto Supabase', () => { supabase(['link', '--project-ref', E.SUPABASE_PROJECT_REF]) })
+
+step('Habilitar extensões (pg_cron, pg_net, Vault)', () => {
+  const have = () => new Set(sql("select extname from pg_extension where extname in ('pg_cron', 'pg_net', 'supabase_vault')")
+    .map((r) => r.extname))
+  if (have().size < 3) {
+    try {
+      sql(`create extension if not exists pg_net with schema extensions;
+           create extension if not exists pg_cron with schema pg_catalog;
+           create extension if not exists supabase_vault with schema vault;`, { write: true })
+    } catch (err) {
+      fail(`${err.message}\n      Habilite pg_cron, pg_net e Vault no painel (Database > Extensions) e rode de novo.`)
+    }
+  }
+  const missing = ['pg_cron', 'pg_net', 'supabase_vault'].filter((e) => !have().has(e))
+  if (missing.length) fail(`extensões ausentes: ${missing.join(', ')}. Habilite no painel (Database > Extensions).`)
+})
+
+step('Aplicar as migrações', () => {
+  if (ENSAIO) { supabase(['migration', 'up'], { show: true }); return }
+  supabase(['db', 'push', '--dry-run'], { show: true })
+  supabase(['db', 'push', '--yes'], { show: true })
+})
+
+step('Conferir buckets, acessos da Data API e gatilho de senha', () => {
+  const buckets = sql('select id, public from storage.buckets order by id')
+  for (const id of BUCKETS) {
+    const b = buckets.find((r) => r.id === id)
+    if (!b) fail(`bucket ${id} não existe depois das migrações.`)
+    if (yes(b.public)) fail(`bucket ${id} está público.`)
+  }
+  const [grants] = sql(`select has_column_privilege('authenticated', 'public.organizations', 'name', 'SELECT') as empresas,
+    has_column_privilege('authenticated', 'public.organization_members', 'role', 'SELECT') as membros,
+    has_column_privilege('authenticated', 'public.profiles', 'full_name', 'SELECT') as perfis,
+    has_column_privilege('service_role', 'public.attachments', 'storage_key', 'SELECT') as anexos,
+    has_column_privilege('service_role', 'public.data_exports', 'parts', 'SELECT') as exportacoes,
+    has_column_privilege('service_role', 'public.document_versions', 'attachment_id', 'SELECT') as documentos`)
+  const denied = Object.entries(grants ?? {}).filter(([, v]) => !yes(v)).map(([k]) => k)
+  if (!grants || denied.length) fail(`acesso da Data API faltando: ${denied.join(', ') || 'consulta vazia'}. Chame quem mantém o código.`)
+  const [trigger] = sql("select tgenabled from pg_trigger where tgname = 'drop_unused_password' and tgrelid = 'auth.users'::regclass")
+  if (trigger?.tgenabled !== 'O') fail('gatilho drop_unused_password ausente ou desligado (roteiro seção 5).')
+})
+
+if (!ENSAIO) {
+  // Não usa `supabase config push`: o config local tem a confirmação de e-mail desligada (roteiro, "Autenticação").
+  step('Conferir a autenticação (só leitura)', async () => {
+    const auth = await managementApi('GET', '/config/auth')
+    if (auth.mailer_autoconfirm === true) {
+      fail('"Confirm email" está desligada: ligue em Authentication > Sign In / Providers > Email e rode de novo.')
+    }
+    if (!(Number(auth.password_min_length) >= 8)) ctx.authNotes.push('tamanho mínimo de senha abaixo de 8 (roteiro seção 0).')
+    for (const note of ctx.authNotes) console.log(`      AVISO: ${note}`)
+  })
+
+  step('Publicar as Edge Functions', () => {
+    for (const fn of FUNCTIONS) supabase(['functions', 'deploy', fn, '--no-verify-jwt', '--use-api'])
+  })
+}
+
+// Segredos e URLs da autenticação dependem do endereço do site; ficam para depois de publicá-lo (passos abaixo).
+const remoteAfterPublish = () => {
+  step('Gravar os segredos das funções', async () => {
+    const appName = E.APP_NAME || E.VITE_APP_NAME
+    const secrets = {
+      PROJECT_PDF_ALLOWED_ORIGIN: ctx.siteUrl,
+      PROJECT_PHOTO_ALLOWED_ORIGIN: ctx.siteUrl,
+      DATA_EXPORT_ALLOWED_ORIGIN: ctx.siteUrl,
+      APP_NAME: appName,
+      CLOUDFLARE_ACCOUNT_ID: E.CLOUDFLARE_ACCOUNT_ID,
+      CLOUDFLARE_API_TOKEN: E.PDF_CLOUDFLARE_API_TOKEN,
+    }
+    if (ctx.email) {
+      Object.assign(secrets, { RESEND_API_KEY: E.RESEND_API_KEY, EMAIL_FROM_ADDRESS: E.EMAIL_FROM_ADDRESS,
+        EMAIL_APP_URL: E.EMAIL_APP_URL || ctx.siteUrl, EMAIL_APP_NAME: E.EMAIL_APP_NAME || appName })
+    }
+    // Pela API, não pela linha de comando nem por arquivo: o valor não fica em histórico nem em disco.
+    await managementApi('POST', '/secrets', Object.entries(secrets).map(([name, value]) => ({ name, value })))
+    const names = new Set((await managementApi('GET', '/secrets')).map((s) => s.name))
+    const missing = Object.keys(secrets).filter((n) => !names.has(n))
+    if (missing.length) fail(`segredos não aparecem na lista: ${missing.join(', ')}`)
+    console.log(`      ${Object.keys(secrets).length} segredos gravados (conferidos só pelos nomes).`)
+  })
+
+  // Só Site URL e Redirect URLs, calculados do endereço do site; o resto da autenticação não é tocado.
+  step('Apontar a autenticação para o site', async () => {
+    const auth = await managementApi('GET', '/config/auth')
+    const callback = `${ctx.siteUrl}/auth/callback`
+    const allowed = String(auth.uri_allow_list ?? '').split(',').map((s) => s.trim()).filter(Boolean)
+    const patch = {}
+    if (auth.site_url !== ctx.siteUrl) patch.site_url = ctx.siteUrl
+    // Acrescenta, não substitui: o endereço anterior continua aceito até alguém tirá-lo no painel.
+    if (!allowed.includes(callback)) patch.uri_allow_list = [...allowed, callback].join(',')
+    if (!Object.keys(patch).length) { console.log('      já estava apontada.'); return }
+    if (patch.site_url) console.log(`      Site URL: "${auth.site_url ?? ''}" → ${ctx.siteUrl}`)
+    if (patch.uri_allow_list) console.log(`      Redirect URLs: + ${callback}`)
+    await managementApi('PATCH', '/config/auth', patch)
+  })
+}
+
+step('Conferir a chave do agendador no Vault', () => {
+  const count = () => Number(sql(`select count(*)::int as n from vault.secrets where name = '${VAULT_KEY}'`)[0]?.n ?? 0)
+  if (count() > 0) return
+  if (ENSAIO) {
+    // Só no ensaio: a chave é a de demonstração do Supabase local, não um segredo.
+    sql(`select vault.create_secret('${ctx.localSecretKey.replace(/'/g, "''")}', '${VAULT_KEY}')`, { write: true })
+    if (count() > 0) return
+  }
+  fail(`o Vault não tem o segredo ${VAULT_KEY}. No painel (Integrations > Vault), crie-o com a secret key do projeto
+      (Settings > API Keys) e rode de novo. Não cole a chave no SQL Editor (roteiro seção 4).`)
+})
+
+/** Cabeçalho decidido na execução do job: chave nova vai em apikey; a antiga (eyJ...), em Authorization. */
+const AUTH_HEADER = `(select case when s like 'eyJ%' then jsonb_build_object('Authorization', 'Bearer ' || s)
+    else jsonb_build_object('apikey', s) end
+  from (select decrypted_secret as s from vault.decrypted_secrets where name = '${VAULT_KEY}') k)`
+const httpJob = (fn, query, body, timeout) => `select net.http_post(
+    url := '${ctx.functionsFromDb}/functions/v1/${fn}${query}',
+    headers := ${AUTH_HEADER} || jsonb_build_object('Content-Type', 'application/json'),
+    body := '${body}'::jsonb,
+    timeout_milliseconds := ${timeout})`
+function jobs() {
+  const list = [
+    ['obra360-weekly-progress-snapshots', '0 2 * * 1', 'select app.take_weekly_progress_snapshots()'],
+    ['obra360-cleanup-project-pdf', '0 3 * * *', httpJob('project-pdf', '?action=cleanup', '{}', 120000)],
+    ['obra360-cleanup-project-photo', '10 3 * * *', httpJob('project-photo', '?action=cleanup', '{}', 120000)],
+    ['obra360-cleanup-data-export', '*/15 3-5 * * *', httpJob('data-export', '', '{"action":"cleanup"}', 60000)],
+  ]
+  // E-mail só com o Resend configurado; mesmo agendado, nada sai até `updates_enabled` (roteiro 4b, passo 8).
+  if (ctx.email || ENSAIO) list.push(['obra360-email-dispatch', '*/5 * * * *', httpJob('email-dispatch', '', '{}', 100000)])
+  return list
+}
+
+step('Criar os agendamentos', () => {
+  const list = jobs()
+  // cron.schedule com o mesmo nome substitui o job: rodar de novo não duplica.
+  sql(list.map(([name, cron, cmd]) => `select cron.schedule('${name}', '${cron}', $job$${cmd}$job$);`).join('\n'), { write: true })
+  const names = new Set(sql("select jobname from cron.job where jobname like 'obra360-%'").map((r) => r.jobname))
+  const missing = list.map(([n]) => n).filter((n) => !names.has(n))
+  if (missing.length) fail(`jobs não aparecem em cron.job: ${missing.join(', ')}`)
+  console.log(`      ${list.length} jobs: ${list.map(([n]) => n.replace('obra360-', '')).join(', ')}`)
+})
+
+if (ENSAIO) {
+  step('Executar cada agendamento uma vez (pg_net de verdade)', async () => {
+    sql('select app.take_weekly_progress_snapshots()', { write: true })
+    const ids = jobs().slice(1).map(([name, , cmd]) => [name, Number(sql(`${cmd} as id`, { write: true })[0]?.id)])
+    if (ids.some(([, id]) => !Number.isInteger(id))) fail('net.http_post não devolveu o número do pedido.')
+    const pending = new Set(ids.map(([n]) => n))
+    let failed = false
+    for (let i = 0; i < 60 && pending.size; i++) {
+      await new Promise((r) => setTimeout(r, 2000))
+      const rows = sql(`select id, status_code, error_msg from net._http_response where id in (${ids.map(([, id]) => id).join(',')})`)
+      for (const row of rows) {
+        const name = ids.find(([, id]) => id === Number(row.id))?.[0]
+        if (!pending.delete(name)) continue
+        // data-export: 502 = sobrou item para a próxima execução (roteiro seção 4); não é falha.
+        const ok = row.status_code === 200 || (name.endsWith('data-export') && row.status_code === 502)
+        console.log(`      ${ok ? 'ok    ' : 'FALHOU'} ${name}: HTTP ${row.status_code ?? '-'}${row.error_msg ? ` ${row.error_msg}` : ''}`)
+        failed ||= !ok
+      }
+    }
+    if (pending.size) fail(`sem resposta em 2 min: ${[...pending].join(', ')}`)
+    if (failed) fail('algum agendamento não respondeu como esperado (acima).')
+  })
+}
+
+step('Montar o site', () => {
+  const env = childEnv({ VITE_SUPABASE_URL: ctx.supabaseUrl, VITE_SUPABASE_ANON_KEY: ctx.publishableKey,
+    VITE_APP_NAME: E.VITE_APP_NAME || 'Obra360 DEMONSTRATIVO', VITE_PRIVACY_CONTACT_EMAIL: E.VITE_PRIVACY_CONTACT_EMAIL ?? '' })
+  run(process.execPath, [path.join(ROOT, 'node_modules', 'vue-tsc', 'bin', 'vue-tsc.js'), '-b'], { env })
+  run(process.execPath, [path.join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js'), 'build'], { env })
+  const headers = fs.readFileSync(path.join(ROOT, 'dist', '_headers'), 'utf8')
+  if (headers.includes('{{')) fail('dist/_headers ficou com marcador sem valor.')
+  if (!headers.includes(new URL(ctx.supabaseUrl).origin)) fail('dist/_headers não traz a origem do Supabase de destino.')
+})
+
+if (!ENSAIO) {
+  step('Publicar o site na Cloudflare', () => {
+    // Token de deploy só se informado; sem ele vale o `wrangler login` deste computador (roteiro seção 0).
+    const env = childEnv({ CLOUDFLARE_ACCOUNT_ID: E.CLOUDFLARE_ACCOUNT_ID,
+      ...(E.DEPLOY_CLOUDFLARE_API_TOKEN ? { CLOUDFLARE_API_TOKEN: E.DEPLOY_CLOUDFLARE_API_TOKEN } : {}) })
+    // Comando fixo, sem valor vindo de fora: o shell só serve para achar o npx no Windows.
+    const r = spawnSync(`npx --yes ${WRANGLER} deploy`, { cwd: ROOT, env, shell: true, encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'] })
+    if (r.status !== 0) fail(`wrangler deploy terminou com código ${r.status}\n${tail(r)}`)
+    const url = r.stdout.match(/https:\/\/[\w.-]+\.workers\.dev/)?.[0]
+    if (url) console.log(`      publicado em ${url}`)
+    if (!ctx.siteUrl) ctx.siteUrl = url ?? fail('o wrangler não informou o endereço *.workers.dev: preencha SITE_URL e rode de novo.')
+    console.log(`      endereço usado nas funções e na autenticação: ${ctx.siteUrl}`)
+  })
+  remoteAfterPublish()
+}
+
+step('Checar a saúde', async () => {
+  // No ensaio o servidor local escuta só em 127.0.0.1; o navegador usa localhost (o mesmo do site_url local).
+  const base = ENSAIO ? ctx.siteUrl.replace('localhost', '127.0.0.1') : ctx.siteUrl
+  if (ENSAIO) {
+    if (await fetch(`${base}/`).then(() => true, () => false)) fail(`a porta ${new URL(base).port} já está em uso: feche o outro servidor (npm run dev?).`)
+    ctx.server = spawn(process.execPath, [path.join(ROOT, 'scripts', 'serve-dist.mjs'), new URL(base).port],
+      { cwd: ROOT, stdio: 'ignore' })
+    await new Promise((r) => setTimeout(r, 1500))
+  }
+  let ok = false
+  try {
+    const problems = []
+    const home = await http(`${base}/`)
+    const h = (name) => home.headers.get(name) ?? ''
+    if (home.status !== 200) problems.push(`site: HTTP ${home.status}`)
+    if (!h('content-security-policy').includes(new URL(ctx.supabaseUrl).origin)) problems.push('CSP sem a origem do Supabase')
+    for (const name of ['strict-transport-security', 'referrer-policy', 'permissions-policy']) if (!h(name)) problems.push(`sem ${name}`)
+    if (h('x-content-type-options') !== 'nosniff') problems.push('x-content-type-options diferente de nosniff')
+    if (!h('cache-control').includes('no-cache')) problems.push('página inicial sem cache-control no-cache')
+    const callback = await http(`${base}/auth/callback`)
+    if (callback.status !== 200 || !(callback.headers.get('content-type') ?? '').includes('text/html')) {
+      problems.push(`/auth/callback: HTTP ${callback.status}`)
+    }
+    const missingAsset = await http(`${base}/assets/nao-existe.js`)
+    if (missingAsset.status !== 404) problems.push(`/assets/nao-existe.js: HTTP ${missingAsset.status} (esperado 404)`)
+    // Funções: sem chave, o e-mail recusa (403); as outras respondem ao pedido de CORS do site.
+    const email = await http(`${ctx.supabaseUrl}/functions/v1/email-dispatch`, { method: 'POST' })
+    if (email.status !== 403) problems.push(`email-dispatch sem chave: HTTP ${email.status} (esperado 403)`)
+    // rdo-pdf e report-pdf usam a mesma origem do project-pdf; a primeira chamada depois de subir é lenta (até 60 s).
+    for (const fn of FUNCTIONS.filter((f) => f !== 'email-dispatch')) {
+      let res
+      for (let i = 0; i < 30; i++) {
+        res = await http(`${ctx.supabaseUrl}/functions/v1/${fn}`, { method: 'OPTIONS',
+          headers: { Origin: ctx.siteUrl, 'Access-Control-Request-Method': 'POST' } })
+        if (res.status < 500) break
+        await new Promise((r) => setTimeout(r, 2000))
+      }
+      if (res.status >= 400) problems.push(`${fn}: HTTP ${res.status}`)
+      else if (res.headers.get('access-control-allow-origin') !== ctx.siteUrl) {
+        problems.push(`${fn}: CORS não libera ${ctx.siteUrl} (segredo *_ALLOWED_ORIGIN)`)
+      }
+    }
+    if (problems.length) fail(problems.join('\n      '))
+    console.log('      site, cabeçalhos, /auth/callback, 404 de asset e as 6 funções responderam como esperado.')
+    ok = true
+  } finally {
+    if (!ok || !KEEP_RUNNING) ctx.server?.kill()
+  }
+})
+
+// ---------------------------------------------------------------- execução
+
+const MANUAL = [
+  'Authentication: conferir "Confirm email" ligada e senha mínima 8 (roteiro seção 0); Site URL e Redirect URLs o script já aponta.',
+  'SMTP próprio e DNS (SPF, DKIM, DMARC); colar supabase/templates/acesso.html nos dois modelos de e-mail.',
+  'E-mail "nova atualização": ligar só pelo passo 8 da seção 4b, depois do domínio verificado.',
+  'Administrador da plataforma e segundo fator ("Depois do primeiro acesso" e seção 6b); textos legais em /dev.',
+  'Checklist de fumaça da seção 6, com dados DEMONSTRATIVO.',
+]
+
+console.log(ENSAIO ? 'Deploy: ENSAIO local (Supabase local, sem Cloudflare)\n' : 'Deploy: projeto hospedado\n')
+for (const [i, s] of steps.entries()) {
+  console.log(`[${i + 1}/${steps.length}] ${s.name}`)
+  try {
+    await s.fn()
+  } catch (err) {
+    const msg = err instanceof StepError ? err.message : (err?.stack ?? String(err))
+    console.error(`\nPAROU no passo ${i + 1} (${s.name}):\n      ${msg}\nNada depois deste passo foi feito. Corrija e rode de novo.`)
+    process.exit(1)
+  }
+}
+console.log('\nTudo certo.')
+if (ENSAIO) {
+  if (ctx.startedSupabase) console.log('O Supabase local foi iniciado por este ensaio; pare com `npx supabase stop`.')
+  if (KEEP_RUNNING) {
+    console.log(`\nApp no ar em ${ctx.siteUrl} (dados só neste computador).`)
+    if (ctx.mailpitUrl) console.log(`O e-mail de login chega na caixa de teste local: ${ctx.mailpitUrl}`)
+    console.log('Para parar o app: Ctrl+C nesta janela.')
+    const opener = process.platform === 'win32' ? ['cmd', ['/c', 'start', '', ctx.siteUrl]]
+      : [process.platform === 'darwin' ? 'open' : 'xdg-open', [ctx.siteUrl]]
+    spawn(opener[0], opener[1], { stdio: 'ignore', detached: true }).on('error', () => {}).unref()
+    process.on('SIGINT', () => { ctx.server?.kill(); process.exit(0) })
+  }
+} else {
+  console.log('Falta fazer à mão:')
+  for (const item of [...ctx.authNotes.map((n) => `Corrigir: ${n}`), ...MANUAL]) console.log(`  - ${item}`)
+}

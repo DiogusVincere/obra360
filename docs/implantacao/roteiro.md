@@ -1,11 +1,59 @@
 # Roteiro de implantação (Supabase + frontend)
 
-Data: 18/12/2026 · Base: `origin/main` em `dedeaf0`.
-- RDO em PDF (#12), relatórios, ciência e links (#21), exportação dos dados (#22), cabeçalhos com CSP (#45), capas do portal (#34)
-  e PWA (#39) já estão na main.
+Data: 20/12/2026 · Base: `origin/main` em `ee6376f` (6 Edge Functions, 35 migrações, 2 buckets).
 
 Preços, limites e planos de fornecedor (Supabase, Cloudflare): **conferir na data**. Este roteiro lista só nomes de
 variáveis e segredos, nunca valores; os valores ficam no cofre do ambiente.
+
+## Deploy em um comando
+
+O script `scripts/deploy.mjs` faz, na ordem deste roteiro:
+- liga ao projeto, habilita `pg_cron`, `pg_net` e Vault e aplica as migrações;
+- confere buckets, acessos da Data API e o gatilho de senha;
+- confere a autenticação e para se "Confirm email" estiver desligada; de resto, só aponta Site URL e Redirect URLs para o
+  site (não usa `supabase config push`, que levaria a configuração local);
+- publica as seis funções e grava os segredos delas;
+- **só confere** a chave do Vault e para, dizendo o que fazer, se ela faltar;
+- cria os agendamentos, monta e publica o site;
+- no fim, confere site, cabeçalhos e funções.
+
+Ele para no primeiro erro, dizendo o passo, e pode rodar de novo sem estragar nada.
+
+**Precisa ter instalado:** Git, **Node 22.19 ou mais novo** e, para o ensaio, **Docker Desktop aberto**. Depois de baixar o
+código, uma vez: `npm ci`, na pasta do projeto.
+
+**Ensaio no computador** (sem conta, sem domínio, nada sai da máquina):
+```bash
+node scripts/deploy.mjs --ensaio
+```
+- Sobe o Supabase local, aplica as migrações e cria e executa uma vez cada agendamento.
+- Monta o site e confere a saúde. No fim, abre o app em `http://localhost:5173`.
+- O e-mail de login chega na caixa de teste local (Mailpit), cujo endereço o script mostra no fim.
+- Ctrl+C para o app; `npx supabase stop` para o banco.
+- O Supabase local é só para ensaio: não serve de produção nem deve ser exposto na internet.
+
+**Deploy de verdade** (projeto Supabase na nuvem + Cloudflare). Antes, uma vez, à mão:
+1. Seção 0: revisão aprovada e LGPD.
+2. Criar o projeto Supabase (região `sa-east-1`, sem "Automatically expose new tables").
+3. Criar no Vault o segredo `obra360_service_key` (seção 4). O script não grava nem lê essa chave.
+4. Em Authentication, deixar "Confirm email" ligada e a senha mínima em 8 (seção 0).
+5. Fazer o backup, se o projeto já tiver dados (seção 5).
+6. Copiar `.env.deploy.example` para `.env.deploy`, que o git ignora, e preencher. Lá está escrito o que é segredo e de onde
+   copiar cada valor.
+```bash
+node scripts/deploy.mjs            # pede o id do projeto para confirmar o destino
+```
+- **Sem domínio próprio**, deixe `SITE_URL` vazio. O site sai no endereço gratuito da Cloudflare (`*.workers.dev`).
+- O script calcula desse endereço as origens das funções e as URLs de retorno do login (Site URL e Redirect URLs).
+- **Para trocar pelo domínio**, preencha `SITE_URL` e rode de novo. O endereço antigo continua nas Redirect URLs até ser tirado no painel.
+
+**Depois, à mão:** o script lista no fim o que continua manual:
+- SMTP e DNS, e os modelos de e-mail (`supabase/templates/acesso.html`);
+- ligar o e-mail "nova atualização" (seção 4b, passo 8);
+- administrador da plataforma e segundo fator (seção 6b);
+- checklist de fumaça (seção 6).
+
+As seções abaixo explicam cada passo e servem para fazer à mão ou investigar um erro.
 
 ## 0. Antes de começar
 
