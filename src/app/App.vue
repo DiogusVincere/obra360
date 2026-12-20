@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { hasOpenEdits } from '@/shared/lib/unsavedEdits'
 import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { loadUpdateBanner, needRefresh, reloadBlocked, reloading } from './pwa'
@@ -41,6 +42,9 @@ async function signOut() {
   if (signingOut.value) return
   signingOut.value = true
   try {
+    // O RDO e o adendo são guardados na saída; o resto do que está digitado se perde: o texto vale para os dois casos.
+    if (hasOpenEdits() && !window.confirm('Há alterações nesta tela que ainda não foram salvas. O que não puder ser guardado '
+      + 'neste aparelho será descartado. Sair mesmo assim?')) return
     const uid = session.user?.id
     // null = não deu para conferir (chunk da fila indisponível): pergunta do mesmo jeito, sem esconder o aviso.
     const count = uid ? await pendingOpsCount(uid).catch(() => null) : 0

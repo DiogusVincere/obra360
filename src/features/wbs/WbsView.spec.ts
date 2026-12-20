@@ -5,11 +5,13 @@ import { db } from '@/features/offline/db'
 import { enterReadOnly, leaveReadOnly } from '@/features/offline/readOnlyMode'
 import { syncState } from '@/features/offline/sync'
 import { listSnapshots } from './api'
-import { hasUnsavedEdits } from '@/shared/lib/unsavedEdits'
+import { hasOpenEdits, hasUnsavedEdits } from '@/shared/lib/unsavedEdits'
 import WbsView from './WbsView.vue'
 
 const START = vi.hoisted(() => ({ name: 'Alvenaria DEMONSTRATIVO', weight: 1, percent: 10 }))
-const answers = vi.hoisted(() => ({ link: null as unknown, wait: null as Promise<void> | null, edit: false, ...START }))
+const answers = vi.hoisted(() => ({ link: null as unknown, wait: null as Promise<void> | null, edit: false, second: false, ...START }))
+const setWeight = vi.hoisted(() => vi.fn(async () => undefined))
+const submit = vi.hoisted(() => vi.fn(async (): Promise<string> => 'sent'))
 vi.mock('@/services/supabase', () => {
   const query = (answer: () => unknown) => {
     const chain: Record<string, unknown> = {}
@@ -27,7 +29,7 @@ vi.mock('@/services/supabase', () => {
 vi.mock('@/shared/config', () => ({ config: { supabaseUrl: 'http://127.0.0.1:54321' } }))
 vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }) }))
 vi.mock('@/features/offline/sync', async (original) => ({
-  ...await original<typeof import('@/features/offline/sync')>(), submit: async () => 'sent',
+  ...await original<typeof import('@/features/offline/sync')>(), submit,
 }))
 vi.mock('@/features/auth/session', () => ({ useSessionStore: () => ({ user: { id: 'user' } }) }))
 vi.mock('@/features/projects/access', () => ({ workspaceAccess: async () => ({ staff: true, edit: answers.edit, manageUsers: false }) }))
@@ -35,14 +37,15 @@ vi.mock('./api', async (original) => ({
   ...await original<typeof import('./api')>(),
   listWbs: async () => {
     await answers.wait
-    return [{ id: 'servico', parent_id: null, kind: 'service', name: answers.name, position: 1,
-      weight: answers.weight, percent: answers.percent, measurement_method: 'percent', op_status: 'in_progress', active: true, quality_status: 'not_applicable' }]
+    const first = { id: 'servico', parent_id: null, kind: 'service', name: answers.name, position: 1,
+      weight: answers.weight, percent: answers.percent, measurement_method: 'percent', op_status: 'in_progress', active: true, quality_status: 'not_applicable' }
+    return answers.second ? [first, { ...first, id: 'outro', name: 'Reboco DEMONSTRATIVO', position: 2, percent: 20 }] : [first]
   },
   getProgress: async () => ({ project: { physical: null, validated: null, weightsDefaulted: false }, byNode: new Map() }),
   listSnapshots: vi.fn(async () => []),
   listTemplates: async () => [{ id: 'modelo', name: 'Modelo DEMONSTRATIVO', description: null, is_demo: false }],
   updateNode: async () => undefined,
-  setWeight: async () => undefined,
+  setWeight,
 }))
 
 const ALLOWED = { data: { can_update_services: true, can_publish: false }, error: null }
@@ -51,10 +54,12 @@ let view: VueWrapper
 beforeEach(async () => {
   answers.wait = null
   answers.edit = false
+  answers.second = false
+  submit.mockReset().mockResolvedValue('sent')
   Object.assign(answers, START)
   await db.cache.clear()
 })
-afterEach(() => { view?.unmount(); leaveReadOnly() })
+afterEach(() => { view?.unmount(); leaveReadOnly(); vi.restoreAllMocks() })
 
 async function open(link: unknown) {
   view?.unmount()
@@ -191,4 +196,139 @@ it('somente leitura: nenhum campo da EAP aceita digitação, e abrir e fechar o 
   await button('Fechar item')!.trigger('click')
   expect(button('Fechar item')).toBeUndefined()
   expect(locked(button(START.name)!.element)).toBe(false)
+})
+
+const input = (label: string) => view.findAll('label').filter((l) => l.text().startsWith(label)).map((l) => l.find('input')).find((i) => i.exists())!
+const item = (id: string) => view.get(`#wbs-item-${id}`)
+/** Dois serviços na tela, o primeiro aberto, e o envio preso até `answer` ou `refuse`. */
+async function openTwo() {
+  Object.assign(answers, { edit: true, second: true })
+  let answer!: (result: string) => void
+  let refuse!: (err: unknown) => void
+  submit.mockImplementation(() => new Promise((resolve, reject) => { answer = resolve; refuse = reject }))
+  await open(ALLOWED)
+  await vi.waitFor(() => expect(view.find('#wbs-item-outro').exists()).toBe(true))
+  await item('servico').trigger('click')
+  return { answer: (result: string) => answer(result), refuse: (err: unknown) => refuse(err) }
+}
+
+// O progresso fica desabilitado durante o envio; peso, nome e planejado não.
+it('peso digitado em outro serviço durante a gravação não volta ao antigo, mesmo igual ao que foi gravado', async () => {
+  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  await openTwo()
+  let saved!: () => void
+  setWeight.mockImplementationOnce(() => new Promise((resolve) => { saved = () => resolve(undefined) }))
+  await input('Peso').setValue('7')
+  await input('Motivo da mudança').setValue('motivo')
+  await view.findAll('form').find((f) => f.element.contains(input('Peso').element))!.trigger('submit')
+  await item('outro').trigger('click')
+  await input('Peso').setValue('7')
+  saved()
+  await vi.waitFor(() => expect(view.text()).toContain('Peso atualizado.'))
+  expect(input('Peso').element.value).toBe('7')
+  expect(hasOpenEdits()).toBe(true)
+})
+
+it('peso devolvido ao valor original durante a gravação fica como foi digitado', async () => {
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  await openTwo()
+  let saved!: () => void
+  setWeight.mockImplementationOnce(() => new Promise((resolve) => { saved = () => resolve(undefined) }))
+  const original = input('Peso').element.value
+  await input('Peso').setValue('7')
+  await input('Motivo da mudança').setValue('motivo')
+  await view.findAll('form').find((f) => f.element.contains(input('Peso').element))!.trigger('submit')
+  await input('Peso').setValue(original)
+  await item('outro').trigger('click')
+  expect(confirm).toHaveBeenCalledOnce()
+  // O servidor já devolve o valor gravado.
+  answers.weight = 7
+  saved()
+  await vi.waitFor(() => expect(view.text()).toContain('Peso atualizado.'))
+  expect(input('Peso').element.value).toBe(original)
+  expect(hasOpenEdits()).toBe(true)
+})
+
+it('progresso digitado em outro serviço não volta ao antigo ao salvar o peso dele', async () => {
+  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  const { answer } = await openTwo()
+  const submitFormOf = (label: string) => view.findAll('form').find((f) => f.element.contains(input(label).element))!.trigger('submit')
+  await input('Percentual executado').setValue('100')
+  await submitFormOf('Percentual executado')
+  await item('outro').trigger('click')
+  answer('sent')
+  await vi.waitFor(() => expect(view.text()).toContain('Progresso salvo.'))
+  await input('Percentual executado').setValue('100')
+  await input('Peso').setValue('5')
+  await input('Motivo da mudança').setValue('motivo')
+  await submitFormOf('Peso')
+  await vi.waitFor(() => expect(view.text()).toContain('Peso atualizado.'))
+  expect(input('Percentual executado').element.value).toBe('100')
+})
+
+it('motivo escrito em outro serviço durante o envio não é apagado', async () => {
+  const { answer } = await openTwo()
+  await view.findAll('button').find((b) => b.text().startsWith('Concluir'))!.trigger('click')
+  expect(submit).toHaveBeenCalledOnce()
+  await item('outro').trigger('click')
+  await input('Justificativa').setValue('Motivo do outro DEMONSTRATIVO')
+  const field = view.findAll('input').find((i) => i.element.value === 'Motivo do outro DEMONSTRATIVO')!
+  answer('sent')
+  await flushPromises()
+  await vi.waitFor(() => expect(input('Percentual executado').element.matches(':disabled')).toBe(false))
+  expect(field.element.value).toBe('Motivo do outro DEMONSTRATIVO')
+})
+
+it('envio em curso, mesmo sem texto, conta para a pergunta ao sair; a recusa diz de qual serviço é', async () => {
+  const { refuse } = await openTwo()
+  expect(hasOpenEdits()).toBe(false)
+  await view.findAll('button').find((b) => b.text().startsWith('Concluir'))!.trigger('click')
+  expect(hasOpenEdits()).toBe(true)
+  await item('outro').trigger('click')
+  refuse(Object.assign(new Error('Transição inválida.'), { code: '23514' }))
+  await vi.waitFor(() => expect(view.get('[role="alert"]').text()).toContain('Alvenaria DEMONSTRATIVO: Transição inválida.'))
+  expect(hasOpenEdits()).toBe(false)
+})
+
+it('abrir outro serviço durante o envio não pergunta pelo que está sendo gravado, só pelo resto', async () => {
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  const { refuse } = await openTwo()
+  const form = (label: string) => view.findAll('form').find((f) => f.element.contains(input(label).element))!
+  // Redução: leva também a justificativa.
+  await input('Percentual executado').setValue('5')
+  await form('Percentual executado').findAll('input')[1]!.setValue('Medição corrigida DEMONSTRATIVO')
+  await form('Percentual executado').trigger('submit')
+  expect(submit).toHaveBeenCalledOnce()
+  await input('Peso').setValue('7')
+  await item('outro').trigger('click')
+  expect(confirm).toHaveBeenCalledOnce()
+  expect(input('Peso').element.value).toBe('7')
+  await input('Peso').setValue('1')
+  // Falhou: o que foi digitado volta a contar como não salvo.
+  refuse(Object.assign(new Error('Recusado.'), { code: '23514' }))
+  await vi.waitFor(() => expect(view.get('[role="alert"]').text()).toBe('Recusado.'))
+  await item('outro').trigger('click')
+  expect(confirm).toHaveBeenCalledTimes(2)
+  await form('Percentual executado').trigger('submit')
+  await item('outro').trigger('click')
+  expect(confirm).toHaveBeenCalledTimes(2)
+  expect(view.find('#wbs-painel-outro').exists()).toBe(true)
+})
+
+it('trocar de serviço ou apertar Esc com texto digitado pergunta antes, inclusive o texto da foto', async () => {
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  await openTwo()
+  await input('Percentual executado').setValue('60')
+  await item('outro').trigger('click')
+  await view.get('.item-panel').trigger('keydown', { key: 'Escape' })
+  expect(confirm).toHaveBeenCalledTimes(2)
+  expect(input('Percentual executado').element.value).toBe('60')
+  await input('Percentual executado').setValue('10')
+  await input('Descrição').setValue('Foto DEMONSTRATIVA')
+  await item('outro').trigger('click')
+  expect(confirm).toHaveBeenCalledTimes(3)
+  await input('Descrição').setValue('')
+  await item('outro').trigger('click')
+  expect(confirm).toHaveBeenCalledTimes(3)
+  expect(input('Percentual executado').element.value).toBe('20')
 })

@@ -2,12 +2,13 @@
 import { expect, test } from '@playwright/test'
 import { fieldScenario, signIn } from './support'
 
-test('RDO com texto não salvo: link e botão Voltar perguntam; Sair não pergunta', async ({ context, page }) => {
+test('RDO com texto não salvo: link, botão Voltar e Sair perguntam; cancelar mantém a tela', async ({ context, page }) => {
   const s = await fieldScenario()
   await signIn(context, s)
   const project = `/org/${s.orgId}/obras/${s.projectId}`
   const questions: string[] = []
-  page.on('dialog', (dialog) => { questions.push(dialog.message()); return dialog.dismiss() })
+  let accept = false
+  page.on('dialog', (dialog) => { questions.push(dialog.message()); return accept ? dialog.accept() : dialog.dismiss() })
 
   await page.goto(project)
   await page.locator(`a[href="${project}/rdo"]`).click()
@@ -31,7 +32,15 @@ test('RDO com texto não salvo: link e botão Voltar perguntam; Sair não pergun
   await expect.poll(() => questions.length).toBe(3)
   await expect(role).toHaveValue('Equipe DEMONSTRATIVA')
 
+  // Sair também pergunta: nem tudo que está na tela é guardado na saída (linha incompleta fica de fora).
+  await page.getByRole('button', { name: 'Sair' }).click()
+  await expect.poll(() => questions.length).toBe(4)
+  expect(questions[3]).toContain('Sair mesmo assim?')
+  await expect(page).toHaveURL(`${project}/rdo`)
+  await expect(role).toHaveValue('Equipe DEMONSTRATIVA')
+
+  accept = true
   await page.getByRole('button', { name: 'Sair' }).click()
   await expect(page).toHaveURL(/\/entrar$/)
-  expect(questions).toHaveLength(3)
+  expect(questions).toHaveLength(5)
 })

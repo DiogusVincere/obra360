@@ -13,17 +13,21 @@ export function useCapture() {
   async function capture(file: File | undefined, input: Omit<PhotoInput, 'photo'>): Promise<CaptureStatus | null> {
     if (!file) return null
     working.value = true
-    const saved = trackSaving()
+    const release = trackSaving()
+    const opId = uuidv7()
+    let onDevice = false
     try {
       const photo = await preparePhoto(file)
-      const opId = uuidv7()
-      const result = await submitPhoto({ ...input, photo, opId }, saved)
+      const result = await submitPhoto({ ...input, photo, opId }, () => { onDevice = true; release() })
       return { kind: 'notice', photoId: opId, text: result === 'sent' ? 'Foto enviada.'
         : 'Foto salva no aparelho. Será enviada quando a internet voltar (com o app aberto).' }
     } catch (err) {
-      return { kind: 'error', text: errorMessage(err) }
+      const text = errorMessage(err)
+      // Com o id, o RDO liga a foto guardada: se "Tentar de novo" der certo, ela já está no rascunho.
+      return onDevice ? { kind: 'error', photoId: opId, text: `A foto não foi enviada, mas continua neste aparelho: na barra de envios, toque em “Ver” para tentar de novo. Motivo: ${text}` }
+        : { kind: 'error', text }
     } finally {
-      saved()
+      release()
       working.value = false
     }
   }

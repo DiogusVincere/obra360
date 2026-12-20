@@ -3,12 +3,12 @@ import { expect, it, vi } from 'vitest'
 import { hasUnsavedEdits } from '@/shared/lib/unsavedEdits'
 import ClientsView from './ClientsView.vue'
 
-const { rpc, search } = vi.hoisted(() => ({ rpc: vi.fn(), search: { error: null as Error | null } }))
+const { rpc, search } = vi.hoisted(() => ({ rpc: vi.fn(), search: { error: null as Error | null, rows: [] as unknown[] } }))
 vi.mock('@/features/projects/access', () => ({ workspaceAccess: async () => ({ staff: true, edit: true, manageUsers: true }) }))
 vi.mock('@/services/supabase', () => {
   const list: object = new Proxy({}, {
     get: (_, prop) => prop === 'then'
-      ? (ok: (value: unknown) => unknown) => Promise.resolve({ data: [], count: 0, error: search.error }).then(ok)
+      ? (ok: (value: unknown) => unknown) => Promise.resolve({ data: search.rows, count: search.rows.length, error: search.error }).then(ok)
       : () => list,
   })
   return { supabase: { from: () => list, rpc } }
@@ -55,5 +55,26 @@ it('busca que falha mostra só o erro; a seguinte, que funciona, mostra só a li
   await flushPromises()
   expect(view.text()).toContain('Nenhum cliente encontrado.')
   expect(view.text()).not.toContain('Sem conexão com o servidor.')
+  view.unmount()
+})
+
+it('com texto aberto, editar outro cliente pergunta, e arquivar outro não fecha o formulário', async () => {
+  const client = (id: string) => ({ id, name: `Cliente ${id} DEMONSTRATIVO`, person_type: 'PF', email: null, phone: null,
+    notes: null, archived_at: null, profile_id: null, document_number_masked: null })
+  search.rows = [client('um'), client('dois')]
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  const view = mount(ClientsView, { props: { orgId: 'org' }, global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  const all = (label: string) => view.findAll('button').filter((b) => b.text() === label)
+  await all('Editar')[0]!.trigger('click')
+  await view.get('textarea').setValue('digitado')
+  await all('Editar')[1]!.trigger('click')
+  expect(confirm).toHaveBeenCalledOnce()
+  expect(view.get('textarea').element.value).toBe('digitado')
+  await all('Arquivar')[1]!.trigger('click')
+  await flushPromises()
+  expect(view.get('textarea').element.value).toBe('digitado')
+  confirm.mockRestore()
+  search.rows = []
   view.unmount()
 })

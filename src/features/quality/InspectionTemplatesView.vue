@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { errorMessage } from '@/shared/lib/errors'
-import { trackUnsavedEdits, trackUnsavedForm } from '@/shared/lib/unsavedEdits'
+import { LEAVE_MESSAGE, trackUnsavedEdits, trackUnsavedForm } from '@/shared/lib/unsavedEdits'
 import { formatDate } from '@/shared/lib/format'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 import {
@@ -70,16 +70,29 @@ async function run(action: () => Promise<unknown>, done: string) {
 
 async function create() {
   if (!newName.value.trim()) { error.value = 'Informe o nome do modelo.'; return }
+  // Antes de gravar: o modelo novo abre no lugar do que está em edição.
+  if (!mayDiscard()) return
   let id = ''
   if (await run(async () => { id = await createTemplate(props.orgId, newName.value.trim(), newCategory.value.trim()) }, 'Modelo criado.')) {
     newName.value = ''
     newCategory.value = ''
     const t = templates.value.find((x) => x.id === id)
-    if (t) edit(t)
+    if (t) show(t)
   }
 }
 
+/** Os itens digitados são trabalho longo: nada os troca ou fecha sem perguntar. */
+const mayDiscard = () => !markSaved.dirty() || window.confirm(LEAVE_MESSAGE)
+
 function edit(t: TemplateWithVersions) {
+  if (t.id !== editingId.value && mayDiscard()) show(t)
+}
+
+function close() {
+  if (mayDiscard()) editingId.value = null
+}
+
+function show(t: TemplateWithVersions) {
   const { draft, published } = versionsOf(t)
   const source = draft ?? published
   rows.value = source?.items.length ? source.items.map((i) => ({ text: i.text, required: i.required, requires_photo: i.requires_photo }))
@@ -97,32 +110,33 @@ function move(index: number, delta: number) {
   rows.value = list
 }
 
+/** Devolve se gravou. */
 async function saveDraft(t: TemplateWithVersions) {
   const items = templateItemsPayload(rows.value)
-  if (!items.length) { error.value = 'Inclua ao menos um item.'; return }
+  if (!items.length) { error.value = 'Inclua ao menos um item.'; return false }
   if (await run(() => saveTemplateDraft(t.id, items, draftBase.value), 'Rascunho salvo. Publique para usar nas FVS.')) {
     markSaved()
     const fresh = templates.value.find((x) => x.id === t.id)
     if (fresh) draftBase.value = versionsOf(fresh).draft?.updated_at ?? '-infinity'
+    return true
   }
+  return false
 }
 
 async function publish(t: TemplateWithVersions) {
   const draft = versionsOf(t).draft
-  const dirty = !draft || templateItemsChanged(rows.value, draft.items)
-  const items = dirty ? templateItemsPayload(rows.value) : []
-  if (dirty && !items.length) { error.value = 'Inclua ao menos um item.'; return }
+  // Salva pelo mesmo caminho do botão: se a publicação falhar, a tela já tem a base do que gravou.
+  if ((!draft || templateItemsChanged(rows.value, draft.items)) && !await saveDraft(t)) return
   let version = 0
-  if (await run(async () => {
-    if (dirty) await saveTemplateDraft(t.id, items, draftBase.value)
-    version = await publishTemplate(t.id)
-  }, 'Modelo publicado.')) {
+  if (await run(async () => { version = await publishTemplate(t.id) }, 'Modelo publicado.')) {
     notice.value = `Versão ${version} publicada. FVS já concluídas continuam ligadas à versão em que foram feitas.`
     editingId.value = null
   }
 }
 
 async function archive(t: TemplateWithVersions) {
+  const lost = markSaved.dirty() ? ' Os itens não salvos se perdem.' : ''
+  if (!window.confirm(`Arquivar o modelo "${t.name}"? Ele deixa de aparecer para aplicar e não há como restaurar pela tela.${lost}`)) return
   if (await run(() => archiveTemplate(t.id), 'Modelo arquivado.')) editingId.value = null
 }
 </script>
@@ -278,7 +292,7 @@ async function archive(t: TemplateWithVersions) {
               <button
                 class="button-secondary"
                 type="button"
-                @click="editingId = null"
+                @click="close"
               >
                 Fechar
               </button>
