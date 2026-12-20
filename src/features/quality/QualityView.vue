@@ -385,6 +385,12 @@ function typeAction(nc: NcRow, value: string) {
   ncAction.value[nc.id] = value
 }
 
+/** Ação corretiva digitada que difere do que a pessoa abriu (ou do que ela já gravou). */
+const actionTyped = (nc: NcRow) => {
+  const typed = ncAction.value[nc.id]
+  return typed !== undefined && typed.trim() !== (openedAction(nc) ?? '').trim()
+}
+
 function forgetAction(id: string) {
   delete ncAction.value[id]
   delete actionBase[id]
@@ -429,6 +435,10 @@ async function saveEditNc(nc: NcRow) {
 async function stepNc(nc: NcRow, step: NcStep) {
   const why = ncReason.value[nc.id] ?? ''
   if (step.needsReason && !why.trim()) { error.value = 'Escreva o motivo desta mudança.'; return }
+  // Encerrada ou cancelada, a ficha deixa de ser editável e o que está digitado sai da tela: pergunta antes.
+  const final = step.to === 'closed' || step.to === 'cancelled'
+  if (final && ((editingNcId.value === nc.id && markNcEditSaved.dirty()) || actionTyped(nc))
+    && !window.confirm(LEAVE_MESSAGE)) return
   let saveBefore: (() => Promise<void>) | null = null
   if (step.to === 'resolved' && access.value.manager) {
     if (editingNcId.value === nc.id) {
@@ -455,7 +465,7 @@ async function stepNc(nc: NcRow, step: NcStep) {
         error.value = 'Registre a ação corretiva antes de resolver.'
         return
       }
-      if (draftAction !== undefined && effectiveAction !== (nc.corrective_action ?? '').trim()) {
+      if (draftAction !== undefined && effectiveAction !== (openedAction(nc) ?? '').trim()) {
         const base = { ...nc, corrective_action: openedAction(nc) }
         saveBefore = async () => {
           try { await saveNc(base, { corrective_action: effectiveAction }) } finally { actionBase[nc.id] = base.corrective_action }
@@ -469,8 +479,10 @@ async function stepNc(nc: NcRow, step: NcStep) {
   }, `NC: ${ncLabels[step.to]}.`)
   if (ok) {
     ncReason.value[nc.id] = ''
-    forgetAction(nc.id)
-    if (editingNcId.value === nc.id) editingNcId.value = null
+    // Sai da tela o que foi gravado ou descartado; avançar o status sem gravar mantém o texto digitado. Ação igual à base
+    // não é texto da pessoa: ficaria como pendência falsa.
+    if (saveBefore || final || !actionTyped(nc)) forgetAction(nc.id)
+    if ((saveBefore || final) && editingNcId.value === nc.id) editingNcId.value = null
   }
 }
 
