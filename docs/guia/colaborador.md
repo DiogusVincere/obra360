@@ -120,7 +120,7 @@ Login vencido quer dizer que o app precisa de internet para confirmar de novo qu
 - No topo, "itens salvos no aparelho" quer dizer: ainda não foram enviados. Eles "serão enviados quando a internet voltar, com o app aberto". Mantenha o app aberto e não bloqueie a tela durante o envio.
 - Com internet, toque em "Enviar agora". Ao final aparece "Tudo enviado".
 - Não entregue o celular a outra pessoa com envios pendentes.
-- Os itens pendentes ficam no aparelho **sem proteção extra** (sem criptografia) até serem enviados. Em aparelho compartilhado ou de terceiros, envie tudo antes e não deixe nada pendente. **Não saia da conta** ("Sair") com itens pendentes. Salve antes: ao sair, o texto não salvo se perde (no RDO, o app ainda tenta guardar o rascunho).
+- Os itens pendentes ficam no aparelho **sem proteção extra** (sem criptografia) até serem enviados. Em aparelho compartilhado ou de terceiros, envie tudo antes e não deixe nada pendente. **Não saia da conta** ("Sair") com itens pendentes. Salve antes: se houver texto não salvo, o app pergunta, e o que você confirmar descartar se perde (no RDO, o app ainda tenta guardar o rascunho).
 
 ## Se der errado
 - **"Tentar novamente":** busca de novo os dados da tela. Não reenvia o que está no aparelho (isso é "Enviar agora", ou "Tentar de novo" na lista de itens com erro).

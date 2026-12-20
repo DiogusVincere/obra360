@@ -80,7 +80,7 @@ Instalar no celular, abrir sem internet, modo só para leitura e atualização d
 - Funciona sem sinal: salvar progresso e status, tirar fotos, salvar rascunho do RDO.
 - Exigem internet: fechar RDO, adendo, aprovar/reprovar FVS, publicar ao cliente, editar estrutura da EAP.
 - O envio só acontece com o app aberto.
-- Os itens pendentes ficam no aparelho **sem proteção extra** (sem criptografia) até serem enviados. Em aparelho compartilhado ou de terceiros, envie tudo antes e não deixe nada pendente. **Não saia da conta** ("Sair") com itens pendentes. Salve antes: ao sair, o texto não salvo se perde (no RDO, o app ainda tenta guardar o rascunho).
+- Os itens pendentes ficam no aparelho **sem proteção extra** (sem criptografia) até serem enviados. Em aparelho compartilhado ou de terceiros, envie tudo antes e não deixe nada pendente. **Não saia da conta** ("Sair") com itens pendentes. Salve antes: se houver texto não salvo, o app pergunta, e o que você confirmar descartar se perde (no RDO, o app ainda tenta guardar o rascunho).
 - O topo mostra "itens salvos no aparelho". Toque em "Enviar agora" com internet. Com erro: "Tentar de novo" ou "Descartar" (pergunta antes e apaga de vez). Foto recusada com internet continua no aparelho, na barra de envios.
 - Erro em RDO: "Ver dados locais do RDO" antes de "Descartar dados locais".
 - "Sair" avisa se há itens não enviados. Os itens ficam guardados e são enviados no seu próximo login.
