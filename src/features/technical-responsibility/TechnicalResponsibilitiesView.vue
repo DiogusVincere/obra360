@@ -42,6 +42,9 @@ function registrationDate(value: string) {
   return Number.isNaN(date.getTime()) ? '—' : formatDate(date)
 }
 const existingVersion = ref('')
+// O título do documento nasce de tipo e número: mudando um deles, o PDF já enviado não vale mais e o campo volta a aceitar o arquivo.
+// shortcut: o documento com o título antigo fica sem registro (a tela não apaga evidência); a revisão técnica o arquiva se quiser.
+watch(() => `${form.value.type} ${form.value.number.trim()}`, () => { uploaded.value = null })
 const markSaved = trackUnsavedForm(() => [form.value, existingVersion.value], () => showForm.value)
 const availablePdfs = ref<{ id: string; label: string }[]>([])
 
