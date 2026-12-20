@@ -89,7 +89,7 @@ Resumo (33 histórias): **29 na main** e **4 parciais** (US-14, US-18, US-28 e U
 
 | US | Status | Critério não atendido | Teste |
 |---|---|---|---|
-| US-28 | parcial | "Fotos antes/depois" **atendido em parte** (decisão de 18/12/2026): no piloto é um grupo só, e cada foto mostra a data (#122, `EvidencePhotos.vue`); separação explícita só se o Renan pedir no piloto. O aviso de alta/crítica oculta existe, sem teste; regras abertas ao RT em R22–R27, R29, R30 | pgTAP 14, 27; E2E `qualidade` |
+| US-28 | parcial | "Fotos antes/depois" **atendido em parte** (decisão de 18/12/2026): no piloto é um grupo só, e cada foto mostra a data (#122, `EvidencePhotos.vue`); separação explícita só se pedirem no piloto. O aviso de alta/crítica oculta existe, sem teste; regras abertas ao RT em R22–R27, R29, R30 | pgTAP 14, 27; E2E `qualidade` |
 
 ## E11. Ciência e relatórios
 
