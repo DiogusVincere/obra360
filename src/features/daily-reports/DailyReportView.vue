@@ -450,9 +450,9 @@ const screenBase = (): DraftInput =>
   ({ ...JSON.parse(saved.value) as DraftInput, orgId: props.orgId, projectId: props.projectId, date: date.value })
 
 /** A tela pode estar atrás do que ela mesma pôs na fila e já subiu: aí grava sobre a revisão que este aparelho confirmou. */
-async function revisionToSend(userId: string, current: number) {
+async function revisionToSend(userId: string, current: number, base: DraftInput) {
   // Recuperando um envio recusado, a base é a que acabou de vir do servidor, com dados de outra pessoa na tela.
-  return recovering.value ? current : Math.max(current, await ownRevision(userId, screenBase()))
+  return recovering.value ? current : Math.max(current, await ownRevision(userId, base))
 }
 
 function onlyNewEntries() {
@@ -489,10 +489,13 @@ const stopTransitionHook = onIdentityTransition(async () => {
   const draft = currentDraft()
   draft.workforce = draft.workforce.filter(completeEntry)
   draft.equipment = draft.equipment?.filter(completeEntry)
-  draft.revision = await revisionToSend(ownerId, draft.revision)
+  // Lidos antes da espera: trocar de obra ou de conta recarrega a tela no meio dela.
+  const base = screenBase()
+  const onlyNew = onlyNewEntries()
+  draft.revision = await revisionToSend(ownerId, draft.revision, base)
   const replaces = recovering.value
   recovering.value = ''
-  await persistDraftForOwner(ownerId, draft, onlyNewEntries(), replaces || undefined, screenBase())
+  await persistDraftForOwner(ownerId, draft, onlyNew, replaces || undefined, base)
 })
 
 async function saveToQueue() {
@@ -504,8 +507,12 @@ async function saveToQueue() {
   try {
     const onlyNew = onlyNewEntries()
     const values = currentDraft()
-    if (session.user) values.revision = form.value.revision = await revisionToSend(session.user.id, values.revision)
-    const outcome = await queueDraft(values, onlyNew, recovering.value || undefined, screenBase())
+    // O envio segue com o que está na tela agora, mesmo que ela troque de obra ou de conta durante a espera.
+    const base = screenBase()
+    const replaces = recovering.value || undefined
+    if (session.user) values.revision = await revisionToSend(session.user.id, values.revision, base)
+    if (request === loadRequest) form.value.revision = values.revision
+    const outcome = await queueDraft(values, onlyNew, replaces, base)
     recovering.value = ''
     if (request !== loadRequest) return
     // A fila já leva estas listas: removê-las depois, sem reabrir o RDO, precisa enviar a lista vazia.
@@ -570,13 +577,18 @@ function append() {
   const text = addendum.value.trim()
   if (!id || !text) return
   const entry = addendumId.value
+  const { orgId, projectId } = props
+  const day = date.value
+  const request = loadRequest
   return act(async () => {
     try {
       await addAddendum(id, entry, text)
     } catch (err) {
       if (classifyFailure(err) === 'network') throw err
       // A recusa pode ser do envio anterior, que entrou sem a resposta chegar: adendo não se apaga, então relê antes.
-      const fresh = await readReport(props.orgId, props.projectId, date.value).catch(() => null)
+      const fresh = await readReport(orgId, projectId, day).catch(() => null)
+      // A tela já é de outra obra, dia ou conta: nada daqui entra nela.
+      if (request !== loadRequest) return
       if (!fresh?.addenda.some((item) => item.id === entry)) throw err
       addenda.value = fresh.addenda
       addendumId.value = uuidv7()

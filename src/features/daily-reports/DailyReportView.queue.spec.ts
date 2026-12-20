@@ -216,3 +216,56 @@ it('troca de conta com envio pendente de outra aba: o dela fica', async () => {
   await runTransitionHooks('user')
   expect(await pendingVisits()).toEqual(['Da outra aba'])
 })
+
+/** Duas obras no servidor: a "outra" tem a própria revisão e nenhum adendo. */
+function withOtherProject() {
+  const single = vi.mocked(readReport).getMockImplementation()!
+  vi.mocked(readReport).mockImplementation((async (...args: Parameters<typeof single>) => {
+    const data = await single(...args)
+    if (args[1] !== 'outra') return data
+    return { ...data, addenda: [], report: { ...data.report!, id: 'rdo-outra', revision: 9, visits_note: '' } }
+  }) as never)
+}
+
+it('obra trocada enquanto a revisão era conferida: a tela nova não recebe a revisão da anterior', async () => {
+  withOtherProject()
+  // A primeira obra está numa revisão maior que a da outra.
+  server.revision = 20
+  await open()
+  await field().setValue('Texto da primeira obra')
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  const get = db.cache.get.bind(db.cache)
+  vi.spyOn(db.cache, 'get').mockImplementationOnce((async (key: string) => { await gate; return get(key) }) as never)
+  await view.findAll('form').find((f) => f.text().includes('Salvar rascunho'))!.trigger('submit')
+  await view.setProps({ projectId: 'outra' })
+  await settle()
+  release()
+  await settle()
+  await field().setValue('Texto da outra obra')
+  await save()
+  expect(vi.mocked(saveDraft).mock.calls.at(-1)![0]).toMatchObject({ projectId: 'outra', revision: 9 })
+})
+
+it('obra trocada enquanto o adendo era conferido: a lista da anterior não entra na tela nova', async () => {
+  withOtherProject()
+  server.status = 'closed'
+  server.addenda = []
+  await open()
+  loseResponse = true
+  await addendumText().setValue('Adendo da primeira obra')
+  await register()
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  const reread = vi.mocked(readReport).getMockImplementation()!
+  vi.mocked(readReport).mockImplementationOnce((async (...args: Parameters<typeof reread>) => { await gate; return reread(...args) }) as never)
+  await addendumText().setValue('Adendo da primeira obra, completado')
+  await addendumForm().trigger('submit')
+  await settle()
+  await view.setProps({ projectId: 'outra' })
+  await settle()
+  release()
+  await settle()
+  expect(view.text()).not.toContain('Adendo da primeira obra')
+  expect(alerts()).not.toContain('já foi registrado')
+})
