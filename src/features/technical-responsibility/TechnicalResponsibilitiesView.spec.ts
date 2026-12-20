@@ -15,7 +15,7 @@ vi.mock('@/services/supabase', () => {
     }),
   }) } }
 })
-it('ZZA PDF enviado, gravação falha, troca de número: o título do documento fica com o número antigo', async () => {
+it('PDF enviado, gravação falha, troca de número: o PDF vai de novo com o título novo', async () => {
   const view = mount(View, { props: { orgId: 'org', projectId: 'obra' }, attachTo: document.body })
   await flushPromises()
   await view.findAll('button').find((b) => /novo|nova|registrar|adicionar/i.test(b.text()))!.trigger('click')
