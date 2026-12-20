@@ -184,3 +184,35 @@ it('recusa do adendo que não entrou segue como antes, com o mesmo identificador
   const ids = vi.mocked(addAddendum).mock.calls.map((call) => call[1])
   expect(ids[1]).toBe(ids[0])
 })
+
+/** Outra aba deste aparelho deixa um envio na fila, ainda não mandado. */
+async function otherTabQueues(revision: number) {
+  await queueDraft({ id: 'rdo', revision, orgId: 'org', projectId: 'obra', date: today(), morning: null, afternoon: null,
+    workableMorning: null, workableAfternoon: null, morningNote: '', afternoonNote: '', noActivity: false, workforce: [],
+    visitsNote: 'Da outra aba' }, false)
+  await settle()
+}
+const pendingVisits = async () => (await db.outbox.toArray()).map((op) => (op.payload as DraftInput).visitsNote)
+
+it.each([['depois do envio desta tela', true], ['com a mesma base', false]])(
+  'envio pendente de outra aba (%s): salvar aqui não troca o texto dela', async (_, sentBefore) => {
+    if (sentBefore) await savedOfflineThenTyped()
+    else {
+      await open()
+      await field().setValue('Primeiro texto e mais')
+    }
+    await setOnline(false)
+    await otherTabQueues(sentBefore ? 2 : 1)
+    await save()
+    expect(alerts()).toContain('Resolva o envio anterior do RDO')
+    expect(await pendingVisits()).toEqual(['Da outra aba'])
+    expect(field().element.value).toBe('Primeiro texto e mais')
+  })
+
+it('troca de conta com envio pendente de outra aba: o dela fica', async () => {
+  await savedOfflineThenTyped()
+  await setOnline(false)
+  await otherTabQueues(2)
+  await runTransitionHooks('user')
+  expect(await pendingVisits()).toEqual(['Da outra aba'])
+})

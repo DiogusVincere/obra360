@@ -445,10 +445,14 @@ function save() {
   return saveToQueue()
 }
 
+/** O que esta tela considera gravado: o que ela carregou ou pôs na fila. */
+const screenBase = (): DraftInput =>
+  ({ ...JSON.parse(saved.value) as DraftInput, orgId: props.orgId, projectId: props.projectId, date: date.value })
+
 /** A tela pode estar atrás do que ela mesma pôs na fila e já subiu: aí grava sobre a revisão que este aparelho confirmou. */
 async function revisionToSend(userId: string, current: number) {
-  const base = { ...JSON.parse(saved.value) as DraftInput, orgId: props.orgId, projectId: props.projectId, date: date.value }
-  return Math.max(current, await ownRevision(userId, base))
+  // Recuperando um envio recusado, a base é a que acabou de vir do servidor, com dados de outra pessoa na tela.
+  return recovering.value ? current : Math.max(current, await ownRevision(userId, screenBase()))
 }
 
 function onlyNewEntries() {
@@ -488,7 +492,7 @@ const stopTransitionHook = onIdentityTransition(async () => {
   draft.revision = await revisionToSend(ownerId, draft.revision)
   const replaces = recovering.value
   recovering.value = ''
-  await persistDraftForOwner(ownerId, draft, onlyNewEntries(), replaces || undefined)
+  await persistDraftForOwner(ownerId, draft, onlyNewEntries(), replaces || undefined, screenBase())
 })
 
 async function saveToQueue() {
@@ -501,7 +505,7 @@ async function saveToQueue() {
     const onlyNew = onlyNewEntries()
     const values = currentDraft()
     if (session.user) values.revision = form.value.revision = await revisionToSend(session.user.id, values.revision)
-    const outcome = await queueDraft(values, onlyNew, recovering.value || undefined)
+    const outcome = await queueDraft(values, onlyNew, recovering.value || undefined, screenBase())
     recovering.value = ''
     if (request !== loadRequest) return
     // A fila já leva estas listas: removê-las depois, sem reabrir o RDO, precisa enviar a lista vazia.

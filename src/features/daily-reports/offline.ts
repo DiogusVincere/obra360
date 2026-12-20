@@ -53,6 +53,13 @@ function content(draft: DraftInput) {
 const serviceList = (draft: DraftInput) =>
   JSON.stringify((draft.services ?? []).map((entry) => [entry.wbs_node_id, entry.note?.trim() || null]))
 
+/** O que foi mandado (ou espera na fila) é o que a tela considera gravado? Na dúvida, não. */
+function sameContent(sent: DraftInput, base: DraftInput) {
+  // Listas que o envio não levou ficaram como estavam no servidor.
+  return content(sent) === content(base) && (!sent.services || serviceList(sent) === serviceList(base))
+    && (!sent.photos || JSON.stringify(sent.photos) === JSON.stringify(base.photos ?? []))
+}
+
 /**
  * Revisão sobre a qual a tela pode gravar. Depois de um envio feito pela fila ela fica com a revisão antiga; se o que este
  * aparelho confirmou é o que a tela considera gravado (`base`), vale a confirmada. Conteúdo diferente (outra aba) mantém a
@@ -60,11 +67,7 @@ const serviceList = (draft: DraftInput) =>
  */
 export async function ownRevision(userId: string, base: DraftInput): Promise<number> {
   const mine = await confirmedDraft(userId, base.orgId, base.projectId, base.date)
-  if (!mine || mine.id !== base.id || mine.revision <= base.revision || content(mine) !== content(base)) return base.revision
-  // Listas que o envio não levou ficaram como estavam no servidor.
-  if (mine.services && serviceList(mine) !== serviceList(base)) return base.revision
-  if (mine.photos && JSON.stringify(mine.photos) !== JSON.stringify(base.photos ?? [])) return base.revision
-  return mine.revision
+  return mine && mine.id === base.id && mine.revision > base.revision && sameContent(mine, base) ? mine.revision : base.revision
 }
 
 export function keptAddendum(ownerId: string, reportId: string) {
@@ -133,24 +136,27 @@ function draftOp(input: DraftInput, onlyNewEntries: boolean): NewOp {
   }
 }
 
-/** `replaces`: envio recusado que a pessoa revisou; só sai da fila quando o novo entra. */
-export function queueDraft(input: DraftInput, onlyNewEntries: boolean, replaces?: string) {
+/**
+ * `replaces`: envio recusado que a pessoa revisou; só sai da fila quando o novo entra. `base`: o que a tela considera
+ * gravado; um envio pendente com outro conteúdo (outra aba) não é trocado.
+ */
+export function queueDraft(input: DraftInput, onlyNewEntries: boolean, replaces?: string, base?: DraftInput) {
   return submit(draftOp(input, onlyNewEntries), undefined,
-    { save: (op, userId) => saveQueuedDraft(op, userId, replaces), keepRejected: true })
+    { save: (op, userId) => saveQueuedDraft(op, userId, replaces, base), keepRejected: true })
 }
 
 /** Guarda a edição ainda fora da fila sob o dono da tela, sem enviar (troca de conta obrigatória). Falha de conflito não derruba o reload. */
 export async function persistDraftForOwner(ownerId: string, input: DraftInput, onlyNewEntries: boolean,
-  replaces?: string): Promise<boolean> {
+  replaces?: string, base?: DraftInput): Promise<boolean> {
   try {
-    await saveQueuedDraft(draftOp(input, onlyNewEntries), ownerId, replaces)
+    await saveQueuedDraft(draftOp(input, onlyNewEntries), ownerId, replaces, base)
     return true
   } catch {
     return false
   }
 }
 
-function saveQueuedDraft(input: NewOp, userId: string, replaces?: string) {
+function saveQueuedDraft(input: NewOp, userId: string, replaces?: string, base?: DraftInput) {
   const draft = input.payload as DraftPayload
   return db.transaction('rw', db.outbox, db.files, async () => {
     let ops = await db.outbox.where('user_id').equals(userId)
@@ -169,7 +175,7 @@ function saveQueuedDraft(input: NewOp, userId: string, replaces?: string) {
       throw conflict('O envio anterior do RDO ainda não terminou. O texto novo está só na tela: salve de novo daqui a pouco.')
     }
     if (ops.length !== 1 || op.status !== 'pending' || previous.started || !previous.confirmedBase
-      || draft.id !== previous.id || draft.revision !== previous.revision) {
+      || draft.id !== previous.id || draft.revision !== previous.revision || (base && !sameContent(previous, base))) {
       throw conflict('Resolva o envio anterior do RDO antes de salvar novas alterações.')
     }
     const sides = op.type === RDO_SIDES_OP || input.type === RDO_SIDES_OP
