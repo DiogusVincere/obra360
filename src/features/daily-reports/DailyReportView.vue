@@ -17,7 +17,7 @@ import type { CaptureStatus } from '@/features/photos/useCapture'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 import LazyRdoPdfExport from './LazyRdoPdfExport.vue'
 import { addAddendum, canSendPhotos, closeReport, listReportDates, listServiceOptions, readProject, readReport } from './api'
-import { confirmedDraft, keepAddendum, keptAddendum, matchesRdo, pendingDraft, persistDraftForOwner, queueDraft } from './offline'
+import { confirmedDraft, keepAddendum, keptAddendum, matchesRdo, ownRevision, pendingDraft, persistDraftForOwner, queueDraft } from './offline'
 import { onIdentityTransition, switching } from '@/features/auth/transition'
 import type { Addendum, DraftInput, Equipment, Report, ReportService, ServiceOption, Weather, Workforce } from './api'
 
@@ -445,6 +445,16 @@ function save() {
   return saveToQueue()
 }
 
+/** O que esta tela considera gravado: o que ela carregou ou pôs na fila. */
+const screenBase = (): DraftInput =>
+  ({ ...JSON.parse(saved.value) as DraftInput, orgId: props.orgId, projectId: props.projectId, date: date.value })
+
+/** A tela pode estar atrás do que ela mesma pôs na fila e já subiu: aí grava sobre a revisão que este aparelho confirmou. */
+async function revisionToSend(userId: string, current: number, base: DraftInput) {
+  // Recuperando um envio recusado, a base é a que acabou de vir do servidor, com dados de outra pessoa na tela.
+  return recovering.value ? current : Math.max(current, await ownRevision(userId, base))
+}
+
 function onlyNewEntries() {
   const values = form.value
   const previous = JSON.parse(saved.value) as typeof values
@@ -479,9 +489,13 @@ const stopTransitionHook = onIdentityTransition(async () => {
   const draft = currentDraft()
   draft.workforce = draft.workforce.filter(completeEntry)
   draft.equipment = draft.equipment?.filter(completeEntry)
+  // Lidos antes da espera: trocar de obra ou de conta recarrega a tela no meio dela.
+  const base = screenBase()
+  const onlyNew = onlyNewEntries()
+  draft.revision = await revisionToSend(ownerId, draft.revision, base)
   const replaces = recovering.value
   recovering.value = ''
-  await persistDraftForOwner(ownerId, draft, onlyNewEntries(), replaces || undefined)
+  await persistDraftForOwner(ownerId, draft, onlyNew, replaces || undefined, base)
 })
 
 async function saveToQueue() {
@@ -491,8 +505,14 @@ async function saveToQueue() {
   queuedNotice.value = false
   const request = loadRequest
   try {
+    const onlyNew = onlyNewEntries()
     const values = currentDraft()
-    const outcome = await queueDraft(values, onlyNewEntries(), recovering.value || undefined)
+    // O envio segue com o que está na tela agora, mesmo que ela troque de obra ou de conta durante a espera.
+    const base = screenBase()
+    const replaces = recovering.value || undefined
+    if (session.user) values.revision = await revisionToSend(session.user.id, values.revision, base)
+    if (request === loadRequest) form.value.revision = values.revision
+    const outcome = await queueDraft(values, onlyNew, replaces, base)
     recovering.value = ''
     if (request !== loadRequest) return
     // A fila já leva estas listas: removê-las depois, sem reabrir o RDO, precisa enviar a lista vazia.
@@ -557,8 +577,24 @@ function append() {
   const text = addendum.value.trim()
   if (!id || !text) return
   const entry = addendumId.value
-  return act(() => addAddendum(id, entry, text), 'Adendo registrado.', (data) =>
-    data.addenda.some((item) => item.id === entry), resetAddendum)
+  const { orgId, projectId } = props
+  const day = date.value
+  const request = loadRequest
+  return act(async () => {
+    try {
+      await addAddendum(id, entry, text)
+    } catch (err) {
+      if (classifyFailure(err) === 'network') throw err
+      // A recusa pode ser do envio anterior, que entrou sem a resposta chegar: adendo não se apaga, então relê antes.
+      const fresh = await readReport(orgId, projectId, day).catch(() => null)
+      // A tela já é de outra obra, dia ou conta: nada daqui entra nela.
+      if (request !== loadRequest) return
+      if (!fresh?.addenda.some((item) => item.id === entry)) throw err
+      addenda.value = fresh.addenda
+      addendumId.value = uuidv7()
+      throw new Error('O texto anterior já foi registrado e está na lista. O digitado continua aqui: deixe só o complemento e registre de novo.', { cause: err })
+    }
+  }, 'Adendo registrado.', (data) => data.addenda.some((item) => item.id === entry), resetAddendum)
 }
 
 function requestedDay() {

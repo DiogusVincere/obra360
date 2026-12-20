@@ -1,0 +1,271 @@
+// A tela com a fila de verdade: o que acontece quando ela mesma já gravou desde que o RDO foi aberto. O servidor falso
+// segue o banco: cada gravação sobe a revisão, base velha é recusada (40001) e repetir o mesmo envio devolve o recibo.
+import 'fake-indexeddb/auto'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { reactive } from 'vue'
+import { db } from '@/features/offline/db'
+import { flush, resetSyncForTests, setUserProvider } from '@/features/offline/sync'
+import { resetTransitionForTests, runTransitionHooks } from '@/features/auth/transition'
+import DailyReportView from './DailyReportView.vue'
+import { queueDraft, registerRdoHandlers } from './offline'
+import { addAddendum, readReport, saveDraft, type DraftInput, type Report } from './api'
+
+vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }), useRouter: () => ({ beforeEach: () => () => {} }) }))
+const sessionMock = vi.hoisted(() => ({ current: null as unknown as { user: { id: string } | null } }))
+vi.mock('@/features/auth/session', () => ({ useSessionStore: () => sessionMock.current }))
+vi.mock('@/features/projects/access', () => ({ workspaceAccess: async () => ({ staff: true, edit: true }) }))
+vi.mock('./LazyRdoPdfExport.vue', () => ({ default: { render: () => null } }))
+vi.mock('./api', () => ({
+  addAddendum: vi.fn(), closeReport: vi.fn(), readReport: vi.fn(), saveDraft: vi.fn(), canSendPhotos: async () => true,
+  readProject: async () => ({ name: 'Obra DEMONSTRATIVA', status: 'in_progress', archived_at: null }),
+  listReportDates: async () => [], listServiceOptions: async () => [],
+}))
+
+const network = { onLine: true }
+type Server = {
+  revision: number; visits: string; status: 'draft' | 'closed'; receipts: Map<string, number>
+  addenda: { id: string; text: string }[]
+}
+let server: Server
+let loseResponse = false
+let view: VueWrapper
+
+beforeEach(async () => {
+  resetSyncForTests()
+  resetTransitionForTests()
+  server = { revision: 1, visits: '', status: 'draft', receipts: new Map(), addenda: [] }
+  loseResponse = false
+  network.onLine = true
+  vi.stubGlobal('navigator', network)
+  setUserProvider(async () => 'user')
+  registerRdoHandlers()
+  sessionMock.current = reactive({ user: { id: 'user' } })
+  localStorage.clear()
+  await db.cache.clear()
+  await db.outbox.clear()
+  vi.mocked(readReport).mockImplementation(async () => ({
+    report: { id: 'rdo', revision: server.revision, status: server.status, visits_note: server.visits,
+      content_hash: server.status === 'closed' ? 'hash' : null } as Report,
+    workforce: [], equipment: [], services: [], photos: [],
+    addenda: server.addenda.map((a) => ({ ...a, created_at: '2026-12-20T10:00:00Z' })) as never, suggestedFrom: null,
+  }))
+  vi.mocked(saveDraft).mockReset()
+  vi.mocked(saveDraft).mockImplementation(async (input: DraftInput, op?: string) => {
+    let result = server.receipts.get(op!)
+    if (result === undefined) {
+      if (input.revision !== server.revision) throw { code: '40001', message: 'O rascunho mudou' }
+      server.visits = (input.visitsNote ?? '').trim()
+      result = ++server.revision
+      server.receipts.set(op!, result)
+    }
+    if (loseResponse) { loseResponse = false; throw new TypeError('Failed to fetch') }
+    return result
+  })
+  vi.mocked(addAddendum).mockReset()
+  vi.mocked(addAddendum).mockImplementation(async (_: string, id: string, text: string) => {
+    const existing = server.addenda.find((a) => a.id === id)
+    if (existing && existing.text !== text) throw { code: '42501', message: 'Identificador de adendo indisponível' }
+    if (!existing) server.addenda.push({ id, text })
+    if (loseResponse) { loseResponse = false; throw new TypeError('Failed to fetch') }
+  })
+})
+afterEach(() => { view?.unmount(); resetSyncForTests(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
+
+const settle = async () => { for (let i = 0; i < 20; i++) { await flushPromises(); await new Promise((r) => setTimeout(r, 5)) } }
+const field = () => view.findAll('label').find((l) => l.text().startsWith('Visitas'))!.get<HTMLTextAreaElement>('textarea')
+const save = async () => {
+  await view.findAll('form').find((f) => f.text().includes('Salvar rascunho'))!.trigger('submit')
+  await settle()
+}
+const setOnline = async (value: boolean) => {
+  network.onLine = value
+  window.dispatchEvent(new Event(value ? 'online' : 'offline'))
+  await settle()
+}
+const open = async () => {
+  view = mount(DailyReportView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
+  await settle()
+}
+const send = async () => { await flush({ force: true }); await settle() }
+const alerts = () => view.findAll('[role="alert"]').map((a) => a.text()).join(' ')
+const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date())
+/** Salva sem sinal, continua escrevendo e deixa o envio subir quando o sinal volta. */
+async function savedOfflineThenTyped() {
+  await open()
+  await setOnline(false)
+  await field().setValue('Primeiro texto ')
+  await save()
+  await field().setValue('Primeiro texto e mais')
+  await setOnline(true)
+  await send()
+  expect(server.visits).toBe('Primeiro texto')
+}
+
+it('salvo sem sinal, o envio sobe e salvo de novo: parte da revisão que este aparelho gravou', async () => {
+  await savedOfflineThenTyped()
+  await save()
+  expect(alerts()).toBe('')
+  expect(server.visits).toBe('Primeiro texto e mais')
+})
+
+it('outra pessoa gravou depois do envio: continua recusado', async () => {
+  await savedOfflineThenTyped()
+  server.revision++
+  server.visits = 'De outra pessoa'
+  await save()
+  expect(alerts()).toContain('O RDO mudou no servidor')
+  expect(server.visits).toBe('De outra pessoa')
+  expect(field().element.value).toBe('Primeiro texto e mais')
+})
+
+it('outra aba deste aparelho enviou outro conteúdo: continua recusado', async () => {
+  await savedOfflineThenTyped()
+  await queueDraft({ id: 'rdo', revision: 2, orgId: 'org', projectId: 'obra', date: today(), morning: null, afternoon: null,
+    workableMorning: null, workableAfternoon: null, morningNote: '', afternoonNote: '', noActivity: false, workforce: [],
+    visitsNote: 'Da outra aba' }, false)
+  await settle()
+  await save()
+  expect(alerts()).toContain('O RDO mudou no servidor')
+  expect(server.visits).toBe('Da outra aba')
+})
+
+it('troca de conta depois do envio: o rascunho é guardado sobre a revisão que este aparelho gravou', async () => {
+  await savedOfflineThenTyped()
+  network.onLine = false
+  await runTransitionHooks('user')
+  expect(await db.outbox.toArray()).toMatchObject([{ payload: { revision: 2, visitsNote: 'Primeiro texto e mais' } }])
+})
+
+it('sinal fraco: com o envio anterior em curso, avisa que o texto novo está só na tela; depois salva sem recusa', async () => {
+  await open()
+  loseResponse = true
+  await field().setValue('Primeiro texto')
+  await save()
+  await field().setValue('Primeiro texto e mais')
+  await save()
+  expect(alerts()).toContain('ainda não terminou. O texto novo está só na tela')
+  await send()
+  await save()
+  expect(alerts()).toBe('')
+  expect(server.visits).toBe('Primeiro texto e mais')
+})
+
+const addendumForm = () => view.findAll('form').find((f) => f.text().toLowerCase().includes('adendo'))!
+const addendumText = () => addendumForm().get<HTMLTextAreaElement>('textarea')
+const register = async () => { await addendumForm().trigger('submit'); await settle() }
+
+it('adendo que já entrou sem a resposta: avisa, mostra na lista, mantém o digitado e libera o complemento', async () => {
+  server.status = 'closed'
+  await open()
+  loseResponse = true
+  await addendumText().setValue('Primeira versão')
+  await register()
+  await addendumText().setValue('Primeira versão, completada')
+  await register()
+  expect(alerts()).toContain('O texto anterior já foi registrado')
+  expect(view.text()).toContain('Primeira versão')
+  expect(addendumText().element.value).toBe('Primeira versão, completada')
+  expect(server.addenda).toHaveLength(1)
+
+  await addendumText().setValue('completada')
+  await register()
+  expect(server.addenda.map((a) => a.text)).toEqual(['Primeira versão', 'completada'])
+})
+
+it('recusa do adendo que não entrou segue como antes, com o mesmo identificador', async () => {
+  server.status = 'closed'
+  await open()
+  vi.mocked(addAddendum).mockRejectedValueOnce({ code: '23514', message: 'Adendo exige RDO fechado' })
+  await addendumText().setValue('Texto')
+  await register()
+  expect(alerts()).toContain('Adendo exige RDO fechado')
+  await register()
+  const ids = vi.mocked(addAddendum).mock.calls.map((call) => call[1])
+  expect(ids[1]).toBe(ids[0])
+})
+
+/** Outra aba deste aparelho deixa um envio na fila, ainda não mandado. */
+async function otherTabQueues(revision: number) {
+  await queueDraft({ id: 'rdo', revision, orgId: 'org', projectId: 'obra', date: today(), morning: null, afternoon: null,
+    workableMorning: null, workableAfternoon: null, morningNote: '', afternoonNote: '', noActivity: false, workforce: [],
+    visitsNote: 'Da outra aba' }, false)
+  await settle()
+}
+const pendingVisits = async () => (await db.outbox.toArray()).map((op) => (op.payload as DraftInput).visitsNote)
+
+it.each([['depois do envio desta tela', true], ['com a mesma base', false]])(
+  'envio pendente de outra aba (%s): salvar aqui não troca o texto dela', async (_, sentBefore) => {
+    if (sentBefore) await savedOfflineThenTyped()
+    else {
+      await open()
+      await field().setValue('Primeiro texto e mais')
+    }
+    await setOnline(false)
+    await otherTabQueues(sentBefore ? 2 : 1)
+    await save()
+    expect(alerts()).toContain('Resolva o envio anterior do RDO')
+    expect(await pendingVisits()).toEqual(['Da outra aba'])
+    expect(field().element.value).toBe('Primeiro texto e mais')
+  })
+
+it('troca de conta com envio pendente de outra aba: o dela fica', async () => {
+  await savedOfflineThenTyped()
+  await setOnline(false)
+  await otherTabQueues(2)
+  await runTransitionHooks('user')
+  expect(await pendingVisits()).toEqual(['Da outra aba'])
+})
+
+/** Duas obras no servidor: a "outra" tem a própria revisão e nenhum adendo. */
+function withOtherProject() {
+  const single = vi.mocked(readReport).getMockImplementation()!
+  vi.mocked(readReport).mockImplementation((async (...args: Parameters<typeof single>) => {
+    const data = await single(...args)
+    if (args[1] !== 'outra') return data
+    return { ...data, addenda: [], report: { ...data.report!, id: 'rdo-outra', revision: 9, visits_note: '' } }
+  }) as never)
+}
+
+it('obra trocada enquanto a revisão era conferida: a tela nova não recebe a revisão da anterior', async () => {
+  withOtherProject()
+  // A primeira obra está numa revisão maior que a da outra.
+  server.revision = 20
+  await open()
+  await field().setValue('Texto da primeira obra')
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  const get = db.cache.get.bind(db.cache)
+  vi.spyOn(db.cache, 'get').mockImplementationOnce((async (key: string) => { await gate; return get(key) }) as never)
+  await view.findAll('form').find((f) => f.text().includes('Salvar rascunho'))!.trigger('submit')
+  await view.setProps({ projectId: 'outra' })
+  await settle()
+  release()
+  await settle()
+  await field().setValue('Texto da outra obra')
+  await save()
+  expect(vi.mocked(saveDraft).mock.calls.at(-1)![0]).toMatchObject({ projectId: 'outra', revision: 9 })
+})
+
+it('obra trocada enquanto o adendo era conferido: a lista da anterior não entra na tela nova', async () => {
+  withOtherProject()
+  server.status = 'closed'
+  server.addenda = []
+  await open()
+  loseResponse = true
+  await addendumText().setValue('Adendo da primeira obra')
+  await register()
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  const reread = vi.mocked(readReport).getMockImplementation()!
+  vi.mocked(readReport).mockImplementationOnce((async (...args: Parameters<typeof reread>) => { await gate; return reread(...args) }) as never)
+  await addendumText().setValue('Adendo da primeira obra, completado')
+  await addendumForm().trigger('submit')
+  await settle()
+  await view.setProps({ projectId: 'outra' })
+  await settle()
+  release()
+  await settle()
+  expect(view.text()).not.toContain('Adendo da primeira obra')
+  expect(alerts()).not.toContain('já foi registrado')
+})
