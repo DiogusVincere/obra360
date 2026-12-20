@@ -2,24 +2,23 @@
 
 > A ordem de merge está em [ordem-de-merge.md](ordem-de-merge.md).
 
-**Data:** 12/12/2026 · **Base:** `origin/main` em `be8052c` · Backlog de referência: [05-backlog-mvp.md](05-backlog-mvp.md).
+**Data:** 20/12/2026 · **Base:** `origin/main` em `cc2a8b8` · Backlog de referência: [05-backlog-mvp.md](05-backlog-mvp.md).
 
-Entraram na main desde a versão anterior: #12, #15, #17 a #22, #24, #26 a #30, #35, #37, #40 a #43, #45 a #47, #51, #54 a
-#61 e #64. Seguem abertos, entre os que tocam o MVP: #23, #36, #39, #48, #52 e a pilha de desempenho (#25, #32, #33, #34,
-#38, #44).
+Entraram na main desde a versão anterior (`be8052c`): #23, #32 a #34, #36, #38, #48, #66 a #77, #79, #89, #90, #93 a #95, #97 a #101, #104, #105, #107 a #113, #115, #116, #118 a #126, #128 a #134 e #52 (entre outros). Fechados sem merge: #78 (o plano entrou pelo #120) #127 (substituído pelo #129) e #106 (substituído pelo #133).
+PRs abertos estão na tabela própria; o que só existe neles **não** conta como pronto.
 
 Legenda: **na main** = código e teste achados em `origin/main`; **em PR #N** = só no PR; **parcial** = parte na main ou no PR, com lacuna descrita; **faltando** = nada encontrado.
 Marcações: **[FATO]** conferido em arquivo; **[HIPÓTESE]** inferido por busca de texto, sem leitura completa do código.
 Testes citados: pgTAP em `supabase/tests/NN_*.sql`; Vitest `*.spec.ts`; E2E em `e2e/*.spec.ts`. Onde só consta o arquivo pgTAP, não há E2E da história.
 
-Resumo (33 histórias): 29 na main, 3 parciais (US-14, US-18, US-22), 1 faltando (US-33). Nenhuma história depende só de PR aberto.
+Resumo (33 histórias): **29 na main** e **4 parciais** (US-14, US-18, US-28 e US-33). Nenhuma história sem código algum.
 
 ## E1. Acesso e empresa
 
 | US | Status | Critério não atendido | Teste |
 |---|---|---|---|
 | US-01 | na main | — (aceite grava versão, hash, IP e user-agent [FATO]) | pgTAP 02, 03 |
-| US-02 | na main | — (limite de 10 convites/h em `m01_rpcs`) | pgTAP 03, 04, 05, 08 |
+| US-02 | na main | — (limite de 10 convites/h; versão atual em `20261221000100_membros_permissoes`) | pgTAP 03, 04, 05, 08, 32 |
 | US-03 | na main | — (alerta em `MembersView`, não bloqueia) | `organizations/api.spec.ts`, pgTAP 02 |
 
 ## E2. Clientes
@@ -49,7 +48,7 @@ Resumo (33 histórias): 29 na main, 3 parciais (US-14, US-18, US-22), 1 faltando
 
 | US | Status | Critério não atendido | Teste |
 |---|---|---|---|
-| US-12 | na main | — | E2E `offline-progresso`; pgTAP 09, 11; `offline/sync.spec.ts` |
+| US-12 | na main | — (redução sem justificativa é bloqueada no banco) | E2E `offline-progresso`; pgTAP 09, 11; `offline/sync.spec.ts` |
 | US-13 | na main | — (44% do §16.3 testado) | pgTAP 09; `wbs/progress.spec.ts` |
 | US-14 | parcial | "Domingo 23h" depende do `pg_cron` existir no projeto (segunda 02:00 UTC = domingo 23:00 BRT); senão é pendência de implantação | pgTAP 25 (pula sem `pg_cron`) |
 
@@ -57,7 +56,7 @@ Resumo (33 histórias): 29 na main, 3 parciais (US-14, US-18, US-22), 1 faltando
 
 | US | Status | Critério não atendido | Teste |
 |---|---|---|---|
-| US-15 | na main | — | E2E `fotos`; pgTAP 12 |
+| US-15 | na main | — (20 fotos offline e envio interrompido cobertos) | E2E `fotos`; pgTAP 12 |
 | US-16 | na main | — | E2E `fotos` (oculto); pgTAP 12 |
 | US-17 | na main | — | `photos/exif.spec.ts`; E2E `fotos`; pgTAP 12, 16 |
 
@@ -65,7 +64,7 @@ Resumo (33 histórias): 29 na main, 3 parciais (US-14, US-18, US-22), 1 faltando
 
 | US | Status | Critério não atendido | Teste |
 |---|---|---|---|
-| US-18 | parcial | Avisos, agendamento e publicação com a hora do servidor na main. E-mail "nova atualização" pronto e desligado (fila, função `email-dispatch`, pgTAP 30); ligar depende do aceite do ADR-0015 e do domínio (R12) | `ProjectUpdatesView.spec.ts`; pgTAP 18, 20; E2E `avisos` |
+| US-18 | parcial | E-mail "nova atualização" pronto e **desligado** (`updates_enabled = false`); ligar depende do ADR-0015 (proposto), do domínio (R12) e do passo 4b do roteiro. Fotos dentro da atualização: **fora do MVP** (decisão de 18/12/2026, conforme o modelo de domínio); o cliente vê as fotos liberadas na galeria da obra | `ProjectUpdatesView.spec.ts`; `email-dispatch_test.ts`; pgTAP 18, 20, 30; E2E `avisos` |
 | US-19 | na main | — (capa e previsão de entrega em `PortalProjectSummaryView.vue`) | E2E `portal-cliente` (isolamento A/B); pgTAP 16 |
 | US-20 | na main | — (filtro "Serviços ocultos" em `PortalStagesView`) | E2E `portal-cliente`; `client-portal/*.spec.ts` |
 | US-21 | na main | — (inclui respostas de FVS; textos livres nunca saem) | pgTAP 23; `project-audit/rules.spec.ts`; E2E `auditoria-obra` |
@@ -74,7 +73,7 @@ Resumo (33 histórias): 29 na main, 3 parciais (US-14, US-18, US-22), 1 faltando
 
 | US | Status | Critério não atendido | Teste |
 |---|---|---|---|
-| US-22 | PR aberto (rascunho) | Na main: clima, efetivo, equipamentos, materiais, visitas, ocorrências, pendências e plano do dia seguinte. No PR: serviços da EAP e fotos do dia ligados ao RDO (opcionais para fechar [HIPÓTESE] R7). Escolhas de produto em R18 | pgTAP 13, 24, 29; E2E `rdo-equipamentos`, `offline-rdo`, `rdo-servicos-fotos` |
+| US-22 | na main | — (serviços da EAP e fotos do dia são opcionais para fechar [HIPÓTESE] R7; escolhas de produto em R18) | pgTAP 13, 24, 29; E2E `rdo-equipamentos`, `offline-rdo`, `rdo-servicos-fotos` |
 | US-23 | na main | — (hash e hora do servidor na tela e no PDF) | pgTAP 13; `DailyReportView.spec.ts`; E2E `offline-rdo` |
 | US-24 | na main | — (até 31 dias; template v2 desde o #55). Render real na Cloudflare não testado; aviso legal do PDF sem revisão de advogado ou RT | pgTAP 17, `pdf.spec.ts`, `RdoPdfExport.spec.ts`; E2E `rdo-pdf-link-vencido` |
 
@@ -90,7 +89,7 @@ Resumo (33 histórias): 29 na main, 3 parciais (US-14, US-18, US-22), 1 faltando
 
 | US | Status | Critério não atendido | Teste |
 |---|---|---|---|
-| US-28 | na main | Reinspeção e FVS aprovada movem a NC (I5); aviso de alta/crítica oculta sem teste; regras abertas ao RT em R22–R27, R29, R30 | pgTAP 14, 27; E2E `qualidade` |
+| US-28 | parcial | "Fotos antes/depois" **atendido em parte** (decisão de 18/12/2026): no piloto é um grupo só, e cada foto mostra a data (#122, `EvidencePhotos.vue`); separação explícita só se pedirem no piloto. O aviso de alta/crítica oculta existe, sem teste; regras abertas ao RT em R22–R27, R29, R30 | pgTAP 14, 27; E2E `qualidade` |
 
 ## E11. Ciência e relatórios
 
@@ -105,65 +104,84 @@ Resumo (33 histórias): 29 na main, 3 parciais (US-14, US-18, US-22), 1 faltando
 | US | Status | Critério não atendido | Teste |
 |---|---|---|---|
 | US-32 | na main | E-mail ao admin sem provedor (a tela mostra os links); falta medir 2.000 fotos reais; limpeza dos ZIPs depende de agendador externo | pgTAP 21, `data-export/*.spec.ts` |
-| US-33 | faltando | O app grava o aceite da política de privacidade, mas nenhuma tela mostra o e-mail do canal LGPD | sem teste |
+| US-33 | parcial | A tela mostra o canal no aceite, no perfil e no portal (`PrivacyContact.vue`, #93), mas o e-mail ainda não foi decidido (R12): sem `VITE_PRIVACY_CONTACT_EMAIL`, aparece só um texto neutro | E2E `canal-titular`; `PrivacyContact.spec.ts`, `contactEmail.spec.ts` |
 
-## PRs abertos que tocam o MVP (12/12/2026)
+## Ainda aberto (20/12/2026)
 
-| PR | Assunto | Cobre |
+| Item | Assunto | Situação |
 |---|---|---|
-| #23 | Aviso de gravação do RDO só depois da releitura | US-22, US-23 |
-| #36 | Limpar o cache de leitura quando a sessão vence | ADR-0003 (retenção no aparelho) |
-| #39 | PWA-01: app instalável que abre sem rede (rascunho; ADR-0016 aceito em 12/12/2026; espera a pilha de desempenho e a conferência no navegador) | Prompt mestre §2, ADR-0003, plano de testes §4.1 |
-| #48 | Tela de falha na abertura do app | Requisitos não funcionais |
-| #52 | Cópia do aparelho só para leitura com login vencido (rascunho, sobre o #36) | ADR-0003 |
-| #25, #32, #33, #34, #38, #44 | Desempenho do portal e do modo campo; cópia do aparelho sem rede | Requisitos não funcionais (rascunhos) |
+| #82 | `vue-router` 4 para 5 | depois do piloto |
+
+## Limites registrados (aceitos para depois do piloto)
+
+- Duas pessoas editando ao mesmo tempo, a última gravação desfaz a da outra em: cliente, aviso em rascunho ou agendado,
+  responsável técnico e modelo de FVS (além da EAP, já aceito).
+- NC: entre reler e gravar ainda cabe, por instantes, a gravação de outra pessoa.
+- O que for digitado ou escolhido nos segundos de um envio pode se perder em convites, documentos, plataforma e login.
+- Nome e quantidade do próximo item da EAP digitados durante a inclusão do anterior (`WbsView.vue`).
+- NC: se a ação corretiva é gravada, a mudança de status falha e a pessoa desfaz o texto e sai, o texto desfeito continua
+  gravado, sem aviso.
+- Modelo de FVS: se a lista não recarregar depois de salvar, o salvar seguinte é recusado com aviso falso; e a mudança de outra
+  pessoa feita entre salvar e publicar sai na versão publicada, sem aviso.
+- Recusa do servidor com outro serviço aberto: o erro diz qual é o serviço, mas valor e motivo precisam ser digitados de novo.
+- RDO: enquanto o envio anterior não termina, o texto novo fica só na tela; se o celular encerrar o app nesse intervalo, ele se perde.
+- Adendo com resposta perdida, seguido de saída da conta antes de reenviar: pode ficar registrado duas vezes.
+- RDO: trocar de conta com um envio de outra aba na fila perde o texto ainda não salvo desta aba.
 
 ## Requisitos transversais
 
 | Requisito | Status | Observação | Teste |
 |---|---|---|---|
-| RLS + pgTAP por tabela tocada | na main para as 42 tabelas do schema public [FATO] | O pgTAP 01 e o 90 acusam tabela nova sem RLS | pgTAP 01 e 90 (sentinelas), 05 (matriz) |
+| Segundo fator do administrador da plataforma (ADR-0009) | na main | Exigido no banco (AAL2) e no `/dev` | pgTAP 06; `MfaGate.spec.ts`; E2E `mfa-plataforma` |
+| RLS + pgTAP por tabela tocada | na main para as 44 tabelas do schema public [FATO] | O pgTAP 01 e o 90 acusam tabela nova sem RLS | pgTAP 01 e 90 (sentinelas), 05 (matriz) |
 | pt-BR, BRL, dd/mm/aaaa, America/Sao_Paulo | na main | — | `shared/lib/format.spec.ts` |
 | Auditoria automática | na main (`audit_logs`, `integrity_ledger`) | Leitura por obra em "Histórico interno" (US-21) | pgTAP 03, 04, 23 |
 | Sem exclusão física de evidência | na main (imutabilidade, `prevent_change`) | TRUNCATE de `project_updates` bloqueado desde o #19 | pgTAP 03, 13, 18, 20 |
 | Acessibilidade (portal WCAG 2.1 AA) | na main (portal e telas internas de campo) | Telas internas testadas no celular com as regras até WCAG 2.2 AA: obras, obra, EAP, fotos, RDO, qualidade e membros. O axe não substitui a conferência manual | E2E `portal-cliente` e `a11y-interno` (axe) |
 | E2E no CI | na main | Job `e2e`, com o teste de cabeçalhos e CSP (#45, #51). O teste do PDF do RDO aparece como pulado sem credenciais da Cloudflare | — |
 
-## O que falta para fechar o MVP
+## O que falta para o piloto
 
-Ordem: mais bloqueante primeiro. Tamanho: P (até 1 dia), M (2-4 dias), G (mais de 4).
+**Código** (merge só com o OK do usuário):
+1. Linha de efetivo ou equipamento incompleta se perde na troca de conta na mesma aba. Tamanho P.
+2. `revalidate_on_change` existe nas configurações e nenhuma regra a usa. Tamanho P-M (depende de R3).
+3. Menores: teste do aviso de NC alta ou crítica oculta; paginação da trilha de ciência por cursor; limite por IP para
+   token de link inválido.
 
-1. **Decisões legais que travam o uso com dados reais.** Tamanho P cada. Depende do advogado:
-   - base legal e prazo de IP e user-agent na ciência (A2 a A4);
-   - DPA e transferência internacional da Cloudflare para os PDFs;
-   - **revisão do aviso legal do PDF** (RDO e relatórios) por advogado ou RT.
-2. **US-33: canal LGPD.** E-mail exibido na política de privacidade e publicação da política. Tamanho P. Depende do
-   advogado (texto) e de Renan (e-mail do canal).
-3. **Implantação** ([roteiro](../implantacao/roteiro.md)). Tamanho M:
-   - `pg_cron` do snapshot semanal e das limpezas;
-   - **rotina externa de limpeza das exportações** (obrigatória);
-   - segredos da Cloudflare e teste do PDF real;
-   - **conferir por `curl` os cabeçalhos da resposta 404** na primeira publicação.
-4. **US-22: serviços da EAP e fotos no RDO.** Tamanho M. Depende de Renan (engenharia): se entram no MVP e como.
-5. **US-18: e-mail "nova atualização".** Tamanho M. Depende do aceite do ADR-0015 e da escolha do provedor.
-6. **Linha incompleta do RDO na troca de conta.** Com o #36, ainda aberto, uma linha de efetivo ou equipamento sem nome ou
-   quantidade se perde quando a conta muda na mesma aba. Tamanho P.
-7. **`revalidate_on_change`.** A opção existe nas configurações da empresa, mas nenhuma regra a usa. Tamanho P-M. Depende de
-   Renan (o que acontece quando um serviço aprovado muda).
-8. **Validar o "percentual validado" no PDF.** Tamanho P. Depende de Renan (engenharia/RT).
-9. **Lacunas técnicas menores.** Tamanho M no conjunto:
-   - **janela de até 30 s do link revogado** (US-30): aceita hoje, porque o Storage não assina a URL dentro da transação;
-   - **paginação da trilha de ciência** (#47): usa `offset`, então uma ciência nova durante a leitura pode deslocar a página
-     seguinte. Trocar por cursor, como no "Histórico interno";
-   - limite de tentativas por IP para token de link inválido;
-   - teste do aviso de NC alta ou crítica oculta.
+**Só o usuário pode fazer, para publicar** ([roteiro](../implantacao/roteiro.md)):
+- criar as contas e projetos (Supabase e Cloudflare), escolher plano e região, e os tokens (um para PDF, outro para publicar);
+- domínio com DNS na Cloudflare; SMTP próprio para os links de login (e, se for o caso, Resend e subdomínio de envio);
+- caixa de privacidade monitorada e o e-mail do canal LGPD (R12);
+- textos de termos, privacidade e DPA revisados por advogado, e os contratos com os fornecedores;
+- dizer quem é o administrador da plataforma e cadastrar o segundo fator no próprio celular;
+- cadastrar os segredos, ligar `pg_cron` e `pg_net`, criar os agendamentos e o backup externo das fotos (R15);
+- decidir: nome definitivo do produto; resumo ou um e-mail por atualização (R13); regras com o RT (R1, R3, R22 a R30);
+  serviços, fotos, equipamentos e anotações no RDO (R18); confirmar no piloto se falta separar fotos antes e depois (US-28).
+
+**Resposta externa** (advogado ou RT):
+- IP e user-agent na ciência: controlador, base legal e prazo (A2 a A4);
+- Cloudflare e provedor de e-mail como suboperadores, DPA e transferência internacional (A1, A9, A10);
+- canal do titular, termos e política de privacidade (A7, A12);
+- revisão do aviso legal dos PDFs de RDO e relatório.
+
+## Nunca testado em aparelho ou servidor real
+
+Tudo foi testado em Supabase local, no CI e em navegador emulado. **Nunca** foi testado:
+- publicação num projeto Supabase hospedado (35 migrações, GRANTs, gatilhos em `auth`, `pg_cron`, `pg_net`, Vault, segredos);
+- publicação na Cloudflare (reescritas, `/auth/callback`, cabeçalhos, inclusive no 404);
+- PDF real de RDO e de relatório pelo Browser Rendering;
+- envio de e-mail por provedor real (login, convite e aviso);
+- app instalado, uso sem rede, câmera e geolocalização em **celular real** (iPhone e Android);
+- segundo fator com aplicativo autenticador real;
+- exportação com volume real (2.000 fotos), backup e restauração;
+- desempenho em aparelho e rede de obra.
 
 ## Pendências
 
-- Status conferidos por leitura e busca no código de `be8052c`; os testes citados rodam no CI, e nada foi executado localmente.
-- Itens marcados [HIPÓTESE] pedem leitura do código antes de virar decisão.
+- [FATO] Situação conferida por leitura e busca no código de `cc2a8b8`, sem executar testes aqui (eles rodam no CI).
+- [HIPÓTESE] US-05, 11, 16, 17, 20, 21, 27, 29, 30 e 31 foram conferidas pela existência do código e do teste, ou em parte, não
+  linha a linha. US-12 "em até 3 toques" no progresso não tem teste que conte os toques.
 
 ## Próximo passo
 
-Levar os itens 1 e 2 ao advogado e refazer o roteiro de implantação numa homologação (item 3). Em paralelo, Renan decide os
-itens 4, 7 e 8.
+Ensaiar a publicação numa homologação, pelo roteiro, e, em paralelo, levar as perguntas ao advogado e ao RT.

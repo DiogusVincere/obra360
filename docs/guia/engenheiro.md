@@ -38,6 +38,7 @@
 ### 4. Tratar não conformidades (NC)
 1. Reprovar uma FVS abre uma NC. Também dá para "Registrar NC" manualmente.
 2. "Editar NC": causa provável, ação corretiva, responsável, prazo e "Visível ao cliente".
+   - Se outra pessoa mudou o mesmo campo enquanto você editava, o app avisa e mostra o que está gravado; o seu texto continua na tela. Salvar de novo grava o seu por cima; cancelar mantém o da outra pessoa.
 3. Quando a correção em campo estiver feita, avance a NC com "Marcar resolvida". Use "Voltar para correção" se não estiver boa e "Encerrar" só ao final.
 4. Para conferir o serviço de novo, use "Pedir reinspeção" no serviço: o ciclo da FVS recomeça.
 
@@ -79,8 +80,8 @@ Instalar no celular, abrir sem internet, modo só para leitura e atualização d
 - Funciona sem sinal: salvar progresso e status, tirar fotos, salvar rascunho do RDO.
 - Exigem internet: fechar RDO, adendo, aprovar/reprovar FVS, publicar ao cliente, editar estrutura da EAP.
 - O envio só acontece com o app aberto.
-- Os itens pendentes ficam no aparelho **sem proteção extra** (sem criptografia) até serem enviados. Em aparelho compartilhado ou de terceiros, envie tudo antes e não deixe nada pendente. **Não saia da conta** ("Sair") com itens pendentes. Salve antes: ao sair, o texto não salvo se perde (no RDO, o app ainda tenta guardar o rascunho).
-- O topo mostra "itens salvos no aparelho". Toque em "Enviar agora" com internet. Com erro: "Tentar de novo" ou "Descartar".
+- Os itens pendentes ficam no aparelho **sem proteção extra** (sem criptografia) até serem enviados. Em aparelho compartilhado ou de terceiros, envie tudo antes e não deixe nada pendente. **Não saia da conta** ("Sair") com itens pendentes. Salve antes: se houver texto não salvo, o app pergunta, e o que você confirmar descartar se perde (no RDO, o app ainda tenta guardar o rascunho).
+- O topo mostra "itens salvos no aparelho". Toque em "Enviar agora" com internet. Com erro: "Tentar de novo" ou "Descartar" (pergunta antes e apaga de vez). Foto recusada com internet continua no aparelho, na barra de envios.
 - Erro em RDO: "Ver dados locais do RDO" antes de "Descartar dados locais".
 - "Sair" avisa se há itens não enviados. Os itens ficam guardados e são enviados no seu próximo login.
 - "Sair" sem internet funciona, mas apaga a cópia da EAP e do RDO deste aparelho, e entrar de novo exige internet. Os itens não enviados continuam guardados.
@@ -88,6 +89,7 @@ Instalar no celular, abrir sem internet, modo só para leitura e atualização d
 ## Se der errado
 - **"Tentar novamente":** busca de novo os dados da tela. Não reenvia o que está no aparelho (isso é "Enviar agora", ou "Tentar de novo" na lista de itens com erro).
 - **"Nova versão disponível":** salve o que estiver digitando e só depois toque em "Atualizar". Texto não salvo se perde se você confirmar; itens já salvos no aparelho continuam guardados. Se aparecer "Copie antes o link gerado nesta tela", copie o link antes de atualizar.
+- **"A obra não foi salva":** ela mudou depois que você abriu a tela, ou o seu acesso mudou. Anote o que digitou (recarregar descarta), recarregue a página e salve de novo.
 - **"Aprovar FVS" não aparece:** falta "Pode validar serviços" no seu cadastro (peça ao administrador), ou a execução do serviço ainda não foi finalizada, ou outra pessoa já tem a FVS em preenchimento.
 - **Item com erro de envio:** "Tentar de novo". Se repetir, anote o texto do erro e o horário e avise quem conduz o piloto.
 - **Aprovou ou reprovou por engano:** não há edição. Registre nova inspeção ("Pedir reinspeção") e anote o motivo.
