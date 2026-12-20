@@ -101,6 +101,10 @@ const yes = (v) => v === true || v === 't' || v === 'true'
 
 // ---------------------------------------------------------------- APIs
 
+// Management API da Supabase (referência consultada em 20/12/2026):
+// https://supabase.com/docs/reference/api/v1-get-auth-service-config (mailer_autoconfirm, site_url, uri_allow_list,
+// password_min_length), https://supabase.com/docs/reference/api/v1-update-auth-service-config e
+// https://supabase.com/docs/reference/api/v1-bulk-create-secrets (array de { name, value }).
 async function managementApi(method, route, body) {
   const res = await fetch(`https://api.supabase.com/v1/projects/${E.SUPABASE_PROJECT_REF}${route}`, {
     method,
