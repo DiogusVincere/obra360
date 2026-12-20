@@ -17,7 +17,7 @@ import type { CaptureStatus } from '@/features/photos/useCapture'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 import LazyRdoPdfExport from './LazyRdoPdfExport.vue'
 import { addAddendum, canSendPhotos, closeReport, listReportDates, listServiceOptions, readProject, readReport } from './api'
-import { confirmedDraft, keepAddendum, keptAddendum, matchesRdo, ownRevision, pendingDraft, persistDraftForOwner, queueDraft } from './offline'
+import { confirmedDraft, keepAddendum, keptAddendum, keptAddendumId, matchesRdo, ownRevision, pendingDraft, persistDraftForOwner, queueDraft } from './offline'
 import { onIdentityTransition, switching } from '@/features/auth/transition'
 import type { Addendum, DraftInput, Equipment, Report, ReportService, ServiceOption, Weather, Workforce } from './api'
 
@@ -281,7 +281,11 @@ async function load(requireFresh = false, force = false, keepEdits = false, time
       report.value = data.report
       reportDates.value = dates
       addenda.value = data.addenda
-      if (data.report && !addendum.value) addendum.value = keptAddendum(userId, data.report.id)
+      if (data.report && !addendum.value) {
+        addendum.value = keptAddendum(userId, data.report.id)
+        // Mesmo identificador do envio que ficou: se ele já entrou, o servidor o reconhece.
+        if (addendum.value) addendumId.value = keptAddendumId(userId, data.report.id) || addendumId.value
+      }
       const source = data.suggestedFrom
       suggestedFrom.value = source && Date.parse(selected) - Date.parse(source) === 86_400_000 ? source : null
       const row = data.report
@@ -483,7 +487,7 @@ let ownerId: string | null = null
 watch(() => session.user?.id, (uid) => { if (!ownerId && uid && !switching.value) ownerId = uid }, { immediate: true })
 const completeEntry = (entry: { role_name: string; quantity: number }) => !!entry.role_name.trim() && Number.isInteger(entry.quantity) && entry.quantity >= 0
 const stopTransitionHook = onIdentityTransition(async () => {
-  if (ownerId && report.value) keepAddendum(ownerId, report.value.id, addendum.value)
+  if (ownerId && report.value) keepAddendum(ownerId, report.value.id, addendum.value, addendumId.value)
   if (!ownerId || !dirty.value || !project.value || !writable.value || closed.value || blockedByRefusal.value || refreshRequired.value) return
   // Linhas incompletas ficam de fora; o resto do rascunho é preservado.
   const draft = currentDraft()

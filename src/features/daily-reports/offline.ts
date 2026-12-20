@@ -30,12 +30,23 @@ export async function confirmedDraft(userId: string, orgId: string, projectId: s
 }
 
 const addendumKey = (ownerId: string, reportId: string) => `obra360.rdoAddendum:${ownerId}:${reportId}`
+// Em chave própria: o texto continua legível por versões anteriores, e valor antigo (só texto) segue valendo.
+const addendumIdKey = (ownerId: string, reportId: string) => `obra360.rdoAddendumId:${ownerId}:${reportId}`
 
-/** Texto de adendo ainda não enviado, guardado sob o dono (troca de conta/saída recarrega a página). Vazio apaga. */
-export function keepAddendum(ownerId: string, reportId: string, text: string) {
+/**
+ * Texto de adendo ainda não enviado, guardado sob o dono (troca de conta/saída recarrega a página). Vazio apaga.
+ * `id`: o identificador do envio; ao voltar, o mesmo texto reenviado é reconhecido pelo servidor e não vira um segundo adendo.
+ */
+export function keepAddendum(ownerId: string, reportId: string, text: string, id?: string) {
   try {
-    if (text.trim()) localStorage.setItem(addendumKey(ownerId, reportId), text)
-    else localStorage.removeItem(addendumKey(ownerId, reportId))
+    if (text.trim()) {
+      localStorage.setItem(addendumKey(ownerId, reportId), text)
+      if (id) localStorage.setItem(addendumIdKey(ownerId, reportId), id)
+      else localStorage.removeItem(addendumIdKey(ownerId, reportId))
+    } else {
+      localStorage.removeItem(addendumKey(ownerId, reportId))
+      localStorage.removeItem(addendumIdKey(ownerId, reportId))
+    }
   } catch { /* armazenamento bloqueado: o aviso do navegador continua valendo fora da transição */ }
 }
 
@@ -72,6 +83,10 @@ export async function ownRevision(userId: string, base: DraftInput): Promise<num
 
 export function keptAddendum(ownerId: string, reportId: string) {
   try { return localStorage.getItem(addendumKey(ownerId, reportId)) ?? '' } catch { return '' }
+}
+
+export function keptAddendumId(ownerId: string, reportId: string) {
+  try { return localStorage.getItem(addendumIdKey(ownerId, reportId)) ?? '' } catch { return '' }
 }
 
 export function registerRdoHandlers() {
