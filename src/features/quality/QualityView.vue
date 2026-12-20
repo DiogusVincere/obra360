@@ -19,7 +19,7 @@ import {
 import {
   LGPD_FIELD_HINT, answerLabels, blockingFvsNcs, blockingNcMessage, conclusionProblem, hasApprovedInspectionAfterNc,
   inspectionConfirmMessage, inspectionLabels, linkedFvsNcs, ncLabels, ncSteps, originLabels, photoProblem, qualityLabels,
-  severityLabels,
+  severityLabels, answersPayload,
   type AnswerDraft, type EvidenceLink, type FrozenInspectionAnswer, type NcSeverity, type NcStep,
 } from './rules'
 
@@ -293,6 +293,11 @@ async function openHistory(ins: Inspection) {
   }
 }
 
+/** O que a última tentativa que chegou a pedir a conclusão levou, por FVS: só ela pode ter concluído. */
+const sentConclusion = new Map<string, string>()
+const conclusionText = (result: 'approved' | 'rejected') => JSON.stringify([result, answersPayload(answers.value), notes.value.trim(),
+  result === 'rejected' ? [reason.value.trim(), severity.value] : null])
+
 async function conclude(result: 'approved' | 'rejected') {
   const ins = active.value
   if (!ins) return
@@ -308,12 +313,18 @@ async function conclude(result: 'approved' | 'rejected') {
   }
   if (!window.confirm(inspectionConfirmMessage(result))) return
   const ok = await run(async () => {
+    const text = conclusionText(result)
     try {
       await saveAnswers(ins.id, answers.value, notes.value)
     } catch (err) {
       // Tentativa anterior já concluiu (a resposta se perdeu): a conclusão repetida devolve o mesmo hash.
       if (await inspectionStatus(ins.id) !== result) throw err
+      // Só vale como a mesma conclusão se nada mudou depois: a FVS concluída não muda e o digitado fica na tela.
+      if (sentConclusion.get(ins.id) !== text) {
+        throw new Error('Esta FVS já foi concluída com o texto da tentativa anterior, que não se altera. O que você mudou depois continua na tela, mas não foi gravado.', { cause: err })
+      }
     }
+    sentConclusion.set(ins.id, text)
     await concludeInspection(ins.id, result, reason.value, severity.value)
   }, result === 'approved' ? 'FVS aprovada e registrada.' : 'FVS reprovada. A NC foi aberta.')
   if (ok) activeId.value = null
