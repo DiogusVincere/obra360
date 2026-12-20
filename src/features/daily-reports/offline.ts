@@ -39,6 +39,34 @@ export function keepAddendum(ownerId: string, reportId: string, text: string) {
   } catch { /* armazenamento bloqueado: o aviso do navegador continua valendo fora da transição */ }
 }
 
+/** Conteúdo do rascunho como o servidor o guarda: a confirmação grava os textos sem os espaços das pontas. */
+function content(draft: DraftInput) {
+  const text = (value?: string) => (value ?? '').trim()
+  const rows = (list: Workforce[] = []) => list.map((entry) =>
+    [entry.id, entry.role_name.replace(/^ +| +$/g, ''), entry.own_or_third, entry.quantity])
+  return JSON.stringify([draft.morning, draft.afternoon, draft.workableMorning, draft.workableAfternoon, draft.noActivity,
+    draft.workableMorning === false ? text(draft.morningNote) : '',
+    draft.workableAfternoon === false ? text(draft.afternoonNote) : '',
+    text(draft.materialsNote), text(draft.visitsNote), text(draft.occurrencesNote), text(draft.pendingNote),
+    text(draft.nextDayPlan), rows(draft.workforce), rows(draft.equipment)])
+}
+const serviceList = (draft: DraftInput) =>
+  JSON.stringify((draft.services ?? []).map((entry) => [entry.wbs_node_id, entry.note?.trim() || null]))
+
+/**
+ * Revisão sobre a qual a tela pode gravar. Depois de um envio feito pela fila ela fica com a revisão antiga; se o que este
+ * aparelho confirmou é o que a tela considera gravado (`base`), vale a confirmada. Conteúdo diferente (outra aba) mantém a
+ * antiga, e gravação de outra pessoa depois disso segue recusada pelo servidor.
+ */
+export async function ownRevision(userId: string, base: DraftInput): Promise<number> {
+  const mine = await confirmedDraft(userId, base.orgId, base.projectId, base.date)
+  if (!mine || mine.id !== base.id || mine.revision <= base.revision || content(mine) !== content(base)) return base.revision
+  // Listas que o envio não levou ficaram como estavam no servidor.
+  if (mine.services && serviceList(mine) !== serviceList(base)) return base.revision
+  if (mine.photos && JSON.stringify(mine.photos) !== JSON.stringify(base.photos ?? [])) return base.revision
+  return mine.revision
+}
+
 export function keptAddendum(ownerId: string, reportId: string) {
   try { return localStorage.getItem(addendumKey(ownerId, reportId)) ?? '' } catch { return '' }
 }
@@ -137,6 +165,9 @@ function saveQueuedDraft(input: NewOp, userId: string, replaces?: string) {
     const [op] = ops
     if (!op) return enqueueAs(input, userId)
     const previous = op.payload as DraftPayload
+    if (ops.length === 1 && op.status === 'pending' && previous.started) {
+      throw conflict('O envio anterior do RDO ainda não terminou. O texto novo está só na tela: salve de novo daqui a pouco.')
+    }
     if (ops.length !== 1 || op.status !== 'pending' || previous.started || !previous.confirmedBase
       || draft.id !== previous.id || draft.revision !== previous.revision) {
       throw conflict('Resolva o envio anterior do RDO antes de salvar novas alterações.')

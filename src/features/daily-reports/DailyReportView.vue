@@ -17,7 +17,7 @@ import type { CaptureStatus } from '@/features/photos/useCapture'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 import LazyRdoPdfExport from './LazyRdoPdfExport.vue'
 import { addAddendum, canSendPhotos, closeReport, listReportDates, listServiceOptions, readProject, readReport } from './api'
-import { confirmedDraft, keepAddendum, keptAddendum, matchesRdo, pendingDraft, persistDraftForOwner, queueDraft } from './offline'
+import { confirmedDraft, keepAddendum, keptAddendum, matchesRdo, ownRevision, pendingDraft, persistDraftForOwner, queueDraft } from './offline'
 import { onIdentityTransition, switching } from '@/features/auth/transition'
 import type { Addendum, DraftInput, Equipment, Report, ReportService, ServiceOption, Weather, Workforce } from './api'
 
@@ -445,6 +445,12 @@ function save() {
   return saveToQueue()
 }
 
+/** A tela pode estar atrás do que ela mesma pôs na fila e já subiu: aí grava sobre a revisão que este aparelho confirmou. */
+async function revisionToSend(userId: string, current: number) {
+  const base = { ...JSON.parse(saved.value) as DraftInput, orgId: props.orgId, projectId: props.projectId, date: date.value }
+  return Math.max(current, await ownRevision(userId, base))
+}
+
 function onlyNewEntries() {
   const values = form.value
   const previous = JSON.parse(saved.value) as typeof values
@@ -479,6 +485,7 @@ const stopTransitionHook = onIdentityTransition(async () => {
   const draft = currentDraft()
   draft.workforce = draft.workforce.filter(completeEntry)
   draft.equipment = draft.equipment?.filter(completeEntry)
+  draft.revision = await revisionToSend(ownerId, draft.revision)
   const replaces = recovering.value
   recovering.value = ''
   await persistDraftForOwner(ownerId, draft, onlyNewEntries(), replaces || undefined)
@@ -491,8 +498,10 @@ async function saveToQueue() {
   queuedNotice.value = false
   const request = loadRequest
   try {
+    const onlyNew = onlyNewEntries()
     const values = currentDraft()
-    const outcome = await queueDraft(values, onlyNewEntries(), recovering.value || undefined)
+    if (session.user) values.revision = form.value.revision = await revisionToSend(session.user.id, values.revision)
+    const outcome = await queueDraft(values, onlyNew, recovering.value || undefined)
     recovering.value = ''
     if (request !== loadRequest) return
     // A fila já leva estas listas: removê-las depois, sem reabrir o RDO, precisa enviar a lista vazia.
@@ -557,8 +566,19 @@ function append() {
   const text = addendum.value.trim()
   if (!id || !text) return
   const entry = addendumId.value
-  return act(() => addAddendum(id, entry, text), 'Adendo registrado.', (data) =>
-    data.addenda.some((item) => item.id === entry), resetAddendum)
+  return act(async () => {
+    try {
+      await addAddendum(id, entry, text)
+    } catch (err) {
+      if (classifyFailure(err) === 'network') throw err
+      // A recusa pode ser do envio anterior, que entrou sem a resposta chegar: adendo não se apaga, então relê antes.
+      const fresh = await readReport(props.orgId, props.projectId, date.value).catch(() => null)
+      if (!fresh?.addenda.some((item) => item.id === entry)) throw err
+      addenda.value = fresh.addenda
+      addendumId.value = uuidv7()
+      throw new Error('O texto anterior já foi registrado e está na lista. O digitado continua aqui: deixe só o complemento e registre de novo.', { cause: err })
+    }
+  }, 'Adendo registrado.', (data) => data.addenda.some((item) => item.id === entry), resetAddendum)
 }
 
 function requestedDay() {
