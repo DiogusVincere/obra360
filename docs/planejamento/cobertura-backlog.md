@@ -2,9 +2,9 @@
 
 > A ordem de merge está em [ordem-de-merge.md](ordem-de-merge.md).
 
-**Data:** 19/12/2026 · **Base:** `origin/main` em `1b9ea9c` · Backlog de referência: [05-backlog-mvp.md](05-backlog-mvp.md).
+**Data:** 19/12/2026 · **Base:** `origin/main` em `aa45d36` · Backlog de referência: [05-backlog-mvp.md](05-backlog-mvp.md).
 
-Entraram na main desde a versão anterior (`be8052c`): #23, #32 a #34, #36, #38, #48, #66 a #77, #79, #89, #90, #93 a #95, #97 a #101, #104, #105, #107 a #113, #115, #116, #118 a #126, #128 a #132 e #52 (entre outros). Fechados sem merge: #78 (o plano entrou pelo #120) #127 (substituído pelo #129) e #106 (substituído pelo #133).
+Entraram na main desde a versão anterior (`be8052c`): #23, #32 a #34, #36, #38, #48, #66 a #77, #79, #89, #90, #93 a #95, #97 a #101, #104, #105, #107 a #113, #115, #116, #118 a #126, #128 a #133 e #52 (entre outros). Fechados sem merge: #78 (o plano entrou pelo #120) #127 (substituído pelo #129) e #106 (substituído pelo #133).
 PRs abertos estão na tabela própria; o que só existe neles **não** conta como pronto.
 
 Legenda: **na main** = código e teste achados em `origin/main`; **em PR #N** = só no PR; **parcial** = parte na main ou no PR, com lacuna descrita; **faltando** = nada encontrado.
@@ -110,7 +110,7 @@ Resumo (33 histórias): **29 na main** e **4 parciais** (US-14, US-18, US-28 e U
 
 | Item | Assunto | Situação |
 |---|---|---|
-| #133 | Atualização de 10 dependências (menores e correções) | na fila |
+| #134 | RDO: salvar depois que o sinal volta, adendo com resposta perdida e duas abas | na fila |
 | #82 | `vue-router` 4 para 5 | depois do piloto |
 
 ## Limites registrados (aceitos para depois do piloto)
@@ -125,6 +125,8 @@ Resumo (33 histórias): **29 na main** e **4 parciais** (US-14, US-18, US-28 e U
 - Modelo de FVS: se a lista não recarregar depois de salvar, o salvar seguinte é recusado com aviso falso; e a mudança de outra
   pessoa feita entre salvar e publicar sai na versão publicada, sem aviso.
 - Recusa do servidor com outro serviço aberto: o erro diz qual é o serviço, mas valor e motivo precisam ser digitados de novo.
+- RDO: enquanto o envio anterior não termina, o texto novo fica só na tela; se o celular encerrar o app nesse intervalo, ele se perde.
+- Adendo com resposta perdida e página recarregada antes de reenviar: pode ficar registrado duas vezes.
 
 ## Requisitos transversais
 
@@ -176,7 +178,7 @@ Tudo foi testado em Supabase local, no CI e em navegador emulado. **Nunca** foi 
 
 ## Pendências
 
-- [FATO] Situação conferida por leitura e busca no código de `1b9ea9c`, sem executar testes aqui (eles rodam no CI).
+- [FATO] Situação conferida por leitura e busca no código de `aa45d36`, sem executar testes aqui (eles rodam no CI).
 - [HIPÓTESE] US-05, 11, 16, 17, 20, 21, 27, 29, 30 e 31 foram conferidas pela existência do código e do teste, ou em parte, não
   linha a linha. US-12 "em até 3 toques" no progresso não tem teste que conte os toques.
 
