@@ -12,9 +12,9 @@ O script `scripts/deploy.mjs` faz, na ordem deste roteiro:
 - confere buckets, acessos da Data API e o gatilho de senha;
 - confere a autenticação e para se "Confirm email" estiver desligada; de resto, só aponta Site URL e Redirect URLs para o
   site (não usa `supabase config push`, que levaria a configuração local);
-- publica as seis funções e grava os segredos delas;
+- grava os segredos das funções e, só depois, publica as seis funções;
 - **só confere** a chave do Vault e para, dizendo o que fazer, se ela faltar;
-- cria os agendamentos, monta e publica o site;
+- cria os agendamentos (e religa os que estiverem desligados), monta e publica o site;
 - no fim, confere site, cabeçalhos e funções.
 
 Ele para no primeiro erro, dizendo o passo, e pode rodar de novo sem estragar nada.
@@ -43,9 +43,15 @@ node scripts/deploy.mjs --ensaio
 ```bash
 node scripts/deploy.mjs            # pede o id do projeto para confirmar o destino
 ```
-- **Sem domínio próprio**, deixe `SITE_URL` vazio. O site sai no endereço gratuito da Cloudflare (`*.workers.dev`).
+- **Sem domínio próprio**, deixe `SITE_URL` vazio e preencha `DEPLOY_CLOUDFLARE_API_TOKEN`: o script lê o subdomínio
+  da conta e o site sai no endereço gratuito da Cloudflare (`*.workers.dev`). Sem esse token, preencha `SITE_URL` com o
+  endereço `*.workers.dev` que o painel mostra.
 - O script calcula desse endereço as origens das funções e as URLs de retorno do login (Site URL e Redirect URLs).
-- **Para trocar pelo domínio**, preencha `SITE_URL` e rode de novo. O endereço antigo continua nas Redirect URLs até ser tirado no painel.
+- **Para trocar pelo domínio**, associe-o antes ao Worker no painel da Cloudflare (Workers & Pages > obra360-web >
+  Domains & Routes): o script não faz essa associação. Depois preencha `SITE_URL` e rode de novo. O endereço antigo continua
+  nas Redirect URLs até ser tirado no painel.
+- **Tirar o Resend do `.env.deploy` não desliga o e-mail** já configurado: o script avisa, e o desligamento é o do passo 8
+  da seção 4b.
 
 **Depois, à mão:** o script lista no fim o que continua manual:
 - SMTP e DNS, e os modelos de e-mail (`supabase/templates/acesso.html`);

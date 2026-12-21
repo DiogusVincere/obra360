@@ -1,6 +1,6 @@
 // Deploy em um comando (docs/implantacao/roteiro.md, seção "Deploy em um comando"). Segue a ordem do roteiro:
-// ligar ao projeto, extensões, migrações, conferências do banco, autenticação (só leitura), segredos, Edge Functions,
-// Vault (só confere), agendamentos, build, publicação na Cloudflare e checagem de saúde.
+// ligar ao projeto, extensões, migrações, conferências do banco, autenticação (confere; aponta Site URL e Redirect URLs),
+// segredos, Edge Functions, Vault (só confere), agendamentos, build, publicação na Cloudflare e checagem de saúde.
 //
 // Uso:
 //   node scripts/deploy.mjs            projeto Supabase hospedado + Cloudflare (valores em .env.deploy ou no ambiente)
@@ -58,23 +58,31 @@ const need = (...names) => {
   const missing = names.filter((n) => !E[n])
   if (missing.length) fail(`faltam variáveis: ${missing.join(', ')} (preencha .env.deploy; modelo em .env.deploy.example).`)
 }
+// SUPABASE_PROJECT_ID herdado venceria o projeto ligado na CLI: o alvo é sempre o id confirmado no passo 2.
+const DROP_FROM_CHILDREN = new Set([...SECRET_NAMES, 'SUPABASE_PROJECT_ID'])
 /** Ambiente para processos filhos, sem os segredos; `extra` acrescenta só o que aquele processo precisa. */
 function childEnv(extra = {}) {
-  const env = { ...process.env }
-  for (const n of SECRET_NAMES) delete env[n]
+  // No Windows o nome da variável não diferencia maiúsculas: compara em maiúsculas.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !DROP_FROM_CHILDREN.has(k.toUpperCase())))
   return { ...env, ...extra }
+}
+/** Troca qualquer valor secreto conhecido por [oculto] antes de mostrar saída de outro programa. */
+function redact(text) {
+  let out = String(text ?? '')
+  for (const n of SECRET_NAMES) if (E[n]?.length >= 6) out = out.split(E[n]).join('[oculto]')
+  return out.replace(/\b(sb_secret_|sbp_)[\w-]+/g, '$1[oculto]').replace(/eyJ[\w-]+\.eyJ[\w-]+\.[\w-]+/g, '[jwt oculto]')
 }
 
 // ---------------------------------------------------------------- processos
 
-const indent = (text) => text.trim().split(/\r?\n/).map((l) => `      ${l}`).join('\n')
+const indent = (text) => redact(text).trim().split(/\r?\n/).map((l) => `      ${l}`).join('\n')
 const tail = (r) => indent(`${r.stderr ?? ''}\n${r.stdout ?? ''}`.trim().split(/\r?\n/).slice(-12).join('\n'))
 
 /** Roda um comando sem shell e sem ecoar a saída; devolve stdout. Erro: código e as últimas linhas da saída. */
 function run(cmd, args, { env = childEnv(), show = false } = {}) {
   const r = spawnSync(cmd, args, { cwd: ROOT, env, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,
     stdio: ['ignore', 'pipe', 'pipe'] })
-  if (r.error) fail(`${path.basename(cmd)}: ${r.error.message}`)
+  if (r.error) fail(`${path.basename(cmd)}: ${redact(r.error.message)}`)
   if (show && r.stdout.trim()) console.log(indent(r.stdout))
   if (r.status !== 0) fail(`comando terminou com código ${r.status}: ${[path.basename(cmd), ...args.slice(0, 3)].join(' ')}\n${tail(r)}`)
   return r.stdout
@@ -82,11 +90,13 @@ function run(cmd, args, { env = childEnv(), show = false } = {}) {
 const supaEnv = () => childEnv(ENSAIO ? {} : {
   SUPABASE_ACCESS_TOKEN: E.SUPABASE_ACCESS_TOKEN, SUPABASE_DB_PASSWORD: E.SUPABASE_DB_PASSWORD })
 const supabase = (args, opts = {}) => run(process.execPath, [SUPABASE_CLI, ...args], { env: supaEnv(), ...opts })
+// CLI 3.x: sem --remote, `db push` e `db query` miram o banco local mesmo depois do link (supabase db push --help).
+const REMOTE = () => `--remote=${E.SUPABASE_PROJECT_REF}`
 
 /** SQL no banco (local no ensaio, o projeto ligado no deploy). Sem segredo no texto. Devolve as linhas. */
 function sql(text, { write = false } = {}) {
   const args = ['db', 'query', '--output-format', 'json', text]
-  if (!ENSAIO) args.splice(2, 0, '--remote', ...(write ? ['--yes'] : ['--read-only']))
+  if (!ENSAIO) args.splice(2, 0, REMOTE(), ...(write ? ['--yes'] : ['--read-only']))
   return rowsOf(supabase(args))
 }
 function rowsOf(out) {
@@ -113,7 +123,7 @@ async function managementApi(method, route, body) {
     signal: AbortSignal.timeout(60_000),
   })
   // A resposta de erro da API não traz valor de segredo; o corpo é cortado mesmo assim.
-  if (!res.ok) fail(`API da Supabase ${method} ${route}: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`)
+  if (!res.ok) fail(`API da Supabase ${method} ${route}: HTTP ${res.status} ${redact((await res.text()).slice(0, 200))}`)
   const text = await res.text()
   return text ? JSON.parse(text) : null
 }
@@ -140,12 +150,47 @@ const ctx = {
 const steps = []
 const step = (name, fn) => steps.push({ name, fn })
 
-step('Conferir ferramentas e variáveis', () => {
+/** Chave de servidor: a nova (sb_secret_) ou a antiga, um JWT com role service_role. Nunca pode ir ao site. */
+function isServerKey(key) {
+  if (key.startsWith('sb_secret_')) return true
+  try {
+    return JSON.parse(Buffer.from(key.split('.')[1] ?? '', 'base64url').toString('utf8'))?.role === 'service_role'
+  } catch {
+    return false
+  }
+}
+
+/** Endereço gratuito do Worker: https://<nome no wrangler.jsonc>.<subdomínio da conta>.workers.dev */
+async function workersDevUrl() {
+  const token = E.DEPLOY_CLOUDFLARE_API_TOKEN
+  if (!token) fail('SITE_URL vazio: preencha DEPLOY_CLOUDFLARE_API_TOKEN para o script descobrir o endereço *.workers.dev,'
+    + '\n      ou preencha SITE_URL com esse endereço (painel da Cloudflare, Workers & Pages).')
+  // https://developers.cloudflare.com/api/resources/workers/subresources/subdomains/methods/get/
+  const res = await http(`https://api.cloudflare.com/client/v4/accounts/${E.CLOUDFLARE_ACCOUNT_ID}/workers/subdomain`,
+    { headers: { Authorization: `Bearer ${token}` } })
+  const sub = res.ok ? (await res.json())?.result?.subdomain : null
+  if (!sub) fail(`não foi possível ler o subdomínio workers.dev da conta (HTTP ${res.status}); preencha SITE_URL.`)
+  const name = fs.readFileSync(path.join(ROOT, 'wrangler.jsonc'), 'utf8').match(/"name"\s*:\s*"([\w-]+)"/)?.[1]
+  if (!name) fail('wrangler.jsonc sem "name".')
+  return `https://${name}.${sub}.workers.dev`
+}
+
+step('Conferir ferramentas e variáveis', async () => {
   const [major, minor] = process.versions.node.split('.').map(Number)
   if (major < 22 || (major === 22 && minor < 19)) fail(`Node ${process.versions.node}: precisa de 22.19 ou mais novo (wrangler).`)
-  if (!fs.existsSync(SUPABASE_CLI)) fail('Supabase CLI do projeto ausente: rode `npm ci` antes.')
+  if (!fs.existsSync(SUPABASE_CLI)) {
+    console.log('      instalando as dependências do projeto (npm ci; na primeira vez leva alguns minutos)')
+    // Comando fixo, sem valor vindo de fora: o shell só serve para achar o npm no Windows.
+    const r = spawnSync('npm ci', { cwd: ROOT, env: childEnv(), shell: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+    if (r.status !== 0 || !fs.existsSync(SUPABASE_CLI)) fail(`npm ci terminou com código ${r.status}\n${tail(r)}`)
+  }
   if (ENSAIO) {
     run('docker', ['info', '--format', '{{.ServerVersion}}'])
+    // Antes de mexer em banco e build: a porta do app precisa estar livre no fim.
+    const port = new URL(LOCAL_SITE).port
+    if (await fetch(`http://127.0.0.1:${port}/`).then(() => true, () => false)) {
+      fail(`a porta ${port} já está em uso (outro ensaio ou npm run dev?): feche-o e rode de novo.`)
+    }
     return
   }
   need('SUPABASE_PROJECT_REF', 'SUPABASE_ACCESS_TOKEN', 'SUPABASE_DB_PASSWORD', 'VITE_SUPABASE_ANON_KEY',
@@ -155,9 +200,10 @@ step('Conferir ferramentas e variáveis', () => {
     const site = URL.canParse(E.SITE_URL) ? new URL(E.SITE_URL) : null
     if (site?.protocol !== 'https:' || site.origin !== E.SITE_URL) fail('SITE_URL precisa ser só a origem https, sem barra no fim.')
   }
-  if (E.VITE_SUPABASE_ANON_KEY.startsWith('sb_secret_')) fail('VITE_SUPABASE_ANON_KEY recebeu a chave de servidor: use a pública.')
-  // Vazio: o endereço *.workers.dev só é conhecido depois de publicar (passo "Publicar o site").
-  ctx.siteUrl = E.SITE_URL ?? ''
+  if (isServerKey(E.VITE_SUPABASE_ANON_KEY)) fail('VITE_SUPABASE_ANON_KEY recebeu a chave de servidor: use a pública.')
+  // O endereço vem antes de tudo: segredos e autenticação são gravados antes de publicar funções e site (roteiro).
+  ctx.siteUrl = E.SITE_URL || await workersDevUrl()
+  console.log(`      endereço do site: ${ctx.siteUrl}`)
   ctx.supabaseUrl = `https://${E.SUPABASE_PROJECT_REF}.supabase.co`
   ctx.functionsFromDb = ctx.supabaseUrl
   ctx.publishableKey = E.VITE_SUPABASE_ANON_KEY
@@ -171,7 +217,8 @@ step(ENSAIO ? 'Subir o Supabase local' : 'Confirmar o projeto de destino', async
     // As funções locais leem as origens de supabase/functions/.env (ignorado pelo git) ao subir, como no CI.
     // Só origens, nenhum segredo; outras linhas do arquivo ficam como estão.
     const envFile = path.join(ROOT, 'supabase', 'functions', '.env')
-    const before = fs.existsSync(envFile) ? fs.readFileSync(envFile, 'utf8') : ''
+    // Normaliza CRLF: só regrava (e exige reiniciar) quando o conteúdo muda de fato.
+    const before = fs.existsSync(envFile) ? fs.readFileSync(envFile, 'utf8').replace(/\r\n/g, '\n') : ''
     const origins = ['PROJECT_PDF_ALLOWED_ORIGIN', 'PROJECT_PHOTO_ALLOWED_ORIGIN', 'DATA_EXPORT_ALLOWED_ORIGIN']
     const kept = before.split(/\r?\n/).filter((l) => l.trim() && !origins.some((n) => l.startsWith(`${n}=`)))
     const after = [...kept, ...origins.map((n) => `${n}=${LOCAL_SITE}`)].join('\n') + '\n'
@@ -196,7 +243,7 @@ step(ENSAIO ? 'Subir o Supabase local' : 'Confirmar o projeto de destino', async
     if (!ctx.supabaseUrl || !ctx.publishableKey || !ctx.localSecretKey) fail('`supabase status` não trouxe URL e chaves locais.')
     return
   }
-  console.log(`      Projeto: ${E.SUPABASE_PROJECT_REF}  ·  site: ${E.SITE_URL || 'endereço gratuito *.workers.dev'}`)
+  console.log(`      Projeto: ${E.SUPABASE_PROJECT_REF}  ·  site: ${ctx.siteUrl}`)
   console.log('      Antes de seguir: backup feito (PITR ou dump, roteiro seção 5) ou projeto novo e vazio.')
   if (E.DEPLOY_CONFIRMAR === E.SUPABASE_PROJECT_REF) return
   if (!process.stdin.isTTY) fail('sem terminal para confirmar: defina DEPLOY_CONFIRMAR com o id do projeto.')
@@ -226,8 +273,8 @@ step('Habilitar extensões (pg_cron, pg_net, Vault)', () => {
 
 step('Aplicar as migrações', () => {
   if (ENSAIO) { supabase(['migration', 'up'], { show: true }); return }
-  supabase(['db', 'push', '--dry-run'], { show: true })
-  supabase(['db', 'push', '--yes'], { show: true })
+  supabase(['db', 'push', REMOTE(), '--dry-run'], { show: true })
+  supabase(['db', 'push', REMOTE(), '--yes'], { show: true })
 })
 
 step('Conferir buckets, acessos da Data API e gatilho de senha', () => {
@@ -253,20 +300,15 @@ if (!ENSAIO) {
   // Não usa `supabase config push`: o config local tem a confirmação de e-mail desligada (roteiro, "Autenticação").
   step('Conferir a autenticação (só leitura)', async () => {
     const auth = await managementApi('GET', '/config/auth')
-    if (auth.mailer_autoconfirm === true) {
-      fail('"Confirm email" está desligada: ligue em Authentication > Sign In / Providers > Email e rode de novo.')
+    if (auth.mailer_autoconfirm !== false) {
+      fail(auth.mailer_autoconfirm === true
+        ? '"Confirm email" está desligada: ligue em Authentication > Sign In / Providers > Email e rode de novo.'
+        : 'a API não informou mailer_autoconfirm: confira "Confirm email" no painel antes de seguir.')
     }
     if (!(Number(auth.password_min_length) >= 8)) ctx.authNotes.push('tamanho mínimo de senha abaixo de 8 (roteiro seção 0).')
     for (const note of ctx.authNotes) console.log(`      AVISO: ${note}`)
   })
 
-  step('Publicar as Edge Functions', () => {
-    for (const fn of FUNCTIONS) supabase(['functions', 'deploy', fn, '--no-verify-jwt', '--use-api'])
-  })
-}
-
-// Segredos e URLs da autenticação dependem do endereço do site; ficam para depois de publicá-lo (passos abaixo).
-const remoteAfterPublish = () => {
   step('Gravar os segredos das funções', async () => {
     const appName = E.APP_NAME || E.VITE_APP_NAME
     const secrets = {
@@ -302,6 +344,11 @@ const remoteAfterPublish = () => {
     if (patch.site_url) console.log(`      Site URL: "${auth.site_url ?? ''}" → ${ctx.siteUrl}`)
     if (patch.uri_allow_list) console.log(`      Redirect URLs: + ${callback}`)
     await managementApi('PATCH', '/config/auth', patch)
+  })
+
+  // --yes: sem terminal, a CLI 3.x recusa mudança no projeto hospedado sem ele (supabase functions deploy --help).
+  step('Publicar as Edge Functions', () => {
+    for (const fn of FUNCTIONS) supabase(['functions', 'deploy', fn, REMOTE(), '--no-verify-jwt', '--use-api', '--yes'])
   })
 }
 
@@ -342,9 +389,23 @@ step('Criar os agendamentos', () => {
   const list = jobs()
   // cron.schedule com o mesmo nome substitui o job: rodar de novo não duplica.
   sql(list.map(([name, cron, cmd]) => `select cron.schedule('${name}', '${cron}', $job$${cmd}$job$);`).join('\n'), { write: true })
-  const names = new Set(sql("select jobname from cron.job where jobname like 'obra360-%'").map((r) => r.jobname))
-  const missing = list.map(([n]) => n).filter((n) => !names.has(n))
+  // O upsert do pg_cron preserva `active`: um job desligado à mão continuaria desligado.
+  const inList = list.map(([n]) => `'${n}'`).join(', ')
+  sql(`select cron.alter_job(jobid, active := true) from cron.job where jobname in (${inList}) and not active`, { write: true })
+  const rows = sql(`select jobname, active from cron.job where jobname in (${inList})`)
+  const missing = list.map(([n]) => n).filter((n) => !rows.some((r) => r.jobname === n))
   if (missing.length) fail(`jobs não aparecem em cron.job: ${missing.join(', ')}`)
+  // Mesmo nome com outro dono cria um segundo job em vez de substituir.
+  const twice = list.map(([n]) => n).filter((n) => rows.filter((r) => r.jobname === n).length > 1)
+  if (twice.length) fail(`jobs duplicados (mesmo nome, outro dono): ${twice.join(', ')}. Apague o que sobra em cron.job.`)
+  const off = rows.filter((r) => !yes(r.active)).map((r) => r.jobname)
+  if (off.length) fail(`jobs desligados: ${off.join(', ')}`)
+  if (!ctx.email && !ENSAIO) {
+    const left = sql("select count(*)::int as n from cron.job where jobname = 'obra360-email-dispatch'")[0]?.n
+    if (Number(left) > 0) ctx.authNotes.push('o job obra360-email-dispatch continua agendado de uma rodada anterior, mas RESEND_API_KEY'
+      + ' não foi informado agora: se os avisos estiverem ligados, e-mails continuam saindo. Para parar, desligue no painel'
+      + " (roteiro 4b, passo 8) ou rode select cron.unschedule('obra360-email-dispatch').")
+  }
   console.log(`      ${list.length} jobs: ${list.map(([n]) => n.replace('obra360-', '')).join(', ')}`)
 })
 
@@ -393,10 +454,8 @@ if (!ENSAIO) {
     if (r.status !== 0) fail(`wrangler deploy terminou com código ${r.status}\n${tail(r)}`)
     const url = r.stdout.match(/https:\/\/[\w.-]+\.workers\.dev/)?.[0]
     if (url) console.log(`      publicado em ${url}`)
-    if (!ctx.siteUrl) ctx.siteUrl = url ?? fail('o wrangler não informou o endereço *.workers.dev: preencha SITE_URL e rode de novo.')
-    console.log(`      endereço usado nas funções e na autenticação: ${ctx.siteUrl}`)
+    if (!E.SITE_URL && url && url !== ctx.siteUrl) fail(`o wrangler publicou em ${url}, mas o script calculou ${ctx.siteUrl}.`)
   })
-  remoteAfterPublish()
 }
 
 step('Checar a saúde', async () => {
@@ -441,7 +500,9 @@ step('Checar a saúde', async () => {
         problems.push(`${fn}: CORS não libera ${ctx.siteUrl} (segredo *_ALLOWED_ORIGIN)`)
       }
     }
-    if (problems.length) fail(problems.join('\n      '))
+    const domainHint = E.SITE_URL && !ENSAIO && !E.SITE_URL.endsWith('.workers.dev')
+      ? '\n      Domínio próprio: confira se ele está associado ao Worker obra360-web (Cloudflare > Domains & Routes).' : ''
+    if (problems.length) fail(problems.join('\n      ') + domainHint)
     console.log('      site, cabeçalhos, /auth/callback, 404 de asset e as 6 funções responderam como esperado.')
     ok = true
   } finally {
@@ -483,6 +544,10 @@ if (ENSAIO) {
     process.on('SIGINT', () => { ctx.server?.kill(); process.exit(0) })
   }
 } else {
+  if (E.SITE_URL && !E.SITE_URL.endsWith('.workers.dev')) {
+    console.log(`Domínio: o script não liga ${E.SITE_URL} ao Worker. Confira no painel da Cloudflare (Workers & Pages >`
+      + ' obra360-web > Domains & Routes) que o domínio está associado; sem isso a checagem de saúde já teria falhado.')
+  }
   console.log('Falta fazer à mão:')
   for (const item of [...ctx.authNotes.map((n) => `Corrigir: ${n}`), ...MANUAL]) console.log(`  - ${item}`)
 }
