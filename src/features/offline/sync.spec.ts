@@ -51,6 +51,16 @@ describe('fila offline', () => {
     expect(await db.outbox.count()).toBe(0)
   })
 
+  it.each([[true, 1], [false, 0]])('keepRejected decidido na hora da recusa (%s): fica na fila como erro ou sai', async (keep, left) => {
+    registerHandler('t', async () => { throw rejected })
+    let decided = !keep
+    const pending = submit(op('a'), undefined, { keepRejected: () => decided })
+    decided = keep
+    await expect(pending).rejects.toEqual(rejected)
+    expect(await db.outbox.count()).toBe(left)
+    if (left) expect((await db.outbox.toArray())[0]!.status).toBe('error')
+  })
+
   it('mantém a ordem: nada passa na frente de um envio pendente', async () => {
     const sent: string[] = []
     let fail = true

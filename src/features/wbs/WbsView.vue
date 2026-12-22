@@ -328,6 +328,10 @@ function blockedByError(n: WbsRow) {
 // Último valor que a tela pôs em cada campo. Campo diferente disso foi digitado e não é sobrescrito por
 // recarga, fila ou ação em outro campo; só ao trocar de item (force) ou depois de gravar o próprio campo.
 const synced = { progress: '', weight: '', planned: '', name: '', parentId: '' }
+// Recusa que chega com a tela já fechada fica na fila como erro: sem ela, a medição e a justificativa sumiriam sem aviso.
+let screenOpen = true
+onScopeDispose(() => { screenOpen = false })
+const keepIfClosed = { keepRejected: () => !screenOpen }
 const typed = (): typeof synced => ({
   progress: progressForm.value.value, weight: weightForm.value.value, planned: planForm.value.planned,
   name: editForm.value.name, parentId: editForm.value.parentId,
@@ -424,7 +428,7 @@ async function saveProgress() {
   await run(() => submit({
     type: PROGRESS_OP, payload, org_id: props.orgId, project_id: props.projectId, target_id: n.id,
     label: `Progresso: ${n.name} → ${formatNumber(value)}${quantity ? ` ${n.unit ?? ''}` : '%'}`,
-  }), 'Progresso salvo.', { progress: progressForm.value.value }, justification)
+  }, undefined, keepIfClosed), 'Progresso salvo.', { progress: progressForm.value.value }, justification)
 }
 
 type Transition = { to: OpStatus; label: string; manager: boolean; reason: boolean }
@@ -479,7 +483,7 @@ async function applyStatus(t: Transition, confirmed = false) {
   const sent = () => submit({
     type: STATUS_OP, payload, org_id: props.orgId, project_id: props.projectId, target_id: n.id,
     label: queueLabel(n.name, t.to, n.requires_inspection),
-  })
+  }, undefined, keepIfClosed)
   const confirmation = (result: unknown) => {
     // Estado já relido do servidor (run recarrega antes do aviso); fila offline não afirma o destino.
     const fresh = nodes.value.find((x) => x.id === n.id)
