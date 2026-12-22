@@ -15,7 +15,7 @@ import { writesBlocked } from './readOnlyMode'
 import { useOutbox } from './useOutbox'
 
 const session = useSessionStore()
-const { pending, failed, stale } = useOutbox(computed(() => session.user?.id))
+const { pending, failed, stale, readFailed } = useOutbox(computed(() => session.user?.id))
 const online = ref(typeof navigator === 'undefined' ? true : navigator.onLine)
 const open = ref(false)
 function askDiscard(op: OutboxOp) {
@@ -63,6 +63,7 @@ onScopeDispose(() => {
 })
 
 const status = computed(() => {
+  if (readFailed.value) return 'Não foi possível ler os envios guardados neste aparelho. Recarregue a página; nada foi apagado.'
   if (failed.value.length) return `${failed.value.length} ${failed.value.length === 1 ? 'envio com erro' : 'envios com erro'}`
   if (syncState.sending) return `Enviando ${pending.value.length}…`
   if (pending.value.length) {
@@ -92,7 +93,7 @@ const visible = computed(() => !online.value || !!status.value || syncState.sess
   <div
     v-if="visible && session.user && !orphanNotice"
     class="sync-bar"
-    :class="{ 'sync-erro': failed.length || stale || syncState.sessionExpired }"
+    :class="{ 'sync-erro': failed.length || stale || syncState.sessionExpired || readFailed }"
     role="status"
     aria-live="polite"
     data-testid="sync-indicator"

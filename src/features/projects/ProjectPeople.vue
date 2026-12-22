@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { rememberFocus } from '@/shared/lib/focus'
 import { errorMessage } from '@/shared/lib/errors'
 import {
   listAvailableProjectClients, listAvailableProjectMembers, listProjectLinks, setProjectClient, setProjectMember,
@@ -49,11 +50,12 @@ async function toggleProgress(linkId: string, event: Event) {
 }
 
 async function change(run: () => Promise<void>) {
+  const back = rememberFocus()
   busy.value = true
   error.value = ''
   try { await run(); await load() }
   catch (err) { error.value = errorMessage(err) }
-  finally { busy.value = false }
+  finally { busy.value = false; await back() }
 }
 
 watch([() => props.orgId, () => props.projectId, () => props.canEdit], load, { immediate: true })
@@ -95,6 +97,7 @@ watch([() => props.orgId, () => props.projectId, () => props.canEdit], load, { i
     </ul>
     <form
       v-if="canEdit"
+      :inert="busy || undefined"
       @submit.prevent="setClient(clientId, false)"
     >
       <label>Cliente a vincular
@@ -157,6 +160,7 @@ watch([() => props.orgId, () => props.projectId, () => props.canEdit], load, { i
     </ul>
     <form
       v-if="canEdit"
+      :inert="busy || undefined"
       @submit.prevent="setMember(memberId, false)"
     >
       <label>Colaborador a atribuir

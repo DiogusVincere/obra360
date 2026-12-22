@@ -2,6 +2,7 @@
 // Modelos de EAP (US-09/11): aplicar um modelo à obra e salvar a EAP da obra como modelo da empresa.
 import { computed, ref, watch } from 'vue'
 import { errorMessage } from '@/shared/lib/errors'
+import { rememberFocus } from '@/shared/lib/focus'
 import { trackUnsavedEdits } from '@/shared/lib/unsavedEdits'
 import { applyTemplate, archiveTemplate, listTemplates, saveAsTemplate, type TemplateRow, type WbsRow } from './api'
 
@@ -36,6 +37,7 @@ async function load() {
 
 async function act(action: () => Promise<string>) {
   if (props.offline) { error.value = NEEDS_NETWORK; return }
+  const back = rememberFocus()
   busy.value = true
   error.value = ''
   notice.value = ''
@@ -43,7 +45,7 @@ async function act(action: () => Promise<string>) {
     notice.value = await action()
   } catch (err) {
     error.value = errorMessage(err)
-  } finally { busy.value = false }
+  } finally { busy.value = false; await back() }
 }
 
 function apply() {
@@ -121,7 +123,10 @@ watch(() => props.groups, (groups) => {
       </button>
     </p>
 
-    <form @submit.prevent="apply">
+    <form
+      :inert="busy || undefined"
+      @submit.prevent="apply"
+    >
       <h3>Aplicar modelo</h3>
       <p class="hint">
         O sistema só copia a estrutura para esta obra. Mudanças depois na obra não alteram o modelo.
@@ -180,6 +185,7 @@ watch(() => props.groups, (groups) => {
 
     <form
       v-if="hasItems"
+      :inert="busy || undefined"
       @submit.prevent="save"
     >
       <h3>Salvar esta EAP como modelo</h3>
