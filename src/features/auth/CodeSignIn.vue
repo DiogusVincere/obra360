@@ -7,6 +7,7 @@ import { supabase } from '@/services/supabase'
 import { isTabCondemned } from '@/services/pinnedUser'
 import { readOnlyOffline } from '@/features/offline/readOnlyMode'
 import { errorMessage } from '@/shared/lib/errors'
+import { rememberFocus } from '@/shared/lib/focus'
 import { bindNextEmail, consumeNext, normalizeEmail } from './next'
 import { signingInHere } from './navigation'
 import { leavePage } from './transition'
@@ -29,6 +30,7 @@ async function submit() {
     error.value = 'Digite o código do e-mail, só os números.'
     return
   }
+  const back = rememberFocus()
   loading.value = true
   try {
     // Como no pedido do link: o destino guardado sem dono passa a valer para este e-mail.
@@ -49,12 +51,16 @@ async function submit() {
     else error.value = errorMessage(e)
   } finally {
     loading.value = false
+    await back()
   }
 }
 </script>
 
 <template>
-  <form @submit.prevent="submit">
+  <form
+    :inert="loading || undefined"
+    @submit.prevent="submit"
+  >
     <label for="codigo">Código do e-mail</label>
     <input
       id="codigo"

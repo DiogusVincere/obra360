@@ -1,19 +1,22 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { expect, it, vi } from 'vitest'
+import { beforeEach, expect, it, vi } from 'vitest'
 import { hasUnsavedEdits } from '@/shared/lib/unsavedEdits'
 import AcceptInvitationView from './AcceptInvitationView.vue'
 
 const replace = vi.hoisted(() => vi.fn())
+const accept = vi.hoisted(() => vi.fn())
 vi.mock('./api', () => ({
   getInvitation: async () => ({ status: 'valid', organization_name: 'Construtora DEMONSTRATIVO', role: 'engineer', email_hint: 'p***@example.com' }),
   getMyProfile: async () => ({ full_name: 'Pessoa DEMONSTRATIVA' }),
-  acceptInvitation: async () => 'org',
+  acceptInvitation: accept,
 }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ replace }) }))
 vi.mock('@/features/auth/session', () => ({ useSessionStore: () => ({ user: { id: 'user' } }) }))
 vi.mock('./LegalAcceptance.vue', () => ({
   default: { emits: ['change'], mounted(this: { $emit: (e: string, ids: string[]) => void }) { this.$emit('change', ['termo']) }, render: () => null },
 }))
+
+beforeEach(() => { accept.mockReset(); accept.mockResolvedValue('org') })
 
 it('nome do perfil não conta como edição; nome digitado conta até o convite ser aceito', async () => {
   const view = mount(AcceptInvitationView, { props: { token: 'DEMONSTRATIVO' } })
@@ -28,5 +31,20 @@ it('nome do perfil não conta como edição; nome digitado conta até o convite 
   await flushPromises()
   expect(replace).toHaveBeenCalledWith('/org/org')
   expect(view.get('.error').text()).toBe('')
+  view.unmount()
+})
+
+it('nome e aceite dos termos ficam inertes enquanto o convite é aceito', async () => {
+  const view = mount(AcceptInvitationView, { props: { token: 'DEMONSTRATIVO' } })
+  await flushPromises()
+  const area = () => view.get('#accept-full-name').element.closest('div')!
+  expect(area().hasAttribute('inert')).toBe(false)
+  let finish: (value: string) => void = () => {}
+  accept.mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+  await view.get('button').trigger('click')
+  expect(area().hasAttribute('inert')).toBe(true)
+  finish('org')
+  await flushPromises()
+  expect(replace).toHaveBeenCalled()
   view.unmount()
 })
