@@ -5,6 +5,7 @@ import { isSchedulerCall, publicKey, schedulerHeaders, serverKey } from '../_sha
 import { readBody } from '../_shared/body.ts'
 import { filePath, planFileParts, toCsv, ZipWriter, type StoredFile } from '../_shared/archive.ts'
 import { sha256Hex } from '../_shared/image.ts'
+import { partLimitBytes, partTooLarge, uploadSizeFailure, UserFacingError } from './limits.ts'
 
 declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void } | undefined
 
@@ -32,8 +33,9 @@ const CHUNK_ROWS = 20_000
 const PART_BYTES = 20 * 1024 * 1024
 const PART_FILES = 200
 const DOWNLOADS_AT_ONCE = 4
-// O bucket aceita até 100 MB por objeto; a parte de dados que passar disso falha com mensagem clara.
-const MAX_ZIP_BYTES = 90 * 1024 * 1024
+// O bucket aceita até 100 MB por objeto, mas o plano gratuito do Storage recusa acima de 50 MB: DATA_EXPORT_MAX_PART_MB baixa
+// o limite (padrão 90). A parte de dados que passar disso falha com mensagem clara.
+const MAX_ZIP_BYTES = partLimitBytes(Deno.env.get('DATA_EXPORT_MAX_PART_MB'))
 // Passado este tempo desde o início da requisição, a invocação devolve a reserva e chama a próxima.
 const BUDGET_MS = 60_000
 const BUCKET = 'org-exports'
@@ -62,7 +64,7 @@ async function rpc<T>(server: SupabaseClient, name: string, args: Record<string,
 }
 
 function checkSize(zip: ZipWriter) {
-  if (zip.size > MAX_ZIP_BYTES) throw new Error('Parte acima do limite de 90 MB')
+  if (zip.size > MAX_ZIP_BYTES) throw partTooLarge(MAX_ZIP_BYTES)
 }
 
 // Parte 1: uma tabela por vez, JSON + CSV (em blocos de até 20 mil linhas), e o manifest.json com contagens e hashes.
@@ -88,9 +90,12 @@ async function dataPart(server: SupabaseClient, exportId: string, lease: string,
       checkSize(zip)
       rows = []
     }
-    for (let offset = 0; ; offset += PAGE_ROWS) {
-      const page = await rpc<Record<string, unknown>[]>(server, 'data_export_page', {
-        p_export: exportId, p_lease: lease, p_table: table, p_offset: offset, p_limit: PAGE_ROWS,
+    // Paginação por chave: a próxima página começa depois da última linha lida, então linhas gravadas pela equipe no meio
+    // da exportação não deslocam as páginas (com OFFSET, uma inserção antes da posição omitia uma linha e repetia outra).
+    let after: Record<string, unknown> | null = null
+    for (;;) {
+      const page: Record<string, unknown>[] = await rpc(server, 'data_export_page', {
+        p_export: exportId, p_lease: lease, p_table: table, p_offset: 0, p_limit: PAGE_ROWS, p_after: after,
       })
       // Toda linha precisa ser da empresa: falha a exportação inteira se o filtro deixar passar outra.
       const key = table === 'organizations' ? 'id' : 'organization_id'
@@ -98,6 +103,7 @@ async function dataPart(server: SupabaseClient, exportId: string, lease: string,
       rows.push(...page)
       total += page.length
       const more = page.length === PAGE_ROWS
+      after = page[page.length - 1] ?? null
       if (rows.length >= CHUNK_ROWS && more) await flush(false)
       if (!more) break
     }
@@ -168,8 +174,8 @@ async function run(server: SupabaseClient, url: string, exportId: string, starte
   const lease = crypto.randomUUID()
   const org = await rpc<string | null>(server, 'claim_data_export', { p_export: exportId, p_lease: lease })
   if (!org) return
-  const failExport = () => server.rpc('fail_data_export', {
-    p_export: exportId, p_lease: lease, p_message: 'Não foi possível gerar a exportação. Solicite novamente.',
+  const failExport = (message = 'Não foi possível gerar a exportação. Solicite novamente.') => server.rpc('fail_data_export', {
+    p_export: exportId, p_lease: lease, p_message: message,
   })
   try {
     const { data: row, error } = await server.from('data_exports').select('parts').eq('id', exportId).single()
@@ -198,7 +204,7 @@ async function run(server: SupabaseClient, url: string, exportId: string, starte
       await rpc(server, 'renew_data_export', { p_export: exportId, p_lease: lease })
       const { error: uploadError } = await server.storage.from(BUCKET)
         .upload(path, built.zip, { contentType: 'application/zip', upsert: true })
-      if (uploadError) throw new Error('Falha ao gravar a parte da exportação')
+      if (uploadError) throw uploadSizeFailure(uploadError) ?? new Error('Falha ao gravar a parte da exportação')
       const part: Part = { n, path, bytes: built.zip.length, sha256, files: built.files }
       await rpc(server, 'record_data_export_part', { p_export: exportId, p_lease: lease, p_part: part })
       done.add(n)
@@ -206,7 +212,7 @@ async function run(server: SupabaseClient, url: string, exportId: string, starte
     await rpc(server, 'finish_data_export', { p_export: exportId, p_lease: lease })
   } catch (error) {
     console.error('data-export', exportId, error instanceof Error ? error.message : 'falha')
-    await failExport()
+    await (error instanceof UserFacingError ? failExport(error.message) : failExport())
   }
 }
 

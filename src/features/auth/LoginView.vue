@@ -23,6 +23,13 @@ trackUnsavedEdits(() => !sent.value && !hasCode.value && !!email.value.trim())
 // O destino pós-login vem só do armazenamento da aba (next.ts), nunca da URL.
 onMounted(() => { if ('next' in route.query) void router.replace({ path: route.path }) })
 
+// O botão focado some ao voltar para o formulário: o foco vai para o campo de e-mail que reaparece.
+async function useOtherEmail() {
+  sent.value = false
+  await nextTick()
+  document.getElementById('email')?.focus()
+}
+
 // "Já tenho um código" abre o campo do código: o foco vai para ele.
 async function openCode() {
   hasCode.value = true
@@ -53,14 +60,15 @@ async function submit() {
       title="Entrar"
       subtitle="Sem senha: você recebe um link de acesso no seu e-mail."
     />
-    <div
-      v-if="sent"
-      class="success"
-      role="status"
-    >
-      <p>Link enviado para <strong>{{ email }}</strong>.</p>
-      <p>Abra o e-mail neste aparelho e toque no link. Se usa o app instalado, digite abaixo o código que veio no e-mail.</p>
-      <p>Link e código valem por pouco tempo e só uma vez.</p>
+    <div role="status">
+      <div
+        v-if="sent"
+        class="success"
+      >
+        <p>Link enviado para <strong>{{ email }}</strong>.</p>
+        <p>Abra o e-mail neste aparelho e toque no link. Se usa o app instalado, digite abaixo o código que veio no e-mail.</p>
+        <p>Link e código valem por pouco tempo e só uma vez.</p>
+      </div>
     </div>
     <CodeSignIn
       v-if="sent"
@@ -73,7 +81,7 @@ async function submit() {
       <button
         type="button"
         class="link"
-        @click="sent = false"
+        @click="useOtherEmail"
       >
         Usar outro e-mail
       </button>
