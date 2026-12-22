@@ -139,9 +139,27 @@ Deno.serve(async (request) => {
 
   const bytes = await file.arrayBuffer()
   if (new TextDecoder().decode(bytes.slice(0, 5)) !== '%PDF-') return fail('O arquivo precisa ser um PDF', 400)
+  // PDF cortado (download interrompido) começa certo, mas não traz o fim; leitores aceitam o %%EOF nos últimos 1024 bytes.
+  if (!new TextDecoder('latin1').decode(bytes.slice(-1024)).includes('%%EOF')) {
+    return fail('O PDF parece incompleto. Baixe o arquivo de novo e envie outra vez.', 400)
+  }
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
   const hash = Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('')
   if (hash !== originalHash) return fail('O conteúdo recebido diverge do arquivo selecionado', 400)
+
+  // Resposta perdida: o mesmo arquivo, reenviado há pouco pela mesma pessoa ao mesmo documento, já está gravado.
+  // Devolve a versão existente em vez de criar outra.
+  const { data: sameFile } = await server.from('attachments').select('id')
+    .eq('organization_id', orgId).eq('project_id', projectId).eq('created_by', user.id).eq('sha256_original', hash)
+    .gte('created_at', new Date(Date.now() - 10 * 60 * 1000).toISOString())
+  if (sameFile?.length) {
+    const { data: versions } = await server.from('document_versions')
+      .select('id, document_id, documents!document_versions_document_fk(title)')
+      .eq('organization_id', orgId).eq('project_id', projectId).in('attachment_id', sameFile.map((a) => a.id))
+    const kept = versions?.find((v) => documentId ? v.document_id === documentId
+      : (v.documents as { title?: string } | null)?.title === title)
+    if (kept) return response({ versionId: kept.id })
+  }
 
   // Consome a cota apenas depois de validar os campos e os bytes.
   const { data: id, error: reservationError } = await server.rpc('reserve_project_pdf', {

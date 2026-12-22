@@ -76,3 +76,21 @@ it('o link recém-criado fica quando a sessão é relida para a mesma pessoa e s
   expect(view.html()).not.toContain('token-demonstrativo')
   view.unmount()
 })
+
+it('foto ocultada durante a geração: a próxima tentativa usa outro id; falha de rede repete o mesmo', async () => {
+  const api = await import('./api')
+  const generate = vi.spyOn(api.reportStorage, 'generate')
+    .mockRejectedValueOnce(new Error('Failed to fetch'))
+    .mockRejectedValueOnce(new Error('Uma foto deixou de ser visível ao cliente. Gere o relatório de novo.'))
+    .mockRejectedValueOnce(new Error('Failed to fetch'))
+  const view = mount(ReportsView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  const form = view.findAll('form').find((f) => f.text().includes('Gerar PDF'))!
+  const send = async () => { await form.trigger('submit'); await flushPromises() }
+  await send(); await send(); await send()
+  const ids = generate.mock.calls.map(([input]) => input.reportId)
+  expect(ids[1]).toBe(ids[0])
+  expect(ids[2]).not.toBe(ids[1])
+  view.unmount()
+  generate.mockRestore()
+})
