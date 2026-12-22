@@ -127,6 +127,24 @@ Resumo (33 histórias): **29 na main** e **4 parciais** (US-14, US-18, US-28 e U
 - RDO: enquanto o envio anterior não termina, o texto novo fica só na tela; se o celular encerrar o app nesse intervalo, ele se perde.
 - Adendo com resposta perdida, seguido de saída da conta antes de reenviar: pode ficar registrado duas vezes.
 - RDO: trocar de conta com um envio de outra aba na fila perde o texto ainda não salvo desta aba.
+- RDO, fila offline: a foto tirada pelo RDO só fica ligada ao dia no formulário até salvar; se o app fechar antes, o vínculo
+  se perde (a foto continua na galeria do serviço) (#147).
+- RDO, fila offline: item antigo da fila, sem `confirmedBase`, vira erro e pede recuperar à mão; só afeta aparelho com fila
+  anterior à atualização (#134, registrado no #147).
+- ART/RRT/TRT: se a gravação do registro falha e o número muda, o documento enviado com o título antigo fica sem registro
+  (interno, só arquivável) e ainda aparece em "Usar PDF já enviado" (#137).
+- Adendo: apagar o texto à mão não remove o que estava guardado; ele volta ao reabrir (#136).
+- Inspeção (FVS) aberta em duas abas: a gravidade da NC fica fora do que se compara; se outra aba reprovou com outra gravidade,
+  a tela não percebe (#135).
+- Foto no portal: a URL assinada vale 5 minutos; depois disso o link da imagem deixa de abrir (`project-photo`, módulo de fotos).
+- Endereço da obra no portal: a função `app.portal_address_summary` mostra o texto livre do endereço quando ele existe e só cai
+  para bairro, cidade e UF quando o texto está vazio. O cadastro da obra grava só o texto, então bairro e cidade ficam sempre
+  vazios, e o cliente vê o que foi digitado (portal, #13).
+- E-mail "nova atualização": a chave de idempotência leva destinatário, remetente, nome e endereço do site; renomear a obra depois
+  de uma recusa que o provedor tenha guardado conta como enviado sem ter saído. Antes de atualizar a função com o e-mail ligado,
+  conferir que `app.email_outbox` não tem item em `sending`, ou ele pode sair duas vezes (#148).
+- E-mail em SMTP (só teste local): sem chave de idempotência; a mensagem pode sair duas vezes se a função cair entre o servidor
+  aceitar e o banco marcar "enviado" (#148).
 
 ## Requisitos transversais
 
