@@ -30,24 +30,30 @@ export async function confirmedDraft(userId: string, orgId: string, projectId: s
 }
 
 const addendumKey = (ownerId: string, reportId: string) => `obra360.rdoAddendum:${ownerId}:${reportId}`
-// Em chave própria: o texto continua legível por versões anteriores, e valor antigo (só texto) segue valendo.
-const addendumIdKey = (ownerId: string, reportId: string) => `obra360.rdoAddendumId:${ownerId}:${reportId}`
 
 /**
  * Texto de adendo ainda não enviado, guardado sob o dono (troca de conta/saída recarrega a página). Vazio apaga.
- * `id`: o identificador do envio; ao voltar, o mesmo texto reenviado é reconhecido pelo servidor e não vira um segundo adendo.
+ * Com `id` (o identificador do envio), os dois vão juntos numa chave só, em JSON: gravar em duas poderia falhar na segunda
+ * (cota) e o texto voltaria com outro identificador, duplicando o adendo. Sem `id`, fica só o texto, como nas versões antigas.
  */
 export function keepAddendum(ownerId: string, reportId: string, text: string, id?: string) {
   try {
-    if (text.trim()) {
-      localStorage.setItem(addendumKey(ownerId, reportId), text)
-      if (id) localStorage.setItem(addendumIdKey(ownerId, reportId), id)
-      else localStorage.removeItem(addendumIdKey(ownerId, reportId))
-    } else {
-      localStorage.removeItem(addendumKey(ownerId, reportId))
-      localStorage.removeItem(addendumIdKey(ownerId, reportId))
-    }
+    if (text.trim()) localStorage.setItem(addendumKey(ownerId, reportId), id ? JSON.stringify({ text, id }) : text)
+    else localStorage.removeItem(addendumKey(ownerId, reportId))
   } catch { /* armazenamento bloqueado: o aviso do navegador continua valendo fora da transição */ }
+}
+
+function readKept(ownerId: string, reportId: string): { text: string; id: string } {
+  try {
+    const raw = localStorage.getItem(addendumKey(ownerId, reportId)) ?? ''
+    if (raw.startsWith('{')) {
+      try {
+        const value = JSON.parse(raw) as { text?: unknown; id?: unknown }
+        if (typeof value.text === 'string') return { text: value.text, id: typeof value.id === 'string' ? value.id : '' }
+      } catch { /* texto antigo que só começa com chave */ }
+    }
+    return { text: raw, id: '' }
+  } catch { return { text: '', id: '' } }
 }
 
 /** Conteúdo do rascunho como o servidor o guarda: a confirmação grava os textos sem os espaços das pontas. */
@@ -81,13 +87,9 @@ export async function ownRevision(userId: string, base: DraftInput): Promise<num
   return mine && mine.id === base.id && mine.revision > base.revision && sameContent(mine, base) ? mine.revision : base.revision
 }
 
-export function keptAddendum(ownerId: string, reportId: string) {
-  try { return localStorage.getItem(addendumKey(ownerId, reportId)) ?? '' } catch { return '' }
-}
+export const keptAddendum = (ownerId: string, reportId: string) => readKept(ownerId, reportId).text
 
-export function keptAddendumId(ownerId: string, reportId: string) {
-  try { return localStorage.getItem(addendumIdKey(ownerId, reportId)) ?? '' } catch { return '' }
-}
+export const keptAddendumId = (ownerId: string, reportId: string) => readKept(ownerId, reportId).id
 
 export function registerRdoHandlers() {
   const save: Handler = async (_payload, op, isCurrent, signal) => {

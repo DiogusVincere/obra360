@@ -487,7 +487,8 @@ let ownerId: string | null = null
 watch(() => session.user?.id, (uid) => { if (!ownerId && uid && !switching.value) ownerId = uid }, { immediate: true })
 const completeEntry = (entry: { role_name: string; quantity: number }) => !!entry.role_name.trim() && Number.isInteger(entry.quantity) && entry.quantity >= 0
 const stopTransitionHook = onIdentityTransition(async () => {
-  if (ownerId && report.value) keepAddendum(ownerId, report.value.id, addendum.value, addendumId.value)
+  // Campo vazio não apaga: outra aba pode ter guardado o texto; descartar de propósito é resetAddendum.
+  if (ownerId && report.value && addendum.value.trim()) keepAddendum(ownerId, report.value.id, addendum.value, addendumId.value)
   if (!ownerId || !dirty.value || !project.value || !writable.value || closed.value || blockedByRefusal.value || refreshRequired.value) return
   // Linhas incompletas ficam de fora; o resto do rascunho é preservado.
   const draft = currentDraft()

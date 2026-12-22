@@ -285,10 +285,24 @@ it('adendo com resposta perdida, saída da conta e volta: reenviar o mesmo texto
   await addendumText().setValue('Texto do adendo')
   await register()
   expect(server.addenda).toHaveLength(1)
+  const firstId = vi.mocked(addAddendum).mock.calls[0]![1]
   await leaveAndComeBack()
   expect(addendumText().element.value).toBe('Texto do adendo')
   await register()
+  // O segundo envio aconteceu, com o mesmo identificador, e a tela confirmou.
+  expect(vi.mocked(addAddendum).mock.calls).toHaveLength(2)
+  expect(vi.mocked(addAddendum).mock.calls[1]![1]).toBe(firstId)
+  expect(view.text()).toContain('Adendo registrado.')
   expect(server.addenda.map((a) => a.text)).toEqual(['Texto do adendo'])
+})
+
+it('aba com o campo do adendo vazio não apaga o texto guardado por outra aba', async () => {
+  server.status = 'closed'
+  await open()
+  const key = 'obra360.rdoAddendum:user:rdo'
+  localStorage.setItem(key, JSON.stringify({ text: 'Da outra aba', id: 'id-da-outra-aba' }))
+  await runTransitionHooks('user')
+  expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ text: 'Da outra aba', id: 'id-da-outra-aba' })
 })
 
 it('adendo com resposta perdida, saída e volta com o texto completado: cai no aviso do texto já registrado', async () => {
