@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 vi.mock('@/features/auth/session', () => ({ useSessionStore: () => ({ user: { id: 'u1' }, ready: true }) }))
 
 import { db } from './db'
-import { enqueueAs } from './sync'
+import { enqueueAs, syncState } from './sync'
 import SyncIndicator from './SyncIndicator.vue'
 
 let view: ReturnType<typeof mount>
@@ -28,4 +28,18 @@ it.each([[false, 1], [true, 0]])('descartar foto com erro pergunta antes (respos
   expect(confirm.mock.calls[0]![0]).toContain('desvincule-a')
   await vi.waitFor(async () => expect(await db.files.count()).toBe(left))
   expect(await db.outbox.count()).toBe(left)
+})
+
+it('falha ao ler o aparelho: avisa em vez de mostrar a lista vazia ou "Tudo enviado"', async () => {
+  // Só a lista do usuário falha; a contagem de envios de outras pessoas segue normal.
+  const where = db.outbox.where.bind(db.outbox)
+  vi.spyOn(db.outbox, 'where').mockImplementation(((index: string) => index === 'user_id'
+    ? { equals: () => ({ sortBy: () => Promise.reject(new Error('leitura falhou')) }) } : where(index)) as never)
+  syncState.sentCount = 1
+  syncState.lastSentAt = Date.now()
+  view = mount(SyncIndicator, { global: { stubs: { RouterLink: true } } })
+  await vi.waitFor(() => expect(view.text()).toContain('Não foi possível ler os envios guardados neste aparelho'))
+  expect(view.text()).not.toContain('Tudo enviado')
+  syncState.sentCount = 0
+  syncState.lastSentAt = 0
 })
