@@ -47,11 +47,12 @@ async function fetchDocuments() {
   }
 }
 
+// O layout recarrega `project` ao trocar de aba e ao voltar à aba do navegador: a lista acompanha.
 watch(
-  () => project.value?.project_id,
-  (id) => {
-    selectedCategory.value = 'all'
-    if (id) void fetchDocuments()
+  project,
+  (current, previous) => {
+    if (current?.project_id !== previous?.project_id) selectedCategory.value = 'all'
+    if (current?.project_id) void fetchDocuments()
   },
   { immediate: true },
 )
@@ -71,8 +72,14 @@ async function downloadDocument(doc: PortalDocumentItem) {
     link.remove()
     window.setTimeout(() => URL.revokeObjectURL(objectUrl), 10_000)
   } catch (err) {
-    downloadError.value =
-      err instanceof Error ? err.message : 'Não foi possível baixar o documento agora. Tente novamente.'
+    const message = err instanceof Error ? err.message : 'Não foi possível baixar o documento agora. Tente novamente.'
+    // Versão nova publicada ou documento retirado com a lista aberta: o servidor recusa a versão antiga.
+    await fetchDocuments()
+    const stillListed = documents.value.some((d) => d.attachment_id === doc.attachment_id)
+    downloadError.value = stillListed
+      ? message
+      : `"${doc.title}" mudou desde que a lista foi aberta (nova versão ou retirado pelo responsável técnico). `
+        + 'A lista foi atualizada: baixe a versão que aparece agora.'
   } finally {
     downloadingId.value = null
   }

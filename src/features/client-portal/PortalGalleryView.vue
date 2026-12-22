@@ -7,6 +7,7 @@ import PortalBadge from './components/PortalBadge.vue'
 import PortalPhotoThumb from './components/PortalPhotoThumb.vue'
 import { PORTAL_PROJECT_KEY } from './context'
 import { formatTimestampDateTime, photoAltText } from './labels'
+import { loadMoreStable } from './paging'
 import { topLevelGroups } from './snapshot'
 
 const PAGE_SIZE = 24
@@ -61,16 +62,19 @@ async function fetchPhotos(append = false) {
     error.value = ''
   }
   try {
-    const page = await listPortalPhotos({
+    const fetchPage = (offset: number) => listPortalPhotos({
       projectId,
       hiddenOnly: hiddenOnly.value,
       groupId: selectedGroupId.value === 'all' ? null : selectedGroupId.value,
       nodeId: selectedNodeId.value,
       limit: PAGE_SIZE,
-      offset: append ? photos.value.length : 0,
+      offset,
     })
+    const page = append
+      ? await loadMoreStable({ current: photos.value, knownTotal: totalCount.value, key: (ph) => ph.attachment_id, fetchPage })
+      : await fetchPage(0)
     if (req !== loadSeq) return
-    photos.value = append ? [...photos.value, ...page.items] : page.items
+    photos.value = page.items
     totalCount.value = page.totalCount
     hiddenCount.value = page.hiddenCount
   } catch {

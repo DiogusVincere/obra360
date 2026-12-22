@@ -5,6 +5,7 @@ import PortalAcknowledgment from './components/PortalAcknowledgment.vue'
 import PortalBadge from './components/PortalBadge.vue'
 import { PORTAL_PROJECT_KEY } from './context'
 import { formatTimestampDate, updateTypeDisplay, type ProjectUpdateType } from './labels'
+import { loadMoreStable } from './paging'
 
 const PAGE_SIZE = 15
 
@@ -42,14 +43,17 @@ async function fetchUpdates(append = false) {
     error.value = ''
   }
   try {
-    const page = await listPortalUpdates({
+    const fetchPage = (offset: number) => listPortalUpdates({
       projectId,
       type: activeType.value === 'all' ? null : activeType.value,
       limit: PAGE_SIZE,
-      offset: append ? updates.value.length : 0,
+      offset,
     })
+    const page = append
+      ? await loadMoreStable({ current: updates.value, knownTotal: totalCount.value, key: (u) => u.id, fetchPage })
+      : await fetchPage(0)
     if (req !== loadSeq) return
-    updates.value = append ? [...updates.value, ...page.items] : page.items
+    updates.value = page.items
     totalCount.value = page.totalCount
   } catch {
     if (req !== loadSeq) return
