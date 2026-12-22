@@ -1368,7 +1368,7 @@ isOneToOne: false
             }[]
                            },
 "data_export_page":
-{ Args: { "p_export": string,"p_lease": string,"p_limit": number,"p_offset": number,"p_table": string }; Returns: Json
+{ Args: { "p_after"?: Json,"p_export": string,"p_lease": string,"p_limit": number,"p_offset": number,"p_table": string }; Returns: Json
                            },
 "data_export_tables":
 { Args: Record<PropertyKey, never>; Returns: string[]
