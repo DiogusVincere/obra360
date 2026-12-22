@@ -56,9 +56,15 @@ async function verify() {
   const back = rememberFocus()
   busy.value = true
   error.value = ''
-  const { error: failure } = await supabase.auth.mfa.challengeAndVerify({ factorId: factorId.value, code: code.value.trim() })
-  busy.value = false
-  await back()
+  let failure: { code?: string } | null
+  try {
+    failure = (await supabase.auth.mfa.challengeAndVerify({ factorId: factorId.value, code: code.value.trim() })).error
+  } catch {
+    failure = {}
+  } finally {
+    busy.value = false
+    await back()
+  }
   if (failure) {
     code.value = ''
     error.value = failure.code === 'mfa_verification_failed'

@@ -91,3 +91,13 @@ it('o formulário do código fica inerte enquanto ele é conferido', async () =>
   await flushPromises()
   expect(view.get('form').attributes('inert')).toBeUndefined()
 })
+
+it('se a conferência do código lançar erro, o formulário solta e avisa', async () => {
+  const view = await open()
+  mfa.challengeAndVerify.mockRejectedValueOnce(new Error('rede'))
+  await view.get('input').setValue('123456')
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(view.get('form').attributes('inert')).toBeUndefined()
+  expect(view.get('[role="alert"]').text()).toContain('Não foi possível conferir o código')
+})
