@@ -8,14 +8,25 @@ const key = (item: { id: string }) => item.id
 
 it('item publicado depois da primeira página não repete itens no "Carregar mais"', async () => {
   const current = ['e', 'd', 'c'].map((id) => ({ id }))
-  const page = await loadMoreStable({ current, knownTotal: 5, key, fetchPage: server(['f', 'e', 'd', 'c', 'b', 'a']) })
+  const page = await loadMoreStable({ current, knownTotal: 5, pageSize: 3, key, fetchPage: server(['f', 'e', 'd', 'c', 'b', 'a']) })
   expect(page.items.map(key)).toEqual(['e', 'd', 'c', 'b', 'a'])
   expect(page.totalCount).toBe(6)
 })
 
-it('item retirado depois da primeira página não faz o "Carregar mais" pular itens', async () => {
+it('item retirado depois da primeira página não faz o "Carregar mais" pular itens e sai da tela', async () => {
   const current = ['e', 'd', 'c'].map((id) => ({ id }))
-  const page = await loadMoreStable({ current, knownTotal: 5, key, fetchPage: server(['e', 'c', 'b', 'a']) })
-  expect(page.items.map(key)).toEqual(['e', 'd', 'c', 'b', 'a'])
+  const page = await loadMoreStable({ current, knownTotal: 5, pageSize: 3, key, fetchPage: server(['e', 'c', 'b', 'a']) })
+  expect(page.items.map(key)).toEqual(['e', 'c', 'b', 'a'])
   expect(page.totalCount).toBe(4)
+})
+
+it('itens retirados do início: os cliques seguintes continuam sem pular nenhum', async () => {
+  // 100 fotos, 24 na tela; a equipe retira as 4 primeiras. Dois cliques devem mostrar as 48 primeiras que restaram.
+  const all = Array.from({ length: 100 }, (_, n) => `f${String(n).padStart(3, '0')}`)
+  const left = all.slice(4)
+  const fetchPage = server(left, 24)
+  let page = await loadMoreStable({ current: all.slice(0, 24).map((id) => ({ id })), knownTotal: 100, pageSize: 24, key, fetchPage })
+  page = await loadMoreStable({ current: page.items, knownTotal: page.totalCount, pageSize: 24, key, fetchPage })
+  expect(page.items.map(key)).toEqual(left.slice(0, page.items.length))
+  expect(page.items.length).toBeGreaterThanOrEqual(48)
 })

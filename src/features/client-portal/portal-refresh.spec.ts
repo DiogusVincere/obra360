@@ -4,9 +4,11 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import type { PortalDocumentItem, PortalProjectDetail } from './api'
 import { PORTAL_PROJECT_KEY } from './context'
 import PortalDocumentsView from './PortalDocumentsView.vue'
+import PortalGalleryView from './PortalGalleryView.vue'
 import PortalProjectLayout from './PortalProjectLayout.vue'
 import PortalProjectSummaryView from './PortalProjectSummaryView.vue'
 import PortalProjectsView from './PortalProjectsView.vue'
+import PortalTimelineView from './PortalTimelineView.vue'
 import { portalStorage } from './storage'
 
 // Dados DEMONSTRATIVO; as RPCs do portal ficam simuladas.
@@ -17,7 +19,7 @@ const api = vi.hoisted(() => ({
   listPortalPhotos: vi.fn(),
   listPortalUpdates: vi.fn(),
 }))
-const route = vi.hoisted(() => ({ value: null as unknown as { name: string } }))
+const route = vi.hoisted(() => ({ value: null as unknown as { name: string; query: Record<string, string> } }))
 vi.mock('@/services/supabase', () => ({ supabase: { rpc: vi.fn(), functions: { invoke: vi.fn() } } }))
 vi.mock('@/shared/config', () => ({ config: { supabaseUrl: 'http://127.0.0.1:54321' } }))
 vi.mock('./api', async (original) => ({ ...(await original<typeof import('./api')>()), ...api }))
@@ -48,7 +50,7 @@ const withProject = (data: PortalProjectDetail) => ({
 
 beforeEach(() => {
   for (const fn of Object.values(api)) fn.mockReset()
-  route.value = reactive({ name: 'portal-project-summary' })
+  route.value = reactive({ name: 'portal-project-summary', query: {} })
 })
 
 it('obra aberta: trocar de aba e voltar à aba do navegador recarregam o avanço publicado', async () => {
@@ -110,5 +112,42 @@ it('Resumo: avanço recarregado pelo layout busca os destaques de novo', async (
   current.value = project(40)
   await flushPromises()
   expect(api.listPortalPhotos).toHaveBeenCalledTimes(2)
+  view.unmount()
+})
+
+/** `project` trocável, como o layout faz ao recarregar a obra. */
+const reloadable = (first: PortalProjectDetail) => {
+  const current = ref(first)
+  const options = { global: { ...withProject(first).global,
+    provide: { [PORTAL_PROJECT_KEY as symbol]: { project: computed(() => current.value), openHiddenWorkHelp: vi.fn(), announce: vi.fn() } } } }
+  return { current, options }
+}
+
+it('Linha do tempo: obra recarregada pelo layout busca as atualizações de novo', async () => {
+  api.listPortalUpdates.mockResolvedValue({ items: [], totalCount: 0 })
+  const { current, options } = reloadable(project(10))
+  const view = mount(PortalTimelineView, options)
+  await flushPromises()
+  current.value = project(40)
+  await flushPromises()
+  expect(api.listPortalUpdates).toHaveBeenCalledTimes(2)
+  view.unmount()
+})
+
+it('Galeria: obra recarregada pelo layout mantém a etapa escolhida', async () => {
+  api.listPortalPhotos.mockResolvedValue({ items: [], totalCount: 0, hiddenCount: 0 })
+  const ETAPA = '00000000-0000-4000-8000-0000000000e1'
+  const withGroup = (progress: number) => ({ ...project(progress), published_snapshot: { nodes: [{ id: ETAPA, parent_id: null,
+    kind: 'group', name: 'Fundação DEMONSTRATIVA', position: 1, physical: null }] } }) as unknown as PortalProjectDetail
+  const { current, options } = reloadable(withGroup(10))
+  const view = mount(PortalGalleryView, options)
+  await flushPromises()
+  await view.get('select').setValue(ETAPA)
+  await flushPromises()
+  current.value = withGroup(40)
+  await flushPromises()
+  expect(api.listPortalPhotos).toHaveBeenCalledTimes(3)
+  expect(api.listPortalPhotos.mock.calls.at(-1)![0]).toMatchObject({ groupId: ETAPA })
+  expect((view.get('select').element as HTMLSelectElement).value).toBe(ETAPA)
   view.unmount()
 })

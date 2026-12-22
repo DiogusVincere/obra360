@@ -28,20 +28,23 @@ const visibleDocuments = computed(() =>
     : documents.value.filter((doc) => doc.category === selectedCategory.value),
 )
 
-async function fetchDocuments() {
+/** Devolve a lista lida, mesmo quando outra consulta mais nova já a substituiu na tela. */
+async function fetchDocuments(): Promise<PortalDocumentItem[] | null> {
   const projectId = project.value?.project_id
-  if (!projectId) return
+  if (!projectId) return null
   const req = ++loadSeq
   loading.value = true
   error.value = ''
   downloadError.value = ''
   try {
     const list = await listPortalDocuments(projectId)
-    if (req !== loadSeq) return
+    if (req !== loadSeq) return list
     documents.value = list
+    return list
   } catch {
-    if (req !== loadSeq) return
+    if (req !== loadSeq) return null
     error.value = 'Não foi possível carregar os documentos agora. Verifique sua internet e tente novamente.'
+    return null
   } finally {
     if (req === loadSeq) loading.value = false
   }
@@ -74,8 +77,8 @@ async function downloadDocument(doc: PortalDocumentItem) {
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Não foi possível baixar o documento agora. Tente novamente.'
     // Versão nova publicada ou documento retirado com a lista aberta: o servidor recusa a versão antiga.
-    await fetchDocuments()
-    const stillListed = documents.value.some((d) => d.attachment_id === doc.attachment_id)
+    const list = (await fetchDocuments()) ?? documents.value
+    const stillListed = list.some((d) => d.attachment_id === doc.attachment_id)
     downloadError.value = stillListed
       ? message
       : `"${doc.title}" mudou desde que a lista foi aberta (nova versão ou retirado pelo responsável técnico). `

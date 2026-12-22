@@ -50,7 +50,7 @@ async function fetchUpdates(append = false) {
       offset,
     })
     const page = append
-      ? await loadMoreStable({ current: updates.value, knownTotal: totalCount.value, key: (u) => u.id, fetchPage })
+      ? await loadMoreStable({ current: updates.value, knownTotal: totalCount.value, pageSize: PAGE_SIZE, key: (u) => u.id, fetchPage })
       : await fetchPage(0)
     if (req !== loadSeq) return
     updates.value = page.items
@@ -66,10 +66,11 @@ async function fetchUpdates(append = false) {
   }
 }
 
+// O layout recarrega `project` ao trocar de aba e ao voltar à aba do navegador: a linha do tempo acompanha.
 watch(
-  () => project.value?.project_id,
-  (id) => {
-    if (id) void fetchUpdates(false)
+  project,
+  (current) => {
+    if (current?.project_id) void fetchUpdates(false)
   },
   { immediate: true },
 )
