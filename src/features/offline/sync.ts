@@ -141,7 +141,8 @@ const RETRY_BUSY_MS = 3000
  */
 export async function submit(input: NewOp, files?: FilesInput, options: {
   save?: typeof enqueue
-  keepRejected?: boolean
+  /** Guardar o recusado na fila, como erro. Função: decidida na hora da recusa (ex.: a tela já fechou). */
+  keepRejected?: boolean | (() => boolean)
 } = {}): Promise<SubmitResult> {
   assertWritable()
   if (frozen) throw new Error('Sua sessão mudou. Entre novamente para salvar.')
@@ -158,7 +159,8 @@ export async function submit(input: NewOp, files?: FilesInput, options: {
     const err = rejections.get(op.op_id) ?? new Error(after.last_error ?? 'Envio recusado.')
     rejections.delete(op.op_id)
     // Só descarta se quem pediu ainda é quem está na sessão: numa troca de conta a operação fica guardada.
-    if (!options.keepRejected && (await currentUser()) === userId) await removeIfError(op.op_id)
+    const keep = typeof options.keepRejected === 'function' ? options.keepRejected() : options.keepRejected
+    if (!keep && (await currentUser()) === userId) await removeIfError(op.op_id)
     throw err
   }
   return 'queued'
