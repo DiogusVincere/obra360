@@ -121,3 +121,11 @@ it('o e-mail e "Já tenho um código" ficam inertes enquanto o link é pedido', 
   expect(view.text()).toContain('Link enviado para')
   expect(view.find('#codigo').exists()).toBe(true)
 })
+
+it('"Já tenho um código" abre o campo do código e leva o foco a ele', async () => {
+  const view = mount(LoginView, { attachTo: document.body })
+  await view.get('button.link').trigger('click')
+  await flushPromises()
+  expect(document.activeElement).toBe(view.get('#codigo').element)
+  view.unmount()
+})

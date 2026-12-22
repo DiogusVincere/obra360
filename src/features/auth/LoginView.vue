@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { nextTick, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useSessionStore } from './session'
 import CodeSignIn from './CodeSignIn.vue'
@@ -22,6 +22,13 @@ trackUnsavedEdits(() => !sent.value && !hasCode.value && !!email.value.trim())
 
 // O destino pós-login vem só do armazenamento da aba (next.ts), nunca da URL.
 onMounted(() => { if ('next' in route.query) void router.replace({ path: route.path }) })
+
+// "Já tenho um código" abre o campo do código: o foco vai para ele.
+async function openCode() {
+  hasCode.value = true
+  await nextTick()
+  document.getElementById('codigo')?.focus()
+}
 
 async function submit() {
   error.value = ''
@@ -94,7 +101,7 @@ async function submit() {
       <button
         type="button"
         class="link"
-        @click="hasCode = true"
+        @click="openCode"
       >
         Já tenho um código
       </button>
