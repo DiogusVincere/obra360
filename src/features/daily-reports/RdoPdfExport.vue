@@ -93,6 +93,7 @@ async function download(event: MouseEvent) {
       </fieldset>
       <p
         id="rdo-pdf-period-help"
+        aria-live="polite"
         :class="{ error: periodError }"
       >
         {{ periodError || 'O PDF reúne no máximo 31 dias e só inclui RDOs fechados; RDOs ainda abertos não constam.' }}
