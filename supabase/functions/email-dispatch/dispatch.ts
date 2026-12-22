@@ -56,9 +56,10 @@ export function buildMessage(config: EmailConfig, item: Claimed): Message {
     html: `<p>Há uma nova atualização na obra <strong>${escapeHtml(project)}</strong>.</p>`
       + `<p>Para ver, entre no ${escapeHtml(app)}: <a href="${escapeHtml(link)}">${escapeHtml(link)}</a></p>`,
     // Mesmo pedido, mesma chave: o provedor não envia duas vezes se a marca "enviado" se perder.
-    // A chave segue o pedido e o endereço: se o endereço mudar, o provedor recebe um pedido novo; se só o nome da obra
-    // mudar, ele reconhece o pedido repetido (ver providers.ts).
-    idempotencyKey: `${item.outbox_id}-${fingerprint(item.recipient_email)}`,
+    // A chave segue o pedido e tudo do envio menos o nome da obra (destinatário, remetente, nome e endereço do produto): se
+    // algum deles mudar, o provedor recebe um pedido novo; se só o nome da obra mudar, ele reconhece o pedido repetido
+    // (ver providers.ts). A Resend não diz se guarda a chave de um pedido recusado: por isso a chave vai além do endereço.
+    idempotencyKey: `${item.outbox_id}-${fingerprint([item.recipient_email, config.from, config.appName, config.appUrl].join('|'))}`,
   }
 }
 
@@ -81,9 +82,13 @@ export function readConfig(env: (name: string) => string | undefined): EmailConf
   return { provider, appName, from, appUrl }
 }
 
-// stopped: o provedor recusou o lote inteiro (chave, domínio ou limite); só o código, sem texto do provedor.
-export type Summary = { status: 'not_configured' }
-  | { status: 'ok'; queued: number; sent: number; failed: number; unrecorded: number; stopped?: string }
+// stopped: o provedor recusou o lote inteiro (chave, domínio ou limite); só o código, sem texto do provedor. O lote
+// pode ter enviado alguns antes da recusa (sent > 0).
+type Counts = { queued: number; sent: number; failed: number; unrecorded: number }
+export type Summary = { status: 'not_configured' } | ({ status: 'ok' } & Counts) | ({ status: 'stopped'; stopped: string } & Counts)
+
+// 502 só quando o provedor recusou o lote todo, para o agendador (net._http_response) mostrar a falha.
+export const responseStatus = (summary: Summary) => (summary.status === 'stopped' ? 502 : 200)
 
 // Abaixo do limite de tempo da Edge Function; o que sobrar sai na próxima execução do agendador.
 // A janela de 48 h de app.email_enqueue_updates é de propósito (migração 20261227, ADR-0015): atualização mais antiga que isso,
@@ -135,5 +140,6 @@ export async function dispatch(config: EmailConfig | null, queue: Queue, provide
   }
   // Nada pôde ser iniciado por erro: a execução falha (502) para o agendador acusar; as reservas vencem e voltam.
   if (startErrors && !started) throw new Error('email_start_send: nenhum envio iniciado')
-  return { status: 'ok', queued, sent, failed, unrecorded, ...(stopped ? { stopped } : {}) }
+  const counts = { queued, sent, failed, unrecorded }
+  return stopped ? { status: 'stopped', stopped, ...counts } : { status: 'ok', ...counts }
 }

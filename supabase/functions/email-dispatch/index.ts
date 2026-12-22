@@ -3,7 +3,7 @@
 // service_role só aqui, no servidor. A chave do provedor só existe no segredo desta função.
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
 import { isSchedulerCall, serverKey } from '../_shared/server-key.ts'
-import { dispatch, readConfig, type Claimed, type Queue } from './dispatch.ts'
+import { dispatch, readConfig, responseStatus, type Claimed, type Queue } from './dispatch.ts'
 import { ResendProvider } from './providers.ts'
 import { SmtpProvider } from './smtp.ts'
 
@@ -36,8 +36,7 @@ Deno.serve(async (request) => {
   const server = createClient(Deno.env.get('SUPABASE_URL')!, serverKey(), { auth: { persistSession: false } })
   try {
     const summary = await dispatch(config, queueFor(server), provider)
-    // Recusa do provedor que vale para o lote todo: 502, para o agendador (net._http_response) mostrar a falha. Os itens voltam à fila.
-    return Response.json(summary, { status: 'stopped' in summary && summary.stopped ? 502 : 200 })
+    return Response.json(summary, { status: responseStatus(summary) })
   } catch (error) {
     console.error('email-dispatch', error instanceof Error ? error.message : 'falha')
     return fail('Falha no envio', 502)
