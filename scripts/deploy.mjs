@@ -380,7 +380,11 @@ if (!ENSAIO) {
     step('Conferir que o domínio responde pela Cloudflare', async () => {
       const hint = `\n      Ligue ${E.SITE_URL} ao Worker obra360-web (Cloudflare > Workers & Pages > obra360-web > Domains & Routes)`
         + ' e espere o DNS propagar antes de rodar de novo.'
-      const firstTime = '\n      Na 1ª vez use o *.workers.dev (deixe SITE_URL vazio); depois ligue o domínio no painel e rode de novo.'
+      // Com o token o script descobre o *.workers.dev sozinho; sem ele, a pessoa copia o endereço do painel.
+      const firstTime = E.DEPLOY_CLOUDFLARE_API_TOKEN
+        ? '\n      Na 1ª vez use o *.workers.dev (deixe SITE_URL vazio); depois ligue o domínio no painel e rode de novo.'
+        : '\n      Na 1ª vez, ponha em SITE_URL o endereço *.workers.dev que o painel da Cloudflare mostra; depois ligue o domínio'
+          + ' no painel e rode de novo.'
       // O Worker só passa a existir na 1ª publicação: sem ele, o domínio não tem a que se ligar.
       // https://developers.cloudflare.com/api/resources/workers/subresources/scripts/methods/list/
       if (E.DEPLOY_CLOUDFLARE_API_TOKEN) {
