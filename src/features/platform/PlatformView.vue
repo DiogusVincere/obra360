@@ -6,6 +6,7 @@ import {
 } from './api'
 import { latestLegalDocuments, type LegalDocument } from '@/features/organizations/api'
 import { errorMessage } from '@/shared/lib/errors'
+import { rememberFocus } from '@/shared/lib/focus'
 import { trackUnsavedEdits } from '@/shared/lib/unsavedEdits'
 import { formatDate, formatDateTime } from '@/shared/lib/format'
 import PageStamp from '@/shared/ui/PageStamp.vue'
@@ -22,6 +23,15 @@ const error = ref('')
 const notice = ref('')
 // O banco só responde a sessão com segundo fator; a tela nem pede os dados antes disso.
 const verified = ref(false)
+const busy = ref(false)
+const noticeEl = ref<HTMLElement | null>(null)
+// Um envio por vez: o formulário fica inerte até a resposta; o que se digitasse nesse tempo seria limpo junto.
+async function send(run: () => Promise<void>) {
+  if (busy.value) return
+  const back = rememberFocus(() => noticeEl.value)
+  busy.value = true
+  try { await run() } finally { busy.value = false; await back() }
+}
 
 async function load() {
   error.value = ''
@@ -66,7 +76,8 @@ function people(o: PlatformOrganization): string {
 // ---------------------------------------------------------------- suspensão
 const suspending = ref<string | null>(null)
 const reason = ref('')
-async function confirmSuspend(o: PlatformOrganization) {
+const confirmSuspend = (o: PlatformOrganization) => send(() => suspend(o))
+async function suspend(o: PlatformOrganization) {
   try {
     await setSuspension(o.id, true, reason.value)
     notice.value = `${o.name} suspensa. Os membros perderam o acesso.`
@@ -90,7 +101,8 @@ async function reactivate(o: PlatformOrganization) {
 
 // ---------------------------------------------------------------- avisos
 const ann = ref({ title: '', body: '', level: 'info' as 'info' | 'warning', endsAt: '' })
-async function publishAnnouncement() {
+const publishAnnouncement = () => send(announce)
+async function announce() {
   try {
     await createAnnouncement(ann.value)
     notice.value = 'Aviso publicado para todos os usuários.'
@@ -121,6 +133,9 @@ trackUnsavedEdits(() => [suspending.value && reason.value, ann.value.title, ann.
   .some((text) => !!text?.trim()))
 async function publishDoc() {
   if (!window.confirm(`Publicar ${LEGAL_LABELS[doc.value.kind]} versão ${doc.value.version}? Novos cadastros e convites passam a exigir o aceite desta versão.`)) return
+  await send(publishNow)
+}
+async function publishNow() {
   try {
     await publishLegalDocument(doc.value)
     notice.value = `${LEGAL_LABELS[doc.value.kind]} versão ${doc.value.version} publicada.`
@@ -155,6 +170,8 @@ async function publishDoc() {
     </p>
     <p
       v-if="notice"
+      ref="noticeEl"
+      tabindex="-1"
       role="status"
       class="success"
     >
@@ -165,7 +182,12 @@ async function publishDoc() {
       <h2 id="h-empresas">
         Empresas
       </h2>
-      <div class="table-wrap">
+      <div
+        class="table-wrap"
+        role="region"
+        aria-label="Tabela de empresas, role para o lado"
+        tabindex="0"
+      >
         <table class="data">
           <thead>
             <tr>
@@ -257,6 +279,7 @@ async function publishDoc() {
                 <td colspan="7">
                   <form
                     class="inline-form"
+                    :inert="busy || undefined"
                     @submit.prevent="confirmSuspend(o)"
                   >
                     <label :for="`motivo-${o.id}`">Motivo da suspensão de {{ o.name }}</label>
@@ -313,7 +336,10 @@ async function publishDoc() {
       <p class="muted">
         Aparecem no topo do app para todo mundo que estiver logado.
       </p>
-      <form @submit.prevent="publishAnnouncement">
+      <form
+        :inert="busy || undefined"
+        @submit.prevent="publishAnnouncement"
+      >
         <label for="ann-title">Título</label>
         <input
           id="ann-title"
@@ -395,7 +421,10 @@ async function publishDoc() {
           >Rascunho</span>
         </li>
       </ul>
-      <form @submit.prevent="publishDoc">
+      <form
+        :inert="busy || undefined"
+        @submit.prevent="publishDoc"
+      >
         <label for="doc-kind">Documento</label>
         <select
           id="doc-kind"

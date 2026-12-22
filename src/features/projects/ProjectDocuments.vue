@@ -6,6 +6,7 @@ import { trackUnsavedEdits } from '@/shared/lib/unsavedEdits'
 import { documentCategories } from './labels'
 import { documentStorage } from './storage'
 import type { Tables } from '@/shared/types/database'
+import { rememberFocus } from '@/shared/lib/focus'
 
 const props = defineProps<{ orgId: string; projectId: string; canEdit: boolean }>()
 type Document = Tables<'documents'> & { document_versions: Pick<Tables<'document_versions'>, 'id' | 'version' | 'attachment_id' | 'notes'>[] }
@@ -30,11 +31,12 @@ async function load() {
 }
 
 async function action(run: () => Promise<void>) {
+  const back = rememberFocus()
   busy.value = true
   error.value = ''
   try { await run() }
   catch (err) { error.value = errorMessage(err) }
-  finally { busy.value = false }
+  finally { busy.value = false; await back() }
 }
 
 function upload() {
@@ -167,6 +169,7 @@ watch([() => props.orgId, () => props.projectId], () => action(load), { immediat
     </article>
     <form
       v-if="canEdit"
+      :inert="busy || undefined"
       @submit.prevent="upload"
     >
       <h3>Enviar PDF</h3>

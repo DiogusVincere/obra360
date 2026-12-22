@@ -480,8 +480,8 @@ select status, error_code, attempts, count(*) from app.email_outbox group by 1, 
 ```
 | `status` / `error_code` | Significado e o que fazer |
 |---|---|
-| `pending` / `http_401` ou `http_403` | Chave vencida ou domínio não verificado. Corrigir (passos 1 e 4); sai sozinho. |
-| `pending` / `http_429` | Limite do provedor. Sai quando o limite voltar. |
+| `pending` / `http_401` ou `http_403` | Chave vencida ou domínio não verificado. Corrigir (passos 1 e 4); sai sozinho. A execução responde 502 (veja `net._http_response`, passo 9). |
+| `pending` / `http_429` | Limite do provedor. Sai quando o limite voltar. A execução responde 502 (como em 401 e 403), mesmo que parte do lote já tenha saído. |
 | `pending` sem código | Ainda na fila, ou limite diário (`daily_limit`) atingido. |
 | `failed` / `http_4xx` | O provedor recusou o envio (endereço, por exemplo). |
 | `failed` / `result_unknown` | Não se sabe se saiu e já passaram 23 h; não é reenviado, para não duplicar. |
@@ -490,6 +490,9 @@ select status, error_code, attempts, count(*) from app.email_outbox group by 1, 
 | `failed` / `idempotency_mismatch` | O endereço ou o nome da obra mudou entre duas tentativas. Não se sabe se o primeiro saiu; conferir no painel do Resend. |
 | `failed` / `no_address` | O cliente não tem e-mail de login. |
 | `cancelled` | Atualização arquivada, obra ou empresa inativa, ou cliente desvinculado antes do envio. |
+
+### Atualizar a função com itens em envio
+A chave de idempotência mudou (passou a levar remetente, nome e endereço do produto, além do destinatário). Item aceito pelo provedor com a chave antiga e que ficou sem a marca "enviado" sai de novo depois da atualização, e a pessoa recebe dois e-mails. Antes de atualizar a função com o e-mail ligado, confira que não há item em envio: `select count(*) from app.email_outbox where status = 'sending';` deve dar 0. A chave de idempotência da Resend vence em 24 h: um item que ficou em `sending` sem a marca por mais tempo que isso também pode sair de novo.
 
 ### Desligar e religar
 - Desligar: `update app.email_settings set updates_enabled = false;` (para na hora; o pendente espera). Se preciso,

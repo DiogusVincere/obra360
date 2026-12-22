@@ -269,3 +269,60 @@ it('obra trocada enquanto o adendo era conferido: a lista da anterior não entra
   expect(view.text()).not.toContain('Adendo da primeira obra')
   expect(alerts()).not.toContain('já foi registrado')
 })
+
+/** Resposta perdida, saída da conta e volta: a tela remonta e o texto guardado volta. */
+async function leaveAndComeBack() {
+  await runTransitionHooks('user')
+  view.unmount()
+  resetTransitionForTests()
+  await open()
+}
+
+it('adendo com resposta perdida, saída da conta e volta: reenviar o mesmo texto não duplica', async () => {
+  server.status = 'closed'
+  await open()
+  loseResponse = true
+  await addendumText().setValue('Texto do adendo')
+  await register()
+  expect(server.addenda).toHaveLength(1)
+  const firstId = vi.mocked(addAddendum).mock.calls[0]![1]
+  await leaveAndComeBack()
+  expect(addendumText().element.value).toBe('Texto do adendo')
+  await register()
+  // O segundo envio aconteceu, com o mesmo identificador, e a tela confirmou.
+  expect(vi.mocked(addAddendum).mock.calls).toHaveLength(2)
+  expect(vi.mocked(addAddendum).mock.calls[1]![1]).toBe(firstId)
+  expect(view.text()).toContain('Adendo registrado.')
+  expect(server.addenda.map((a) => a.text)).toEqual(['Texto do adendo'])
+})
+
+it('aba com o campo do adendo vazio não apaga o texto guardado por outra aba', async () => {
+  server.status = 'closed'
+  await open()
+  const key = 'obra360.rdoAddendum:user:rdo'
+  localStorage.setItem(key, JSON.stringify({ text: 'Da outra aba', id: 'id-da-outra-aba' }))
+  await runTransitionHooks('user')
+  expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ text: 'Da outra aba', id: 'id-da-outra-aba' })
+})
+
+it('adendo com resposta perdida, saída e volta com o texto completado: cai no aviso do texto já registrado', async () => {
+  server.status = 'closed'
+  await open()
+  loseResponse = true
+  await addendumText().setValue('Texto do adendo')
+  await register()
+  await leaveAndComeBack()
+  await addendumText().setValue('Texto do adendo, completado')
+  await register()
+  expect(alerts()).toContain('O texto anterior já foi registrado')
+  expect(server.addenda).toHaveLength(1)
+})
+
+it('texto guardado por uma versão anterior, só o texto, volta e é enviado com identificador novo', async () => {
+  server.status = 'closed'
+  localStorage.setItem('obra360.rdoAddendum:user:rdo', 'Texto antigo')
+  await open()
+  expect(addendumText().element.value).toBe('Texto antigo')
+  await register()
+  expect(server.addenda.map((a) => a.text)).toEqual(['Texto antigo'])
+})
