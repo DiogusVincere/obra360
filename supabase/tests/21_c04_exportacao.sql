@@ -1,7 +1,7 @@
 -- Brief C-04 — Exportação completa dos dados da empresa: só admin, cotas, filtro estrito por empresa, segredos fora,
 -- contagens, reserva do processamento, limpeza e auditoria.
 begin;
-select plan(110);
+select plan(112);
 \ir _fixtures.inc
 -- Só neste teste (desfeito no rollback): o próprio teste lê colunas que o app não lê.
 grant select on public.data_exports, public.attachments, public.document_versions to service_role;
@@ -197,6 +197,16 @@ select ok((select bool_and(not tests.c04_has_b(rows)) from c04_pages),
   'Nenhuma página da empresa A contém ids ou dados da empresa B');
 select ok((select bool_and(jsonb_array_length(rows) = total and total = tests.c04_expected(table_name)) from c04_pages),
   'Linhas exportadas = contagem da RPC = count(*) da empresa, em toda tabela');
+-- Paginação por chave: a página depois da primeira linha começa na segunda, sem depender de deslocamento.
+set local role service_role;
+select is(
+  public.data_export_page(current_setting('tests.c04_first')::uuid, current_setting('tests.c04_lease')::uuid, 'profiles', 0, 1,
+    public.data_export_page(current_setting('tests.c04_first')::uuid, current_setting('tests.c04_lease')::uuid, 'profiles', 0, 1) -> 0) -> 0 -> 'id',
+  (select rows -> 1 -> 'id' from c04_pages where table_name = 'profiles'),
+  'Página pelo cursor começa na linha seguinte à última lida');
+select throws_ok($$ select public.data_export_page(current_setting('tests.c04_first')::uuid,
+  current_setting('tests.c04_lease')::uuid, 'profiles', 0, 1, '{}'::jsonb) $$, '22023', null, 'Cursor sem a chave é recusado');
+reset role;
 select is((select total from c04_pages where table_name = 'daily_reports'), 1::bigint,
   'Exporta o RDO fechado da empresa A (e só ele)');
 select ok((select rows::text like '%' || tests.c04(31) || '%' and rows::text like '%"status": "closed"%'

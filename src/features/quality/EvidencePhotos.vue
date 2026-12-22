@@ -81,7 +81,7 @@ async function togglePicker() {
       class="photo-grid"
     >
       <li
-        v-for="id in ordered"
+        v-for="(id, position) in ordered"
         :key="id"
       >
         <img
@@ -97,6 +97,7 @@ async function togglePicker() {
           v-if="editable && removable"
           type="button"
           class="button-secondary"
+          :aria-label="dates.has(id) ? `Retirar foto ${position + 1}, de ${formatDateTime(dates.get(id))}` : `Retirar foto ${position + 1}`"
           @click="emit('remove', id)"
         >
           Retirar
