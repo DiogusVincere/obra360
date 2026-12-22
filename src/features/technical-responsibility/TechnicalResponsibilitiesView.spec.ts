@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import View from './TechnicalResponsibilitiesView.vue'
 
 type Put = { title?: string; documentId?: string }
-const s = vi.hoisted(() => ({ failSave: 1, saved: [] as unknown[], puts: [] as Put[], rows: [] as unknown[] }))
+const s = vi.hoisted(() => ({ failSave: 1, saved: [] as unknown[], puts: [] as Put[], rows: [] as unknown[], errors: [] as object[], tried: [] as unknown[] }))
 vi.mock('@/features/projects/access', () => ({ workspaceAccess: async () => ({ edit: true }) }))
 // Cada envio devolve uma versão diferente: o teste confere qual delas foi vinculada.
 vi.mock('@/features/projects/storage', () => ({ documentStorage: { put: async (p: Put) => { s.puts.push(p); return `versao-${s.puts.length}` } } }))
@@ -11,6 +11,9 @@ vi.mock('@/services/supabase', () => {
   const chain = (result: () => unknown): object => new Proxy({}, { get: (_, prop) => prop === 'then'
     ? (ok: (v: unknown) => unknown) => Promise.resolve(result()).then(ok) : () => chain(result) })
   const save = (row: unknown) => chain(() => {
+    s.tried.push(row)
+    const next = s.errors.shift()
+    if (next) return { data: null, error: next }
     if (s.failSave) { s.failSave--; return { data: null, error: { message: 'Failed to fetch' } } }
     s.saved.push(row); return { data: null, error: null }
   })
@@ -23,7 +26,7 @@ vi.mock('@/services/supabase', () => {
   return { supabase: { from: (table: string) => ({ select: () => chain(() => read(table)), insert: save, update: save }) } }
 })
 
-beforeEach(() => { s.failSave = 1; s.saved = []; s.puts = []; s.rows = [] })
+beforeEach(() => { s.failSave = 1; s.saved = []; s.puts = []; s.rows = []; s.errors = []; s.tried = [] })
 
 const row = {
   id: 'r1', type: 'ART', council: 'CREA', number: '111', professional_name: 'Profissional DEMONSTRATIVO', uf: 'SP',
@@ -75,4 +78,55 @@ it('edição com documento interno ativo: mudando o número, o PDF vai para um d
   expect(s.puts[1]).toMatchObject({ title: 'ART 222' })
   expect(s.puts[1]!.documentId).toBeUndefined()
   expect(s.saved[0]).toMatchObject({ number: '222', document_version_id: 'versao-2' })
+})
+
+it('número trocado sem PDF novo: recusa em vez de manter o comprovante do número antigo', async () => {
+  s.rows = [row]
+  s.failSave = 0
+  const view = await openForm(/editar registro/i)
+  const f = view.get('form')
+  await f.findAll('input[type="text"], input:not([type])')[0]!.setValue('222')
+  await f.trigger('submit'); await flushPromises()
+  expect(view.text()).toContain('O PDF anexado é do registro ART 111')
+  expect(s.tried).toHaveLength(0)
+  // Corrigindo só o nome, o comprovante continua o mesmo.
+  await f.findAll('input[type="text"], input:not([type])')[0]!.setValue('111')
+  await f.findAll('input[type="text"], input:not([type])')[1]!.setValue('Profissional DEMONSTRATIVO corrigido')
+  await f.trigger('submit'); await flushPromises()
+  expect(s.saved[0]).toMatchObject({ number: '111', document_version_id: 'versao-0' })
+})
+
+it('trocar de registro ou abrir um novo com texto digitado pergunta antes de descartar', async () => {
+  s.rows = [row, { ...row, id: 'r2', number: '333' }]
+  const view = await openForm(/editar registro/i)
+  const name = () => view.get('form').findAll('input[type="text"], input:not([type])')[1]!
+  await name().setValue('Nome digitado DEMONSTRATIVO')
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  await view.findAll('button').find((b) => /novo registro/i.test(b.text()))!.trigger('click')
+  await view.findAll('button').filter((b) => /editar registro/i.test(b.text()))[1]!.trigger('click')
+  expect(confirm).toHaveBeenCalledTimes(2)
+  expect((name().element as HTMLInputElement).value).toBe('Nome digitado DEMONSTRATIVO')
+  confirm.mockReturnValue(true)
+  await view.findAll('button').find((b) => /novo registro/i.test(b.text()))!.trigger('click')
+  expect((name().element as HTMLInputElement).value).toBe('')
+  confirm.mockRestore()
+})
+
+it('resposta perdida no cadastro: a repetição usa o mesmo id e "já existe" conta como gravado', async () => {
+  s.failSave = 0
+  s.errors = [{ message: 'Failed to fetch' }, { code: '23505', message: 'duplicate key value violates unique constraint' }]
+  const view = await openForm(/novo registro/i)
+  const f = view.get('form')
+  const inputs = f.findAll('input[type="text"], input:not([type])')
+  await inputs[0]!.setValue('444')
+  await inputs[1]!.setValue('Profissional DEMONSTRATIVO')
+  for (const sel of f.findAll('select')) if (sel.findAll('option').some((o) => o.element.value === 'SP')) await sel.setValue('SP')
+  await f.findAll('input[type="checkbox"]')[0]!.setValue(true)
+  await f.get('input[type="date"]').setValue('2026-12-01')
+  await f.trigger('submit'); await flushPromises()
+  await f.trigger('submit'); await flushPromises()
+  const ids = s.tried.map((r) => (r as { id: string }).id)
+  expect(ids).toHaveLength(2)
+  expect(ids[1]).toBe(ids[0])
+  expect(view.find('form').exists()).toBe(false)
 })

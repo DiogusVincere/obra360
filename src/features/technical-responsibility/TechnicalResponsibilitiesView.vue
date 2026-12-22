@@ -2,7 +2,8 @@
 import { ref, watch } from 'vue'
 import { supabase } from '@/services/supabase'
 import { errorMessage } from '@/shared/lib/errors'
-import { trackUnsavedForm } from '@/shared/lib/unsavedEdits'
+import { LEAVE_MESSAGE, trackUnsavedForm } from '@/shared/lib/unsavedEdits'
+import { uuidv7 } from '@/shared/lib/uuid'
 import { formatDate } from '@/shared/lib/format'
 import type { Tables } from '@/shared/types/database'
 import { workspaceAccess } from '@/features/projects/access'
@@ -80,7 +81,13 @@ watch([() => props.orgId, () => props.projectId], async () => {
   finally { loading.value = false }
 }, { immediate: true })
 
+// Id do registro novo, gerado uma vez por formulário: repetir depois de perder a resposta não cria outro registro.
+let newId = ''
+
 function open(row?: Responsibility) {
+  // Trocar de registro ou abrir um novo descartaria o que foi digitado: pergunta antes.
+  if (markSaved.dirty() && !window.confirm(LEAVE_MESSAGE)) return
+  newId = uuidv7()
   form.value = row ? {
     type: row.type, council: row.council, number: row.number, professional_name: row.professional_name, uf: row.uf,
     registered_on: row.registered_on, closed_on: row.closed_on ?? '', status: row.status, activities: [...row.activities],
@@ -105,6 +112,11 @@ async function save() {
     const uf = f.uf.trim().toUpperCase()
     if (!federativeUnits.includes(uf)) throw new Error('Selecione uma UF.')
     if (f.status !== 'active' && f.closed_on && f.closed_on < f.registered_on) throw new Error('Confira a data da mudança de situação.')
+    // Tipo ou número mudaram e nenhum PDF foi escolhido: o comprovante antigo é de outro registro e não pode ficar vinculado.
+    const renamedRecord = !!editing.value && (f.type !== editing.value.type || f.number.trim() !== editing.value.number)
+    if (renamedRecord && editing.value?.document_version_id && !file && !uploaded.value && !existingVersion.value) {
+      throw new Error(`O PDF anexado é do registro ${editing.value.type} ${editing.value.number}. Anexe o PDF de ${f.type} ${f.number.trim()} ou escolha um PDF já enviado.`)
+    }
     if (file && !uploaded.value) {
       let documentId = ''
       // Tipo ou número mudaram: o título nasce deles, então vai para um documento novo e o antigo não é renomeado.
@@ -130,8 +142,9 @@ async function save() {
     const result = editing.value
       ? await supabase.from('technical_responsibilities').update(fields)
         .eq('organization_id', props.orgId).eq('project_id', props.projectId).eq('id', editing.value.id).select('id').single()
-      : await supabase.from('technical_responsibilities').insert({ ...fields, organization_id: props.orgId, project_id: props.projectId })
-    if (result.error) throw result.error
+      : await supabase.from('technical_responsibilities').insert({ ...fields, id: newId, organization_id: props.orgId, project_id: props.projectId })
+    // Id já gravado: a tentativa anterior entrou e só a resposta se perdeu.
+    if (result.error && !(!editing.value && result.error.code === '23505')) throw result.error
     showForm.value = false
     await loadRows()
   } catch (err) { error.value = errorMessage(err) }
