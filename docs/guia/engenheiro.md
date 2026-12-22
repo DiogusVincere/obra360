@@ -7,12 +7,16 @@
 - O app registra. A decisão técnica é do responsável técnico habilitado.
 - Fechar RDO, concluir (aprovar ou reprovar) FVS e a ciência do cliente são **assinatura eletrônica simples** (Lei 14.063/2020), com data e hora do servidor e código verificador (hash, uma "impressão digital" do registro). Não são assinatura qualificada, não são laudo e não substituem ART/RRT/TRT, nem norma da ABNT.
 - O servidor grava a data e a hora em que recebeu cada foto e registro. O horário da foto na tela é o do celular de quem tirou. Não são prova técnica, laudo nem perícia.
+- Siglas: EAP (lista de serviços da obra), RDO (diário de obra), FVS (ficha de verificação de serviço) e NC (não conformidade: registro de algo que não passou na inspeção).
 - Modelos de FVS são ponto de partida: valide-os tecnicamente antes de usar. O app não traz nem confere requisito normativo.
 - ART/RRT/TRT: emissão e baixa são feitas no conselho. O app não confere número nem autenticidade.
 - O nome na tela é "Diário de obra (RDO)".
 - Para aprovar ou reprovar FVS, seu cadastro precisa de "Pode validar serviços" (o administrador concede).
 
 ## Tarefas comuns
+
+### Primeiro acesso
+Abra o link de convite que o administrador mandou, no mesmo aparelho que você vai usar (vale 72 horas e só funciona uma vez), toque em "Entrar para aceitar" e siga até "Aceitar convite" (informe o "Nome completo" e marque "Li e aceito" nos termos). Depois, para entrar: "Entrar", o seu e-mail e o link que chegar nele.
 
 ### 1. Acompanhar a EAP e o progresso
 1. Na obra, abra "EAP e progresso".
@@ -22,7 +26,7 @@
 5. Avanço físico = o que foi executado. Avanço validado = só serviços concluídos e, quando a inspeção é exigida, com FVS aprovada.
 
 ### 2. Montar ou ajustar modelos de FVS
-1. No painel de "Qualidade (FVS e NC)", abra "Modelos de FVS da empresa".
+1. Na obra, abra "Qualidade (FVS e NC)" e, nela, "Modelos de FVS da empresa".
 2. Toque em "Novo modelo" e informe nome e categoria.
 3. Toque em "Editar itens". Para cada verificação, toque em "Adicionar item" e marque "Obrigatório" e "Exige foto" quando couber.
 4. "Salvar rascunho" e depois "Publicar versão". Cada publicação cria versão nova; FVS já feitas não mudam.
@@ -32,7 +36,7 @@
 1. A FVS aparece para serviço que exige inspeção e já teve a execução finalizada pela equipe ("Execução finalizada", status "Aguardando inspeção" na EAP). Em "Qualidade (FVS e NC)", em "Serviços com inspeção", escolha o modelo e toque em "Iniciar FVS" (ou "Continuar FVS").
 2. Responda cada item: "Conforme", "Não conforme" ou "Não se aplica". Anexe fotos do serviço.
 3. "Salvar respostas".
-4. Conclua com "Aprovar FVS" ou "Reprovar FVS". Reprovar e "Descartar FVS" exigem motivo. Ao reprovar, informe a gravidade da NC: Baixa, Média, Alta ou Crítica.
+4. Conclua com "Aprovar FVS" ou "Reprovar FVS". Reprovar e "Descartar FVS" exigem motivo. Ao reprovar, informe a gravidade da NC: Baixa, Média, Alta ou Crítica. "Reprovar FVS" é para o serviço com defeito e abre uma NC. "Descartar FVS" encerra a FVS sem aprovar nem reprovar o serviço: ela fica no histórico e não abre NC.
 5. O resultado fica em "Histórico de FVS" com código verificador de integridade (hash SHA-256).
 
 ### 4. Tratar não conformidades (NC)
@@ -44,7 +48,7 @@
 
 ### 5. Fechar o RDO
 1. Na obra, abra "Diário de obra (RDO)" e escolha a data ("Abrir dia").
-2. Preencha clima e condição (Manhã/Tarde), efetivo (função, origem, pessoas) e "Sem atividade no dia", se for o caso.
+2. Preencha clima e condição (Manhã/Tarde), efetivo (função, origem e quantidade de pessoas: só o número, nunca o nome) e "Sem atividade no dia", se for o caso.
 3. "Equipamentos": toque em "Adicionar equipamento" e informe "Equipamento", "Origem" ("Próprio" ou "Locado ou de terceiro") e "Quantidade (unidades)"; "Remover equipamento" tira a linha. Pode deixar em branco. Se houver RDO anterior, o app pode copiar a lista dele: confira o que está hoje na obra. "Outras anotações" (opcionais): "Materiais recebidos", "Visitas", "Ocorrências", "Pendências" e "Plano do dia seguinte". Não escreva nomes de trabalhadores, CPF nem dados de saúde ou de acidentes.
 4. "Salvar rascunho". Depois "Fechar RDO" (precisa de internet e de rascunho salvo). Fechar registra o dia e não substitui a sua conferência.
 5. Correção posterior: "Registrar adendo". RDO fechado não se edita.
@@ -68,7 +72,7 @@
 ## Antes de ir para área sem sinal
 > **Leve papel.** Depois de cerca de 1 hora sem internet, se o app for reaberto ou recarregado, tudo fica **só para leitura**. O celular pode recarregar o app sozinho, por exemplo quando você troca de aplicativo ou fica com a tela apagada. Por isso, depois de cerca de 1 hora sem internet, não conte com o registro no app.
 
-1. Com internet: entre no app (na primeira vez, aceite antes o convite) e abra a obra, a tela "EAP e progresso" e o "Diário de obra (RDO)". Abrir o RDO já guarda o dia de hoje; confira a "Data do RDO".
+1. Com internet: entre no app (na primeira vez, aceite antes o convite) e abra a obra, a tela "EAP e progresso" e o "Diário de obra (RDO)": é isso que guarda os dados no aparelho para usar sem sinal. Abrir o RDO já guarda o dia de hoje; confira a "Data do RDO".
 2. Vá para a área sem sinal com o app aberto na "EAP e progresso" ou no "Diário de obra (RDO)", e não feche sem precisar.
 3. Não toque em "Sair": esse botão desconecta a sua conta. Para parar de usar o app, salve e troque de aplicativo.
 4. Sem sinal, para ir da EAP ao RDO, salve e toque em "Voltar à obra": aparecem os botões "RDO" e "EAP (serviços da obra)" da cópia guardada.
@@ -80,8 +84,8 @@ Instalar no celular, abrir sem internet, modo só para leitura e atualização d
 - Funciona sem sinal: salvar progresso e status, tirar fotos, salvar rascunho do RDO.
 - Exigem internet: fechar RDO, adendo, aprovar/reprovar FVS, publicar ao cliente, editar estrutura da EAP.
 - O envio só acontece com o app aberto.
-- Os itens pendentes ficam no aparelho **sem proteção extra** (sem criptografia) até serem enviados. Em aparelho compartilhado ou de terceiros, envie tudo antes e não deixe nada pendente. **Não saia da conta** ("Sair") com itens pendentes. Salve antes: se houver texto não salvo, o app pergunta, e o que você confirmar descartar se perde (no RDO, o app ainda tenta guardar o rascunho).
-- O topo mostra "itens salvos no aparelho". Toque em "Enviar agora" com internet. Com erro: "Tentar de novo" ou "Descartar" (pergunta antes e apaga de vez). Foto recusada com internet continua no aparelho, na barra de envios.
+- Os itens pendentes ficam no aparelho **sem proteção extra** (sem criptografia) até serem enviados. Em aparelho compartilhado ou de terceiros, envie tudo antes e não deixe nada pendente. **Evite sair da conta** ("Sair") com itens pendentes: eles ficam guardados, mas sem internet você só entra de novo quando o sinal voltar. Salve antes: se houver texto não salvo, o app pergunta, e o que você confirmar descartar se perde (no RDO, o app ainda tenta guardar o rascunho).
+- O topo mostra "itens salvos no aparelho". Quando a internet voltar, deixe o app aberto e a tela acesa: o envio começa sozinho. Se não começar, toque em "Enviar agora". Com erro: "Tentar de novo" ou "Descartar" (pergunta antes e apaga de vez). Foto recusada com internet continua no aparelho, na barra de envios.
 - Erro em RDO: "Ver dados locais do RDO" antes de "Descartar dados locais".
 - "Sair" avisa se há itens não enviados. Os itens ficam guardados e são enviados no seu próximo login.
 - "Sair" sem internet funciona, mas apaga a cópia da EAP e do RDO deste aparelho, e entrar de novo exige internet. Os itens não enviados continuam guardados.
@@ -94,7 +98,7 @@ Instalar no celular, abrir sem internet, modo só para leitura e atualização d
 - **Item com erro de envio:** "Tentar de novo". Se repetir, anote o texto do erro e o horário e avise quem conduz o piloto.
 - **Aprovou ou reprovou por engano:** não há edição. Registre nova inspeção ("Pedir reinspeção") e anote o motivo.
 - **RDO fechado com erro:** "Registrar adendo".
-- **Publicou algo que não devia:** "Despublicar documento", "Retirar do portal" ou "Ocultar do cliente" na foto, e avise o administrador.
+- **Publicou algo que não devia:** "Despublicar documento" no documento, "Retirar do portal" no relatório, "Ocultar do cliente" na foto, ou "Arquivar" no aviso escrito (e publique um aviso de correção). Depois, avise o administrador.
 
 ## Privacidade (LGPD)
 - Não escreva dados de saúde, CPF nem nomes de trabalhadores em RDO, FVS, NC ou avisos. Relato de acidente identificável não entra. Vale para todo campo de texto (Local, Descrição, justificativas, motivo de reprovação, avisos).

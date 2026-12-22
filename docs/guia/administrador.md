@@ -14,6 +14,7 @@
 ## Tarefas comuns
 
 ### 1. Entrar
+Se você recebeu um convite para uma empresa que já existe, abra o link do convite e **pule o passo 2** (não crie outra empresa).
 1. Abra o app e vá em "Entrar".
 2. Digite o e-mail e toque em "Enviar link de acesso".
 3. Abra o e-mail **neste aparelho** e toque no link. Ele vale pouco tempo e só uma vez.
@@ -34,7 +35,7 @@
 1. No painel, em "Obras", toque em "Clientes" e depois em "Novo cliente".
 2. Preencha só o necessário: nome, tipo de pessoa, e-mail e telefone. CPF/CNPJ é opcional: só preencha se precisar.
 3. Toque em "Salvar cliente".
-4. Na linha do cliente, toque em "Conceder acesso ao portal" e envie o link direto ao cliente. "Revogar acesso e convites" tira o acesso.
+4. Na linha do cliente, toque em "Conceder acesso ao portal" e envie o link direto ao cliente. "Revogar acesso e convites" tira o acesso. Para o cliente já encontrar a obra ao entrar, faça antes o passo 5 e vincule o cliente à obra.
 
 ### 5. Cadastrar a obra
 1. No painel, toque em "Nova obra" e preencha Identificação, Classificação, Imóvel e legal, e Datas.
@@ -46,7 +47,7 @@
 ### 6. Montar a EAP
 1. Na obra, abra "EAP e progresso".
 2. Para partir de um modelo: em "Modelos", escolha o modelo (DEMONSTRATIVO, editável) e toque em "Aplicar".
-3. Ou use "Incluir item": nome, tipo (Grupo ou Serviço), peso e medição. O peso define quanto cada serviço conta no avanço da obra. "Não se aplica" tira o serviço do cálculo.
+3. Ou use "Incluir item": nome, tipo (Grupo, que agrupa serviços, como "Fundação"; ou Serviço, a tarefa executada, como "Escavação"), peso e medição. O peso define quanto cada serviço conta no avanço da obra. "Não se aplica" tira o serviço do cálculo.
 4. "Exige inspeção para contar como validado": quem decide quais serviços precisam de inspeção é o RT. Combine com ele antes de marcar.
 5. Editar estrutura exige internet.
 
@@ -58,9 +59,9 @@ Combine com o RT o que pode ser publicado. O app não confere o conteúdo.
 4. Avisos por escrito: na obra, toque em "Avisos ao cliente" (administrador e engenheiro). Preencha "Tipo", "Título" e "Texto ao cliente" e, em "Quando publicar", escolha "Guardar como rascunho", "Publicar agora" ou "Agendar" (informe "Publicar em"). Rascunho e aviso agendado podem ser editados com "Editar". Depois de publicado, o aviso não se edita: use "Arquivar" e publique um aviso de correção. O app alerta se o texto parece ter CPF, CNPJ, e-mail ou telefone: revise antes de publicar. Use linguagem simples e não prometa conformidade; o aviso não substitui laudo, ART/RRT/TRT nem aceite formal.
 
 ### 8. Exportar e consultar
-- "Exportar dados" no painel, só administrador: "Solicitar exportação". Você recebe um arquivo ZIP, disponível por 24 horas em "Histórico de exportações". Cada link de download vale 2 minutos e o app não envia e-mail. Dá para pedir até 3 exportações a cada 24 horas, uma por vez. O arquivo contém dados pessoais e os originais de serviço oculto com localização, e não tem senha. Guarde em local com acesso restrito, não envie por WhatsApp nem por e-mail comum, não repasse a terceiros e apague a cópia quando não precisar mais.
+- "Exportar dados" no painel, só administrador: "Solicitar exportação". Você recebe um arquivo ZIP (uma pasta compactada, que se abre no computador), disponível por 24 horas em "Histórico de exportações". Cada link de download vale 2 minutos e o app não envia e-mail. Dá para pedir até 3 exportações a cada 24 horas, uma por vez. O arquivo contém dados pessoais e os originais de serviço oculto com localização, e não tem senha. Guarde em local com acesso restrito, não envie por WhatsApp nem por e-mail comum, não repasse a terceiros e apague a cópia quando não precisar mais.
 - "Histórico interno" (botão na obra): linha do tempo de auditoria da obra, visível só para administrador e engenheiro. Textos livres, como observações e justificativas, não aparecem nela.
-- "Exportar RDOs em PDF" (só administrador e engenheiro): na tela do "Diário de obra (RDO)", escolha "Data inicial" e "Data final" (até 31 dias; só entram RDOs fechados), toque em "Gerar PDF" e depois em "Baixar PDF". Precisa de internet. O link de download vale poucos minutos; se vencer, o app gera outro ao tocar de novo. O app mostra o código de integridade (SHA-256) do arquivo.
+- "Exportar RDOs em PDF" (só administrador e engenheiro): na tela do "Diário de obra (RDO)", escolha "Data inicial" e "Data final" (até 31 dias; só entram RDOs fechados), toque em "Gerar PDF" e depois em "Baixar PDF". Precisa de internet. O link de download vale poucos minutos; se vencer, o app gera outro ao tocar de novo. O app mostra o código de integridade (SHA-256) do arquivo: uma "impressão digital" que prova que ele não foi alterado. Você não precisa fazer nada com ele no dia a dia.
 
 ### 9. Relatórios PDF e ciência do cliente
 1. Na obra, toque em "Relatórios PDF". Em "Gerar relatório PDF", escolha "Tipo", "Início" e "Fim": até 7 dias no semanal e até 31 no mensal e no fotográfico, com no máximo 60 fotos.
@@ -85,12 +86,12 @@ Instalar no celular, abrir sem internet, modo só para leitura e atualização d
 - Funciona sem sinal: iniciar e concluir serviço, progresso, fotos e rascunho do RDO.
 - Exigem internet: fechar RDO, publicar ao cliente e gerar PDF. Fechar o RDO registra o dia e não substitui a conferência do RT.
 - O envio só acontece com o app aberto.
-- Se o topo mostrar "itens salvos no aparelho" ou "envios com erro", abra o app com internet e toque em "Enviar agora". "Ver" lista os itens.
+- Se o topo mostrar "itens salvos no aparelho" ou "envios com erro", abra o app com internet e deixe a tela acesa: o envio começa sozinho. Se não começar, toque em "Enviar agora". "Ver" lista os itens.
 - Item com erro: "Tentar de novo" ou "Descartar". Só descarte se o engenheiro mandar.
 - "Sair" avisa quando há itens não enviados. Eles ficam no aparelho até a mesma pessoa entrar de novo. Prefira enviar antes de sair.
 - "Sair" sem internet funciona, mas apaga a cópia da EAP e do RDO deste aparelho, e entrar de novo exige internet. Os itens não enviados continuam guardados.
 - Aparelho compartilhado: os itens de outra pessoa ficam guardados até ela entrar. Combine um aparelho por pessoa.
-- Os itens pendentes ficam no aparelho **sem proteção extra** (sem criptografia) até serem enviados. Em aparelho compartilhado ou de terceiros, envie tudo antes e não deixe nada pendente. **Não saia da conta** ("Sair") com itens pendentes. Salve antes: se houver texto não salvo, o app pergunta, e o que você confirmar descartar se perde (no RDO, o app ainda tenta guardar o rascunho).
+- Os itens pendentes ficam no aparelho **sem proteção extra** (sem criptografia) até serem enviados. Em aparelho compartilhado ou de terceiros, envie tudo antes e não deixe nada pendente. **Evite sair da conta** ("Sair") com itens pendentes: eles ficam guardados, mas sem internet você só entra de novo quando o sinal voltar. Salve antes: se houver texto não salvo, o app pergunta, e o que você confirmar descartar se perde (no RDO, o app ainda tenta guardar o rascunho).
 
 ## Se der errado
 - **"Tentar novamente":** busca de novo os dados da tela. Não reenvia o que está no aparelho (isso é "Enviar agora", ou "Tentar de novo" na lista de itens com erro).
@@ -100,7 +101,7 @@ Instalar no celular, abrir sem internet, modo só para leitura e atualização d
 - **Enviou convite para o e-mail errado:** use "Cancelar convite" e gere outro.
 - **"Fechar RDO" não aparece ou não funciona:** precisa de internet e de rascunho salvo. Fechado, o RDO não se edita; use "Registrar adendo".
 - **Itens com erro:** "Tentar de novo". Se repetir, anote o texto do erro e o horário e avise quem conduz o piloto.
-- **Publicou sem querer:** use "Despublicar documento" ou "Retirar do portal" e avise o RT.
+- **Publicou sem querer:** use "Despublicar documento" no documento, "Retirar do portal" no relatório, "Ocultar do cliente" na foto, ou "Arquivar" no aviso escrito (e publique um aviso de correção). Depois, avise o RT.
 - **Dúvida técnica ou de norma:** pergunte ao RT. O app não responde.
 
 ## Privacidade (LGPD)
