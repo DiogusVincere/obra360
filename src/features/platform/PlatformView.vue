@@ -165,7 +165,12 @@ async function publishDoc() {
       <h2 id="h-empresas">
         Empresas
       </h2>
-      <div class="table-wrap">
+      <div
+        class="table-wrap"
+        role="region"
+        aria-labelledby="h-empresas"
+        tabindex="0"
+      >
         <table class="data">
           <thead>
             <tr>
