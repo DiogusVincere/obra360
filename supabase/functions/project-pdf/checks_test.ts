@@ -1,27 +1,48 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { pdfLooksComplete, sameUpload } from './checks.ts'
+import { pdfLooksComplete, sameUpload, type UploadRequest } from './checks.ts'
 
 const bytes = (text: string) => new TextEncoder().encode(text).buffer
 
 describe('envio de PDF', () => {
-  it('PDF sem %%EOF no fim é incompleto; com espaço ou lixo curto depois, passa', () => {
+  it('PDF sem %%EOF no fim é incompleto; depois do último, só espaço ou NUL', () => {
     expect(pdfLooksComplete(bytes('%PDF-1.7\nDEMONSTRATIVO\n%%EOF\n'))).toBe(true)
-    expect(pdfLooksComplete(bytes(`%PDF-1.7\n%%EOF${' '.repeat(500)}`))).toBe(true)
+    expect(pdfLooksComplete(bytes(`%PDF-1.7\n%%EOF${' '.repeat(500)}\0\0`))).toBe(true)
     expect(pdfLooksComplete(bytes('%PDF-1.7\nDEMONSTRATIVO cortado'))).toBe(false)
     expect(pdfLooksComplete(bytes(`%PDF-1.7\n%%EOF\n${'x'.repeat(2000)}`))).toBe(false)
+    // Revisão incremental (ex.: assinatura) cortada depois do %%EOF anterior.
+    expect(pdfLooksComplete(bytes('%PDF-1.7\n%%EOF\n1 0 obj\n<< /Type /Sig /Contents <0A1B'))).toBe(false)
+    expect(pdfLooksComplete(bytes('%PDF-1.7\n%%EOF\n1 0 obj\n<< /Type /Sig >>\nendobj\n%%EOF\n'))).toBe(true)
   })
 
-  it('reenvio: acha a versão do mesmo documento (id em maiúsculas também) ou do documento novo com o mesmo título', () => {
-    const versions = [
-      { id: 'v1', document_id: 'doc-a', documents: { title: 'Projeto DEMONSTRATIVO' } },
-      { id: 'v2', document_id: 'doc-b', documents: [{ title: 'Outro DEMONSTRATIVO' }] },
-    ]
-    expect(sameUpload(versions, 'DOC-A', '')?.id).toBe('v1')
-    expect(sameUpload(versions, 'doc-b', '')?.id).toBe('v2')
-    expect(sameUpload(versions, '', 'Outro DEMONSTRATIVO')?.id).toBe('v2')
-    expect(sameUpload(versions, '', 'Título novo')).toBeNull()
-    expect(sameUpload(versions, 'doc-c', '')).toBeNull()
-    expect(sameUpload(null, 'doc-a', '')).toBeNull()
+  const versions = [
+    { id: 'v1', document_id: 'doc-a', notes: null,
+      documents: { title: 'Projeto DEMONSTRATIVO', category: 'project', visible_to_client: false, published_version_id: null } },
+    { id: 'v2', document_id: 'doc-b', notes: 'obs',
+      documents: [{ title: 'Outro DEMONSTRATIVO', category: 'contract', visible_to_client: true, published_version_id: 'v2' }] },
+  ]
+  const ask = (over: Partial<UploadRequest>): UploadRequest =>
+    ({ documentId: '', title: '', category: '', notes: '', visible: false, requireInternal: false, ...over })
+
+  it('reenvio igual: acha a versão do mesmo documento (id em maiúsculas também) ou do documento novo igual', () => {
+    expect(sameUpload(versions, ask({ documentId: 'DOC-A' }))?.id).toBe('v1')
+    expect(sameUpload(versions, ask({ documentId: 'doc-b', notes: 'obs', visible: true }))?.id).toBe('v2')
+    expect(sameUpload(versions, ask({ title: 'Projeto DEMONSTRATIVO', category: 'project' }))?.id).toBe('v1')
+    expect(sameUpload(null, ask({ documentId: 'doc-a' }))).toBeNull()
+  })
+
+  it('qualquer mudança no pedido grava de novo: título, categoria, observações ou publicação', () => {
+    expect(sameUpload(versions, ask({ title: 'Título novo', category: 'project' }))).toBeNull()
+    expect(sameUpload(versions, ask({ title: 'Projeto DEMONSTRATIVO', category: 'contract' }))).toBeNull()
+    expect(sameUpload(versions, ask({ documentId: 'doc-a', notes: 'nova' }))).toBeNull()
+    expect(sameUpload(versions, ask({ documentId: 'doc-a', visible: true }))).toBeNull()
+    expect(sameUpload(versions, ask({ documentId: 'doc-b', notes: 'obs' }))).toBeNull()
+  })
+
+  it('PDF que precisa ser interno nunca reaproveita documento publicado nem arquivado', () => {
+    expect(sameUpload(versions, ask({ documentId: 'doc-b', notes: 'obs', visible: true, requireInternal: true }))).toBeNull()
+    expect(sameUpload(versions, ask({ documentId: 'doc-a', requireInternal: true }))?.id).toBe('v1')
+    const archived = [{ ...versions[0]!, documents: { ...versions[0]!.documents, archived_at: '2026-12-20T00:00:00Z' } }]
+    expect(sameUpload(archived, ask({ documentId: 'doc-a' }))).toBeNull()
   })
 })

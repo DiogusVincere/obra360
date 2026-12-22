@@ -1,9 +1,10 @@
 // Regras puras da geração do relatório (testáveis sem Deno nem Supabase).
 
 /** UUID em maiúsculas (URL digitada) é o mesmo id: normaliza antes de validar e de montar o caminho no bucket. */
-export function lowerIds(input: Record<string, unknown> | null) {
+export function lowerIds<T>(input: T): T {
+  const fields = input as Record<string, unknown> | null
   for (const field of ['orgId', 'projectId', 'reportId']) {
-    if (typeof input?.[field] === 'string') input[field] = (input[field] as string).toLowerCase()
+    if (typeof fields?.[field] === 'string') fields[field] = (fields[field] as string).toLowerCase()
   }
   return input
 }

@@ -94,3 +94,30 @@ it('foto ocultada durante a geração: a próxima tentativa usa outro id; falha 
   view.unmount()
   generate.mockRestore()
 })
+
+it('recusa atrasada da obra anterior não troca o id da geração da obra nova', async () => {
+  const api = await import('./api')
+  let refuseOld: (reason: Error) => void = () => {}
+  const generate = vi.spyOn(api.reportStorage, 'generate')
+    .mockImplementationOnce(() => new Promise((_, reject) => { refuseOld = reject }))
+    .mockRejectedValueOnce(new Error('Failed to fetch'))
+    .mockRejectedValueOnce(new Error('Failed to fetch'))
+  const view = mount(ReportsView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  const send = async () => {
+    await view.findAll('form').find((f) => f.text().includes('Gerar PDF'))!.trigger('submit')
+    await flushPromises()
+  }
+  await send()
+  await view.setProps({ projectId: 'obra-nova' })
+  await flushPromises()
+  await send()
+  refuseOld(new Error('Uma foto deixou de ser visível ao cliente. Gere o relatório de novo.'))
+  await flushPromises()
+  await send()
+  const ids = generate.mock.calls.map(([input]) => input.reportId)
+  expect(ids).toHaveLength(3)
+  expect(ids[2]).toBe(ids[1])
+  view.unmount()
+  generate.mockRestore()
+})

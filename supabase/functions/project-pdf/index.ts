@@ -147,7 +147,7 @@ Deno.serve(async (request) => {
   const hash = Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('')
   if (hash !== originalHash) return fail('O conteúdo recebido diverge do arquivo selecionado', 400)
 
-  // Resposta perdida: o mesmo arquivo, reenviado há pouco pela mesma pessoa ao mesmo documento, já está gravado.
+  // Resposta perdida: o mesmo arquivo e o mesmo pedido, reenviados há pouco pela mesma pessoa, já estão gravados.
   // Devolve a versão existente em vez de criar outra.
   // Falha nesta consulta não impede o envio: no pior caso, grava uma versão a mais (registrado no log).
   // shortcut: dois pedidos simultâneos (duas abas) passam os dois por aqui; fechar exige chave única no banco.
@@ -157,10 +157,12 @@ Deno.serve(async (request) => {
   if (sameFileError) console.error('project-pdf: consulta de reenvio', sameFileError.code)
   if (sameFile?.length) {
     const { data: versions, error: versionsError } = await server.from('document_versions')
-      .select('id, document_id, documents!document_versions_document_fk(title)')
+      .select('id, document_id, notes, documents!document_versions_document_fk(title, category, visible_to_client, published_version_id, archived_at)')
       .eq('organization_id', orgId).eq('project_id', projectId).in('attachment_id', sameFile.map((a) => a.id))
     if (versionsError) console.error('project-pdf: consulta de reenvio', versionsError.code)
-    const kept = sameUpload(versions, documentId, title)
+    const kept = sameUpload(versions, {
+      documentId, title, category, notes, visible: form?.get('visible') === 'true', requireInternal: form?.get('requireInternal') === 'true',
+    })
     if (kept) return response({ versionId: kept.id })
   }
 
