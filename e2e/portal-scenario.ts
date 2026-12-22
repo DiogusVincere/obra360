@@ -372,6 +372,12 @@ export async function createPortalScenario(page: Page, brandColor = '#1B4332'): 
   const pdfBytes = Buffer.from('%PDF-1.4\n%DEMONSTRATIVO\n%%EOF\n', 'utf8')
   const pdfHash = sha256(pdfBytes)
   const docUploadedAt = hoursAgo(2)
+  // O PDF de cada versão vai ao Storage, como no envio real: o download do portal precisa do arquivo.
+  for (const id of [attPubId, attIntId]) {
+    const up = await db.storage.from('org-files').upload(`org/${orgId}/project/${projectA1Id}/${id}/display`, pdfBytes,
+      { contentType: 'application/pdf', upsert: true })
+    if (up.error) throw up.error
+  }
 
   check(
     await db.from('documents').insert([
