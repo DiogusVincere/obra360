@@ -600,6 +600,8 @@ it('cópia do app anterior sem as listas: não envia serviços nem fotos (o serv
 it('remover o último serviço envia a lista vazia', async () => {
   vi.mocked(queueDraft).mockResolvedValue('queued')
   await open({ ...snapshot(draft), services: [withService] })
+  // O botão repetido por serviço diz de qual se trata.
+  expect(button('Remover serviço').attributes('aria-label')).toBe('Remover serviço Alvenaria DEMONSTRATIVA')
   await button('Remover serviço').trigger('click')
   await save()
   await vi.waitFor(() => expect(queueDraft).toHaveBeenCalledOnce())
