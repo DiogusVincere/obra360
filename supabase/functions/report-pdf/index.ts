@@ -2,6 +2,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 import { publicKey, serverKey } from '../_shared/server-key.ts'
 import { readBody } from '../_shared/body.ts'
 import { CloudflarePdfRenderer, MAX_PDF_BYTES } from '../_shared/pdf-renderer.ts'
+import { discardRefused, lowerIds } from './refusal.ts'
 import { ReportTooLargeError, sha256, storeReportPdf, type ReportSource, type ReportStorageProvider } from './template-v1.ts'
 
 const configuredOrigin = Deno.env.get('PROJECT_PDF_ALLOWED_ORIGIN')?.trim()
@@ -87,11 +88,7 @@ Deno.serve(async (request) => {
   if (requestOrigin && requestOrigin !== origin) return fail('Origem não autorizada', 403)
   if (request.method === 'OPTIONS') return new Response(null, { headers, status: 204 })
   if (request.method !== 'POST') return fail('Método inválido', 405)
-  const input = await readBody(request).catch(() => null)
-  // UUID em maiúsculas (URL digitada) é o mesmo id: normaliza antes de validar e de montar o caminho no bucket.
-  for (const field of ['orgId', 'projectId', 'reportId']) {
-    if (typeof input?.[field] === 'string') input[field] = input[field].toLowerCase()
-  }
+  const input = lowerIds(await readBody(request).catch(() => null))
   if (!input || typeof input !== 'object') return fail('Pedido inválido', 400)
 
   const url = Deno.env.get('SUPABASE_URL')!
@@ -163,13 +160,11 @@ Deno.serve(async (request) => {
     if (result.error) throw result.error
     return reply({ id: reservation.id, sha256: result.data })
   } catch (error) {
-    // Finalização recusada (ex.: foto ocultada durante a geração): o PDF guardado não vale mais. Sem apagá-lo,
-    // a repetição o reaproveitaria e falharia de novo. Apaga antes de soltar a reserva, enquanto ninguém mais escreve.
-    const refused = (error as { code?: string; message?: string } | null)?.code === '23514'
-    if (refused) await bucket.remove([key]).then(() => undefined, () => undefined)
+    // Apaga o PDF recusado antes de soltar a reserva. Outras falhas mantêm o PDF: a repetição com o mesmo id o reaproveita.
+    const refusal = await discardRefused(error, () => bucket.remove([key]))
     await server.rpc('release_report_pdf', lease).then(() => undefined, () => undefined)
     if (error instanceof ReportTooLargeError) return fail(error.message, 409)
-    if (refused && /foto/i.test((error as { message: string }).message)) return fail((error as { message: string }).message, 409)
+    if (refusal.message) return fail(refusal.message, 409)
     return fail('Não foi possível gerar o relatório. Tente novamente.', 502)
   }
 })

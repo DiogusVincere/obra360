@@ -1,5 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { isSchedulerCall, publicKey, serverKey } from '../_shared/server-key.ts'
+import { pdfLooksComplete, sameUpload } from './checks.ts'
 
 const configuredOrigin = Deno.env.get('PROJECT_PDF_ALLOWED_ORIGIN')?.trim()
 const allowedOrigin = configuredOrigin && URL.canParse(configuredOrigin) &&
@@ -139,8 +140,7 @@ Deno.serve(async (request) => {
 
   const bytes = await file.arrayBuffer()
   if (new TextDecoder().decode(bytes.slice(0, 5)) !== '%PDF-') return fail('O arquivo precisa ser um PDF', 400)
-  // PDF cortado (download interrompido) começa certo, mas não traz o fim; leitores aceitam o %%EOF nos últimos 1024 bytes.
-  if (!new TextDecoder('latin1').decode(bytes.slice(-1024)).includes('%%EOF')) {
+  if (!pdfLooksComplete(bytes)) {
     return fail('O PDF parece incompleto. Baixe o arquivo de novo e envie outra vez.', 400)
   }
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
@@ -149,15 +149,18 @@ Deno.serve(async (request) => {
 
   // Resposta perdida: o mesmo arquivo, reenviado há pouco pela mesma pessoa ao mesmo documento, já está gravado.
   // Devolve a versão existente em vez de criar outra.
-  const { data: sameFile } = await server.from('attachments').select('id')
+  // Falha nesta consulta não impede o envio: no pior caso, grava uma versão a mais (registrado no log).
+  // shortcut: dois pedidos simultâneos (duas abas) passam os dois por aqui; fechar exige chave única no banco.
+  const { data: sameFile, error: sameFileError } = await server.from('attachments').select('id')
     .eq('organization_id', orgId).eq('project_id', projectId).eq('created_by', user.id).eq('sha256_original', hash)
     .gte('created_at', new Date(Date.now() - 10 * 60 * 1000).toISOString())
+  if (sameFileError) console.error('project-pdf: consulta de reenvio', sameFileError.code)
   if (sameFile?.length) {
-    const { data: versions } = await server.from('document_versions')
+    const { data: versions, error: versionsError } = await server.from('document_versions')
       .select('id, document_id, documents!document_versions_document_fk(title)')
       .eq('organization_id', orgId).eq('project_id', projectId).in('attachment_id', sameFile.map((a) => a.id))
-    const kept = versions?.find((v) => documentId ? v.document_id === documentId
-      : (v.documents as { title?: string } | null)?.title === title)
+    if (versionsError) console.error('project-pdf: consulta de reenvio', versionsError.code)
+    const kept = sameUpload(versions, documentId, title)
     if (kept) return response({ versionId: kept.id })
   }
 
