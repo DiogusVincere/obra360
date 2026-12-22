@@ -104,8 +104,11 @@ function redact(text) {
   let out = String(text ?? '').replace(/\r\n/g, '\n')
   // Valores do maior para o menor, para um segredo contido em outro não deixar sobra; cada linha de um valor
   // multilinha também é ocultada. Abaixo de 4 caracteres a troca embaralharia a saída toda (senha do banco tem mais).
+  // Também as formas em que um valor costuma reaparecer em erros: URL (senha na connection string), JSON e base64.
   const values = SECRET_NAMES.flatMap((n) => [E[n], ...(E[n] ?? '').replace(/\r\n/g, '\n').split('\n')])
-    .map((v) => v?.trim()).filter((v) => v?.length >= 4).sort((a, b) => b.length - a.length)
+    .map((v) => v?.trim()).filter((v) => v?.length >= 4)
+    .flatMap((v) => [v, encodeURIComponent(v), JSON.stringify(v).slice(1, -1), Buffer.from(v).toString('base64')])
+    .sort((a, b) => b.length - a.length)
   for (const v of values) out = out.split(v).join('[oculto]')
   return out.replace(/\b(sb_secret_|sbp_)[\w-]+/g, '$1[oculto]').replace(/eyJ[\w-]+\.eyJ[\w-]+\.[\w-]+/g, '[jwt oculto]')
 }
@@ -208,9 +211,13 @@ async function workersDevUrl() {
     { headers: { Authorization: `Bearer ${token}` } })
   const sub = res.ok ? (await res.json())?.result?.subdomain : null
   if (!sub) fail(`não foi possível ler o subdomínio workers.dev da conta (HTTP ${res.status}); preencha SITE_URL.`)
+  return `https://${workerName()}.${sub}.workers.dev`
+}
+
+/** Nome do Worker no wrangler.jsonc (obra360-web). */
+function workerName() {
   const name = fs.readFileSync(path.join(ROOT, 'wrangler.jsonc'), 'utf8').match(/"name"\s*:\s*"([\w-]+)"/)?.[1]
-  if (!name) fail('wrangler.jsonc sem "name".')
-  return `https://${name}.${sub}.workers.dev`
+  return name ?? fail('wrangler.jsonc sem "name".')
 }
 
 step('Conferir ferramentas e variáveis', async () => {
@@ -373,9 +380,20 @@ if (!ENSAIO) {
     step('Conferir que o domínio responde pela Cloudflare', async () => {
       const hint = `\n      Ligue ${E.SITE_URL} ao Worker obra360-web (Cloudflare > Workers & Pages > obra360-web > Domains & Routes)`
         + ' e espere o DNS propagar antes de rodar de novo.'
+      const firstTime = '\n      Na 1ª vez use o *.workers.dev (deixe SITE_URL vazio); depois ligue o domínio no painel e rode de novo.'
+      // O Worker só passa a existir na 1ª publicação: sem ele, o domínio não tem a que se ligar.
+      // https://developers.cloudflare.com/api/resources/workers/subresources/scripts/methods/list/
+      if (E.DEPLOY_CLOUDFLARE_API_TOKEN) {
+        const res = await http(`https://api.cloudflare.com/client/v4/accounts/${E.CLOUDFLARE_ACCOUNT_ID}/workers/scripts`,
+          { headers: { Authorization: `Bearer ${E.DEPLOY_CLOUDFLARE_API_TOKEN}` } })
+        const scripts = res.ok ? (await res.json())?.result : null
+        if (Array.isArray(scripts) && !scripts.some((w) => w?.id === workerName())) {
+          fail(`o Worker ${workerName()} ainda não existe na conta.${firstTime}`)
+        }
+      }
       const res = await fetch(`${E.SITE_URL}/`, { redirect: 'manual', signal: AbortSignal.timeout(30_000) })
-        .catch((err) => fail(`${E.SITE_URL} não respondeu (${err.cause?.code ?? err.message}).${hint}`))
-      if (res.headers.get('server') !== 'cloudflare') fail(`${E.SITE_URL} não é servido pela Cloudflare.${hint}`)
+        .catch((err) => fail(`${E.SITE_URL} não respondeu (${err.cause?.code ?? err.message}).${hint}${firstTime}`))
+      if (res.headers.get('server') !== 'cloudflare') fail(`${E.SITE_URL} não é servido pela Cloudflare.${hint}${firstTime}`)
     })
   }
 
@@ -630,7 +648,11 @@ for (const [i, s] of steps.entries()) {
     await s.fn()
   } catch (err) {
     const msg = redact(err instanceof StepError ? err.message : (err?.stack ?? String(err)))
-    console.error(`\nPAROU no passo ${i + 1} (${s.name}):\n      ${msg}\nNada depois deste passo foi feito. Corrija e rode de novo.`)
+    // A saúde roda depois de publicar: o site já está no ar e só a conferência falhou.
+    const after = s.name === 'Checar a saúde'
+      ? 'O site já foi publicado; só a conferência falhou. Corrija e rode de novo (o script pode rodar outra vez).'
+      : 'Nada depois deste passo foi feito. Corrija e rode de novo.'
+    console.error(`\nPAROU no passo ${i + 1} (${s.name}):\n      ${msg}\n${after}`)
     process.exit(1)
   }
 }
