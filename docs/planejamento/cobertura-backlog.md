@@ -127,6 +127,7 @@ Resumo (33 histórias): **29 na main** e **4 parciais** (US-14, US-18, US-28 e U
 - RDO: enquanto o envio anterior não termina, o texto novo fica só na tela; se o celular encerrar o app nesse intervalo, ele se perde.
 - Adendo com resposta perdida, seguido de saída da conta antes de reenviar: pode ficar registrado duas vezes.
 - RDO: trocar de conta com um envio de outra aba na fila perde o texto ainda não salvo desta aba.
+- Fuso por obra: "hoje" é sempre o de Brasília; em obras de AM, AC, MT, MS, RO e RR, o RDO feito à noite (23h em Manaus, 22h no Acre) cai no dia seguinte. Piloto suposto no fuso de Brasília.
 
 ## Requisitos transversais
 
