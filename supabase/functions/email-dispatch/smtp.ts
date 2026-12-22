@@ -2,6 +2,8 @@
 import type { EmailProvider, Message, SendResult } from './dispatch.ts'
 
 // Só para teste local com o Mailpit do Supabase local (EMAIL_SMTP_URL=smtp://host:porta). Não use em produção.
+// shortcut: SMTP não tem chave de idempotência; se a função cair entre o servidor aceitar e o banco marcar "enviado", a
+// mensagem pode sair de novo. Aceito porque é só teste local; para produção, o Resend (providers.ts).
 export class SmtpProvider implements EmailProvider {
   constructor(private readonly url: string) {}
 
