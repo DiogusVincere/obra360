@@ -567,6 +567,7 @@ step('Criar os agendamentos', () => {
 
 /** Roda cada pedido pelo pg_net, como o agendador faria, e espera as respostas. */
 async function runJobs(list) {
+  if (!list.length) fail('nenhum agendamento para conferir: a lista de jobs do script não tem o esperado.')
   const ids = list.map(([name, , cmd]) => [name, Number(sql(`${cmd} as id`, { write: true })[0]?.id)])
   if (ids.some(([, id]) => !Number.isInteger(id))) fail('net.http_post não devolveu o número do pedido.')
   const pending = new Set(ids.map(([n]) => n))
@@ -578,11 +579,13 @@ async function runJobs(list) {
       const name = ids.find(([, id]) => id === Number(row.id))?.[0]
       if (!pending.delete(name)) continue
       // data-export: 502 com "pending" = sobrou item para a próxima execução (roteiro seção 4); "Falha na limpeza" é falha.
-      const ok = row.status_code === 200
-        || (name.endsWith('data-export') && row.status_code === 502 && /"pending"/.test(row.body ?? ''))
-      const denied = row.status_code === 401 || row.status_code === 403
-      console.log(`      ${ok ? 'ok    ' : 'FALHOU'} ${name}: HTTP ${row.status_code ?? '-'}${row.error_msg ? ` ${row.error_msg}` : ''}`
-        + (denied ? ' (a chave do Vault não foi aceita)' : ''))
+      // O resultado do SQL pode trazer o número como texto.
+      const status = Number(row.status_code)
+      const ok = status === 200
+        || (name.endsWith('data-export') && status === 502 && /"pending"/.test(row.body ?? ''))
+      const denied = status === 401 || status === 403
+      console.log(redact(`      ${ok ? 'ok    ' : 'FALHOU'} ${name}: HTTP ${row.status_code ?? '-'}${row.error_msg ? ` ${row.error_msg}` : ''}`
+        + (denied ? ' (a chave do Vault não foi aceita)' : '')))
       failed ||= !ok
     }
   }
@@ -600,6 +603,8 @@ if (ENSAIO) {
   // A contagem no Vault não prova que a chave vale: uma limpeza de PDFs vencidos (a mesma da madrugada) prova.
   step('Conferir que o agendador autentica nas funções', async () => {
     await runJobs(jobs().filter(([name]) => name === 'obra360-cleanup-project-pdf'))
+      .catch((err) => fail(`${err.message}\n      Autenticação, segredos, funções e agendamentos já foram gravados para ${ctx.siteUrl}; o site ainda`
+        + ' não foi publicado. Corrija o segredo do Vault e rode de novo: o script repete os passos sem estragar nada.'))
   })
 }
 
