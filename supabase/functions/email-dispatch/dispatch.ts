@@ -35,6 +35,13 @@ const clean = (value: string) => value.replace(/[\r\n\t]+/g, ' ').trim()
 const escapeHtml = (value: string) =>
   value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
+// FNV-1a de 32 bits: só distingue um endereço de outro na mesma linha da fila; não protege nada.
+function fingerprint(value: string) {
+  let hash = 0x811c9dc5
+  for (const char of value.trim().toLowerCase()) hash = Math.imul(hash ^ char.codePointAt(0)!, 0x01000193)
+  return (hash >>> 0).toString(16).padStart(8, '0')
+}
+
 export function buildMessage(config: EmailConfig, item: Claimed): Message {
   const app = clean(config.appName)
   const project = clean(item.project_name)
@@ -49,7 +56,10 @@ export function buildMessage(config: EmailConfig, item: Claimed): Message {
     html: `<p>Há uma nova atualização na obra <strong>${escapeHtml(project)}</strong>.</p>`
       + `<p>Para ver, entre no ${escapeHtml(app)}: <a href="${escapeHtml(link)}">${escapeHtml(link)}</a></p>`,
     // Mesmo pedido, mesma chave: o provedor não envia duas vezes se a marca "enviado" se perder.
-    idempotencyKey: item.outbox_id,
+    // A chave segue o pedido e tudo do envio menos o nome da obra (destinatário, remetente, nome e endereço do produto): se
+    // algum deles mudar, o provedor recebe um pedido novo; se só o nome da obra mudar, ele reconhece o pedido repetido
+    // (ver providers.ts). A Resend não diz se guarda a chave de um pedido recusado: por isso a chave vai além do endereço.
+    idempotencyKey: `${item.outbox_id}-${fingerprint([item.recipient_email, config.from, config.appName, config.appUrl].join('|'))}`,
   }
 }
 
@@ -72,9 +82,17 @@ export function readConfig(env: (name: string) => string | undefined): EmailConf
   return { provider, appName, from, appUrl }
 }
 
-export type Summary = { status: 'not_configured' } | { status: 'ok'; queued: number; sent: number; failed: number; unrecorded: number }
+// stopped: o provedor recusou o lote inteiro (chave, domínio ou limite); só o código, sem texto do provedor. O lote
+// pode ter enviado alguns antes da recusa (sent > 0).
+type Counts = { queued: number; sent: number; failed: number; unrecorded: number }
+export type Summary = { status: 'not_configured' } | ({ status: 'ok' } & Counts) | ({ status: 'stopped'; stopped: string } & Counts)
+
+// 502 só quando o provedor recusou o lote todo, para o agendador (net._http_response) mostrar a falha.
+export const responseStatus = (summary: Summary) => (summary.status === 'stopped' ? 502 : 200)
 
 // Abaixo do limite de tempo da Edge Function; o que sobrar sai na próxima execução do agendador.
+// A janela de 48 h de app.email_enqueue_updates é de propósito (migração 20261227, ADR-0015): atualização mais antiga que isso,
+// que o agendador não chegou a enfileirar, não é enviada depois.
 const BUDGET_MS = 60_000
 
 export async function dispatch(config: EmailConfig | null, queue: Queue, provider: EmailProvider | null,
@@ -89,6 +107,7 @@ export async function dispatch(config: EmailConfig | null, queue: Queue, provide
   let unrecorded = 0
   let started = 0
   let startErrors = 0
+  let stopped: string | undefined
   // Um por vez: o banco revalida o destinatário logo antes de cada envio, e só quem começa a ser enviado gasta tentativa.
   for (let n = 0; n < limit && Date.now() - startedAt < BUDGET_MS; n++) {
     const [item] = await queue.claim(lease, 1)
@@ -114,9 +133,13 @@ export async function dispatch(config: EmailConfig | null, queue: Queue, provide
     } catch {
       unrecorded++
     }
-    if (!result.ok && result.stop) break
+    if (!result.ok && result.stop) {
+      stopped = result.code
+      break
+    }
   }
   // Nada pôde ser iniciado por erro: a execução falha (502) para o agendador acusar; as reservas vencem e voltam.
   if (startErrors && !started) throw new Error('email_start_send: nenhum envio iniciado')
-  return { status: 'ok', queued, sent, failed, unrecorded }
+  const counts = { queued, sent, failed, unrecorded }
+  return stopped ? { status: 'stopped', stopped, ...counts } : { status: 'ok', ...counts }
 }
