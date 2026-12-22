@@ -227,18 +227,22 @@ async function toggleVisible(photo: ServicePhoto) {
       </form>
     </fieldset>
 
-    <p
-      v-if="offline"
-      class="muted"
-    >
-      Sem conexão: a galeria aparece quando a internet voltar.
-    </p>
-    <p
-      v-if="loadError"
-      class="error"
-    >
-      {{ loadError }}
-    </p>
+    <div role="status">
+      <p
+        v-if="offline"
+        class="muted"
+      >
+        Sem conexão: a galeria aparece quando a internet voltar.
+      </p>
+    </div>
+    <div role="alert">
+      <p
+        v-if="loadError"
+        class="error"
+      >
+        {{ loadError }}
+      </p>
+    </div>
     <ul
       v-if="pending.length || photos.length"
       class="photo-grid"

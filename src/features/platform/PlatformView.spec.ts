@@ -37,3 +37,12 @@ it('avisos, termos e suspensão ficam inertes enquanto o envio está em curso', 
   expect(forms.some((form) => form.attributes('inert') !== undefined)).toBe(false)
   expect((view.get('#ann-title').element as HTMLInputElement).value).toBe('')
 })
+
+it('o quadro da tabela de empresas é uma região com nome próprio e entra na ordem do Tab', async () => {
+  const view = mount(PlatformView, { global: { stubs: { PageStamp: true } } })
+  await flushPromises()
+  const frame = view.get('.table-wrap')
+  expect(frame.attributes('role')).toBe('region')
+  expect(frame.attributes('aria-label')).toBe('Tabela de empresas, role para o lado')
+  expect(frame.attributes('tabindex')).toBe('0')
+})
