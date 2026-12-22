@@ -156,7 +156,9 @@ Deno.serve(async (request) => {
   const key = `org/${input.orgId}/project/${input.projectId}/reports/${reservation.id}/display`
   try {
     const renderer = new CloudflarePdfRenderer(Deno.env.get('CLOUDFLARE_ACCOUNT_ID') ?? '', Deno.env.get('CLOUDFLARE_API_TOKEN') ?? '')
-    const stored = await storeReportPdf(renderer, reservation.source, reservation.id, reservation.createdAt, storageProvider(bucket, key))
+    // O código da obra é interno: só sai no PDF que não vai ao cliente.
+    const source = input.publish ? { ...reservation.source, code: '' } : reservation.source
+    const stored = await storeReportPdf(renderer, source, reservation.id, reservation.createdAt, storageProvider(bucket, key))
     const result = await server.rpc('finalize_report_pdf', { ...lease, p_size: stored.size, p_sha256: stored.hash })
     if (result.error) throw result.error
     return reply({ id: reservation.id, sha256: result.data })
