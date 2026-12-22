@@ -77,8 +77,15 @@ async function downloadDocument(doc: PortalDocumentItem) {
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Não foi possível baixar o documento agora. Tente novamente.'
     // Versão nova publicada ou documento retirado com a lista aberta: o servidor recusa a versão antiga.
-    const list = (await fetchDocuments()) ?? documents.value
-    const stillListed = list.some((d) => d.attachment_id === doc.attachment_id)
+    const list = await fetchDocuments()
+    // Outra consulta (volta à aba) pode ter tomado a frente e falhado: a lista lida aqui é a que vale na tela.
+    if (list && list !== documents.value) {
+      ++loadSeq
+      documents.value = list
+      loading.value = false
+      error.value = ''
+    }
+    const stillListed = (list ?? documents.value).some((d) => d.attachment_id === doc.attachment_id)
     downloadError.value = stillListed
       ? message
       : `"${doc.title}" mudou desde que a lista foi aberta (nova versão ou retirado pelo responsável técnico). `

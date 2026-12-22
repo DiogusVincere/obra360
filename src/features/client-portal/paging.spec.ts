@@ -20,6 +20,23 @@ it('item retirado depois da primeira página não faz o "Carregar mais" pular it
   expect(page.totalCount).toBe(4)
 })
 
+it('48 de 51 na tela e 4 retiradas do início: mostra as 47 que restam', async () => {
+  const all = Array.from({ length: 51 }, (_, n) => `f${String(n).padStart(2, '0')}`)
+  const left = all.slice(4)
+  const page = await loadMoreStable({ current: all.slice(0, 48).map((id) => ({ id })), knownTotal: 51, pageSize: 24, key,
+    fetchPage: server(left, 24) })
+  expect(page.items.map(key)).toEqual(left)
+})
+
+it('48 na tela e 50 retiradas do fim: a lista não encolhe e avança', async () => {
+  const all = Array.from({ length: 100 }, (_, n) => `f${String(n).padStart(2, '0')}`)
+  const left = all.slice(0, 50)
+  const page = await loadMoreStable({ current: all.slice(0, 48).map((id) => ({ id })), knownTotal: 100, pageSize: 24, key,
+    fetchPage: server(left, 24) })
+  expect(page.items.map(key)).toEqual(left)
+  expect(page.totalCount).toBe(50)
+})
+
 it('itens retirados do início: os cliques seguintes continuam sem pular nenhum', async () => {
   // 100 fotos, 24 na tela; a equipe retira as 4 primeiras. Dois cliques devem mostrar as 48 primeiras que restaram.
   const all = Array.from({ length: 100 }, (_, n) => `f${String(n).padStart(3, '0')}`)
