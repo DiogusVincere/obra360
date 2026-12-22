@@ -480,7 +480,7 @@ select status, error_code, attempts, count(*) from app.email_outbox group by 1, 
 ```
 | `status` / `error_code` | Significado e o que fazer |
 |---|---|
-| `pending` / `http_401` ou `http_403` | Chave vencida ou domínio não verificado. Corrigir (passos 1 e 4); sai sozinho. |
+| `pending` / `http_401` ou `http_403` | Chave vencida ou domínio não verificado. Corrigir (passos 1 e 4); sai sozinho. A execução responde 502 (veja `net._http_response`, passo 9). |
 | `pending` / `http_429` | Limite do provedor. Sai quando o limite voltar. |
 | `pending` sem código | Ainda na fila, ou limite diário (`daily_limit`) atingido. |
 | `failed` / `http_4xx` | O provedor recusou o envio (endereço, por exemplo). |

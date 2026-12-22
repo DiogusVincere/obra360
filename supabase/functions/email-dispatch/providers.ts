@@ -24,9 +24,9 @@ export class ResendProvider implements EmailProvider {
       ? (await reply.json().catch(() => null)) as { name?: string; message?: string } | null
       : void await reply.body?.cancel()
     if (reply.status === 409) {
-      // Chave já usada com outro corpo (o endereço ou o nome mudou): não se sabe se o primeiro pedido foi entregue a este
-      // endereço. Falha própria, sem reenvio; nunca "enviado".
-      if (body?.name === 'invalid_idempotent_request') return { ok: false, code: 'idempotency_mismatch', retry: false }
+      // Mesma chave com outro corpo. A chave leva o endereço (buildMessage), então só mudou o texto (nome da obra ou do produto):
+      // o primeiro pedido, com a marca "enviado" perdida, já foi aceito para este mesmo endereço. Conta como enviado.
+      if (body?.name === 'invalid_idempotent_request') return { ok: true }
       // Primeiro pedido ainda em andamento (ou motivo desconhecido): tentar depois, com a mesma chave.
       return { ok: false, code: 'http_409', retry: true }
     }

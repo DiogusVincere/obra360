@@ -35,7 +35,9 @@ Deno.serve(async (request) => {
     : new ResendProvider(Deno.env.get('RESEND_API_KEY')!.trim())
   const server = createClient(Deno.env.get('SUPABASE_URL')!, serverKey(), { auth: { persistSession: false } })
   try {
-    return Response.json(await dispatch(config, queueFor(server), provider))
+    const summary = await dispatch(config, queueFor(server), provider)
+    // Recusa do provedor que vale para o lote todo: 502, para o agendador (net._http_response) mostrar a falha. Os itens voltam à fila.
+    return Response.json(summary, { status: 'stopped' in summary && summary.stopped ? 502 : 200 })
   } catch (error) {
     console.error('email-dispatch', error instanceof Error ? error.message : 'falha')
     return fail('Falha no envio', 502)

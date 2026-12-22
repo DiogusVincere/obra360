@@ -53,7 +53,10 @@ describe('e-mail nova atualização', () => {
     expect(message.html).not.toContain('<b>')
     expect(message.html).toContain('&lt;b&gt;')
     expect(`${message.text}${message.html}${message.subject}`).not.toContain(item.recipient_email)
-    expect(message.idempotencyKey).toBe(item.outbox_id)
+    expect(message.idempotencyKey).toMatch(new RegExp(`^${item.outbox_id}-[0-9a-f]{8}$`))
+    // Renomear a obra não muda a chave; trocar o endereço, sim.
+    expect(buildMessage(config, { ...item, project_name: 'Outro nome' }).idempotencyKey).toBe(message.idempotencyKey)
+    expect(buildMessage(config, { ...item, recipient_email: 'outro@exemplo.test' }).idempotencyKey).not.toBe(message.idempotencyKey)
   })
 
   it('envia uma vez: a segunda execução não reenvia o que já saiu', async () => {
@@ -83,7 +86,7 @@ describe('e-mail nova atualização', () => {
     }) as unknown as typeof fetch
     const message = buildMessage(config, item)
     expect(await new ResendProvider('chave-fake', reply(200)).send(message)).toEqual({ ok: true })
-    expect(calls[0]!.init.headers).toMatchObject({ Authorization: 'Bearer chave-fake', 'Idempotency-Key': item.outbox_id })
+    expect(calls[0]!.init.headers).toMatchObject({ Authorization: 'Bearer chave-fake', 'Idempotency-Key': message.idempotencyKey })
     expect(String(calls[0]!.init.body)).not.toContain('chave-fake')
     for (const status of [401, 403, 429]) {
       expect(await new ResendProvider('k', reply(status)).send(message))
@@ -92,7 +95,7 @@ describe('e-mail nova atualização', () => {
     expect(calls.at(-1)!.init.signal).toBeInstanceOf(AbortSignal)
     const conflict = (name: string) => (async () => Response.json({ name }, { status: 409 })) as typeof fetch
     expect(await new ResendProvider('k', conflict('invalid_idempotent_request')).send(message))
-      .toEqual({ ok: false, code: 'idempotency_mismatch', retry: false })
+      .toEqual({ ok: true })
     const forbidden = (text: string) => (async () =>
       Response.json({ name: 'validation_error', message: text }, { status: 403 })) as typeof fetch
     expect(await new ResendProvider('k', forbidden('You can only send testing emails to your own email address (a@b.test).'))
@@ -108,7 +111,7 @@ describe('e-mail nova atualização', () => {
   it('recusa que vale para todos interrompe o lote sem tocar nos demais', async () => {
     const { queue, status } = memoryQueue([item, { ...item, outbox_id: 'b' }])
     const send = vi.fn<EmailProvider['send']>(async () => ({ ok: false, code: 'http_401', retry: true, stop: true }))
-    expect(await dispatch(config, queue, { send })).toMatchObject({ sent: 0, failed: 1 })
+    expect(await dispatch(config, queue, { send })).toMatchObject({ sent: 0, failed: 1, stopped: 'http_401' })
     expect(send).toHaveBeenCalledTimes(1)
     expect([...status.values()]).toEqual(['pending', 'pending'])
   })

@@ -61,6 +61,8 @@ Volume do MVP: 36 a 1.080 e-mails por mês nos cenários do ADR-0008, dentro da 
 - (−) Mais um suboperador fora do Brasil (Resend), com transferência internacional a tratar no contrato.
 - (−) Limite diário do Free; mais uma tabela, uma função e um agendamento (envio e reenvio) no roteiro de implantação.
 - (−) Configuração de DNS (SPF, DKIM, DMARC) depende de quem controla o domínio.
+- (−) Atualização publicada há mais de 48 h que o agendador não chegou a enfileirar (agendador parado) não é enviada depois: é de propósito, para ligar ou religar o envio sem despejar histórico. O aviso continua no portal.
+- (−) No modo SMTP (só teste local) não há chave de idempotência: uma mensagem pode sair duas vezes se a função cair entre o servidor aceitar e o banco marcar "enviado".
 
 ## Custo
 
