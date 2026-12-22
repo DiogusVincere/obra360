@@ -139,7 +139,8 @@ Resumo (33 histórias): **29 na main** e **4 parciais** (US-14, US-18, US-28 e U
 - Foto no portal: a URL assinada vale 5 minutos; depois disso o link da imagem deixa de abrir (`project-photo`, módulo de fotos).
 - Endereço da obra no portal: a função `app.portal_address_summary` mostra o texto livre do endereço quando ele existe e só cai
   para bairro, cidade e UF quando o texto está vazio. O cadastro da obra grava só o texto, então bairro e cidade ficam sempre
-  vazios, e o cliente vê o que foi digitado (portal, #13).
+  vazios, e o cliente vê o que foi digitado (portal, #13). Corrigido na branch do portal (migração nova que devolve só bairro
+  e cidade, nunca o texto livre), ainda não enviada: até lá, o portal mostra o texto livre.
 - E-mail "nova atualização": a chave de idempotência leva destinatário, remetente, nome e endereço do site; renomear a obra depois
   de uma recusa que o provedor tenha guardado conta como enviado sem ter saído. Antes de atualizar a função com o e-mail ligado,
   conferir que `app.email_outbox` não tem item em `sending`, ou ele pode sair duas vezes (#148).
