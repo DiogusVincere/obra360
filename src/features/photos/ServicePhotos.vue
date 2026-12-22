@@ -43,7 +43,8 @@ const offline = ref(false)
 // Publicar/ocultar e abrir o original falam com o servidor: sem rede ficam desabilitados.
 const online = ref(typeof navigator === 'undefined' || navigator.onLine)
 const NEEDS_NETWORK = 'Precisa de internet.'
-const setOnline = () => { online.value = true }
+// Galeria aberta sem internet: quando a rede volta, ela se carrega sozinha.
+const setOnline = () => { online.value = true; if (offline.value) void load() }
 const setOffline = () => { online.value = false }
 window.addEventListener('online', setOnline)
 window.addEventListener('offline', setOffline)
@@ -150,12 +151,18 @@ async function open(photo: ServicePhoto, variant: PhotoVariant) {
   }
 }
 
+// Foto com troca de visibilidade em curso: um segundo clique não manda o mesmo valor de novo.
+const toggling = ref(new Set<string>())
 async function toggleVisible(photo: ServicePhoto) {
+  if (toggling.value.has(photo.id)) return
+  toggling.value = new Set(toggling.value).add(photo.id)
+  const next = !photo.visible_to_client
   try {
-    await setPhotoVisibility(photo.id, !photo.visible_to_client)
-    photo.visible_to_client = !photo.visible_to_client
+    await setPhotoVisibility(photo.id, next)
+    photo.visible_to_client = next
     emit('status', { kind: 'notice', text: photo.visible_to_client ? 'Foto visível ao cliente.' : 'Foto oculta do cliente.' })
   } catch (err) { emit('status', { kind: 'error', text: errorMessage(err) }) }
+  finally { toggling.value = new Set([...toggling.value].filter((id) => id !== photo.id)) }
 }
 </script>
 
@@ -290,7 +297,7 @@ async function toggleVisible(photo: ServicePhoto) {
           v-if="manage"
           type="button"
           class="link"
-          :disabled="!online"
+          :disabled="!online || toggling.has(p.id)"
           :title="online ? undefined : NEEDS_NETWORK"
           @click="toggleVisible(p)"
         >
