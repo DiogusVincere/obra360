@@ -2,6 +2,7 @@
 // Segundo fator do administrador da plataforma (ADR-0009). Aqui é só a tela: quem exige aal2 é o banco.
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { supabase } from '@/services/supabase'
+import { rememberFocus } from '@/shared/lib/focus'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 
 const emit = defineEmits<{ verified: [] }>()
@@ -52,10 +53,12 @@ async function check() {
 
 async function verify() {
   if (busy.value) return
+  const back = rememberFocus()
   busy.value = true
   error.value = ''
   const { error: failure } = await supabase.auth.mfa.challengeAndVerify({ factorId: factorId.value, code: code.value.trim() })
   busy.value = false
+  await back()
   if (failure) {
     code.value = ''
     error.value = failure.code === 'mfa_verification_failed'
@@ -96,6 +99,7 @@ onBeforeUnmount(() => {
     </template>
     <form
       v-if="step === 'enroll' || step === 'code'"
+      :inert="busy || undefined"
       @submit.prevent="verify"
     >
       <label for="totp">Código de 6 números</label>

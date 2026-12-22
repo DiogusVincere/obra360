@@ -95,3 +95,29 @@ it('"Já tenho um código" entra com o e-mail digitado, sem pedir outro envio e 
   expect(view.find('[role="alert"]').exists()).toBe(false)
   expect(sessionStorage.length + localStorage.length).toBe(0)
 })
+
+it('o campo do código fica inerte enquanto ele é conferido', async () => {
+  let finish: (value: unknown) => void = () => {}
+  h.verifyOtp.mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+  const view = mount(CodeSignIn, { props: { email } })
+  await view.get('input').setValue('123456')
+  await view.get('form').trigger('submit')
+  expect(view.get('form').attributes('inert')).toBeDefined()
+  finish(ok)
+  await flushPromises()
+  expect(view.get('form').attributes('inert')).toBeUndefined()
+})
+
+it('o e-mail e "Já tenho um código" ficam inertes enquanto o link é pedido', async () => {
+  let finish: () => void = () => {}
+  h.sendMagicLink.mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve }))
+  const view = mount(LoginView)
+  await view.get('input').setValue(email)
+  await view.get('form').trigger('submit')
+  expect(view.get('form').attributes('inert')).toBeDefined()
+  expect(view.get('form').text()).toContain('Já tenho um código')
+  finish()
+  await flushPromises()
+  expect(view.text()).toContain('Link enviado para')
+  expect(view.find('#codigo').exists()).toBe(true)
+})

@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useSessionStore } from './session'
 import CodeSignIn from './CodeSignIn.vue'
 import { errorMessage } from '@/shared/lib/errors'
+import { rememberFocus } from '@/shared/lib/focus'
 import { trackUnsavedEdits } from '@/shared/lib/unsavedEdits'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 
@@ -24,6 +25,8 @@ onMounted(() => { if ('next' in route.query) void router.replace({ path: route.p
 
 async function submit() {
   error.value = ''
+  // Ao enviar, o formulário some e o campo do código aparece: o foco vai para ele.
+  const back = rememberFocus(() => document.getElementById('codigo'))
   loading.value = true
   try {
     await store.sendMagicLink(email.value)
@@ -32,6 +35,7 @@ async function submit() {
     error.value = errorMessage(e)
   } finally {
     loading.value = false
+    await back()
   }
 }
 </script>
@@ -69,6 +73,7 @@ async function submit() {
     </div>
     <form
       v-else
+      :inert="loading || undefined"
       @submit.prevent="submit"
     >
       <label for="email">E-mail</label>

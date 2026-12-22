@@ -79,3 +79,15 @@ it('o painel não pede nenhum dado antes do segundo fator', async () => {
   expect(view.find('#totp').exists()).toBe(true)
   expect(rpc).not.toHaveBeenCalled()
 })
+
+it('o formulário do código fica inerte enquanto ele é conferido', async () => {
+  const view = await open()
+  let finish: (value: unknown) => void = () => {}
+  mfa.challengeAndVerify.mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+  await view.get('input').setValue('123456')
+  await view.get('form').trigger('submit')
+  expect(view.get('form').attributes('inert')).toBeDefined()
+  finish({ error: null })
+  await flushPromises()
+  expect(view.get('form').attributes('inert')).toBeUndefined()
+})

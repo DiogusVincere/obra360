@@ -112,7 +112,10 @@ async function accept() {
           Entrar para aceitar
         </RouterLink>
       </template>
-      <template v-else>
+      <div
+        v-else
+        :inert="submitting || undefined"
+      >
         <label for="accept-full-name">Nome completo</label>
         <input
           id="accept-full-name"
@@ -134,7 +137,7 @@ async function accept() {
         >
           {{ submitting ? 'Enviando…' : 'Aceitar convite' }}
         </button>
-      </template>
+      </div>
     </template>
     <p
       ref="errorEl"
