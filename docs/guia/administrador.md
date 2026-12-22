@@ -6,7 +6,7 @@
 ## O que o app faz e o que continua com o profissional habilitado
 - O app organiza obra, EAP (lista de serviços da obra), RDO (diário de obra), FVS (ficha de verificação de serviço), fotos e o que o cliente vê. Não confere norma nem projeto.
 - Fechar o RDO, concluir uma FVS e a ciência do cliente são **assinatura eletrônica simples** (Lei 14.063/2020), com data e hora do servidor. Não são assinatura qualificada, não são laudo e não substituem ART, RRT ou TRT, nem norma da ABNT.
-- O servidor grava a data e a hora em que recebeu cada foto e registro. O horário da foto na tela é o do celular de quem tirou. Não são prova técnica, laudo nem perícia.
+- O servidor grava a data e a hora em que recebeu cada foto e registro. O horário da foto na tela é o do celular de quem tirou (se o celular não informou, aparece a hora do envio). Não são prova técnica, laudo nem perícia.
 - ART, RRT e TRT: o app só guarda o registro. Emissão e baixa são feitas no conselho profissional.
 - Modelos de FVS são ponto de partida. Quem valida é o responsável técnico (RT). Quem aprova ou reprova a FVS é o RT com "Pode validar serviços", não o administrador.
 - O nome na tela é "Diário de obra (RDO)".
@@ -14,7 +14,7 @@
 ## Tarefas comuns
 
 ### 1. Entrar
-Se você recebeu um convite para uma empresa que já existe, abra o link do convite e **pule o passo 2** (não crie outra empresa).
+Se você recebeu um convite para uma empresa que já existe, **não use o passo 2** (Criar a empresa): entre com o e-mail que recebeu o convite, abra o link do convite e toque em "Aceitar convite".
 1. Abra o app e vá em "Entrar".
 2. Digite o e-mail e toque em "Enviar link de acesso".
 3. Abra o e-mail **neste aparelho** e toque no link. Ele vale pouco tempo e só uma vez.
@@ -55,24 +55,25 @@ Se você recebeu um convite para uma empresa que já existe, abra o link do conv
 Combine com o RT o que pode ser publicado. O app não confere o conteúdo.
 1. Na EAP, em "Fotografias do progresso", toque em "Registrar fotografia agora". Essa é uma "fotografia" do percentual de avanço da obra, não uma foto de câmera. O app também registra uma por semana (domingo, 23h).
 2. Toque em "Publicar ao cliente". O cliente só vê a última fotografia publicada.
-3. Marque "Visível ao cliente" só nos itens e fotos que podem aparecer.
-4. Avisos por escrito: na obra, toque em "Avisos ao cliente" (administrador e engenheiro). Preencha "Tipo", "Título" e "Texto ao cliente" e, em "Quando publicar", escolha "Guardar como rascunho", "Publicar agora" ou "Agendar" (informe "Publicar em"). Rascunho e aviso agendado podem ser editados com "Editar". Depois de publicado, o aviso não se edita: use "Arquivar" e publique um aviso de correção. O app alerta se o texto parece ter CPF, CNPJ, e-mail ou telefone: revise antes de publicar. Use linguagem simples e não prometa conformidade; o aviso não substitui laudo, ART/RRT/TRT nem aceite formal.
+3. Marque "Visível ao cliente" só nos itens e fotos que podem aparecer. A visibilidade de um item da EAP só entra na **próxima** fotografia publicada; numa foto de câmera já salva, use "Mostrar ao cliente" na própria foto.
+4. Avisos por escrito: na obra, toque em "Avisos ao cliente" (administrador e engenheiro). Preencha "Tipo", "Título" e "Texto ao cliente" e, em "Quando publicar", escolha "Guardar como rascunho", "Publicar agora" ou "Agendar" (informe "Publicar em") e toque no botão de baixo ("Salvar rascunho", "Publicar agora" ou "Agendar publicação"). Rascunho e aviso agendado podem ser editados com "Editar". Depois de publicado, o aviso não se edita: use "Arquivar", confirme em "Arquivar aviso" e publique um aviso de correção. O app alerta se o texto parece ter CPF, CNPJ, e-mail ou telefone: revise antes de publicar. Use linguagem simples e não prometa conformidade; o aviso não substitui laudo, ART/RRT/TRT nem aceite formal.
 
 ### 8. Exportar e consultar
-- "Exportar dados" no painel, só administrador: "Solicitar exportação". Você recebe um arquivo ZIP (uma pasta compactada, que se abre no computador), disponível por 24 horas em "Histórico de exportações". Cada link de download vale 2 minutos e o app não envia e-mail. Dá para pedir até 3 exportações a cada 24 horas, uma por vez. O arquivo contém dados pessoais e os originais de serviço oculto com localização, e não tem senha. Guarde em local com acesso restrito, não envie por WhatsApp nem por e-mail comum, não repasse a terceiros e apague a cópia quando não precisar mais.
+- "Exportar dados" no painel, só administrador: "Solicitar exportação". Você recebe um arquivo ZIP (uma pasta compactada, que se abre no computador), disponível por 24 horas em "Histórico de exportações". Para baixar, toque em "Gerar links" e baixe cada parte (pode vir em mais de um arquivo ZIP). Cada link vale 2 minutos; se vencer, use "Gerar novos links". O app não envia e-mail. Dá para pedir até 3 exportações a cada 24 horas, uma por vez. O arquivo contém dados pessoais e os originais de serviço oculto com localização, e não tem senha. Guarde em local com acesso restrito, não envie por WhatsApp nem por e-mail comum, não repasse a terceiros e apague a cópia quando não precisar mais.
 - "Histórico interno" (botão na obra): linha do tempo de auditoria da obra, visível só para administrador e engenheiro. Textos livres, como observações e justificativas, não aparecem nela.
-- "Exportar RDOs em PDF" (só administrador e engenheiro): na tela do "Diário de obra (RDO)", escolha "Data inicial" e "Data final" (até 31 dias; só entram RDOs fechados), toque em "Gerar PDF" e depois em "Baixar PDF". Precisa de internet. O link de download vale poucos minutos; se vencer, o app gera outro ao tocar de novo. O app mostra o código de integridade (SHA-256) do arquivo: uma "impressão digital" que prova que ele não foi alterado. Você não precisa fazer nada com ele no dia a dia.
+- "Exportar RDOs em PDF" (só administrador e engenheiro): na tela do "Diário de obra (RDO)", escolha "Data inicial" e "Data final" (até 31 dias; só entram RDOs fechados), toque em "Gerar PDF" e depois em "Baixar PDF". Precisa de internet. O link de download vale poucos minutos; se vencer, o primeiro toque só renova o link: toque em "Baixar PDF" de novo. O app mostra o código de integridade (SHA-256) do arquivo: uma "impressão digital" para conferir depois: se alguém questionar o PDF, o código do arquivo tem de ser igual a este. Você não precisa fazer nada com ele no dia a dia.
 
 ### 9. Relatórios PDF e ciência do cliente
 1. Na obra, toque em "Relatórios PDF". Em "Gerar relatório PDF", escolha "Tipo", "Início" e "Fim": até 7 dias no semanal e até 31 no mensal e no fotográfico, com no máximo 60 fotos.
-2. Marque "Publicar no portal e permitir compartilhamento" só se o cliente puder ver. O relatório publicado não se edita: se achar erro, toque em "Retirar do portal" e gere um novo.
+2. **Para conferir antes**, gere **sem** marcar "Publicar no portal e permitir compartilhamento": o PDF fica só para a equipe.
 3. Toque em "Gerar PDF" e depois em "Abrir PDF". Confira o conteúdo. Precisa de internet.
-4. "Criar link" pede "Validade em dias" (de 1 a 30; começa em 7). **Prefira o menor prazo possível e envie direto à pessoa.** O link não exige login: qualquer pessoa com ele abre o relatório até vencer ou ser revogado com "Revogar". Quem abriu o relatório logo antes ainda pode baixá-lo por alguns segundos, e a cópia já baixada não é recolhida.
+   Se estiver certo e o cliente puder ver, gere de novo **com** a opção marcada: marcada, o relatório chega ao cliente assim que é gerado. O publicado não se edita: se achar erro, toque em "Retirar do portal" e gere um novo.
+4. Em "Criar link", preencha antes "Validade em dias" (de 1 a 30; começa em 7) e depois toque no botão. **Prefira o menor prazo possível e envie direto à pessoa.** O link não exige login: qualquer pessoa com ele abre o relatório até vencer ou ser revogado com "Revogar". Quem abriu o relatório logo antes ainda pode baixá-lo por alguns segundos, e a cópia já baixada não é recolhida.
 5. "Retirar do portal" tira o relatório do cliente e dos links. Não dá para desfazer.
 6. "Ciência do cliente", na tela da obra, mostra quem deu ciência de cada aviso ou relatório, e quando. Só administrador e engenheiro veem. Confirma só a leitura. Não é aprovação técnica nem aceite da obra, e não substitui laudo ou ART/RRT/TRT.
 
 ## Antes de ir para área sem sinal
-> **Leve papel.** Depois de cerca de 1 hora sem internet, se o app for reaberto ou recarregado, tudo fica **só para leitura**. O celular pode recarregar o app sozinho, por exemplo quando você troca de aplicativo ou fica com a tela apagada. Por isso, depois de cerca de 1 hora sem internet, não conte com o registro no app.
+> **Leve papel.** O login vale cerca de 1 hora depois da última vez com internet. Se o app for reaberto ou recarregado sem internet depois disso, tudo fica **só para leitura**. O celular pode recarregar o app sozinho, por exemplo quando você troca de aplicativo ou fica com a tela apagada. Por isso, depois de cerca de 1 hora sem internet, não conte com o registro no app.
 
 1. Com internet: entre no app e abra a obra, a tela "EAP e progresso" e o "Diário de obra (RDO)". Abrir o RDO já guarda o dia de hoje; confira a "Data do RDO".
 2. Vá para a área sem sinal com o app aberto na "EAP e progresso" ou no "Diário de obra (RDO)", e não feche sem precisar.
@@ -87,7 +88,7 @@ Instalar no celular, abrir sem internet, modo só para leitura e atualização d
 - Exigem internet: fechar RDO, publicar ao cliente e gerar PDF. Fechar o RDO registra o dia e não substitui a conferência do RT.
 - O envio só acontece com o app aberto.
 - Se o topo mostrar "itens salvos no aparelho" ou "envios com erro", abra o app com internet e deixe a tela acesa: o envio começa sozinho. Se não começar, toque em "Enviar agora". "Ver" lista os itens.
-- Item com erro: "Tentar de novo" ou "Descartar". Só descarte se o engenheiro mandar.
+- Item com erro: toque em "Ver" na barra do topo e use "Tentar de novo" (no RDO, "Ver dados locais do RDO"). "Descartar" só se o engenheiro mandar.
 - "Sair" avisa quando há itens não enviados. Eles ficam no aparelho até a mesma pessoa entrar de novo. Prefira enviar antes de sair.
 - "Sair" sem internet funciona, mas apaga a cópia da EAP e do RDO deste aparelho, e entrar de novo exige internet. Os itens não enviados continuam guardados.
 - Aparelho compartilhado: os itens de outra pessoa ficam guardados até ela entrar. Combine um aparelho por pessoa.
@@ -107,7 +108,7 @@ Instalar no celular, abrir sem internet, modo só para leitura e atualização d
 ## Privacidade (LGPD)
 - Não escreva CPF, dados de saúde nem nomes de trabalhadores em anotações, RDO ou avisos. Vale para todo campo de texto (Local, Descrição, justificativas, motivo de reprovação, avisos).
 - Dados de clientes (nome, e-mail, telefone, CPF/CNPJ): cadastre só o necessário e não repasse a terceiros.
-- Não fotografe pessoas, documentos, telas ou placas com dados. A foto publicada ao cliente sai sem localização, mas isso não impede que alguém seja reconhecido na imagem. Se saiu pessoa na foto, não publique; peça nova foto.
+- Não fotografe pessoas, documentos, telas ou placas com dados. A foto publicada ao cliente sai sem o ponto de GPS do celular (o "Local" digitado pode aparecer), mas isso não impede que alguém seja reconhecido na imagem. Se saiu pessoa na foto, não publique; peça nova foto.
 - O original com localização só é guardado para **serviço oculto**, com acesso restrito a administrador e engenheiro.
 - O cliente só vê o que foi publicado.
 - Convite e link de acesso são pessoais. Não publique em grupos.

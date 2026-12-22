@@ -5,8 +5,8 @@
 ## O que o app faz e o que não faz
 - O app guarda o que você registra: progresso, status, fotos e rascunho do RDO (o diário de obra do dia; na tela, "Diário de obra (RDO)").
 - Fechar o RDO e decidir o que o cliente vê é com o administrador ou o engenheiro. A aprovação da FVS (ficha de verificação do serviço) é só do engenheiro responsável técnico (RT) com permissão.
-- Esses registros ficam guardados com data e hora do sistema e têm valor de **assinatura eletrônica simples** (Lei 14.063/2020). Não são laudo nem prova técnica e não substituem ART, RRT ou TRT (documentos do engenheiro no conselho).
-- O servidor grava a data e a hora em que recebeu cada foto e registro. O horário que aparece junto da foto, para você e para o cliente, é o do celular de quem tirou (e nunca no futuro): mantenha data e hora do aparelho certas. Não são perícia.
+- O que você registra fica guardado com data e hora do sistema. A **assinatura eletrônica simples** (Lei 14.063/2020) é a de quem fecha o RDO, conclui a FVS e dá a ciência do cliente. Nada disso é laudo nem prova técnica, e não substitui ART, RRT ou TRT (documentos do engenheiro no conselho).
+- O servidor grava a data e a hora em que recebeu cada foto e registro. O horário que aparece junto da foto, para você e para o cliente, é o do celular de quem tirou (nunca no futuro; se o celular não informou, aparece a hora do envio): mantenha data e hora do aparelho certas. Não são perícia.
 
 ## Tarefas comuns
 
@@ -14,7 +14,7 @@
 **Primeira vez:** o convite não entra sozinho.
 1. Abra o link de convite que a empresa mandou e toque em "Entrar para aceitar".
 2. Digite o e-mail que recebeu o convite e toque em "Enviar link de acesso".
-3. Abra o e-mail no mesmo celular e toque no link: é ele que entra.
+3. Abra o e-mail no mesmo celular e toque no link: é ele que entra. Se o app abrir na tela inicial em vez do convite, abra o link do convite de novo.
 4. Informe o "Nome completo", marque "Li e aceito" nos termos de uso e na política de privacidade e toque em "Aceitar convite".
 
 **Nas próximas vezes:** abra o endereço do app no navegador (Chrome no Android, Safari no iPhone; guarde nos favoritos e não abra por dentro do WhatsApp), toque em "Entrar", digite o e-mail, "Enviar link de acesso" e abra o link no mesmo celular. Se usa o app pelo ícone, não toque no link: digite em "Código do e-mail" o código que veio no mesmo e-mail e toque em "Entrar com o código".
@@ -27,14 +27,14 @@
 1. Na obra, toque em "EAP e progresso" (a lista de serviços da obra).
 2. Toque no serviço.
 3. Toque em "Iniciar" quando começar.
-4. Quando terminar, toque em "Concluir". Em serviço que exige inspeção, o botão é "Finalizar execução e enviar para inspeção". O app pergunta antes ("Finalizar e enviar"); depois disso só o engenheiro reabre. O serviço passa a "Aguardando inspeção" e só conta como validado quando o engenheiro responsável técnico (RT) aprovar a ficha de verificação (FVS).
-5. Você não suspende, cancela nem reabre serviço. Peça ao engenheiro.
+4. Quando terminar, lance o progresso final (passo 4 abaixo) e só então toque em "Concluir": depois de concluído, o campo do progresso some. Em serviço que exige inspeção, o botão é "Finalizar execução e enviar para inspeção". O app pergunta antes ("Finalizar e enviar"); depois disso só o engenheiro ou o administrador reabre. O serviço passa a "Aguardando inspeção" e só conta como validado quando o engenheiro responsável técnico (RT) aprovar a ficha de verificação (FVS).
+5. Você não suspende, cancela nem reabre serviço. Peça ao engenheiro ou ao administrador.
 
 ### 4. Lançar o progresso
 1. Toque no serviço.
 2. Digite o **total executado até hoje**, não só o que foi feito no dia. Vale para "Percentual executado (%)" e para "Quantidade executada" (a unidade aparece ao lado, por exemplo m²). Exemplo: ontem 40, hoje mais 20: digite 60.
 3. Toque em "Salvar progresso".
-4. Se o número for menor que o anterior, escreva a "Justificativa da redução".
+4. Se o número for menor que o anterior, escreva a "Justificativa da redução" antes de tocar em "Salvar progresso".
 
 ### 5. Tirar foto do serviço
 Antes de tirar: **não enquadre pessoas, documentos, telas ou placas com dados.** A câmera do celular costuma mostrar a imagem e perguntar se você quer repetir: se saiu alguém, repita ali mesmo. Depois de confirmada, a foto fica salva para envio e **você não consegue apagá-la no app**, nem antes nem depois do envio ("Descartar" só aparece quando o envio dá erro, pergunta antes e apaga de vez). Foto recusada com internet **continua no aparelho**: o app avisa, e na barra de envios, em "Ver", dá para "Tentar de novo". Se passou uma foto com pessoa, avise logo o administrador ou o engenheiro para não mostrá-la ao cliente, e tire outra.
@@ -54,11 +54,11 @@ Antes de começar: **não escreva nomes de trabalhadores, CPF nem dados de saúd
 3. Preencha clima e condição de trabalho (Manhã e Tarde). Se não deu para trabalhar, escreva o motivo.
 4. Em "Efetivo" (quem trabalhou no dia), informe a função, se é equipe própria ou terceirizada e quantas pessoas. Dia parado: marque "Sem atividade no dia".
 5. "Equipamentos": toque em "Adicionar equipamento" e informe "Equipamento", "Origem" ("Próprio" ou "Locado ou de terceiro") e "Quantidade (unidades)"; "Remover equipamento" tira a linha. Pode deixar em branco. Se houver RDO anterior, o app pode copiar a lista dele: confira o que está hoje na obra.
-6. "Outras anotações" (opcionais): "Materiais recebidos", "Visitas", "Ocorrências", "Pendências" e "Plano do dia seguinte". Em "Visitas", escreva só o motivo ou a empresa (por exemplo, "fiscalização" ou "fornecedor"), sem nome de pessoa.
+6. "Outras anotações" (opcionais): "Materiais recebidos", "Visitas", "Ocorrências", "Pendências" e "Plano do dia seguinte". Em "Visitas", escreva só o motivo, a empresa ou a função (por exemplo, "fiscalização" ou "fornecedor"), sem nome de pessoa.
 7. Toque em "Salvar rascunho". O botão "Fechar RDO" aparece só para administrador e engenheiro.
 
 ## Antes de ir para área sem sinal
-> **Leve papel.** Depois de cerca de 1 hora sem internet, se o app for reaberto ou recarregado, tudo fica **só para leitura**: dá para ver, não dá para registrar. O celular pode recarregar o app sozinho, por exemplo quando você troca de aplicativo ou fica com a tela apagada. Por isso, depois de cerca de 1 hora sem internet, não conte com o registro no app.
+> **Leve papel.** O login vale cerca de 1 hora depois da última vez com internet. Se o app for reaberto ou recarregado sem internet depois disso, tudo fica **só para leitura**: dá para ver, não dá para registrar. O celular pode recarregar o app sozinho, por exemplo quando você troca de aplicativo ou fica com a tela apagada. Por isso, depois de cerca de 1 hora sem internet, não conte com o registro no app.
 
 1. Com internet: entre no app (na primeira vez, aceite antes o convite) e abra a obra, a tela "EAP e progresso" e o "Diário de obra (RDO)". Abrir o RDO já guarda o dia de hoje; confira a "Data do RDO".
 2. Vá para a área sem sinal com o app aberto na "EAP e progresso" ou no "Diário de obra (RDO)", e não feche sem precisar.
@@ -114,7 +114,7 @@ Login vencido quer dizer que o app precisa de internet para confirmar de novo qu
 - O app também pergunta antes de trocar de tela com texto não salvo.
 
 ## Sem internet (modo offline)
-- Funciona sem sinal, por cerca de 1 hora (veja "Leve papel"): iniciar e concluir serviço, progresso, fotos e rascunho do RDO. A tela da EAP mostra a última cópia salva e avisa que pode estar desatualizada.
+- Funciona sem sinal enquanto o login vale, cerca de 1 hora (veja "Leve papel"): iniciar e concluir serviço, progresso, fotos e rascunho do RDO. A tela da EAP mostra a última cópia salva e avisa que pode estar desatualizada.
 - Não funciona sem sinal: fechar RDO, registrar adendo (correção de RDO já fechado), mudar a lista de serviços da obra e ver a galeria ("Sem conexão: a galeria aparece quando a internet voltar").
 - No topo, "itens salvos no aparelho" quer dizer: ainda não foram enviados. Eles "serão enviados quando a internet voltar, com o app aberto". Mantenha o app aberto e não bloqueie a tela durante o envio.
 - Quando a internet voltar, abra o app e deixe a tela acesa: o envio começa sozinho. Se não começar, toque em "Enviar agora". Ao final aparece "Tudo enviado".
