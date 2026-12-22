@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { readOnlyOffline } from '@/features/offline/readOnlyMode'
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { supabase } from '@/services/supabase'
 import { errorMessage } from '@/shared/lib/errors'
 import { LEAVE_MESSAGE, trackUnsavedEdits, trackUnsavedForm } from '@/shared/lib/unsavedEdits'
@@ -67,6 +67,12 @@ const ncEdit = ref<NcEditDraft>({
   responsible_id: '', due_on: '', visible_to_client: false,
 })
 const detail = ref<InspectionDetail | null>(null)
+// A ficha some com o botão que tinha o foco: depois de concluir ou descartar, o foco vai para o histórico, onde o resultado aparece.
+const histTitle = ref<HTMLElement>()
+async function focusHistory() {
+  await nextTick()
+  histTitle.value?.focus()
+}
 const inspectionPhotos = ref<EvidenceLink[]>([])
 // Lista de fotos não carregou: a tela não cobra foto (o banco confere na conclusão).
 const photosUnknown = ref(false)
@@ -341,7 +347,10 @@ async function conclude(result: 'approved' | 'rejected') {
     sentConclusion.set(ins.id, text)
     await concludeInspection(ins.id, result, reason.value, severity.value)
   }, result === 'approved' ? 'FVS aprovada e registrada.' : 'FVS reprovada. A NC foi aberta.')
-  if (ok) activeId.value = null
+  if (ok) {
+    activeId.value = null
+    await focusHistory()
+  }
 }
 
 // Fotos da FVS em andamento: recarregadas a cada troca de ficha; resposta atrasada de outra ficha não entra.
@@ -382,7 +391,10 @@ async function discard() {
   if (!ins) return
   if (!reason.value.trim()) { error.value = 'Escreva o motivo do descarte.'; return }
   if (!window.confirm(inspectionConfirmMessage('discarded'))) return
-  if (await run(() => discardInspection(ins.id, reason.value), 'FVS descartada. Ela continua no histórico.')) activeId.value = null
+  if (await run(() => discardInspection(ins.id, reason.value), 'FVS descartada. Ela continua no histórico.')) {
+    activeId.value = null
+    await focusHistory()
+  }
 }
 
 async function moveQuality(node: ServiceRow, to: 'in_correction' | 'awaiting_reinspection') {
@@ -555,26 +567,25 @@ async function createNc() {
       A aprovação registrada aqui é uma assinatura eletrônica simples (Lei 14.063/2020): não é assinatura qualificada
       e não substitui ART, RRT, TRT nem laudo. A decisão técnica continua com o profissional habilitado.
     </p>
-    <p
-      v-if="error"
-      class="error"
-      role="alert"
-    >
-      {{ error }}
-    </p>
-    <p
-      v-if="notice"
-      role="status"
-    >
-      {{ notice }}
-    </p>
-    <p
-      v-if="loading"
-      role="status"
-    >
-      Carregando qualidade…
-    </p>
-    <p v-else-if="!project && !error">
+    <div role="alert">
+      <p
+        v-if="error"
+        class="error"
+      >
+        {{ error }}
+      </p>
+    </div>
+    <div role="status">
+      <p v-if="notice">
+        {{ notice }}
+      </p>
+    </div>
+    <div role="status">
+      <p v-if="loading">
+        Carregando qualidade…
+      </p>
+    </div>
+    <p v-if="!loading && !project && !error">
       Obra indisponível.
     </p>
 
@@ -619,6 +630,7 @@ async function createNc() {
                 <button
                   v-if="draftOf(s.id) && draftOf(s.id)!.created_by === access.userId"
                   type="button"
+                  :aria-label="`Continuar FVS: ${s.name}`"
                   :disabled="readOnlyOffline || busy"
                   :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                   @click="openInspection(draftOf(s.id)!)"
@@ -645,7 +657,10 @@ async function createNc() {
                     </template>
                   </p>
                   <label>Modelo
-                    <select v-model="chosenTemplate[s.id]">
+                    <select
+                      v-model="chosenTemplate[s.id]"
+                      :aria-label="`Modelo da FVS: ${s.name}`"
+                    >
                       <option value="">Selecione</option>
                       <option
                         v-for="t in published"
@@ -656,6 +671,7 @@ async function createNc() {
                   </label>
                   <button
                     type="button"
+                    :aria-label="`Iniciar FVS: ${s.name}`"
                     :disabled="readOnlyOffline || busy || !published.length"
                     :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                     @click="start(s)"
@@ -668,6 +684,7 @@ async function createNc() {
                 v-if="open && access.manager && draftOf(s.id) && draftOf(s.id)!.created_by !== access.userId"
                 class="button-secondary"
                 type="button"
+                :aria-label="`Ver FVS em andamento: ${s.name}`"
                 :disabled="readOnlyOffline || busy"
                 :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                 @click="openInspection(draftOf(s.id)!)"
@@ -678,6 +695,7 @@ async function createNc() {
                 <div>
                   <label>Observação (opcional) <input
                     v-model="qualityReason[s.id]"
+                    :aria-label="`Observação (opcional): ${s.name}`"
                     :disabled="busy"
                   ></label>
                   <p class="hint">
@@ -688,6 +706,7 @@ async function createNc() {
                   v-if="s.quality_status === 'rejected'"
                   class="button-secondary"
                   type="button"
+                  :aria-label="`Iniciar correção: ${s.name}`"
                   :disabled="readOnlyOffline || busy"
                   :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                   @click="moveQuality(s, 'in_correction')"
@@ -698,6 +717,7 @@ async function createNc() {
                   v-else
                   class="button-secondary"
                   type="button"
+                  :aria-label="`Pedir reinspeção: ${s.name}`"
                   :disabled="readOnlyOffline || busy"
                   :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                   @click="moveQuality(s, 'awaiting_reinspection')"
@@ -737,17 +757,18 @@ async function createNc() {
               NC vinculada ao serviço {{ nodeName(active.wbs_node_id) }}: <strong>{{ nc.title }}</strong> — {{ ncLabels[nc.status] }}.
             </p>
           </div>
-          <div
-            v-if="activeBlockingNcs.length"
-            class="warning"
-            role="status"
-          >
-            <p
-              v-for="nc in activeBlockingNcs"
-              :key="nc.id"
+          <div role="status">
+            <div
+              v-if="activeBlockingNcs.length"
+              class="warning"
             >
-              {{ blockingNcMessage(nc) }}
-            </p>
+              <p
+                v-for="nc in activeBlockingNcs"
+                :key="nc.id"
+              >
+                {{ blockingNcMessage(nc) }}
+              </p>
+            </div>
           </div>
           <fieldset
             v-for="item in activeItems"
@@ -759,6 +780,7 @@ async function createNc() {
             <label
               v-for="(label, value) in answerLabels"
               :key="value"
+              class="check"
             ><input
               v-model="answerOf(item.id).answer"
               type="radio"
@@ -880,7 +902,11 @@ async function createNc() {
       </form>
 
       <section aria-labelledby="hist-title">
-        <h2 id="hist-title">
+        <h2
+          id="hist-title"
+          ref="histTitle"
+          tabindex="-1"
+        >
           Histórico de FVS
         </h2>
         <p v-if="!history.length">
@@ -910,6 +936,7 @@ async function createNc() {
               <button
                 class="button-secondary"
                 type="button"
+                :aria-label="`Ver FVS: ${nodeName(i.wbs_node_id)} · tentativa ${i.attempt}`"
                 :disabled="readOnlyOffline || busy || loadingDetail"
                 :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                 @click="openHistory(i)"
@@ -919,12 +946,11 @@ async function createNc() {
             </div>
           </li>
         </ul>
-        <p
-          v-if="loadingDetail"
-          role="status"
-        >
-          Carregando FVS…
-        </p>
+        <div role="status">
+          <p v-if="loadingDetail">
+            Carregando FVS…
+          </p>
+        </div>
         <section
           v-if="detail && !loadingDetail"
           class="notice"
@@ -1152,12 +1178,14 @@ async function createNc() {
                   <label>Ação corretiva
                     <input
                       :value="ncAction[nc.id] ?? nc.corrective_action ?? ''"
+                      :aria-label="`Ação corretiva: ${nc.title}`"
                       :disabled="busy"
                       @input="typeAction(nc, ($event.target as HTMLInputElement).value)"
                     >
                     <button
                       class="button-secondary"
                       type="button"
+                      :aria-label="`Salvar ação: ${nc.title}`"
                       :disabled="readOnlyOffline || busy"
                       :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                       @click="saveAction(nc)"
@@ -1169,6 +1197,7 @@ async function createNc() {
                   <button
                     class="button-secondary"
                     type="button"
+                    :aria-label="`Editar NC: ${nc.title}`"
                     :disabled="readOnlyOffline || busy"
                     :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                     @click="startEditNc(nc)"
@@ -1191,6 +1220,7 @@ async function createNc() {
                 <div>
                   <label>Motivo <input
                     v-model="ncReason[nc.id]"
+                    :aria-label="`Motivo: ${nc.title}`"
                     :disabled="busy"
                   ></label>
                   <p class="hint">
@@ -1202,6 +1232,7 @@ async function createNc() {
                   :key="step.to"
                   class="button-secondary"
                   type="button"
+                  :aria-label="`${step.label}: ${nc.title}`"
                   :disabled="readOnlyOffline || busy"
                   :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                   @click="stepNc(nc, step)"
@@ -1282,7 +1313,7 @@ async function createNc() {
               type="date"
               lang="pt-BR"
             ></label>
-            <label><input
+            <label class="check"><input
               v-model="ncForm.visibleToClient"
               type="checkbox"
             > Visível ao cliente</label>
@@ -1295,6 +1326,15 @@ async function createNc() {
 </template>
 
 <style scoped>
+/* O rádio fica do tamanho da caixa de marcar, não da largura da linha. */
+.check input[type="radio"] {
+  width: 1.25rem;
+  height: 1.25rem;
+  min-height: 0;
+  margin: 0 0.625rem 0 0;
+  accent-color: var(--nanquim);
+  flex: none;
+}
 .detail-meta {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));

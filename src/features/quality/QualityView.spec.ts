@@ -414,3 +414,85 @@ it('reprovação gravada sem resposta e depois aprovar: diz que está reprovada 
   expect(view.text()).not.toContain('FVS aprovada e registrada')
   expect(api.concludeInspection).toHaveBeenCalledTimes(1)
 })
+
+// Acessibilidade da tela de Qualidade (mesmo padrão do RDO): avisos em região viva que já existe, foco, nomes e alvos.
+const remount = (attach = false) => {
+  view.unmount()
+  view = mount(QualityView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } },
+    ...(attach ? { attachTo: document.body } : {}) })
+  return flushPromises()
+}
+
+it('o aviso de sucesso entra numa região viva que já existia vazia', async () => {
+  const regions = view.findAll('div[role="status"]').map((region) => region.element)
+  expect(regions.length).toBeGreaterThan(0)
+  expect(view.findAll('p[role="status"]')).toHaveLength(0)
+  api.changeQualityStatus.mockResolvedValueOnce(undefined)
+  await button('Iniciar correção').trigger('click')
+  await flushPromises()
+  const withNotice = view.findAll('div[role="status"]').find((region) => region.text().startsWith('Serviço:'))
+  expect(withNotice).toBeTruthy()
+  expect(regions).toContain(withNotice!.element)
+})
+
+it('depois de concluir a FVS o foco vai para o título do histórico', async () => {
+  await remount(true)
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  api.saveAnswers.mockResolvedValue(undefined)
+  api.concludeInspection.mockResolvedValue(undefined)
+  await button('Continuar FVS').trigger('click')
+  await flushPromises()
+  await view.get('input[value="conforming"]').setValue(true)
+  await button('Aprovar FVS').trigger('click')
+  await flushPromises()
+  expect(view.find('input[type="radio"]').exists()).toBe(false)
+  expect(document.activeElement).toBe(view.get('#hist-title').element)
+  confirm.mockRestore()
+})
+
+it('botões repetidos têm nome distinto: dizem o serviço, a ficha ou a NC', async () => {
+  const nc = (id: string) => ({
+    id, title: `NC ${id} DEMONSTRATIVA`, description: null, severity: 'medium', probable_cause: null, corrective_action: null,
+    responsible_id: null, due_on: null, visible_to_client: false, status: 'open', wbs_node_id: null, inspection_id: null,
+    origin: 'inspection_visit', created_by: 'eng', created_at: '2026-12-01T10:00:00Z',
+  })
+  const done = (id: string, attempt: number) => ({ id, wbs_node_id: 'a', template_version_id: 'v1', status: 'approved', created_by: 'eng',
+    attempt, notes: null, answers: [], reason: null, content_hash: null, result_at: '2026-12-02T10:00:00Z' })
+  api.listServices.mockResolvedValue([service('a', 'awaiting_inspection'), service('b', 'rejected'), service('c', 'rejected'),
+    service('d', 'awaiting_inspection')])
+  api.listInspections.mockResolvedValue([{ id: 'fvs', wbs_node_id: 'a', template_version_id: 'v1', status: 'draft', created_by: 'eng',
+    attempt: 3, notes: null, answers: [] }, done('h1', 1), done('h2', 2)])
+  api.listNonconformities.mockResolvedValueOnce([nc('um'), nc('dois')])
+  await remount()
+  const groups = new Map<string, string[]>()
+  for (const item of view.findAll('button')) groups.set(item.text(), [...(groups.get(item.text()) ?? []), item.attributes('aria-label') ?? ''])
+  const repeated = [...groups].filter(([, labels]) => labels.length > 1)
+  expect(repeated.map(([text]) => text)).toEqual(expect.arrayContaining(['Iniciar correção', 'Ver FVS', 'Editar NC', 'Salvar ação']))
+  for (const [text, labels] of repeated) {
+    expect(new Set(labels).size).toBe(labels.length)
+    expect(labels.every((label) => label.startsWith(text))).toBe(true)
+  }
+  api.listNonconformities.mockResolvedValue([])
+})
+
+it('o erro entra numa região de alerta que já existia vazia', async () => {
+  const region = view.get('div[role="alert"]')
+  expect(region.text()).toBe('')
+  expect(view.findAll('p[role="alert"]')).toHaveLength(0)
+  await button('Continuar FVS').trigger('click')
+  await flushPromises()
+  await button('Descartar FVS').trigger('click')
+  await flushPromises()
+  expect(view.get('div[role="alert"]').element).toBe(region.element)
+  expect(region.text()).toContain('Escreva o motivo do descarte')
+})
+
+it('rádios e caixas de marcar usam o alvo de toque de 44 px (.check)', async () => {
+  await button('Continuar FVS').trigger('click')
+  await flushPromises()
+  await button('Registrar NC').trigger('click')
+  await flushPromises()
+  const inputs = view.findAll('input[type="radio"], input[type="checkbox"]')
+  expect(inputs.length).toBeGreaterThan(1)
+  expect(inputs.every((input) => input.element.closest('label')?.classList.contains('check'))).toBe(true)
+})
