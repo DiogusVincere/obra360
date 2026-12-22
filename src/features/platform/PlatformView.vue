@@ -168,7 +168,7 @@ async function publishDoc() {
       <div
         class="table-wrap"
         role="region"
-        aria-labelledby="h-empresas"
+        aria-label="Tabela de empresas, role para o lado"
         tabindex="0"
       >
         <table class="data">
