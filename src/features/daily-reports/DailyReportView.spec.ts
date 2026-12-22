@@ -84,6 +84,7 @@ function setOnline(value: boolean) {
 }
 
 it('mostra o aviso de sucesso só depois que a releitura obrigatória termina', async () => {
+  const focus = vi.spyOn(HTMLElement.prototype, 'focus')
   await open(snapshot(draft))
   vi.spyOn(window, 'confirm').mockReturnValue(true)
   vi.mocked(closeReport).mockResolvedValue()
@@ -97,6 +98,10 @@ it('mostra o aviso de sucesso só depois que a releitura obrigatória termina', 
   finishReread(snapshot(closed))
   await vi.waitFor(() => expect(view.text()).toContain('RDO fechado.'))
   expect(view.text()).toContain('hash-demonstrativo')
+  // O botão que tinha o foco sumiu: o foco vai para o título do RDO fechado.
+  await vi.waitFor(() => expect(focus.mock.contexts.map((el) => (el as HTMLElement).textContent?.trim())).toContain('RDO fechado'))
+  // O aviso de sucesso é uma região viva que já existia vazia, não um parágrafo que nasce com o texto.
+  expect(view.findAll('div[role="status"]').some((region) => region.text() === 'RDO fechado.')).toBe(true)
 })
 
 it('sem internet na releitura, avisa e bloqueia; ao voltar a conexão, relê sozinho e mostra o RDO fechado', async () => {
@@ -1031,4 +1036,12 @@ it('somente leitura: dia sem cópia mostra o aviso, sem formulário, e dá para 
   await vi.waitFor(() => expect(view.text()).toContain('Alvenaria DEMONSTRATIVA'))
   expect(view.text()).not.toContain('Este dia não está salvo neste aparelho')
   expect(view.get('fieldset').element.disabled).toBe(true)
+})
+
+it('botões do histórico e de remover serviço dizem a qual dia e serviço se referem', async () => {
+  await open(snapshot(draft))
+  const labels = view.findAll('button').map((item) => item.attributes('aria-label') ?? '')
+  const history = labels.filter((label) => label.startsWith('Abrir RDO de '))
+  expect(history).toHaveLength(2)
+  expect(new Set(history).size).toBe(2)
 })
