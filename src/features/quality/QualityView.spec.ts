@@ -7,7 +7,7 @@ const api = vi.hoisted(() => ({
   qualityAccess: vi.fn(async () => ({ userId: 'eng', manager: true, field: false, canValidate: true })),
   listServices: vi.fn(), listInspections: vi.fn(), listTemplates: vi.fn(),
   listNonconformities: vi.fn(async (): Promise<unknown[]> => []), listNcPhotos: vi.fn(async () => []), listInspectionPhotos: vi.fn(async () => []),
-  listResponsibles: vi.fn(async () => []), saveAnswers: vi.fn(), concludeInspection: vi.fn(), inspectionStatus: vi.fn(), changeQualityStatus: vi.fn(), updateNonconformity: vi.fn(), changeNcStatus: vi.fn(),
+  listResponsibles: vi.fn(async () => []), saveAnswers: vi.fn(), concludeInspection: vi.fn(), inspectionStatus: vi.fn(), getInspectionDetail: vi.fn(), changeQualityStatus: vi.fn(), updateNonconformity: vi.fn(), changeNcStatus: vi.fn(),
 }))
 vi.mock('./api', async (original) => ({ ...await original<typeof import('./api')>(), ...api }))
 vi.mock('./EvidencePhotos.vue', () => ({ default: { render: () => null } }))
@@ -31,6 +31,7 @@ beforeEach(async () => {
   api.saveAnswers.mockReset()
   api.concludeInspection.mockReset()
   api.inspectionStatus.mockReset()
+  api.getInspectionDetail.mockReset()
   api.changeQualityStatus.mockReset()
   api.listServices.mockResolvedValue([service('a', 'awaiting_inspection'), service('b', 'rejected')])
   api.listInspections.mockResolvedValue([{
@@ -324,15 +325,24 @@ async function concludedWithoutAnswer(result: 'Aprovar FVS' | 'Reprovar FVS' = '
   api.saveAnswers.mockRejectedValueOnce(Object.assign(new Error('FVS já concluída'), { code: '23514' }))
   api.inspectionStatus.mockResolvedValueOnce('approved')
   api.concludeInspection.mockResolvedValueOnce('hash')
+  frozenAs('Primeira observação')
   return notes
 }
+/** O que o servidor congelou na conclusão: a resposta do item 1 e estas observações e motivo. */
+function frozenAs(notes: string | null, reason: string | null = null) {
+  api.getInspectionDetail.mockResolvedValue({ payload: { notes, reason, answers: [
+    { position: 1, item_id: 'i1', text: 'Item DEMONSTRATIVO', required: true, answer: 'conforming', justification: null },
+  ] } })
+}
+/** Motivo da conclusão (o mesmo campo vale para aprovar e reprovar). */
+const reasonField = () => view.findAll('label').find((l) => l.text().startsWith('Motivo'))!.get('input')
 
 it('conclusão gravada sem resposta e texto mudado depois: avisa, não diz registrada e mantém o digitado', async () => {
   const notes = await concludedWithoutAnswer()
   await notes.setValue('Primeira observação, corrigida depois')
   await button('Aprovar FVS').trigger('click')
   await flushPromises()
-  expect(view.text()).toContain('já foi concluída com o texto da tentativa anterior')
+  expect(view.text()).toContain('já foi concluída com um texto diferente do que está na tela')
   expect(view.text()).not.toContain('FVS aprovada e registrada')
   expect(api.concludeInspection).toHaveBeenCalledTimes(1)
   expect((view.get('textarea').element as HTMLTextAreaElement).value).toBe('Primeira observação, corrigida depois')
@@ -359,4 +369,24 @@ it('aprovação gravada sem resposta e depois reprovar: recusa como antes', asyn
   expect(view.text()).not.toContain('NC foi aberta')
   expect(api.concludeInspection).toHaveBeenCalledTimes(1)
   expect((notes.element as HTMLTextAreaElement).value).toBe('Primeira observação')
+})
+
+it('aprovação gravada sem resposta e só o motivo mudado depois: avisa e não diz registrada', async () => {
+  await concludedWithoutAnswer()
+  await reasonField().setValue('Motivo acrescentado depois')
+  await button('Aprovar FVS').trigger('click')
+  await flushPromises()
+  expect(view.text()).toContain('já foi concluída com um texto diferente do que está na tela')
+  expect(view.text()).not.toContain('FVS aprovada e registrada')
+  expect(api.concludeInspection).toHaveBeenCalledTimes(1)
+})
+
+it('outra aba concluiu com outro texto depois da falha desta: repetir sem editar avisa em vez de confirmar', async () => {
+  await concludedWithoutAnswer()
+  frozenAs('Observação escrita na outra aba')
+  await button('Aprovar FVS').trigger('click')
+  await flushPromises()
+  expect(view.text()).toContain('já foi concluída com um texto diferente do que está na tela')
+  expect(view.text()).not.toContain('FVS aprovada e registrada')
+  expect((view.get('textarea').element as HTMLTextAreaElement).value).toBe('Primeira observação')
 })
