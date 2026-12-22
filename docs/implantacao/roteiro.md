@@ -7,57 +7,58 @@ variáveis e segredos, nunca valores; os valores ficam no cofre do ambiente.
 
 ## Deploy em um comando
 
-O script `scripts/deploy.mjs` faz, na ordem deste roteiro:
-- liga ao projeto, habilita `pg_cron`, `pg_net` e Vault e aplica as migrações;
-- confere buckets, acessos da Data API e o gatilho de senha;
-- confere a autenticação e para se "Confirm email" estiver desligada; de resto, só aponta Site URL e Redirect URLs para o
-  site (não usa `supabase config push`, que levaria a configuração local);
-- grava os segredos das funções e, só depois, publica as seis funções;
-- **só confere** a chave do Vault e para, dizendo o que fazer, se ela faltar;
-- cria os agendamentos (e religa os que estiverem desligados), monta e publica o site;
-- no fim, confere site, cabeçalhos e funções.
+O script `scripts/deploy.mjs` prepara o banco de dados, confere a segurança do login, grava as chaves dos serviços,
+publica os serviços e o site e, no fim, confere se tudo respondeu. Ele segue a ordem deste roteiro e para no primeiro
+erro, dizendo o passo e o que fazer; corrigido o problema, é só rodar de novo. Detalhes técnicos: seções 1 a 6.
 
-Ele para no primeiro erro, dizendo o passo, e pode rodar de novo sem estragar nada.
+**Onde digitar.** No Windows, abra o **Git Bash** (menu Iniciar, procurar "Git Bash") dentro da pasta do projeto, como no
+resto deste roteiro. Se o script disser que não conseguiu ler a confirmação digitada, rode o mesmo comando no PowerShell.
 
-**Precisa ter instalado:** Git, **Node 22.19 ou mais novo** e, para o ensaio, **Docker Desktop aberto**. Depois de baixar o
-código, uma vez: `npm ci`, na pasta do projeto.
+**Precisa ter instalado:** Git, **Node 22.19 ou mais novo** (<https://nodejs.org>, versão LTS) e **Docker Desktop**
+aberto (para o ensaio e para o backup de um banco que já tem dados). Baixe a revisão aprovada como em "Pré-requisitos"
+(seção 0). O script roda `npm ci` sozinho na primeira vez.
 
 **Ensaio no computador** (sem conta, sem domínio, nada sai da máquina):
 ```bash
 node scripts/deploy.mjs --ensaio
 ```
-- Sobe o Supabase local, aplica as migrações e cria e executa uma vez cada agendamento.
-- Monta o site e confere a saúde. No fim, abre o app em `http://localhost:5173`.
+- Sobe o Supabase local, aplica as migrações e executa uma vez cada rotina agendada.
+- Monta o site e confere se ele responde. No fim, abre o app em `http://localhost:5173`.
 - O e-mail de login chega na caixa de teste local (Mailpit), cujo endereço o script mostra no fim.
 - Ctrl+C para o app; `npx supabase stop` para o banco.
 - O Supabase local é só para ensaio: não serve de produção nem deve ser exposto na internet.
 
 **Deploy de verdade** (projeto Supabase na nuvem + Cloudflare). Antes, uma vez, à mão:
-1. Seção 0: revisão aprovada e LGPD.
-2. Criar o projeto Supabase (região `sa-east-1`, sem "Automatically expose new tables").
-3. Criar no Vault o segredo `obra360_service_key` (seção 4). O script não grava nem lê essa chave.
-4. Em Authentication, deixar "Confirm email" ligada e a senha mínima em 8 (seção 0).
-5. Fazer o backup, se o projeto já tiver dados (seção 5).
-6. Copiar `.env.deploy.example` para `.env.deploy`, que o git ignora, e preencher. Lá está escrito o que é segredo e de onde
-   copiar cada valor.
+1. Seção 0: revisão aprovada e LGPD. Criar as contas na Supabase e na Cloudflare.
+2. **Projeto que já tem dados:** fazer primeiro o backup do banco (seção 5, com o Docker aberto). **Projeto novo:** criar
+   o projeto Supabase (região `sa-east-1`, sem "Automatically expose new tables") e **anotar a senha do banco** dessa tela.
+3. No painel da Supabase, em Database > Extensions, ligar `pg_cron`, `pg_net` e `supabase_vault`. Depois, no Vault, criar o
+   segredo `obra360_service_key` com a chave secreta do projeto (Settings > API Keys, a que começa com `sb_secret_`;
+   seção 4). O script só confere se ele existe; não grava nem lê essa chave.
+4. Em Authentication > Sign In / Providers > Email, deixar "Confirm email" e "Allow new users to sign up" ligadas, e a
+   senha com no mínimo 8 caracteres, exigindo letras e números (seção 0, "Autenticação").
+5. Na Cloudflare, uma vez neste computador: `npx wrangler@4.176.0 login` (abre o navegador). Não é preciso token de deploy.
+6. Copiar o modelo e preencher (`cp .env.deploy.example .env.deploy`). O modelo diz o que é segredo e onde achar cada
+   valor. O `.env.deploy` fica só neste computador, e o git o ignora. Nunca o envie por e-mail, WhatsApp nem pasta
+   compartilhada. Ele é a exceção ao "valores no cofre": vale para o deploy feito deste computador.
 ```bash
-node scripts/deploy.mjs            # pede o id do projeto para confirmar o destino
+node scripts/deploy.mjs            # pede o código do projeto para confirmar o destino
 ```
-- **Sem domínio próprio**, deixe `SITE_URL` vazio e preencha `DEPLOY_CLOUDFLARE_API_TOKEN`: o script lê o subdomínio
-  da conta e o site sai no endereço gratuito da Cloudflare (`*.workers.dev`). Sem esse token, preencha `SITE_URL` com o
-  endereço `*.workers.dev` que o painel mostra.
-- O script calcula desse endereço as origens das funções e as URLs de retorno do login (Site URL e Redirect URLs).
-- **Para trocar pelo domínio**, associe-o antes ao Worker no painel da Cloudflare (Workers & Pages > obra360-web >
-  Domains & Routes): o script não faz essa associação. Depois preencha `SITE_URL` e rode de novo. O endereço antigo continua
-  nas Redirect URLs até ser tirado no painel.
+- **Sem domínio próprio**, ponha em `SITE_URL` o endereço gratuito que o painel da Cloudflare mostra
+  (`https://obra360-web.suaconta.workers.dev`). Com ele, o script calcula os endereços que os serviços e o login aceitam.
+- **Para trocar pelo domínio**, ligue-o antes ao site no painel da Cloudflare (Workers & Pages > obra360-web > Domains &
+  Routes); o script não faz essa ligação. Depois troque `SITE_URL` e rode de novo. Por fim, tire o endereço antigo em
+  Supabase > Authentication > URL Configuration > Redirect URLs.
 - **Tirar o Resend do `.env.deploy` não desliga o e-mail** já configurado: o script avisa, e o desligamento é o do passo 8
   da seção 4b.
 
-**Depois, à mão:** o script lista no fim o que continua manual:
-- SMTP e DNS, e os modelos de e-mail (`supabase/templates/acesso.html`);
-- ligar o e-mail "nova atualização" (seção 4b, passo 8);
-- administrador da plataforma e segundo fator (seção 6b);
-- checklist de fumaça (seção 6).
+**Depois, à mão** (o script repete esta lista no fim):
+- configurar o servidor próprio de envio de e-mails (SMTP), o DNS do domínio e os modelos de e-mail
+  (`supabase/templates/acesso.html`), seção 0, "Autenticação": sem isso os e-mails de acesso falham no uso real;
+- ligar o e-mail "nova atualização" (seção 4b, passo 8), se for usar;
+- cadastrar o administrador da plataforma (seção 0, "Depois do primeiro acesso") e ativar o segundo fator (seção 6b);
+- publicar em `/dev` os textos revisados de Termos, Privacidade e DPA antes de liberar para clientes reais;
+- fazer os testes básicos no site publicado (seção 6).
 
 As seções abaixo explicam cada passo e servem para fazer à mão ou investigar um erro.
 
@@ -73,6 +74,8 @@ Supabase (menu **SQL Editor** do projeto): colar e clicar em **Run**.
 |---|---|---|---|
 | Commit aprovado (`a1b2c3d`) | GitHub > repositório > **Commits** da `main`: o mais recente com o ✓ verde | não | baixar o código |
 | Id do projeto (`SEUPROJETO`) e URL | Supabase > **Connect** (a URL é `https://SEUPROJETO.supabase.co`) | não | comandos, SQL e build |
+| Token da conta Supabase (só para o script de deploy) | ícone da conta (fora do projeto) > Account > **Access Tokens** > Generate new token | **sim** | `.env.deploy` |
+| Senha do banco | definida ao criar o projeto; para trocar, Settings > **Database** | **sim** | `.env.deploy` e backup |
 | Chave pública (`sb_publishable_...`) | Supabase > **Connect**, ou Settings > API Keys | não | build do site |
 | Chave de servidor (`sb_secret_...`) | Supabase > Settings > API Keys | **sim** | só no Vault (seção 4) |
 | Id da conta Cloudflare | Cloudflare > **Workers & Pages** > Account Details > Account ID | não | segredos do PDF |

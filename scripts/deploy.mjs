@@ -18,7 +18,18 @@ import fs from 'node:fs'
 import path from 'node:path'
 import readline from 'node:readline/promises'
 
+const OPTIONS = ['--ensaio', '--sem-navegador']
+const unknown = process.argv.slice(2).filter((a) => !OPTIONS.includes(a))
+if (unknown.length) {
+  // Um erro de digitação (--ensaios) não pode virar deploy de verdade.
+  console.error(`Opção desconhecida: ${unknown.join(' ')}. Opções aceitas: ${OPTIONS.join(', ')} (nenhuma = deploy de verdade).`)
+  process.exit(1)
+}
 const ENSAIO = process.argv.includes('--ensaio')
+if (process.argv.includes('--sem-navegador') && !ENSAIO) {
+  console.error('--sem-navegador só vale junto com --ensaio.')
+  process.exit(1)
+}
 const KEEP_RUNNING = ENSAIO && !process.argv.includes('--sem-navegador')
 // Endereço do app no ensaio: o mesmo do site_url do supabase/config.jsonc, para o link de login voltar a ele.
 const LOCAL_SITE = 'http://localhost:5173'
@@ -37,17 +48,21 @@ const fail = (message) => { throw new StepError(message) }
 
 // ---------------------------------------------------------------- variáveis
 
+const ENV_FILE = path.join(ROOT, '.env.deploy')
 /** Lê .env.deploy (NOME=valor por linha). O ambiente vence o arquivo. Não imprime nada. */
 function loadEnv() {
-  const file = path.join(ROOT, '.env.deploy')
   const env = {}
-  if (fs.existsSync(file)) {
-    for (const raw of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
+  if (fs.existsSync(ENV_FILE)) {
+    for (const raw of fs.readFileSync(ENV_FILE, 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/)) {
       const line = raw.trim()
       if (!line || line.startsWith('#')) continue
       const i = line.indexOf('=')
       if (i < 1) continue
-      env[line.slice(0, i).trim()] = line.slice(i + 1).trim().replace(/^(['"])(.*)\1$/, '$2')
+      let value = line.slice(i + 1).trim()
+      const quoted = value.match(/^(['"])(.*)\1$/)
+      // Sem aspas, " #" começa um comentário na mesma linha; um # colado ao valor (senha) continua fazendo parte dele.
+      value = quoted ? quoted[2] : value.replace(/\s+#.*$/, '')
+      env[line.slice(0, i).trim()] = value
     }
   }
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined && v !== '') env[k] = v
@@ -56,7 +71,12 @@ function loadEnv() {
 const E = loadEnv()
 const need = (...names) => {
   const missing = names.filter((n) => !E[n])
-  if (missing.length) fail(`faltam variáveis: ${missing.join(', ')} (preencha .env.deploy; modelo em .env.deploy.example).`)
+  if (!missing.length) return
+  // O Bloco de Notas costuma salvar como .env.deploy.txt, com a extensão escondida.
+  const txt = ['.env.deploy.txt', 'env.deploy', '.env.deploy.example.txt'].find((f) => fs.existsSync(path.join(ROOT, f)))
+  const where = fs.existsSync(ENV_FILE) ? `no arquivo ${ENV_FILE}` : `procurei o arquivo ${ENV_FILE} e ele não existe`
+  fail(`faltam variáveis: ${missing.join(', ')} (${where}; modelo em .env.deploy.example).`
+    + (txt ? `\n      Achei ${path.join(ROOT, txt)}: renomeie para .env.deploy (exatamente esse nome, sem .txt).` : ''))
 }
 // SUPABASE_PROJECT_ID herdado venceria o projeto ligado na CLI: o alvo é sempre o id confirmado no passo 2.
 const DROP_FROM_CHILDREN = new Set([...SECRET_NAMES, 'SUPABASE_PROJECT_ID'])
@@ -150,13 +170,14 @@ const ctx = {
 const steps = []
 const step = (name, fn) => steps.push({ name, fn })
 
-/** Chave de servidor: a nova (sb_secret_) ou a antiga, um JWT com role service_role. Nunca pode ir ao site. */
+/** Só a chave pública pode ir ao site: sb_publishable_ ou a antiga, um JWT com role anon. */
 function isServerKey(key) {
   if (key.startsWith('sb_secret_')) return true
+  if (!key.startsWith('eyJ')) return false
   try {
-    return JSON.parse(Buffer.from(key.split('.')[1] ?? '', 'base64url').toString('utf8'))?.role === 'service_role'
+    return JSON.parse(Buffer.from(key.split('.')[1] ?? '', 'base64url').toString('utf8'))?.role !== 'anon'
   } catch {
-    return false
+    return true
   }
 }
 
@@ -177,7 +198,9 @@ async function workersDevUrl() {
 
 step('Conferir ferramentas e variáveis', async () => {
   const [major, minor] = process.versions.node.split('.').map(Number)
-  if (major < 22 || (major === 22 && minor < 19)) fail(`Node ${process.versions.node}: precisa de 22.19 ou mais novo (wrangler).`)
+  if (major < 22 || (major === 22 && minor < 19)) {
+    fail(`Node ${process.versions.node} é antigo: instale a versão LTS (22.19 ou mais nova) em https://nodejs.org, feche e abra o terminal e rode de novo.`)
+  }
   if (!fs.existsSync(SUPABASE_CLI)) {
     console.log('      instalando as dependências do projeto (npm ci; na primeira vez leva alguns minutos)')
     // Comando fixo, sem valor vindo de fora: o shell só serve para achar o npm no Windows.
@@ -185,7 +208,12 @@ step('Conferir ferramentas e variáveis', async () => {
     if (r.status !== 0 || !fs.existsSync(SUPABASE_CLI)) fail(`npm ci terminou com código ${r.status}\n${tail(r)}`)
   }
   if (ENSAIO) {
-    run('docker', ['info', '--format', '{{.ServerVersion}}'])
+    const docker = spawnSync('docker', ['info', '--format', '{{.ServerVersion}}'], { stdio: 'ignore' })
+    if (docker.error || docker.status !== 0) {
+      fail(docker.error?.code === 'ENOENT'
+        ? 'Docker não encontrado: instale o Docker Desktop (https://www.docker.com/products/docker-desktop/), abra-o e rode de novo.'
+        : 'O Docker não está respondendo: abra o Docker Desktop, espere aparecer "Engine running" e rode de novo.')
+    }
     // Antes de mexer em banco e build: a porta do app precisa estar livre no fim.
     const port = new URL(LOCAL_SITE).port
     if (await fetch(`http://127.0.0.1:${port}/`).then(() => true, () => false)) {
@@ -246,11 +274,19 @@ step(ENSAIO ? 'Subir o Supabase local' : 'Confirmar o projeto de destino', async
   console.log(`      Projeto: ${E.SUPABASE_PROJECT_REF}  ·  site: ${ctx.siteUrl}`)
   console.log('      Antes de seguir: backup feito (PITR ou dump, roteiro seção 5) ou projeto novo e vazio.')
   if (E.DEPLOY_CONFIRMAR === E.SUPABASE_PROJECT_REF) return
-  if (!process.stdin.isTTY) fail('sem terminal para confirmar: defina DEPLOY_CONFIRMAR com o id do projeto.')
-  const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
-  const typed = (await rl.question('      Digite o id do projeto para continuar: ')).trim()
-  rl.close()
-  if (typed !== E.SUPABASE_PROJECT_REF) fail('id digitado não confere; nada foi alterado.')
+  // Lê a resposta mesmo sem TTY: no Git Bash o Node não vê um terminal, mas recebe o que for digitado.
+  const typed = await new Promise((resolve) => {
+    const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: false })
+    let answered = false
+    rl.on('close', () => { if (!answered) resolve(null) })
+    process.stdout.write('      Digite o código do projeto (20 letras) e tecle Enter para continuar: ')
+    rl.once('line', (line) => { answered = true; rl.close(); resolve(line.trim()) })
+  })
+  if (typed === null) {
+    fail('não consegui ler a confirmação digitada. Rode o comando no PowerShell, ou ponha no .env.deploy a linha'
+      + `\n      DEPLOY_CONFIRMAR=${E.SUPABASE_PROJECT_REF} (só o código deste projeto) e rode de novo.`)
+  }
+  if (typed !== E.SUPABASE_PROJECT_REF) fail('o código digitado não confere; nada foi alterado.')
 })
 
 if (!ENSAIO) step('Ligar ao projeto Supabase', () => { supabase(['link', '--project-ref', E.SUPABASE_PROJECT_REF]) })
@@ -513,11 +549,12 @@ step('Checar a saúde', async () => {
 // ---------------------------------------------------------------- execução
 
 const MANUAL = [
-  'Authentication: conferir "Confirm email" ligada e senha mínima 8 (roteiro seção 0); Site URL e Redirect URLs o script já aponta.',
-  'SMTP próprio e DNS (SPF, DKIM, DMARC); colar supabase/templates/acesso.html nos dois modelos de e-mail.',
+  'Autenticação: conferir "Confirm email" e "Allow new users to sign up" ligadas e senha mínima 8 com letras e números (roteiro seção 0).',
+  'SMTP próprio, DNS do domínio e modelos de e-mail (supabase/templates/acesso.html), seção 0: sem isso o e-mail de acesso falha.',
   'E-mail "nova atualização": ligar só pelo passo 8 da seção 4b, depois do domínio verificado.',
-  'Administrador da plataforma e segundo fator ("Depois do primeiro acesso" e seção 6b); textos legais em /dev.',
-  'Checklist de fumaça da seção 6, com dados DEMONSTRATIVO.',
+  'Administrador da plataforma (seção 0, "Depois do primeiro acesso") e segundo fator (seção 6b).',
+  'Publicar em /dev os textos revisados de Termos, Privacidade e DPA antes de liberar para clientes reais.',
+  'Testes básicos no site publicado (seção 6), com dados DEMONSTRATIVO.',
 ]
 
 console.log(ENSAIO ? 'Deploy: ENSAIO local (Supabase local, sem Cloudflare)\n' : 'Deploy: projeto hospedado\n')
