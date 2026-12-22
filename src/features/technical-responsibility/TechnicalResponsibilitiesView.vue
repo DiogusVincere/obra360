@@ -42,6 +42,9 @@ function registrationDate(value: string) {
   return Number.isNaN(date.getTime()) ? '—' : formatDate(date)
 }
 const existingVersion = ref('')
+// O título do documento nasce de tipo e número: mudando um deles, o PDF já enviado não vale mais e o campo volta a aceitar o arquivo.
+// shortcut: o documento com o título antigo fica sem registro (a tela não apaga evidência); a revisão técnica o arquiva se quiser.
+watch(() => `${form.value.type} ${form.value.number.trim()}`, () => { uploaded.value = null })
 const markSaved = trackUnsavedForm(() => [form.value, existingVersion.value], () => showForm.value)
 const availablePdfs = ref<{ id: string; label: string }[]>([])
 
@@ -104,7 +107,9 @@ async function save() {
     if (f.status !== 'active' && f.closed_on && f.closed_on < f.registered_on) throw new Error('Confira a data da mudança de situação.')
     if (file && !uploaded.value) {
       let documentId = ''
-      if (editing.value?.document_version_id) {
+      // Tipo ou número mudaram: o título nasce deles, então vai para um documento novo e o antigo não é renomeado.
+      const renamed = !!editing.value && (f.type !== editing.value.type || f.number.trim() !== editing.value.number)
+      if (editing.value?.document_version_id && !renamed) {
         const { data, error } = await supabase.from('document_versions').select('document_id, documents!document_versions_document_fk(archived_at, visible_to_client)')
           .eq('organization_id', props.orgId).eq('project_id', props.projectId).eq('id', editing.value.document_version_id).single()
         if (error) throw error
