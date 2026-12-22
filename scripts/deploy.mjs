@@ -214,6 +214,10 @@ async function workersDevUrl() {
   return `https://${workerName()}.${sub}.workers.dev`
 }
 
+/** Token de deploy só se informado; sem ele vale o `wrangler login` deste computador (roteiro seção 0). */
+const wranglerEnv = () => childEnv({ CLOUDFLARE_ACCOUNT_ID: E.CLOUDFLARE_ACCOUNT_ID,
+  ...(E.DEPLOY_CLOUDFLARE_API_TOKEN ? { CLOUDFLARE_API_TOKEN: E.DEPLOY_CLOUDFLARE_API_TOKEN } : {}) })
+
 /** Nome do Worker no wrangler.jsonc (obra360-web). */
 function workerName() {
   const name = fs.readFileSync(path.join(ROOT, 'wrangler.jsonc'), 'utf8').match(/"name"\s*:\s*"([\w-]+)"/)?.[1]
@@ -259,6 +263,13 @@ step('Conferir ferramentas e variáveis', async () => {
   ctx.supabaseUrl = `https://${E.SUPABASE_PROJECT_REF}.supabase.co`
   ctx.functionsFromDb = ctx.supabaseUrl
   ctx.publishableKey = E.VITE_SUPABASE_ANON_KEY
+  // A chave pública de outro projeto (ex.: homologação) gera um site que abre e não acessa nada: confere antes de gravar.
+  const keyCheck = await http(`${ctx.supabaseUrl}/auth/v1/settings`, { headers: { apikey: ctx.publishableKey } })
+  if (keyCheck.status === 401 || keyCheck.status === 403) {
+    fail(`VITE_SUPABASE_ANON_KEY não é aceita pelo projeto ${E.SUPABASE_PROJECT_REF}: copie a chave pública deste projeto`
+      + ' (Settings > API Keys).')
+  }
+  if (!keyCheck.ok) fail(`não consegui conferir a chave pública no projeto ${E.SUPABASE_PROJECT_REF} (HTTP ${keyCheck.status}).`)
   ctx.email = !!E.RESEND_API_KEY
   if (ctx.email) need('EMAIL_FROM_ADDRESS')
 })
@@ -295,7 +306,9 @@ step(ENSAIO ? 'Subir o Supabase local' : 'Confirmar o projeto de destino', async
     if (!ctx.supabaseUrl || !ctx.publishableKey || !ctx.localSecretKey) fail('`supabase status` não trouxe URL e chaves locais.')
     return
   }
-  console.log(`      Projeto: ${E.SUPABASE_PROJECT_REF}  ·  site: ${ctx.siteUrl}`)
+  console.log(`      Supabase: projeto ${E.SUPABASE_PROJECT_REF}`)
+  // Homologação e produção na mesma conta publicam no mesmo Worker: o destino do site também precisa ser conferido.
+  console.log(`      Cloudflare: conta ${E.CLOUDFLARE_ACCOUNT_ID}  ·  Worker ${workerName()}  ·  site ${ctx.siteUrl}`)
   console.log('      Antes de seguir: backup feito (PITR ou dump, roteiro seção 5) ou projeto novo e vazio.')
   if (E.DEPLOY_CONFIRMAR === E.SUPABASE_PROJECT_REF) return
   // Lê a resposta mesmo sem TTY: no Git Bash o Node não vê um terminal, mas recebe o que for digitado.
@@ -303,7 +316,8 @@ step(ENSAIO ? 'Subir o Supabase local' : 'Confirmar o projeto de destino', async
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: false })
     let answered = false
     rl.on('close', () => { if (!answered) resolve(null) })
-    process.stdout.write('      Digite o código do projeto (20 letras) e tecle Enter para continuar: ')
+    process.stdout.write('      Confira os destinos acima. Digite o código do projeto Supabase (20 letras) e tecle Enter.\n'
+      + '      (Se nada acontecer depois do Enter, feche com Ctrl+C e rode o mesmo comando no PowerShell.)\n      > ')
     rl.once('line', (line) => { answered = true; rl.close(); resolve(line.trim()) })
   })
   if (typed === null) {
@@ -361,7 +375,31 @@ step('Conferir buckets, acessos da Data API e gatilho de senha', () => {
   if (trigger?.tgenabled !== 'O') fail('gatilho drop_unused_password ausente ou desligado (roteiro seção 5).')
 })
 
+step('Montar o site', () => {
+  const env = childEnv({ VITE_SUPABASE_URL: ctx.supabaseUrl, VITE_SUPABASE_ANON_KEY: ctx.publishableKey,
+    VITE_APP_NAME: E.VITE_APP_NAME || 'Obra360 DEMONSTRATIVO', VITE_PRIVACY_CONTACT_EMAIL: E.VITE_PRIVACY_CONTACT_EMAIL ?? '' })
+  run(process.execPath, [path.join(ROOT, 'node_modules', 'vue-tsc', 'bin', 'vue-tsc.js'), '-b'], { env })
+  run(process.execPath, [path.join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js'), 'build'], { env })
+  const headers = fs.readFileSync(path.join(ROOT, 'dist', '_headers'), 'utf8')
+  if (headers.includes('{{')) fail('dist/_headers ficou com marcador sem valor.')
+  if (!headers.includes(new URL(ctx.supabaseUrl).origin)) fail('dist/_headers não traz a origem do Supabase de destino.')
+})
+
 if (!ENSAIO) {
+  // Antes de trocar autenticação e CORS: se o wrangler não tiver acesso à conta, o site antigo seguiria no ar com eles trocados.
+  step('Conferir o acesso do wrangler à conta da Cloudflare', () => {
+    const r = spawnSync(`npx --yes ${WRANGLER} whoami`, { cwd: ROOT, env: wranglerEnv(), shell: true, encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'] })
+    if (r.status !== 0) {
+      fail(`o wrangler não está autenticado: rode \`npx ${WRANGLER} login\` (ou preencha DEPLOY_CLOUDFLARE_API_TOKEN) e rode`
+        + ` de novo.\n${tail(r)}`)
+    }
+    // Token restrito pode não listar contas; o deploy usa CLOUDFLARE_ACCOUNT_ID de qualquer forma e falha se não tiver acesso.
+    if (!`${r.stdout}`.includes(E.CLOUDFLARE_ACCOUNT_ID)) {
+      console.log(`      AVISO: o wrangler não listou a conta ${E.CLOUDFLARE_ACCOUNT_ID}; confira que ela é a do login.`)
+    }
+  })
+
   // Não usa `supabase config push`: o config local tem a confirmação de e-mail desligada (roteiro, "Autenticação").
   step('Conferir a autenticação', async () => {
     const auth = await managementApi('GET', '/config/auth')
@@ -370,7 +408,15 @@ if (!ENSAIO) {
         ? '"Confirm email" está desligada: ligue em Authentication > Sign In / Providers > Email e rode de novo.'
         : 'a API não informou mailer_autoconfirm: confira "Confirm email" no painel antes de seguir.')
     }
-    if (!(Number(auth.password_min_length) >= 8)) ctx.authNotes.push('tamanho mínimo de senha abaixo de 8 (roteiro seção 0).')
+    // Convite cria a conta no primeiro acesso: com o cadastro desligado, o convidado novo não entra.
+    if (auth.disable_signup !== false) {
+      fail('"Allow new users to sign up" está desligada: ligue em Authentication > Sign In / Providers > Email e rode de novo.')
+    }
+    const chars = String(auth.password_required_characters ?? '')
+    if (!(Number(auth.password_min_length) >= 8) || !chars.includes('abcdefghijklmnopqrstuvwxyz') || !chars.includes('0123456789')) {
+      fail('a senha precisa ter no mínimo 8 caracteres e exigir letras e números (roteiro seção 0, "Autenticação"):'
+        + ' ajuste em Authentication > Sign In / Providers > Email e rode de novo.')
+    }
     for (const note of ctx.authNotes) console.log(`      AVISO: ${note}`)
   })
 
@@ -411,7 +457,9 @@ if (!ENSAIO) {
     // Acrescenta, não substitui: o endereço anterior continua aceito até alguém tirá-lo no painel.
     if (!allowed.includes(callback)) patch.uri_allow_list = [...allowed, callback].join(',')
     if (!Object.keys(patch).length) { console.log('      já estava apontada.'); return }
-    if (patch.site_url) console.log(`      Site URL: "${auth.site_url ?? ''}" → ${ctx.siteUrl}`)
+    // Só a origem do endereço antigo, e pelo filtro: a URL inteira poderia trazer um valor sensível na query.
+    const before = URL.canParse(auth.site_url ?? '') ? new URL(auth.site_url).origin : '(vazio ou inválido)'
+    if (patch.site_url) console.log(redact(`      Site URL: ${before} → ${ctx.siteUrl}`))
     if (patch.uri_allow_list) console.log(`      Redirect URLs: + ${callback}`)
     await managementApi('PATCH', '/config/auth', patch)
   })
@@ -490,17 +538,22 @@ step('Criar os agendamentos', () => {
   // esconder jobs de outros donos; por isso o aviso no fim manda conferir também no painel.
   const twice = sql(`select jobname from cron.job where jobname in (${inList}) group by jobname having count(*) > 1`)
   if (twice.length) fail(`jobs duplicados: ${twice.map((r) => r.jobname).join(', ')}. Apague o que sobra em cron.job e rode de novo.`)
+  const other = sql(`select jobname, username from cron.job where jobname in (${inList}) and username <> current_user`)
+  if (other.length) fail(`jobs de outro usuário do banco: ${other.map((r) => `${r.jobname} (${r.username})`).join(', ')}.`
+    + ' Gravar criaria um segundo job: apague o antigo em Integrations > Cron e rode de novo.')
+  // Pausado à mão (manutenção?): o script não religa por conta própria.
+  const paused = sql(`select jobname from cron.job where jobname in (${inList}) and not active`)
+  if (paused.length) fail(`jobs pausados: ${paused.map((r) => r.jobname).join(', ')}. Se a pausa acabou, religue em`
+    + ' Integrations > Cron e rode de novo; se não, termine a manutenção antes do deploy.')
+  if (!ENSAIO) console.log('      AVISO: jobs de outro usuário do banco não aparecem para o script; confira em Integrations > Cron'
+    + ' que cada obra360-* aparece uma vez só.')
   // cron.schedule com o mesmo nome substitui o job: rodar de novo não duplica.
   sql(list.map(([name, cron, cmd]) => `select cron.schedule('${name}', '${cron}', $job$${cmd}$job$);`).join('\n'), { write: true })
-  // O upsert do pg_cron preserva `active`: um job desligado à mão continuaria desligado.
-  sql(`select cron.alter_job(jobid, active := true) from cron.job where jobname in (${inList}) and not active`, { write: true })
   const rows = sql(`select jobname, active from cron.job where jobname in (${inList})`)
   const missing = list.map(([n]) => n).filter((n) => !rows.some((r) => r.jobname === n))
   if (missing.length) fail(`jobs não aparecem em cron.job: ${missing.join(', ')}`)
   const dup = list.map(([n]) => n).filter((n) => rows.filter((r) => r.jobname === n).length > 1)
   if (dup.length) fail(`jobs duplicados depois de gravar: ${dup.join(', ')}. Apague o que sobra em cron.job.`)
-  if (!ENSAIO) ctx.authNotes.push('Agendamentos: confira em Integrations > Cron que cada obra360-* aparece uma vez só'
-    + ' (jobs de outro usuário do banco não aparecem para o script).')
   const off = rows.filter((r) => !yes(r.active)).map((r) => r.jobname)
   if (off.length) fail(`jobs desligados: ${off.join(', ')}`)
   if (!ctx.email && !ENSAIO) {
@@ -512,47 +565,48 @@ step('Criar os agendamentos', () => {
   console.log(`      ${list.length} jobs: ${list.map(([n]) => n.replace('obra360-', '')).join(', ')}`)
 })
 
+/** Roda cada pedido pelo pg_net, como o agendador faria, e espera as respostas. */
+async function runJobs(list) {
+  const ids = list.map(([name, , cmd]) => [name, Number(sql(`${cmd} as id`, { write: true })[0]?.id)])
+  if (ids.some(([, id]) => !Number.isInteger(id))) fail('net.http_post não devolveu o número do pedido.')
+  const pending = new Set(ids.map(([n]) => n))
+  let failed = false
+  for (let i = 0; i < 60 && pending.size; i++) {
+    await new Promise((r) => setTimeout(r, 2000))
+    const rows = sql(`select id, status_code, error_msg, content::text as body from net._http_response where id in (${ids.map(([, id]) => id).join(',')})`)
+    for (const row of rows) {
+      const name = ids.find(([, id]) => id === Number(row.id))?.[0]
+      if (!pending.delete(name)) continue
+      // data-export: 502 com "pending" = sobrou item para a próxima execução (roteiro seção 4); "Falha na limpeza" é falha.
+      const ok = row.status_code === 200
+        || (name.endsWith('data-export') && row.status_code === 502 && /"pending"/.test(row.body ?? ''))
+      const denied = row.status_code === 401 || row.status_code === 403
+      console.log(`      ${ok ? 'ok    ' : 'FALHOU'} ${name}: HTTP ${row.status_code ?? '-'}${row.error_msg ? ` ${row.error_msg}` : ''}`
+        + (denied ? ' (a chave do Vault não foi aceita)' : ''))
+      failed ||= !ok
+    }
+  }
+  if (pending.size) fail(`sem resposta em 2 min: ${[...pending].join(', ')}`)
+  if (failed) fail('algum agendamento não respondeu como esperado (acima). Com 401 ou 403, recrie o segredo do Vault com'
+    + ' a secret key atual do projeto (roteiro seção 4).')
+}
+
 if (ENSAIO) {
   step('Executar cada agendamento uma vez (pg_net de verdade)', async () => {
     sql('select app.take_weekly_progress_snapshots()', { write: true })
-    const ids = jobs().slice(1).map(([name, , cmd]) => [name, Number(sql(`${cmd} as id`, { write: true })[0]?.id)])
-    if (ids.some(([, id]) => !Number.isInteger(id))) fail('net.http_post não devolveu o número do pedido.')
-    const pending = new Set(ids.map(([n]) => n))
-    let failed = false
-    for (let i = 0; i < 60 && pending.size; i++) {
-      await new Promise((r) => setTimeout(r, 2000))
-      const rows = sql(`select id, status_code, error_msg from net._http_response where id in (${ids.map(([, id]) => id).join(',')})`)
-      for (const row of rows) {
-        const name = ids.find(([, id]) => id === Number(row.id))?.[0]
-        if (!pending.delete(name)) continue
-        // data-export: 502 = sobrou item para a próxima execução (roteiro seção 4); não é falha.
-        const ok = row.status_code === 200 || (name.endsWith('data-export') && row.status_code === 502)
-        console.log(`      ${ok ? 'ok    ' : 'FALHOU'} ${name}: HTTP ${row.status_code ?? '-'}${row.error_msg ? ` ${row.error_msg}` : ''}`)
-        failed ||= !ok
-      }
-    }
-    if (pending.size) fail(`sem resposta em 2 min: ${[...pending].join(', ')}`)
-    if (failed) fail('algum agendamento não respondeu como esperado (acima).')
+    await runJobs(jobs().slice(1))
+  })
+} else {
+  // A contagem no Vault não prova que a chave vale: uma limpeza de PDFs vencidos (a mesma da madrugada) prova.
+  step('Conferir que o agendador autentica nas funções', async () => {
+    await runJobs(jobs().filter(([name]) => name === 'obra360-cleanup-project-pdf'))
   })
 }
 
-step('Montar o site', () => {
-  const env = childEnv({ VITE_SUPABASE_URL: ctx.supabaseUrl, VITE_SUPABASE_ANON_KEY: ctx.publishableKey,
-    VITE_APP_NAME: E.VITE_APP_NAME || 'Obra360 DEMONSTRATIVO', VITE_PRIVACY_CONTACT_EMAIL: E.VITE_PRIVACY_CONTACT_EMAIL ?? '' })
-  run(process.execPath, [path.join(ROOT, 'node_modules', 'vue-tsc', 'bin', 'vue-tsc.js'), '-b'], { env })
-  run(process.execPath, [path.join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js'), 'build'], { env })
-  const headers = fs.readFileSync(path.join(ROOT, 'dist', '_headers'), 'utf8')
-  if (headers.includes('{{')) fail('dist/_headers ficou com marcador sem valor.')
-  if (!headers.includes(new URL(ctx.supabaseUrl).origin)) fail('dist/_headers não traz a origem do Supabase de destino.')
-})
-
 if (!ENSAIO) {
   step('Publicar o site na Cloudflare', () => {
-    // Token de deploy só se informado; sem ele vale o `wrangler login` deste computador (roteiro seção 0).
-    const env = childEnv({ CLOUDFLARE_ACCOUNT_ID: E.CLOUDFLARE_ACCOUNT_ID,
-      ...(E.DEPLOY_CLOUDFLARE_API_TOKEN ? { CLOUDFLARE_API_TOKEN: E.DEPLOY_CLOUDFLARE_API_TOKEN } : {}) })
     // Comando fixo, sem valor vindo de fora: o shell só serve para achar o npx no Windows.
-    const r = spawnSync(`npx --yes ${WRANGLER} deploy`, { cwd: ROOT, env, shell: true, encoding: 'utf8',
+    const r = spawnSync(`npx --yes ${WRANGLER} deploy`, { cwd: ROOT, env: wranglerEnv(), shell: true, encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'] })
     if (r.status !== 0) fail(`wrangler deploy terminou com código ${r.status}\n${tail(r)}`)
     const url = r.stdout.match(/https:\/\/[\w.-]+\.workers\.dev/)?.[0]

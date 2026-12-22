@@ -12,7 +12,8 @@ publica os serviços e o site e, no fim, confere se tudo respondeu. Ele segue a 
 erro, dizendo o passo e o que fazer; corrigido o problema, é só rodar de novo. Detalhes técnicos: seções 1 a 6.
 
 **Onde digitar.** No Windows, abra o **Git Bash** (menu Iniciar, procurar "Git Bash") dentro da pasta do projeto, como no
-resto deste roteiro. Se o script disser que não conseguiu ler a confirmação digitada, rode o mesmo comando no PowerShell.
+resto deste roteiro. Se o script disser que não conseguiu ler a confirmação digitada, ou se nada acontecer depois de teclar
+Enter na confirmação, feche com Ctrl+C e rode o mesmo comando no PowerShell.
 
 **Precisa ter instalado:** Git, **Node 22.19 ou mais novo** (<https://nodejs.org>, versão LTS) e **Docker Desktop**
 aberto (para o ensaio e para o backup de um banco que já tem dados). Baixe a revisão aprovada como em "Pré-requisitos"
@@ -34,10 +35,13 @@ node scripts/deploy.mjs --ensaio
    o projeto Supabase (região `sa-east-1`, sem "Automatically expose new tables") e **anotar a senha do banco** dessa tela.
 3. No painel da Supabase, em Database > Extensions, ligar `pg_cron`, `pg_net` e `supabase_vault`. Depois, no Vault, criar o
    segredo `obra360_service_key` com a chave secreta do projeto (Settings > API Keys, a que começa com `sb_secret_`;
-   seção 4). O script só confere se ele existe; não grava nem lê essa chave.
+   seção 4). O script não grava nem lê essa chave: confere que ela existe e roda uma vez a limpeza de PDFs vencidos pelo
+   agendador, para provar que as funções a aceitam.
 4. Em Authentication > Sign In / Providers > Email, deixar "Confirm email" e "Allow new users to sign up" ligadas, e a
    senha com no mínimo 8 caracteres, exigindo letras e números (seção 0, "Autenticação").
-5. Na Cloudflare, uma vez neste computador: `npx wrangler@4.176.0 login` (abre o navegador). Não é preciso token de deploy.
+5. Na Cloudflare: em conta nova, abrir Workers & Pages uma vez e escolher o subdomínio `*.workers.dev` da conta (o
+   deploy roda sem perguntas e pararia nessa escolha). Depois, uma vez neste computador: `npx wrangler@4.176.0 login`
+   (abre o navegador). Não é preciso token de deploy.
 6. Copiar o modelo e preencher (`cp .env.deploy.example .env.deploy`). O modelo diz o que é segredo e onde achar cada
    valor. O `.env.deploy` fica só neste computador, e o git o ignora. Nunca o envie por e-mail, WhatsApp nem pasta
    compartilhada. Ele é a exceção ao "valores no cofre": vale para o deploy feito deste computador.
