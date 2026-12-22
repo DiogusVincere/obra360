@@ -25,7 +25,7 @@ const fail = (message: string, status: number) => response({ message }, status)
 const encoder = new TextEncoder()
 
 // Versão do schema gravada no manifest: a última migração que mexe na exportação.
-const SCHEMA_VERSION = '20261231000200'
+const SCHEMA_VERSION = '20261226000100'
 const PAGE_ROWS = 1000
 // Tabela grande sai em vários arquivos (tabela-0001.json…), para não montar tudo de uma vez na memória.
 const CHUNK_ROWS = 20_000
