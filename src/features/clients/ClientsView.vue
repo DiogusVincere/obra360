@@ -4,6 +4,7 @@ import { computed, nextTick, reactive, ref, shallowRef, watch } from 'vue'
 import { supabase } from '@/services/supabase'
 import { errorMessage } from '@/shared/lib/errors'
 import { LEAVE_MESSAGE, trackUnsavedForm } from '@/shared/lib/unsavedEdits'
+import { uuidv7 } from '@/shared/lib/uuid'
 import type { Tables } from '@/shared/types/database'
 import { workspaceAccess } from '@/features/projects/access'
 import PageStamp from '@/shared/ui/PageStamp.vue'
@@ -49,6 +50,7 @@ function hideLink() {
 }
 const notice = ref('')
 const editing = ref<string | null>(null)
+let newClientId: string | null = null
 const showForm = ref(false)
 const form = reactive({ name: '', person_type: 'PF' as 'PF' | 'PJ', email: '', phone: '', notes: '', registration: '' })
 const markSaved = trackUnsavedForm(() => form, () => showForm.value)
@@ -97,6 +99,7 @@ function open(row?: Tables<'clients'>) {
   if (showForm.value && (row?.id ?? null) === editing.value) return
   if (markSaved.dirty() && !window.confirm(LEAVE_MESSAGE)) return
   editing.value = row?.id ?? null
+  newClientId = null
   showForm.value = true
   link.value = ''
   error.value = ''
@@ -125,10 +128,13 @@ function save() {
       name: form.name.trim(), person_type: form.person_type, email: form.email.trim() || undefined,
       phone: form.phone.trim() || undefined, notes: form.notes.trim() || undefined,
     }
-    const { error } = await supabase.rpc('save_client', {
-      p_org: props.orgId, p_client: editing.value ?? undefined, p_name: fields.name, p_type: fields.person_type,
+    const params = {
+      p_org: props.orgId, p_name: fields.name, p_type: fields.person_type,
       p_email: fields.email, p_phone: fields.phone, p_notes: fields.notes, p_document: registration || undefined,
-    })
+    }
+    const { error } = editing.value
+      ? await supabase.rpc('save_client', { ...params, p_client: editing.value })
+      : await supabase.rpc('save_client', { ...params, p_new_client: (newClientId ??= uuidv7()) })
     if (error) throw error
     showForm.value = false
     await load()
@@ -144,6 +150,7 @@ function changeDocument(row: Tables<'clients'>) {
 }
 
 function archive(row: Tables<'clients'>) {
+  if (editing.value === row.id && markSaved.dirty() && !window.confirm(LEAVE_MESSAGE)) return
   return action(async () => {
     const { error } = await supabase.from('clients').update({ archived_at: row.archived_at ? null : new Date().toISOString() })
       .eq('organization_id', props.orgId).eq('id', row.id).select('id').single()

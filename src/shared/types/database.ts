@@ -1598,7 +1598,8 @@ isOneToOne: false
 { Args: { "p_link": string }; Returns: boolean
                            },
 "save_client":
-{ Args: { "p_client"?: string,"p_document"?: string,"p_email"?: string,"p_name": string,"p_notes"?: string,"p_org": string,"p_phone"?: string,"p_type": Database["public"]['Enums']["person_type"] }; Returns: string
+  | { Args: { "p_client"?: string,"p_document"?: string,"p_email"?: string,"p_name": string,"p_notes"?: string,"p_org": string,"p_phone"?: string,"p_type": Database["public"]['Enums']["person_type"] }; Returns: string }
+  | { Args: { "p_document"?: string,"p_email"?: string,"p_name": string,"p_new_client": string,"p_notes"?: string,"p_org": string,"p_phone"?: string,"p_type": Database["public"]['Enums']["person_type"] }; Returns: string
                            },
 "save_daily_report_draft":
 { Args: { "p_afternoon"?: Database["public"]['Enums']["daily_report_weather"],"p_afternoon_note"?: string,"p_date": string,"p_equipment"?: Json,"p_materials_note"?: string,"p_morning"?: Database["public"]['Enums']["daily_report_weather"],"p_morning_note"?: string,"p_next_day_plan"?: string,"p_no_activity"?: boolean,"p_occurrences_note"?: string,"p_operation"?: string,"p_org": string,"p_pending_note"?: string,"p_photos"?: Json,"p_project": string,"p_report": string,"p_revision": number,"p_services"?: Json,"p_visits_note"?: string,"p_workable_afternoon"?: boolean,"p_workable_morning"?: boolean,"p_workforce"?: Json }; Returns: number
