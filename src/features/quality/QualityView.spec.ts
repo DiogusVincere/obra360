@@ -355,7 +355,8 @@ it('aprovação gravada sem resposta e depois reprovar: recusa como antes', asyn
   }
   await button('Reprovar FVS').trigger('click')
   await flushPromises()
-  expect(view.find('[role="alert"]').text()).toContain('FVS já concluída')
+  expect(view.find('[role="alert"]').text()).toContain('Esta FVS já está aprovada e isso não muda')
+  expect(view.find('[role="alert"]').text()).toContain('não foi gravado')
   expect(view.text()).not.toContain('NC foi aberta')
   expect(api.concludeInspection).toHaveBeenCalledTimes(1)
   expect((notes.element as HTMLTextAreaElement).value).toBe('Primeira observação')

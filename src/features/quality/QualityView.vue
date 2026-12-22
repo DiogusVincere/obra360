@@ -318,7 +318,14 @@ async function conclude(result: 'approved' | 'rejected') {
       await saveAnswers(ins.id, answers.value, notes.value)
     } catch (err) {
       // Tentativa anterior já concluiu (a resposta se perdeu): a conclusão repetida devolve o mesmo hash.
-      if (await inspectionStatus(ins.id) !== result) throw err
+      const saved = await inspectionStatus(ins.id)
+      if (saved !== result) {
+        // Já concluída no sentido contrário: diz o que está gravado em vez da recusa crua do servidor.
+        if (saved === 'approved' || saved === 'rejected') {
+          throw new Error(`Esta FVS já está ${saved === 'approved' ? 'aprovada' : 'reprovada'} e isso não muda. O que você digitou continua na tela, mas não foi gravado.`, { cause: err })
+        }
+        throw err
+      }
       // Só vale como a mesma conclusão se nada mudou depois: a FVS concluída não muda e o digitado fica na tela.
       if (sentConclusion.get(ins.id) !== text) {
         throw new Error('Esta FVS já foi concluída com o texto da tentativa anterior, que não se altera. O que você mudou depois continua na tela, mas não foi gravado.', { cause: err })
