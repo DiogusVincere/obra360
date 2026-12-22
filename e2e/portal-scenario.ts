@@ -30,6 +30,12 @@ export type PortalScenario = {
   groupVisibleId: string
   serviceHiddenId: string
   serviceVisibleId: string
+  /** Engenheiro da obra A1, para publicar com o portal aberto (E2E de dado velho). */
+  engineer: FieldScenario
+  /** Retrato de 66,7% tirado e ainda não publicado. */
+  pendingSnapshotId: string
+  /** Documento publicado na versão 1. */
+  documentId: string
 }
 
 export async function createPortalScenario(page: Page, brandColor = '#1B4332'): Promise<PortalScenario> {
@@ -92,7 +98,7 @@ export async function createPortalScenario(page: Page, brandColor = '#1B4332'): 
         type: 'residential_new',
         contract_mode: 'lump_sum',
         status: 'in_progress',
-        address: { text: 'Jardim Europa · Campinas/SP' },
+        address: { text: 'Rua das Palmeiras, 100 DEMONSTRATIVO', neighborhood: 'Jardim Europa', city: 'Campinas', state: 'SP' },
         planned_start: '2026-08-10',
         planned_end: '2027-07-20',
         created_by: eng.userId,
@@ -106,7 +112,7 @@ export async function createPortalScenario(page: Page, brandColor = '#1B4332'): 
         type: 'renovation',
         contract_mode: 'administration',
         status: 'in_progress',
-        address: { text: 'Cambuí · Campinas/SP' },
+        address: { text: 'Rua Secreta, 200 DEMONSTRATIVO', neighborhood: 'Cambuí', city: 'Campinas', state: 'SP' },
         planned_start: null,
         planned_end: null,
         created_by: eng.userId,
@@ -241,7 +247,8 @@ export async function createPortalScenario(page: Page, brandColor = '#1B4332'): 
 
   // Avanço posterior NÃO publicado: não pode aparecer no portal.
   check(await engClient.rpc('update_service_progress', { p_node: serviceVisibleId, p_percent: 100 }))
-  check(await engClient.rpc('take_progress_snapshot', { p_project: projectA1Id, p_kind: 'manual' }))
+  const snap2 = await engClient.rpc('take_progress_snapshot', { p_project: projectA1Id, p_kind: 'manual' })
+  if (snap2.error) throw snap2.error
 
   // Fotos em Storage local: 1 oculta publicada, 1 comum publicada, 1 interna (não publicada).
   const demoJpeg = await createDemoJpeg(page, 'DEMONSTRATIVO')
@@ -393,6 +400,9 @@ export async function createPortalScenario(page: Page, brandColor = '#1B4332'): 
     groupVisibleId,
     serviceHiddenId,
     serviceVisibleId,
+    engineer: engScenario,
+    pendingSnapshotId: snap2.data as string,
+    documentId: docPubId,
     clientA1: { orgId, projectId: projectA1Id, nodeId: serviceVisibleId, userId: cli1.userId, email: cli1.email, password: cli1.password },
     clientA2: { orgId, projectId: projectA2Id, nodeId: serviceVisibleId, userId: cli2.userId, email: cli2.email, password: cli2.password },
   }
