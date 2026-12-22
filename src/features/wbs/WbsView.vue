@@ -61,7 +61,11 @@ const projectClosed = ref(false)
 const session = useSessionStore()
 const { byTarget } = useOutbox(computed(() => session.user?.id))
 // Serviços com envio guardado em erro: anunciados numa região viva (o selo da linha muda sem aviso para leitor de tela).
-const sendFailures = computed(() => nodes.value.filter((n) => byTarget.value.get(n.id)?.some((o) => o.status === 'error')).map((n) => n.name))
+// O número de tentativas entra no texto: uma nova falha no mesmo serviço muda o aviso e é anunciada de novo.
+const sendFailures = computed(() => nodes.value.flatMap((n) => {
+  const failed = (byTarget.value.get(n.id) ?? []).filter((o) => o.status === 'error')
+  return failed.length ? [`${n.name} (${failed.reduce((sum, o) => sum + o.attempts, 0)} tentativas)`] : []
+}))
 // Sem rede: a tela mostra a última versão salva no aparelho, com a data. Origem de cada leitura (permissões e árvore):
 // basta uma ter vindo do aparelho para o aviso aparecer, com a data mais antiga das duas.
 const accessCachedAt = ref<string | null>(null)
@@ -673,7 +677,11 @@ onScopeDispose(() => {
     >
       {{ error }}
     </p>
-    <div role="status">
+    <div
+      role="status"
+      aria-atomic="true"
+      data-testid="envio-com-erro"
+    >
       <p
         v-if="sendFailures.length"
         class="warning"
@@ -935,6 +943,8 @@ onScopeDispose(() => {
               :title="finishConfirmation(selected.name, selected.requires_inspection).question"
               :confirm-label="finishConfirmation(selected.name, selected.requires_inspection).confirm"
               :cancel-label="finishConfirmation(selected.name, selected.requires_inspection).cancel"
+              :confirm-disabled="readOnlyOffline || busy"
+              :confirm-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
               @confirm="confirmFinish"
               @cancel="cancelFinish"
             />
@@ -1325,5 +1335,5 @@ onScopeDispose(() => {
   overflow-wrap: anywhere;
 }
 /* Em 360 px, selos longos quebram em vez de empurrar a lista para o lado. */
-.list .tag { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 40rem) { .list .tag { white-space: normal; overflow-wrap: anywhere; } }
 </style>

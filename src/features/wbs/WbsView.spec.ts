@@ -348,11 +348,16 @@ it('envio guardado com erro num serviço é anunciado numa região viva que já 
   Object.assign(answers, { edit: true, second: true })
   await open(ALLOWED)
   await vi.waitFor(() => expect(view.find('#wbs-item-outro').exists()).toBe(true))
-  const region = view.findAll('div[role="status"]').find((r) => r.text() === '')!
-  expect(region).toBeDefined()
+  const region = view.get('[data-testid="envio-com-erro"]')
+  expect(region.text()).toBe('')
   const { enqueueAs } = await import('@/features/offline/sync')
   const op = await enqueueAs({ type: 'teste.erro', payload: {}, org_id: 'org', project_id: 'obra', target_id: 'servico', label: 'Progresso' }, 'user')
   await db.outbox.update(op.op_id, { status: 'error', last_error: 'recusado' })
   await vi.waitFor(() => expect(region.text()).toContain('Envio guardado neste aparelho com erro'))
   expect(region.text()).toContain(answers.name)
+  // Nova falha no mesmo serviço: o texto muda (tentativas), então a região anuncia de novo.
+  const before = region.text()
+  await db.outbox.update(op.op_id, { attempts: 4 })
+  await vi.waitFor(() => expect(region.text()).not.toBe(before))
+  expect(region.text()).toContain('4 tentativas')
 })

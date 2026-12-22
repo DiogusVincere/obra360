@@ -41,6 +41,9 @@ const props = defineProps<{
   open: boolean; title: string; confirmLabel: string; cancelLabel: string
   /** Alvo estável (elemento ou seletor) para o foco quando quem abriu saiu da tela. */
   returnFocus?: HTMLElement | string | null
+  /** Confirmar bloqueado (ex.: sem rede), com o id do texto que explica o motivo. */
+  confirmDisabled?: boolean
+  confirmDescribedby?: string
 }>()
 const emit = defineEmits<{ confirm: []; cancel: [] }>()
 const uid = useId()
@@ -149,6 +152,8 @@ onBeforeUnmount(deactivate)
           </button>
           <button
             type="button"
+            :disabled="confirmDisabled"
+            :aria-describedby="confirmDescribedby"
             @click="emit('confirm')"
           >
             {{ confirmLabel }}
