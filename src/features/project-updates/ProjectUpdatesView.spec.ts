@@ -236,6 +236,51 @@ it('texto mudado depois de perder a resposta não é dado como gravado', async (
   expect(view.find('.notice').exists()).toBe(false)
   expect(view.get('textarea').element.value).toBe('Texto mudado DEMONSTRATIVO')
   expect(view.findAll('li').some((item) => item.text().includes('Aviso DEMONSTRATIVO'))).toBe(true)
+  // O envio seguinte troca o aviso gravado, em vez de repetir o mesmo erro.
+  const stored = rows.find((r) => r.title === 'Aviso DEMONSTRATIVO')!
+  saveResult = { data: [{ id: stored.id, published_at: null }], error: null }
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  const update = queries.find((q) => q.calls.some(([method]) => method === 'update'))!
+  expect(has(update, 'eq', 'id', stored.id)).toBe(true)
+  expect(view.get('.notice').text()).toContain('Rascunho salvo.')
+})
+
+it('texto mudado depois de publicar sem resposta avisa que salvar de novo cria outro aviso', async () => {
+  const published = new Date(serverNow - 60_000).toISOString()
+  respond = (query) => {
+    const sent = insertedNotice(query)
+    if (!sent) return defaultRespond(query)
+    if (rows.some((r) => r.id === sent.id)) return { data: null, error: { code: '23505' } }
+    rows.push({ ...row(sent.id, sent.title, published, { created_at: published }), body: sent.body })
+    return { data: null, error: new Error('Failed to fetch') }
+  }
+  await open()
+  await view.get('input[maxlength="240"]').setValue('Aviso DEMONSTRATIVO')
+  await view.get('textarea').setValue('Texto DEMONSTRATIVO')
+  await view.get('input[value="now"]').setValue(true)
+  const publish = async () => {
+    await view.get('form').trigger('submit')
+    await flushPromises()
+    dialogButton('Publicar agora').click()
+    await flushPromises()
+  }
+  await publish()
+  await view.get('textarea').setValue('Texto mudado DEMONSTRATIVO')
+  await publish()
+  expect(view.get('[role="alert"]').text()).toContain('sai um segundo aviso')
+  expect(view.get('textarea').element.value).toBe('Texto mudado DEMONSTRATIVO')
+  await publish()
+  expect(new Set(queries.flatMap((q) => insertedNotice(q)?.id ?? [])).size).toBe(2)
+})
+
+it('arquivar o aviso em edição diz que o texto não salvo será descartado', async () => {
+  await open()
+  await view.get('[aria-label="Editar aviso Rascunho DEMONSTRATIVO"]').trigger('click')
+  await view.get('textarea').setValue('Texto digitado DEMONSTRATIVO')
+  await view.get('[aria-label="Arquivar aviso Rascunho DEMONSTRATIVO"]').trigger('click')
+  await flushPromises()
+  expect(document.body.textContent).toContain('não salvou será descartado')
 })
 
 it('mostra o erro quando o horário vence durante a confirmação', async () => {

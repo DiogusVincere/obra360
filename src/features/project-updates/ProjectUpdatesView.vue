@@ -252,8 +252,15 @@ async function save() {
         || existing.body !== fields.body || existing.wbs_node_id !== fields.wbs_node_id
         || !samePublication(when.value, existing)) {
         if (!e || !existing) throw e ?? new Error(notSaved)
-        await loadRows().catch(() => {})
-        throw new Error('Este aviso já tinha sido gravado antes, com outro conteúdo: confira na lista. O que está na tela não foi gravado.')
+        await loadRows()
+        // O id já foi usado: o próximo envio troca o aviso gravado ou, se ele já saiu no portal, cria outro.
+        newId = null
+        const stored = rows.value.find((r) => r.id === targetId)
+        if (stored && canEdit(stored, publicationCutoff(stored))) {
+          editingId.value = targetId
+          throw new Error('Este aviso já tinha sido gravado antes, com outro conteúdo. Para trocar pelo que está na tela, salve de novo.')
+        }
+        throw new Error('Este aviso já tinha sido publicado antes, com outro conteúdo: confira na lista. Se salvar de novo, sai um segundo aviso.')
       }
       saved = existing
     }
@@ -274,9 +281,10 @@ async function save() {
 
 async function archive(row: Update) {
   const published = updateState(row, publicationCutoff(row)) === 'published'
-  const confirmed = await ask({ title: 'Arquivar este aviso?', confirmLabel: 'Arquivar aviso', cancelLabel: 'Manter aviso',
-    messages: [published ? 'O aviso sai do portal do cliente. Para corrigir, publique um novo aviso.'
-      : 'O aviso não será publicado.'] })
+  const messages = [published ? 'O aviso sai do portal do cliente. Para corrigir, publique um novo aviso.'
+    : 'O aviso não será publicado.']
+  if (editingId.value === row.id && markSaved.dirty()) messages.push('O que você digitou neste aviso e não salvou será descartado.')
+  const confirmed = await ask({ title: 'Arquivar este aviso?', confirmLabel: 'Arquivar aviso', cancelLabel: 'Manter aviso', messages })
   if (!confirmed) return
   const ok = await run(async () => {
     const { data, error: e } = await supabase.from('project_updates').update({ archived_at: new Date().toISOString() })

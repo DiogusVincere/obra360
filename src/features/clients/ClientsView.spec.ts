@@ -45,6 +45,27 @@ it('cadastro digitado conta como não salvo até salvar ou cancelar', async () =
   view.unmount()
 })
 
+it('dados mudados depois de perder a resposta trocam o cliente gravado no envio seguinte', async () => {
+  const view = mount(ClientsView, { props: { orgId: 'org' }, global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  await view.findAll('button').find((b) => b.text() === 'Novo cliente')!.trigger('click')
+  await view.get('section input').setValue('Cliente DEMONSTRATIVO')
+  const submit = async (result: unknown) => {
+    rpc.mockResolvedValueOnce(result)
+    await view.get('section form').trigger('submit')
+    await flushPromises()
+  }
+  await submit({ error: new Error('Failed to fetch') })
+  const id = rpc.mock.lastCall![1].p_new_client
+  await view.get('textarea').setValue('Observação DEMONSTRATIVA')
+  await submit({ error: { code: '23505', message: 'Cliente indisponível.' } })
+  expect(view.text()).toContain('já tinha sido gravado antes')
+  expect(view.get('textarea').element.value).toBe('Observação DEMONSTRATIVA')
+  await submit({ error: null })
+  expect(rpc.mock.lastCall).toEqual(['save_client', expect.objectContaining({ p_client: id, p_notes: 'Observação DEMONSTRATIVA' })])
+  view.unmount()
+})
+
 it('busca que falha mostra só o erro; a seguinte, que funciona, mostra só a lista vazia', async () => {
   search.error = new Error('Failed to fetch')
   const view = mount(ClientsView, { props: { orgId: 'org' }, global: { stubs: { RouterLink: true } } })

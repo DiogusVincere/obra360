@@ -135,6 +135,13 @@ function save() {
     const { error } = editing.value
       ? await supabase.rpc('save_client', { ...params, p_client: editing.value })
       : await supabase.rpc('save_client', { ...params, p_new_client: (newClientId ??= uuidv7()) })
+    if (!editing.value && newClientId && error?.code === '23505') {
+      // A primeira tentativa gravou, mas a resposta se perdeu e os dados mudaram: o próximo envio troca o cadastro gravado.
+      await load()
+      editing.value = newClientId
+      newClientId = null
+      throw new Error('Este cliente já tinha sido gravado antes, com outros dados. Para trocar pelos que estão na tela, salve de novo.')
+    }
     if (error) throw error
     showForm.value = false
     await load()
