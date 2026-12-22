@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { readOnlyOffline } from '@/features/offline/readOnlyMode'
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useSessionStore } from '@/features/auth/session'
 import { BACKGROUND_READ_LIMIT_MS, cachedRead } from '@/features/offline/cache'
@@ -569,12 +569,16 @@ async function discardDraft() {
   }
 }
 
-function close() {
+const closedTitle = ref<HTMLElement>()
+
+async function close() {
   const current = report.value
   if (!current || dirty.value || queuedHere.value || failedHere.value || capturing.value
     || !window.confirm(`Fechar o RDO? ${closureNotice}\n\nCorreções posteriores serão registradas por adendo.`)) return
-  return act(() => closeReport(current.id, current.revision), 'RDO fechado.', (data) =>
+  await act(() => closeReport(current.id, current.revision), 'RDO fechado.', (data) =>
     data.report?.id === current.id && data.report.status === 'closed')
+  // O botão Fechar RDO some com o sucesso: o foco vai para o título do que apareceu no lugar.
+  if (closed.value) { await nextTick(); closedTitle.value?.focus() }
 }
 
 function append() {
@@ -689,12 +693,11 @@ watch([online, () => syncState.sentCount, failedHere], () => {
     >
       Tentar carregar novamente
     </button>
-    <p
-      v-if="notice"
-      role="status"
-    >
-      {{ notice }}
-    </p>
+    <div role="status">
+      <p v-if="notice">
+        {{ notice }}
+      </p>
+    </div>
     <p
       role="status"
       aria-live="polite"
@@ -750,6 +753,7 @@ watch([online, () => syncState.sentCount, failedHere], () => {
             type="button"
             class="button-secondary"
             :disabled="busy || item.report_date === date"
+            :aria-label="`Abrir RDO de ${displayDay(item.report_date)}`"
             @click="chooseDay(item.report_date)"
           >
             Abrir
@@ -757,12 +761,14 @@ watch([online, () => syncState.sentCount, failedHere], () => {
         </li>
       </ul>
 
-      <p
-        v-if="!online"
-        class="warning"
-      >
-        Você pode salvar o rascunho neste aparelho. Fechar e registrar adendos exigem conexão.
-      </p>
+      <div role="status">
+        <p
+          v-if="!online"
+          class="warning"
+        >
+          Você pode salvar o rascunho neste aparelho. Fechar e registrar adendos exigem conexão.
+        </p>
+      </div>
       <p
         v-if="queuedHere"
         role="status"
@@ -886,16 +892,18 @@ watch([online, () => syncState.sentCount, failedHere], () => {
 
         <fieldset :disabled="!writable || closed || busy || loading || refreshRequired">
           <legend>Efetivo</legend>
-          <label><input
+          <label class="check"><input
             v-model="form.noActivity"
             type="checkbox"
           > Sem atividade no dia</label>
-          <p
-            v-if="conflictingWorkforce"
-            class="warning"
-          >
-            Remova o efetivo positivo ou desmarque Sem atividade no dia antes de fechar.
-          </p>
+          <div role="status">
+            <p
+              v-if="conflictingWorkforce"
+              class="warning"
+            >
+              Remova o efetivo positivo ou desmarque Sem atividade no dia antes de fechar.
+            </p>
+          </div>
           <p v-if="!closed && writable">
             Informe as funções e quantidades da equipe, sem nomes de trabalhadores.
           </p>
@@ -1014,12 +1022,14 @@ watch([online, () => syncState.sentCount, failedHere], () => {
 
         <fieldset :disabled="!writable || closed || busy || loading || refreshRequired || !sidesKnown">
           <legend>Serviços executados e fotos do dia</legend>
-          <p
-            v-if="!sidesKnown"
-            class="warning"
-          >
-            Serviços e fotos deste RDO não estão neste aparelho. Abra com internet para vê-los e alterá-los; o que está no servidor é preservado.
-          </p>
+          <div role="status">
+            <p
+              v-if="!sidesKnown"
+              class="warning"
+            >
+              Serviços e fotos deste RDO não estão neste aparelho. Abra com internet para vê-los e alterá-los; o que está no servidor é preservado.
+            </p>
+          </div>
           <p v-if="!closed && writable">
             Opcional: escolha os serviços da EAP trabalhados neste dia e tire as fotos pela linha do serviço. A foto fica no aparelho até a internet voltar.
           </p>
@@ -1052,6 +1062,7 @@ watch([online, () => syncState.sentCount, failedHere], () => {
               type="button"
               class="button-secondary"
               :disabled="capturing > 0"
+              :aria-label="`Remover serviço ${entry.node_name}`"
               @click="form.services.splice(index, 1)"
             >
               Remover serviço
@@ -1077,12 +1088,14 @@ watch([online, () => syncState.sentCount, failedHere], () => {
               Adicionar serviço
             </button>
           </div>
-          <p
-            v-if="form.noActivity && form.services.length"
-            class="warning"
-          >
-            O RDO está marcado como "Sem atividade no dia", mas há serviços informados. Confira antes de fechar.
-          </p>
+          <div role="status">
+            <p
+              v-if="form.noActivity && form.services.length"
+              class="warning"
+            >
+              O RDO está marcado como "Sem atividade no dia", mas há serviços informados. Confira antes de fechar.
+            </p>
+          </div>
           <p
             v-for="refused in refusedPhotos"
             :key="refused.number"
@@ -1162,7 +1175,12 @@ watch([online, () => syncState.sentCount, failedHere], () => {
       </form>
 
       <section v-if="closed && report">
-        <h2>RDO fechado</h2>
+        <h2
+          ref="closedTitle"
+          tabindex="-1"
+        >
+          RDO fechado
+        </h2>
         <p>Fechado por {{ report.closed_by_name ?? 'usuário autenticado' }} em {{ formatDateTime(report.closed_at) }}.</p>
         <p>{{ closureNotice }}</p>
         <p>SHA-256 <code style="overflow-wrap: anywhere">{{ report.content_hash }}</code></p>

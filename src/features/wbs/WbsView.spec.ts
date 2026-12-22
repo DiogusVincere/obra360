@@ -342,3 +342,14 @@ it('"Ocultar do cliente" avisa que o item continua nos relatórios já publicado
   expect(ask.mock.calls.at(-1)![0]).toContain('"Retirar do portal"')
   expect(view.text()).not.toContain('Item oculto do cliente.')
 })
+
+it('progresso recusado depois de fechar a tela fica na fila como erro; com a tela aberta, sai como antes', async () => {
+  await openTwo()
+  await input('Percentual executado').setValue('50')
+  await view.findAll('form').find((f) => f.element.contains(input('Percentual executado').element))!.trigger('submit')
+  const options = (submit.mock.calls[0] as unknown[])[2] as { keepRejected: () => boolean }
+  expect(options.keepRejected()).toBe(false)
+  view.unmount()
+  expect(options.keepRejected()).toBe(true)
+  view = undefined as never
+})
