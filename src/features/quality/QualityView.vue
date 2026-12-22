@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { readOnlyOffline } from '@/features/offline/readOnlyMode'
 import { computed, nextTick, ref, watch } from 'vue'
+import { rememberFocus } from '@/shared/lib/focus'
 import { supabase } from '@/services/supabase'
 import { errorMessage } from '@/shared/lib/errors'
 import { LEAVE_MESSAGE, trackUnsavedEdits, trackUnsavedForm } from '@/shared/lib/unsavedEdits'
@@ -71,7 +72,27 @@ const detail = ref<InspectionDetail | null>(null)
 const histTitle = ref<HTMLElement>()
 async function focusHistory() {
   await nextTick()
-  histTitle.value?.focus()
+  const now = document.activeElement
+  if (!now || now === document.body) histTitle.value?.focus()
+}
+// Ao abrir a ficha ou a consulta, o foco vai ao título dela; ao fechar, volta ao botão que abriu (ou, se ele não existe mais,
+// ao título do histórico).
+const sheetTitle = ref<HTMLElement>()
+const detailTitle = ref<HTMLElement>()
+let backFromSheet: (() => Promise<void>) | null = null
+let backFromDetail: (() => Promise<void>) | null = null
+const rememberOpener = () => rememberFocus(() => histTitle.value)
+async function leaveSheet() {
+  activeId.value = null
+  const back = backFromSheet ?? focusHistory
+  backFromSheet = null
+  await back()
+}
+async function closeDetail() {
+  detail.value = null
+  const back = backFromDetail ?? focusHistory
+  backFromDetail = null
+  await back()
 }
 const inspectionPhotos = ref<EvidenceLink[]>([])
 // Lista de fotos não carregou: a tela não cobra foto (o banco confere na conclusão).
@@ -246,15 +267,17 @@ async function run(action: () => Promise<unknown>, done: string) {
 const mayLeaveSheet = () => !(activeId.value && (markAnswersSaved.dirty() || reason.value.trim())) || window.confirm(LEAVE_MESSAGE)
 
 function closeSheet() {
-  if (mayLeaveSheet()) activeId.value = null
+  if (mayLeaveSheet()) void leaveSheet()
 }
 
 function openInspection(ins: Inspection) {
-  if (ins.id !== activeId.value && mayLeaveSheet()) showInspection(ins)
+  if (ins.id !== activeId.value && mayLeaveSheet()) showInspection(ins, rememberOpener())
 }
 
-function showInspection(ins: Inspection) {
+function showInspection(ins: Inspection, back: () => Promise<void>) {
+  backFromSheet = back
   activeId.value = ins.id
+  void nextTick().then(() => sheetTitle.value?.focus())
   answers.value = Object.fromEntries(ins.answers.map((a) => [a.item_id, { answer: a.answer, justification: a.justification ?? '' }]))
   notes.value = ins.notes ?? ''
   markAnswersSaved()
@@ -266,10 +289,11 @@ async function start(node: ServiceRow) {
   const templateId = chosenTemplate.value[node.id]
   if (!templateId) { error.value = 'Escolha o modelo de FVS.'; return }
   if (!mayLeaveSheet()) return
+  const back = rememberOpener()
   let id = ''
   if (await run(async () => { id = await startInspection(node.id, templateId) }, 'FVS iniciada.')) {
     const ins = inspections.value.find((i) => i.id === id)
-    if (ins) showInspection(ins)
+    if (ins) showInspection(ins, back)
   }
 }
 
@@ -284,6 +308,7 @@ async function save() {
 }
 
 async function openHistory(ins: Inspection) {
+  const back = rememberOpener()
   const gen = ++detailGeneration
   const projectGen = generation
   loadingDetail.value = true
@@ -292,10 +317,16 @@ async function openHistory(ins: Inspection) {
     const loaded = await getInspectionDetail(props.orgId, ins.id)
     if (gen !== detailGeneration || projectGen !== generation) return
     detail.value = loaded
+    backFromDetail = back
   } catch (err) {
     if (gen === detailGeneration && projectGen === generation) error.value = errorMessage(err)
   } finally {
     if (gen === detailGeneration && projectGen === generation) loadingDetail.value = false
+  }
+  // A seção da consulta só aparece depois de loadingDetail voltar a falso: o foco vai ao título dela agora.
+  if (detail.value && gen === detailGeneration && projectGen === generation) {
+    await nextTick()
+    detailTitle.value?.focus()
   }
 }
 
@@ -347,10 +378,7 @@ async function conclude(result: 'approved' | 'rejected') {
     sentConclusion.set(ins.id, text)
     await concludeInspection(ins.id, result, reason.value, severity.value)
   }, result === 'approved' ? 'FVS aprovada e registrada.' : 'FVS reprovada. A NC foi aberta.')
-  if (ok) {
-    activeId.value = null
-    await focusHistory()
-  }
+  if (ok) await leaveSheet()
 }
 
 // Fotos da FVS em andamento: recarregadas a cada troca de ficha; resposta atrasada de outra ficha não entra.
@@ -391,10 +419,7 @@ async function discard() {
   if (!ins) return
   if (!reason.value.trim()) { error.value = 'Escreva o motivo do descarte.'; return }
   if (!window.confirm(inspectionConfirmMessage('discarded'))) return
-  if (await run(() => discardInspection(ins.id, reason.value), 'FVS descartada. Ela continua no histórico.')) {
-    activeId.value = null
-    await focusHistory()
-  }
+  if (await run(() => discardInspection(ins.id, reason.value), 'FVS descartada. Ela continua no histórico.')) await leaveSheet()
 }
 
 async function moveQuality(node: ServiceRow, to: 'in_correction' | 'awaiting_reinspection') {
@@ -733,6 +758,20 @@ async function createNc() {
         </p>
       </section>
 
+      <div role="status">
+        <div
+          v-if="active && activeBlockingNcs.length"
+          class="warning"
+        >
+          <p
+            v-for="nc in activeBlockingNcs"
+            :key="nc.id"
+          >
+            {{ blockingNcMessage(nc) }}
+          </p>
+        </div>
+      </div>
+
       <form
         v-if="active"
         aria-labelledby="ficha-title"
@@ -742,7 +781,11 @@ async function createNc() {
           :disabled="readOnlyOffline || busy || active.created_by !== access.userId"
           :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
         >
-          <legend id="ficha-title">
+          <legend
+            id="ficha-title"
+            ref="sheetTitle"
+            tabindex="-1"
+          >
             FVS: {{ nodeName(active.wbs_node_id) }} · tentativa {{ active.attempt }}
           </legend>
           <p>{{ activeTemplateLabel }}. Checklist editável pela empresa: ponto de partida, validar com o RT.</p>
@@ -756,19 +799,6 @@ async function createNc() {
             >
               NC vinculada ao serviço {{ nodeName(active.wbs_node_id) }}: <strong>{{ nc.title }}</strong> — {{ ncLabels[nc.status] }}.
             </p>
-          </div>
-          <div role="status">
-            <div
-              v-if="activeBlockingNcs.length"
-              class="warning"
-            >
-              <p
-                v-for="nc in activeBlockingNcs"
-                :key="nc.id"
-              >
-                {{ blockingNcMessage(nc) }}
-              </p>
-            </div>
           </div>
           <fieldset
             v-for="item in activeItems"
@@ -956,7 +986,11 @@ async function createNc() {
           class="notice"
           aria-labelledby="hist-detail-title"
         >
-          <h3 id="hist-detail-title">
+          <h3
+            id="hist-detail-title"
+            ref="detailTitle"
+            tabindex="-1"
+          >
             FVS: {{ detailServiceName }} · tentativa {{ detail.attempt }} ({{ inspectionLabels[detail.status] }})
           </h3>
           <dl class="detail-meta">
@@ -1040,7 +1074,7 @@ async function createNc() {
           <button
             class="button-secondary"
             type="button"
-            @click="detail = null"
+            @click="closeDetail"
           >
             Fechar consulta
           </button>
@@ -1175,22 +1209,24 @@ async function createNc() {
                   </fieldset>
                 </form>
                 <template v-else>
-                  <label>Ação corretiva
-                    <input
-                      :value="ncAction[nc.id] ?? nc.corrective_action ?? ''"
-                      :aria-label="`Ação corretiva: ${nc.title}`"
-                      :disabled="busy"
-                      @input="typeAction(nc, ($event.target as HTMLInputElement).value)"
-                    >
-                    <button
-                      class="button-secondary"
-                      type="button"
-                      :aria-label="`Salvar ação: ${nc.title}`"
-                      :disabled="readOnlyOffline || busy"
-                      :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
-                      @click="saveAction(nc)"
-                    >Salvar ação</button>
-                  </label>
+                  <label :for="`acao-${nc.id}`">Ação corretiva</label>
+                  <input
+                    :id="`acao-${nc.id}`"
+                    :value="ncAction[nc.id] ?? nc.corrective_action ?? ''"
+                    :aria-label="`Ação corretiva: ${nc.title}`"
+                    :disabled="busy"
+                    @input="typeAction(nc, ($event.target as HTMLInputElement).value)"
+                  >
+                  <button
+                    class="button-secondary"
+                    type="button"
+                    :aria-label="`Salvar ação: ${nc.title}`"
+                    :disabled="readOnlyOffline || busy"
+                    :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
+                    @click="saveAction(nc)"
+                  >
+                    Salvar ação
+                  </button>
                   <p class="hint">
                     {{ LGPD_FIELD_HINT }}
                   </p>

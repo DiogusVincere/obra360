@@ -7,7 +7,7 @@ const api = vi.hoisted(() => ({
   qualityAccess: vi.fn(async () => ({ userId: 'eng', manager: true, field: false, canValidate: true })),
   listServices: vi.fn(), listInspections: vi.fn(), listTemplates: vi.fn(),
   listNonconformities: vi.fn(async (): Promise<unknown[]> => []), listNcPhotos: vi.fn(async () => []), listInspectionPhotos: vi.fn(async () => []),
-  listResponsibles: vi.fn(async () => []), saveAnswers: vi.fn(), concludeInspection: vi.fn(), inspectionStatus: vi.fn(), getInspectionDetail: vi.fn(), changeQualityStatus: vi.fn(), updateNonconformity: vi.fn(), changeNcStatus: vi.fn(),
+  listResponsibles: vi.fn(async () => []), saveAnswers: vi.fn(), concludeInspection: vi.fn(), inspectionStatus: vi.fn(), getInspectionDetail: vi.fn(), changeQualityStatus: vi.fn(), updateNonconformity: vi.fn(), changeNcStatus: vi.fn(), discardInspection: vi.fn(),
 }))
 vi.mock('./api', async (original) => ({ ...await original<typeof import('./api')>(), ...api }))
 vi.mock('./EvidencePhotos.vue', () => ({ default: { render: () => null } }))
@@ -26,6 +26,9 @@ const service = (id: string, quality_status: string) => ({
 })
 let view: VueWrapper
 const button = (label: string) => view.findAll('button').find((b) => b.text() === label)!
+/** Campo "Ação corretiva": a ação rápida (campo solto, com id) ou a edição aberta (campo dentro do rótulo). */
+const actionField = () => (view.find('input[id^="acao-"]').exists() ? view.get<HTMLInputElement>('input[id^="acao-"]')
+  : view.findAll('label').find((l) => l.text().startsWith('Ação corretiva'))!.get<HTMLInputElement>('input, textarea'))
 
 beforeEach(async () => {
   api.saveAnswers.mockReset()
@@ -93,8 +96,7 @@ it('ação corretiva digitada deixa de contar se outra pessoa encerrar a NC (o c
   view.unmount()
   view = mount(QualityView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
   await flushPromises()
-  const action = view.findAll('label').find((l) => l.text().startsWith('Ação corretiva'))!
-  await action.get('input').setValue('Refazer DEMONSTRATIVO')
+  await actionField().setValue('Refazer DEMONSTRATIVO')
   expect(hasUnsavedEdits()).toBe(true)
   api.listNonconformities.mockResolvedValueOnce([nc('closed')])
   await button('Iniciar correção').trigger('click')
@@ -190,7 +192,7 @@ it.each([['ação rápida', false], ['edição aberta', true]])('NC (%s): status
   api.updateNonconformity.mockImplementation(async (base: object, patch: object) => { calls.push([{ ...base }, { ...patch }]) })
   if (editing) await button('Editar NC').trigger('click')
   api.changeNcStatus.mockRejectedValue(new Error('sem rede'))
-  const action = () => view.findAll('label').find((l) => l.text().startsWith('Ação corretiva'))!.get('input, textarea')
+  const action = actionField
   for (const value of ['Primeira ação', 'Segunda ação']) {
     await action().setValue(value)
     await button('Marcar resolvida').trigger('click')
@@ -215,8 +217,7 @@ async function openNc(status: string, corrective_action: string | null = null) {
   api.updateNonconformity.mockImplementation(async (_: object, patch: object) => { patches.push({ ...patch }) })
   api.changeNcStatus.mockReset()
   api.changeNcStatus.mockResolvedValue(undefined)
-  const action = () => view.findAll('label').find((l) => l.text().startsWith('Ação corretiva'))!
-    .get<HTMLInputElement>('input, textarea')
+  const action = actionField
   return { action, patches }
 }
 
@@ -450,6 +451,54 @@ it('depois de concluir a FVS o foco vai para o título do histórico', async () 
   confirm.mockRestore()
 })
 
+it('depois de reprovar ou descartar a FVS o foco vai para o título do histórico', async () => {
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  api.saveAnswers.mockResolvedValue(undefined)
+  api.concludeInspection.mockResolvedValue(undefined)
+  api.discardInspection.mockResolvedValue(undefined)
+  const draft = [{ id: 'fvs', wbs_node_id: 'a', template_version_id: 'v1', status: 'draft', created_by: 'eng', attempt: 1, notes: null, answers: [] }]
+  for (const finish of ['reprovar', 'descartar']) {
+    api.listInspections.mockResolvedValue(draft)
+    await remount(true)
+    await click('Continuar FVS')
+    // Como no servidor: depois de reprovar ou descartar, o rascunho some e o botão que abriu a ficha deixa de existir.
+    api.listInspections.mockResolvedValue([])
+    await reasonField().setValue('Motivo DEMONSTRATIVO')
+    if (finish === 'reprovar') {
+      await view.get('input[value="non_conforming"]').setValue(true)
+      await view.findAll('label').find((l) => l.text().startsWith('Descreva o problema'))!.get('input').setValue('Problema DEMONSTRATIVO')
+    }
+    await click(finish === 'reprovar' ? 'Reprovar FVS' : 'Descartar FVS')
+    expect(view.find('#ficha-title').exists()).toBe(false)
+    expect(document.activeElement).toBe(view.get('#hist-title').element)
+  }
+  confirm.mockRestore()
+})
+
+it('se concluir falha o foco não sai da ficha, e foco que já está em outro lugar não é movido', async () => {
+  await remount(true)
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  api.saveAnswers.mockResolvedValue(undefined)
+  api.concludeInspection.mockRejectedValueOnce(new Error('Erro DEMONSTRATIVO'))
+  await click('Continuar FVS')
+  await view.get('input[value="conforming"]').setValue(true)
+  await click('Aprovar FVS')
+  expect(view.find('#ficha-title').exists()).toBe(true)
+  expect(document.activeElement).not.toBe(view.get('#hist-title').element)
+  let finish = () => {}
+  api.concludeInspection.mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve }))
+  await button('Aprovar FVS').trigger('click')
+  // Um campo de fora da tela (os da tela travam durante o envio e não aceitam foco): a pessoa foi para outro lugar da página.
+  const elsewhere = document.body.appendChild(document.createElement('input'))
+  elsewhere.focus()
+  finish()
+  await flushPromises()
+  expect(view.find('#ficha-title').exists()).toBe(false)
+  expect(document.activeElement).toBe(elsewhere)
+  elsewhere.remove()
+  confirm.mockRestore()
+})
+
 it('botões repetidos têm nome distinto: dizem o serviço, a ficha ou a NC', async () => {
   const nc = (id: string) => ({
     id, title: `NC ${id} DEMONSTRATIVA`, description: null, severity: 'medium', probable_cause: null, corrective_action: null,
@@ -459,9 +508,10 @@ it('botões repetidos têm nome distinto: dizem o serviço, a ficha ou a NC', as
   const done = (id: string, attempt: number) => ({ id, wbs_node_id: 'a', template_version_id: 'v1', status: 'approved', created_by: 'eng',
     attempt, notes: null, answers: [], reason: null, content_hash: null, result_at: '2026-12-02T10:00:00Z' })
   api.listServices.mockResolvedValue([service('a', 'awaiting_inspection'), service('b', 'rejected'), service('c', 'rejected'),
-    service('d', 'awaiting_inspection')])
+    service('d', 'awaiting_inspection'), service('e', 'awaiting_inspection'), service('f', 'awaiting_inspection')])
   api.listInspections.mockResolvedValue([{ id: 'fvs', wbs_node_id: 'a', template_version_id: 'v1', status: 'draft', created_by: 'eng',
-    attempt: 3, notes: null, answers: [] }, done('h1', 1), done('h2', 2)])
+    attempt: 3, notes: null, answers: [] }, { id: 'fvs2', wbs_node_id: 'f', template_version_id: 'v1', status: 'draft',
+    created_by: 'outra', attempt: 1, notes: null, answers: [] }, done('h1', 1), done('h2', 2)])
   api.listNonconformities.mockResolvedValueOnce([nc('um'), nc('dois')])
   await remount()
   const groups = new Map<string, string[]>()
@@ -471,6 +521,16 @@ it('botões repetidos têm nome distinto: dizem o serviço, a ficha ou a NC', as
   for (const [text, labels] of repeated) {
     expect(new Set(labels).size).toBe(labels.length)
     expect(labels.every((label) => label.startsWith(text))).toBe(true)
+  }
+  // O nome acessível começa pelo texto visível (inclusive "Ver FVS em andamento", que só aparece para quem gerencia).
+  expect(view.findAll('button').some((item) => item.text() === 'Ver FVS em andamento')).toBe(true)
+  for (const item of view.findAll('button[aria-label]')) expect(item.attributes('aria-label')!.startsWith(item.text())).toBe(true)
+  // Os quatro campos repetidos também.
+  for (const selector of ['select[aria-label^="Modelo da FVS"]', 'input[aria-label^="Observação (opcional)"]',
+    'input[aria-label^="Ação corretiva"]', 'input[aria-label^="Motivo"]']) {
+    const labels = view.findAll(selector).map((field) => field.attributes('aria-label'))
+    expect(labels.length).toBeGreaterThan(1)
+    expect(new Set(labels).size).toBe(labels.length)
   }
   api.listNonconformities.mockResolvedValue([])
 })
@@ -487,12 +547,53 @@ it('o erro entra numa região de alerta que já existia vazia', async () => {
   expect(region.text()).toContain('Escreva o motivo do descarte')
 })
 
+/** Um clique de verdade põe o foco no botão; o teste faz o mesmo antes de disparar o clique. */
+async function click(label: string) {
+  const target = button(label)
+  ;(target.element as HTMLElement).focus()
+  await target.trigger('click')
+  await flushPromises()
+}
+const doneInspection = { id: 'h1', wbs_node_id: 'a', template_version_id: 'v1', status: 'approved', created_by: 'eng', attempt: 1, notes: null,
+  answers: [], reason: null, content_hash: null, result_at: '2026-12-02T10:00:00Z' }
+
+it('abrir a ficha leva o foco ao título dela', async () => {
+  await remount(true)
+  await click('Continuar FVS')
+  expect(document.activeElement).toBe(view.get('#ficha-title').element)
+})
+
+it('fechar a ficha devolve o foco ao botão que a abriu', async () => {
+  await remount(true)
+  await click('Continuar FVS')
+  const opener = button('Continuar FVS').element
+  await button('Fechar ficha').trigger('click')
+  await flushPromises()
+  expect(view.find('#ficha-title').exists()).toBe(false)
+  expect(document.activeElement).toBe(opener)
+})
+
+it('abrir a consulta leva o foco ao título dela, e fechar devolve o foco ao botão "Ver FVS"', async () => {
+  api.listInspections.mockResolvedValue([doneInspection])
+  api.getInspectionDetail.mockResolvedValue({ ...doneInspection, payload: { notes: null, reason: null, answers: [], photos: [] } })
+  await remount(true)
+  await click('Ver FVS')
+  expect(document.activeElement).toBe(view.get('#hist-detail-title').element)
+  const opener = button('Ver FVS').element
+  await button('Fechar consulta').trigger('click')
+  await flushPromises()
+  expect(view.find('#hist-detail-title').exists()).toBe(false)
+  expect(document.activeElement).toBe(opener)
+})
+
 it('rádios e caixas de marcar usam o alvo de toque de 44 px (.check)', async () => {
   await button('Continuar FVS').trigger('click')
   await flushPromises()
   await button('Registrar NC').trigger('click')
   await flushPromises()
-  const inputs = view.findAll('input[type="radio"], input[type="checkbox"]')
-  expect(inputs.length).toBeGreaterThan(1)
-  expect(inputs.every((input) => input.element.closest('label')?.classList.contains('check'))).toBe(true)
+  const radios = view.findAll('input[type="radio"]')
+  const boxes = view.findAll('input[type="checkbox"]')
+  expect(radios.length).toBeGreaterThan(0)
+  expect(boxes.length).toBeGreaterThan(0)
+  expect([...radios, ...boxes].every((input) => input.element.closest('label')?.classList.contains('check'))).toBe(true)
 })
