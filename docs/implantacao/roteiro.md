@@ -49,8 +49,8 @@ node scripts/deploy.mjs            # pede o código do projeto para confirmar o 
 - **Para trocar pelo domínio**, ligue-o antes ao site no painel da Cloudflare (Workers & Pages > obra360-web > Domains &
   Routes); o script não faz essa ligação. Depois troque `SITE_URL` e rode de novo. Por fim, tire o endereço antigo em
   Supabase > Authentication > URL Configuration > Redirect URLs.
-- **Tirar o Resend do `.env.deploy` não desliga o e-mail** já configurado: o script avisa, e o desligamento é o do passo 8
-  da seção 4b.
+- **Tirar o Resend do `.env.deploy` não desliga o e-mail** já configurado: o script avisa, e o desligamento é o da seção 4b,
+  "Desligar e religar".
 
 **Depois, à mão** (o script repete esta lista no fim):
 - configurar o servidor próprio de envio de e-mails (SMTP), o DNS do domínio e os modelos de e-mail
@@ -106,7 +106,7 @@ anterior não envia nem mostra essas listas e pode fechar o RDO sem que a pessoa
 - Git e **Node 22.19 ou mais novo** (exigência do `wrangler@4.176.0`) instalados; conta na Supabase e na Cloudflare. A Supabase CLI é a do projeto: chamar sempre com
   `npx supabase`, depois do `npm ci` abaixo (não usar outra versão instalada na máquina). Conferir com `git --version` e
   `node --version` (`v22.19` ou maior).
-- **Docker** em execução, se for preciso fazer dump do banco (`npx supabase db dump`, seção 5).
+- **Docker** em execução, se for preciso fazer dump do banco (`npx supabase db dump --remote`, seção 5).
 - **Obter a revisão aprovada** (a que foi revisada e passou no CI), não a ponta de um branch qualquer. `a1b2c3d` abaixo é
   um exemplo: usar o identificador do commit aprovado.
   ```bash
@@ -120,7 +120,7 @@ anterior não envia nem mostra essas listas e pode fechar o RDO sem que a pessoa
   exemplos).
 - `npx wrangler@4.176.0 login` (abre o navegador). Publicando deste computador, usar só o login: token digitado no
   terminal fica no histórico, e token em arquivo pode ir parar no repositório. O token de deploy é só para o CI (seção 5b).
-- **Antes de todo comando que altera o ambiente** (`npx supabase db push`, `npx supabase functions deploy`, `npx supabase
+- **Antes de todo comando que altera o ambiente** (`npx supabase db push --remote`, `npx supabase functions deploy`, `npx supabase
   functions delete`, `npx supabase secrets set` e `npx supabase secrets unset`):
   - conferir o projeto ligado com `npx supabase projects list`; o ligado aparece marcado;
   - confirmar se é homologação ou produção.
@@ -467,9 +467,9 @@ Resolver com o advogado o DPA do provedor e a transferência internacional (ADR-
 
 ### Passo 3. Aplicar a migração
 ```bash
-npx supabase migration list      # 20261227000100 tem de aparecer também na coluna do projeto remoto
+npx supabase migration list --remote      # 20261227000100 tem de aparecer também na coluna do projeto remoto
 ```
-Seguindo a ordem da seção 0, ela já entrou. Se não entrou: `npx supabase db push --dry-run` e depois `npx supabase db push`.
+Seguindo a ordem da seção 0, ela já entrou. Se não entrou: `npx supabase db push --remote --dry-run` e depois `npx supabase db push --remote`.
 
 ### Passo 4. Segredos da função
 Como na seção 2: `notepad ../segredos-email.env` (fora da pasta do projeto), com estas linhas, trocando os valores de exemplo (a chave do Resend é só de envio e restrita ao domínio):
@@ -570,7 +570,7 @@ Mailpit (porta `local_smtp.port`).
 
 ## 5. Ordem de aplicação das migrações
 
-Aplicar em ordem de nome (é a ordem do `npx supabase db push`). Cada uma tem a reversão no próprio cabeçalho ou no doc
+Aplicar em ordem de nome (é a ordem do `npx supabase db push --remote`). Cada uma tem a reversão no próprio cabeçalho ou no doc
 de delegação do módulo.
 
 1. `20261201000100_m01_helpers` → `20261201000200_m01_identidade` → `20261201000300_m01_rpcs` →
@@ -620,20 +620,20 @@ Antes de aplicar em produção:
 1. **Homologação primeiro:**
    - aplicar as mesmas migrações num projeto de homologação e rodar o checklist da seção 6;
    - os testes do banco (pgTAP) já rodam no CI da revisão aprovada; `npx supabase test db` sem flag usa só o banco local.
-2. **Conferir o projeto ligado** (seção 0) e rodar `npx supabase db push --dry-run`. Ele lista as migrações que vão entrar; em projeto novo, a
+2. **Conferir o projeto ligado** (seção 0) e rodar `npx supabase db push --remote --dry-run`. Ele lista as migrações que vão entrar; em projeto novo, a
    última é `20261231000100_grants_data_api`.
 3. **Backup:**
    - Com PITR ou backups diários do plano: anotar o horário antes do push (plano e retenção: conferir na data).
    - Sem eles, três arquivos (documentação da Supabase, "Backup and Restore using the CLI",
      <https://supabase.com/docs/guides/platform/migrating-within-supabase/backup-restore>, consultada em 18/12/2026):
-     `npx supabase db dump -f ../papeis.sql --role-only`, `npx supabase db dump -f ../estrutura.sql` e
-     `npx supabase db dump -f ../dados.sql --use-copy --data-only`. O de dados tem de trazer as contas (`auth.users`):
+     `npx supabase db dump --remote -f ../papeis.sql --role-only`, `npx supabase db dump --remote -f ../estrutura.sql` e
+     `npx supabase db dump --remote -f ../dados.sql --use-copy --data-only`. O de dados tem de trazer as contas (`auth.users`):
      conferir que o arquivo menciona `"auth"."users"`.
    - O dump tem dado pessoal: tratar como descrito na seção 0.
    - **O dump não inclui os arquivos do Storage** (fotos, PDFs, ZIPs): só o registro deles no banco. Copiar os arquivos à
      parte e testar a restauração em homologação.
-4. **Aplicar:** `npx supabase db push`.
-5. **Conferir:** `npx supabase migration list` mostra todas as versões nas duas colunas (local e remoto), e
+4. **Aplicar:** `npx supabase db push --remote`.
+5. **Conferir:** `npx supabase migration list --remote` mostra todas as versões nas duas colunas (local e remoto), e
    `20261231000100` aparece na remota.
 
 Se o `db push` falhar no meio:
@@ -641,7 +641,7 @@ Se o `db push` falhar no meio:
 - uma migração corretiva **posterior não resolve**: o `db push` segue a ordem e para de novo na que falhou, antes de chegar
   à nova;
 - **em projeto novo e vazio: parar e chamar quem mantém o código**, com a mensagem de erro e o resultado de
-  `npx supabase migration list`. Não editar migração já mergeada por conta própria; a correção passa por revisão e CI;
+  `npx supabase migration list --remote`. Não editar migração já mergeada por conta própria; a correção passa por revisão e CI;
 - em projeto com dados, também parar: a saída depende do erro e é decidida com o backup em mãos.
 
 Restauração:

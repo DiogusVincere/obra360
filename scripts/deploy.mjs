@@ -15,6 +15,7 @@
 // (migração já aplicada não roda outra vez, função e job com o mesmo nome são substituídos, segredo é regravado).
 import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
+import net from 'node:net'
 import path from 'node:path'
 import readline from 'node:readline/promises'
 
@@ -37,13 +38,25 @@ const ROOT = path.resolve(import.meta.dirname, '..')
 const SUPABASE_CLI = path.join(ROOT, 'node_modules', 'supabase', 'dist', 'supabase.js')
 const WRANGLER = 'wrangler@4.176.0'
 const FUNCTIONS = ['project-pdf', 'project-photo', 'rdo-pdf', 'report-pdf', 'data-export', 'email-dispatch']
-const BUCKETS = ['org-exports', 'org-files']
+// Como as migrações deixam os buckets (c01b, m04b, c04): privado, limite em bytes e tipos aceitos.
+const BUCKETS = {
+  'org-exports': { limit: 104857600, mime: ['application/zip'] },
+  'org-files': { limit: 15728640, mime: ['application/pdf', 'image/jpeg', 'image/webp'] },
+}
 const VAULT_KEY = 'obra360_service_key'
 // Nomes que nunca vão para a tela nem para processos que não precisam deles.
 const SECRET_NAMES = ['SUPABASE_ACCESS_TOKEN', 'SUPABASE_DB_PASSWORD', 'PDF_CLOUDFLARE_API_TOKEN',
   'DEPLOY_CLOUDFLARE_API_TOKEN', 'RESEND_API_KEY', 'CLOUDFLARE_API_TOKEN']
 
 class StepError extends Error {}
+/** Porta ocupada por qualquer programa (não só HTTP); 1 s sem resposta conta como livre. */
+const portBusy = (port) => new Promise((resolve) => {
+  const s = net.connect(Number(port), '127.0.0.1')
+  s.setTimeout(1000)
+  s.once('connect', () => { s.destroy(); resolve(true) })
+  s.once('timeout', () => { s.destroy(); resolve(false) })
+  s.once('error', () => resolve(false))
+})
 const fail = (message) => { throw new StepError(message) }
 
 // ---------------------------------------------------------------- variáveis
@@ -86,17 +99,21 @@ function childEnv(extra = {}) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !DROP_FROM_CHILDREN.has(k.toUpperCase())))
   return { ...env, ...extra }
 }
-/** Troca qualquer valor secreto conhecido por [oculto] antes de mostrar saída de outro programa. */
+/** Troca qualquer valor secreto conhecido por [oculto]. Tudo o que vai para a tela passa por aqui, antes de recortar. */
 function redact(text) {
-  let out = String(text ?? '')
-  for (const n of SECRET_NAMES) if (E[n]?.length >= 6) out = out.split(E[n]).join('[oculto]')
+  let out = String(text ?? '').replace(/\r\n/g, '\n')
+  // Valores do maior para o menor, para um segredo contido em outro não deixar sobra; cada linha de um valor
+  // multilinha também é ocultada. Abaixo de 4 caracteres a troca embaralharia a saída toda (senha do banco tem mais).
+  const values = SECRET_NAMES.flatMap((n) => [E[n], ...(E[n] ?? '').replace(/\r\n/g, '\n').split('\n')])
+    .map((v) => v?.trim()).filter((v) => v?.length >= 4).sort((a, b) => b.length - a.length)
+  for (const v of values) out = out.split(v).join('[oculto]')
   return out.replace(/\b(sb_secret_|sbp_)[\w-]+/g, '$1[oculto]').replace(/eyJ[\w-]+\.eyJ[\w-]+\.[\w-]+/g, '[jwt oculto]')
 }
 
 // ---------------------------------------------------------------- processos
 
-const indent = (text) => redact(text).trim().split(/\r?\n/).map((l) => `      ${l}`).join('\n')
-const tail = (r) => indent(`${r.stderr ?? ''}\n${r.stdout ?? ''}`.trim().split(/\r?\n/).slice(-12).join('\n'))
+const indent = (text) => redact(text).trim().split('\n').map((l) => `      ${l}`).join('\n')
+const tail = (r) => indent(redact(`${r.stderr ?? ''}\n${r.stdout ?? ''}`).trim().split('\n').slice(-12).join('\n'))
 
 /** Roda um comando sem shell e sem ecoar a saída; devolve stdout. Erro: código e as últimas linhas da saída. */
 function run(cmd, args, { env = childEnv(), show = false } = {}) {
@@ -143,7 +160,7 @@ async function managementApi(method, route, body) {
     signal: AbortSignal.timeout(60_000),
   })
   // A resposta de erro da API não traz valor de segredo; o corpo é cortado mesmo assim.
-  if (!res.ok) fail(`API da Supabase ${method} ${route}: HTTP ${res.status} ${redact((await res.text()).slice(0, 200))}`)
+  if (!res.ok) fail(`API da Supabase ${method} ${route}: HTTP ${res.status} ${redact(await res.text()).slice(0, 200)}`)
   const text = await res.text()
   return text ? JSON.parse(text) : null
 }
@@ -216,7 +233,7 @@ step('Conferir ferramentas e variáveis', async () => {
     }
     // Antes de mexer em banco e build: a porta do app precisa estar livre no fim.
     const port = new URL(LOCAL_SITE).port
-    if (await fetch(`http://127.0.0.1:${port}/`).then(() => true, () => false)) {
+    if (await portBusy(port)) {
       fail(`a porta ${port} já está em uso (outro ensaio ou npm run dev?): feche-o e rode de novo.`)
     }
     return
@@ -241,7 +258,7 @@ step('Conferir ferramentas e variáveis', async () => {
 
 step(ENSAIO ? 'Subir o Supabase local' : 'Confirmar o projeto de destino', async () => {
   if (ENSAIO) {
-    const running = spawnSync(process.execPath, [SUPABASE_CLI, 'status'], { cwd: ROOT, stdio: 'ignore' }).status === 0
+    const running = spawnSync(process.execPath, [SUPABASE_CLI, 'status'], { cwd: ROOT, env: childEnv(), stdio: 'ignore' }).status === 0
     // As funções locais leem as origens de supabase/functions/.env (ignorado pelo git) ao subir, como no CI.
     // Só origens, nenhum segredo; outras linhas do arquivo ficam como estão.
     const envFile = path.join(ROOT, 'supabase', 'functions', '.env')
@@ -314,11 +331,16 @@ step('Aplicar as migrações', () => {
 })
 
 step('Conferir buckets, acessos da Data API e gatilho de senha', () => {
-  const buckets = sql('select id, public from storage.buckets order by id')
-  for (const id of BUCKETS) {
+  const buckets = sql('select id, public, file_size_limit, allowed_mime_types from storage.buckets order by id')
+  for (const [id, want] of Object.entries(BUCKETS)) {
     const b = buckets.find((r) => r.id === id)
     if (!b) fail(`bucket ${id} não existe depois das migrações.`)
     if (yes(b.public)) fail(`bucket ${id} está público.`)
+    const mime = (Array.isArray(b.allowed_mime_types) ? b.allowed_mime_types
+      : String(b.allowed_mime_types ?? '').replace(/[{}"]/g, '').split(',')).filter(Boolean).sort()
+    if (Number(b.file_size_limit) !== want.limit || mime.join() !== [...want.mime].sort().join()) {
+      fail(`bucket ${id} com limite ${b.file_size_limit} ou tipos ${mime.join(' ')} diferentes das migrações.`)
+    }
   }
   const [grants] = sql(`select has_column_privilege('authenticated', 'public.organizations', 'name', 'SELECT') as empresas,
     has_column_privilege('authenticated', 'public.organization_members', 'role', 'SELECT') as membros,
@@ -334,7 +356,7 @@ step('Conferir buckets, acessos da Data API e gatilho de senha', () => {
 
 if (!ENSAIO) {
   // Não usa `supabase config push`: o config local tem a confirmação de e-mail desligada (roteiro, "Autenticação").
-  step('Conferir a autenticação (só leitura)', async () => {
+  step('Conferir a autenticação', async () => {
     const auth = await managementApi('GET', '/config/auth')
     if (auth.mailer_autoconfirm !== false) {
       fail(auth.mailer_autoconfirm === true
@@ -343,6 +365,33 @@ if (!ENSAIO) {
     }
     if (!(Number(auth.password_min_length) >= 8)) ctx.authNotes.push('tamanho mínimo de senha abaixo de 8 (roteiro seção 0).')
     for (const note of ctx.authNotes) console.log(`      AVISO: ${note}`)
+  })
+
+  // Domínio próprio: confere, antes de gravar autenticação e CORS, que ele já responde pela Cloudflare. A ligação ao
+  // Worker obra360-web em si só se confirma na checagem de saúde, depois de publicar.
+  if (E.SITE_URL && !E.SITE_URL.endsWith('.workers.dev')) {
+    step('Conferir que o domínio responde pela Cloudflare', async () => {
+      const hint = `\n      Ligue ${E.SITE_URL} ao Worker obra360-web (Cloudflare > Workers & Pages > obra360-web > Domains & Routes)`
+        + ' e espere o DNS propagar antes de rodar de novo.'
+      const res = await fetch(`${E.SITE_URL}/`, { redirect: 'manual', signal: AbortSignal.timeout(30_000) })
+        .catch((err) => fail(`${E.SITE_URL} não respondeu (${err.cause?.code ?? err.message}).${hint}`))
+      if (res.headers.get('server') !== 'cloudflare') fail(`${E.SITE_URL} não é servido pela Cloudflare.${hint}`)
+    })
+  }
+
+  // Só Site URL e Redirect URLs, calculados do endereço do site; o resto da autenticação não é tocado.
+  step('Apontar a autenticação para o site', async () => {
+    const auth = await managementApi('GET', '/config/auth')
+    const callback = `${ctx.siteUrl}/auth/callback`
+    const allowed = String(auth.uri_allow_list ?? '').split(',').map((s) => s.trim()).filter(Boolean)
+    const patch = {}
+    if (auth.site_url !== ctx.siteUrl) patch.site_url = ctx.siteUrl
+    // Acrescenta, não substitui: o endereço anterior continua aceito até alguém tirá-lo no painel.
+    if (!allowed.includes(callback)) patch.uri_allow_list = [...allowed, callback].join(',')
+    if (!Object.keys(patch).length) { console.log('      já estava apontada.'); return }
+    if (patch.site_url) console.log(`      Site URL: "${auth.site_url ?? ''}" → ${ctx.siteUrl}`)
+    if (patch.uri_allow_list) console.log(`      Redirect URLs: + ${callback}`)
+    await managementApi('PATCH', '/config/auth', patch)
   })
 
   step('Gravar os segredos das funções', async () => {
@@ -365,21 +414,12 @@ if (!ENSAIO) {
     const missing = Object.keys(secrets).filter((n) => !names.has(n))
     if (missing.length) fail(`segredos não aparecem na lista: ${missing.join(', ')}`)
     console.log(`      ${Object.keys(secrets).length} segredos gravados (conferidos só pelos nomes).`)
-  })
-
-  // Só Site URL e Redirect URLs, calculados do endereço do site; o resto da autenticação não é tocado.
-  step('Apontar a autenticação para o site', async () => {
-    const auth = await managementApi('GET', '/config/auth')
-    const callback = `${ctx.siteUrl}/auth/callback`
-    const allowed = String(auth.uri_allow_list ?? '').split(',').map((s) => s.trim()).filter(Boolean)
-    const patch = {}
-    if (auth.site_url !== ctx.siteUrl) patch.site_url = ctx.siteUrl
-    // Acrescenta, não substitui: o endereço anterior continua aceito até alguém tirá-lo no painel.
-    if (!allowed.includes(callback)) patch.uri_allow_list = [...allowed, callback].join(',')
-    if (!Object.keys(patch).length) { console.log('      já estava apontada.'); return }
-    if (patch.site_url) console.log(`      Site URL: "${auth.site_url ?? ''}" → ${ctx.siteUrl}`)
-    if (patch.uri_allow_list) console.log(`      Redirect URLs: + ${callback}`)
-    await managementApi('PATCH', '/config/auth', patch)
+    if (!ctx.email && names.has('RESEND_API_KEY')) {
+      const note = 'RESEND_API_KEY continua gravada de uma rodada anterior, mas não foi informada agora: o envio de e-mail'
+        + ' não foi desligado. Para desligar, siga a seção 4b, "Desligar e religar".'
+      console.log(`      AVISO: ${note}`)
+      ctx.authNotes.push(note)
+    }
   })
 
   // --yes: sem terminal, a CLI 3.x recusa mudança no projeto hospedado sem ele (supabase functions deploy --help).
@@ -423,24 +463,29 @@ function jobs() {
 
 step('Criar os agendamentos', () => {
   const list = jobs()
+  const inList = list.map(([n]) => `'${n}'`).join(', ')
+  // Antes de gravar: mesmo nome com outro dono vira um segundo job em vez de ser substituído. A RLS de cron.job pode
+  // esconder jobs de outros donos; por isso o aviso no fim manda conferir também no painel.
+  const twice = sql(`select jobname from cron.job where jobname in (${inList}) group by jobname having count(*) > 1`)
+  if (twice.length) fail(`jobs duplicados: ${twice.map((r) => r.jobname).join(', ')}. Apague o que sobra em cron.job e rode de novo.`)
   // cron.schedule com o mesmo nome substitui o job: rodar de novo não duplica.
   sql(list.map(([name, cron, cmd]) => `select cron.schedule('${name}', '${cron}', $job$${cmd}$job$);`).join('\n'), { write: true })
   // O upsert do pg_cron preserva `active`: um job desligado à mão continuaria desligado.
-  const inList = list.map(([n]) => `'${n}'`).join(', ')
   sql(`select cron.alter_job(jobid, active := true) from cron.job where jobname in (${inList}) and not active`, { write: true })
   const rows = sql(`select jobname, active from cron.job where jobname in (${inList})`)
   const missing = list.map(([n]) => n).filter((n) => !rows.some((r) => r.jobname === n))
   if (missing.length) fail(`jobs não aparecem em cron.job: ${missing.join(', ')}`)
-  // Mesmo nome com outro dono cria um segundo job em vez de substituir.
-  const twice = list.map(([n]) => n).filter((n) => rows.filter((r) => r.jobname === n).length > 1)
-  if (twice.length) fail(`jobs duplicados (mesmo nome, outro dono): ${twice.join(', ')}. Apague o que sobra em cron.job.`)
+  const dup = list.map(([n]) => n).filter((n) => rows.filter((r) => r.jobname === n).length > 1)
+  if (dup.length) fail(`jobs duplicados depois de gravar: ${dup.join(', ')}. Apague o que sobra em cron.job.`)
+  if (!ENSAIO) ctx.authNotes.push('Agendamentos: confira em Integrations > Cron que cada obra360-* aparece uma vez só'
+    + ' (jobs de outro usuário do banco não aparecem para o script).')
   const off = rows.filter((r) => !yes(r.active)).map((r) => r.jobname)
   if (off.length) fail(`jobs desligados: ${off.join(', ')}`)
   if (!ctx.email && !ENSAIO) {
     const left = sql("select count(*)::int as n from cron.job where jobname = 'obra360-email-dispatch'")[0]?.n
     if (Number(left) > 0) ctx.authNotes.push('o job obra360-email-dispatch continua agendado de uma rodada anterior, mas RESEND_API_KEY'
-      + ' não foi informado agora: se os avisos estiverem ligados, e-mails continuam saindo. Para parar, desligue no painel'
-      + " (roteiro 4b, passo 8) ou rode select cron.unschedule('obra360-email-dispatch').")
+      + ' não foi informado agora: se os avisos estiverem ligados, e-mails continuam saindo. Para desligar, siga a seção 4b,'
+      + ' "Desligar e religar".')
   }
   console.log(`      ${list.length} jobs: ${list.map(([n]) => n.replace('obra360-', '')).join(', ')}`)
 })
@@ -498,12 +543,15 @@ step('Checar a saúde', async () => {
   // No ensaio o servidor local escuta só em 127.0.0.1; o navegador usa localhost (o mesmo do site_url local).
   const base = ENSAIO ? ctx.siteUrl.replace('localhost', '127.0.0.1') : ctx.siteUrl
   if (ENSAIO) {
-    if (await fetch(`${base}/`).then(() => true, () => false)) fail(`a porta ${new URL(base).port} já está em uso: feche o outro servidor (npm run dev?).`)
+    if (await portBusy(new URL(base).port)) fail(`a porta ${new URL(base).port} já está em uso: feche o outro servidor (npm run dev?).`)
     ctx.server = spawn(process.execPath, [path.join(ROOT, 'scripts', 'serve-dist.mjs'), new URL(base).port],
       { cwd: ROOT, stdio: 'ignore' })
     await new Promise((r) => setTimeout(r, 1500))
   }
   let ok = false
+  const domainHint = E.SITE_URL && !ENSAIO && !E.SITE_URL.endsWith('.workers.dev')
+    ? '\n      Domínio próprio: confira se ele está ligado ao Worker obra360-web (Cloudflare > Domains & Routes).' : ''
+  const restartHint = ENSAIO ? '\n      Se for CORS: rode `npx supabase stop` e o ensaio de novo (as funções leem as origens ao subir).' : ''
   try {
     const problems = []
     const home = await http(`${base}/`)
@@ -517,8 +565,23 @@ step('Checar a saúde', async () => {
     if (callback.status !== 200 || !(callback.headers.get('content-type') ?? '').includes('text/html')) {
       problems.push(`/auth/callback: HTTP ${callback.status}`)
     }
+    const deep = await http(`${base}/org/rota-de-teste/obras`)
+    if (deep.status !== 200 || !(deep.headers.get('content-type') ?? '').includes('text/html')) {
+      problems.push(`rota interna /org/...: HTTP ${deep.status} (esperado 200 com a página do app)`)
+    }
+    const assetPath = (await home.text()).match(/\/assets\/[\w.-]+\.js/)?.[0]
+    if (!assetPath) problems.push('página inicial sem arquivo /assets/*.js')
+    else {
+      const asset = await http(`${base}${assetPath}`)
+      const ah = (name) => asset.headers.get(name) ?? ''
+      if (asset.status !== 200 || !ah('content-type').includes('javascript')) problems.push(`${assetPath}: HTTP ${asset.status}`)
+      if (!ah('cache-control').includes('max-age=86400')) problems.push(`${assetPath}: cache-control "${ah('cache-control')}" (esperado 1 dia)`)
+      if (ah('cross-origin-resource-policy') !== 'same-origin') problems.push(`${assetPath}: sem cross-origin-resource-policy`)
+    }
     const missingAsset = await http(`${base}/assets/nao-existe.js`)
     if (missingAsset.status !== 404) problems.push(`/assets/nao-existe.js: HTTP ${missingAsset.status} (esperado 404)`)
+    if (missingAsset.headers.get('x-content-type-options') !== 'nosniff') problems.push('404 de asset sem nosniff')
+    if ((missingAsset.headers.get('content-type') ?? '').includes('javascript')) problems.push('404 de asset servido como JavaScript')
     // Funções: sem chave, o e-mail recusa (403); as outras respondem ao pedido de CORS do site.
     const email = await http(`${ctx.supabaseUrl}/functions/v1/email-dispatch`, { method: 'POST' })
     if (email.status !== 403) problems.push(`email-dispatch sem chave: HTTP ${email.status} (esperado 403)`)
@@ -536,11 +599,13 @@ step('Checar a saúde', async () => {
         problems.push(`${fn}: CORS não libera ${ctx.siteUrl} (segredo *_ALLOWED_ORIGIN)`)
       }
     }
-    const domainHint = E.SITE_URL && !ENSAIO && !E.SITE_URL.endsWith('.workers.dev')
-      ? '\n      Domínio próprio: confira se ele está associado ao Worker obra360-web (Cloudflare > Domains & Routes).' : ''
-    if (problems.length) fail(problems.join('\n      ') + domainHint)
-    console.log('      site, cabeçalhos, /auth/callback, 404 de asset e as 6 funções responderam como esperado.')
+    if (problems.length) fail(problems.join('\n      ') + domainHint + restartHint)
+    console.log('      site, cabeçalhos, rotas, cache, 404 de asset e as 6 funções responderam como esperado.')
     ok = true
+  } catch (err) {
+    // Falha de DNS, TLS ou conexão também ganha a dica do domínio.
+    if (err instanceof StepError && !err.message.includes('Domínio próprio:')) err.message += domainHint
+    throw err
   } finally {
     if (!ok || !KEEP_RUNNING) ctx.server?.kill()
   }
@@ -549,6 +614,7 @@ step('Checar a saúde', async () => {
 // ---------------------------------------------------------------- execução
 
 const MANUAL = [
+  `Histórico de migrações: npx supabase migration list --remote=${E.SUPABASE_PROJECT_REF ?? '<código>'} mostra cada versão nas duas colunas.`,
   'Autenticação: conferir "Confirm email" e "Allow new users to sign up" ligadas e senha mínima 8 com letras e números (roteiro seção 0).',
   'SMTP próprio, DNS do domínio e modelos de e-mail (supabase/templates/acesso.html), seção 0: sem isso o e-mail de acesso falha.',
   'E-mail "nova atualização": ligar só pelo passo 8 da seção 4b, depois do domínio verificado.',
@@ -563,7 +629,7 @@ for (const [i, s] of steps.entries()) {
   try {
     await s.fn()
   } catch (err) {
-    const msg = err instanceof StepError ? err.message : (err?.stack ?? String(err))
+    const msg = redact(err instanceof StepError ? err.message : (err?.stack ?? String(err)))
     console.error(`\nPAROU no passo ${i + 1} (${s.name}):\n      ${msg}\nNada depois deste passo foi feito. Corrija e rode de novo.`)
     process.exit(1)
   }
