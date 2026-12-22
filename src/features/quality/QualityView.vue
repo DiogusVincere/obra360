@@ -296,7 +296,11 @@ async function openHistory(ins: Inspection) {
 /** O que a última tentativa que chegou a pedir a conclusão levou, por FVS: só ela pode ter concluído. */
 const sentConclusion = new Map<string, string>()
 const conclusionText = (result: 'approved' | 'rejected') => JSON.stringify([result, answersPayload(answers.value), notes.value.trim(),
-  result === 'rejected' ? [reason.value.trim(), severity.value] : null])
+  reason.value.trim(), result === 'rejected' ? severity.value : null])
+/** Respostas, observações e motivo no formato do que a FVS congela, para comparar a tela com o servidor. */
+const frozenText = (answered: { item_id: string; answer: string | null; justification: string | null }[], note: string | null,
+  why: string | null) => JSON.stringify([answered.filter((a) => a.answer)
+  .map((a) => [a.item_id, a.answer, a.justification?.trim() || null]).sort(), note?.trim() || '', why?.trim() || ''])
 
 async function conclude(result: 'approved' | 'rejected') {
   const ins = active.value
@@ -327,8 +331,11 @@ async function conclude(result: 'approved' | 'rejected') {
         throw err
       }
       // Só vale como a mesma conclusão se nada mudou depois: a FVS concluída não muda e o digitado fica na tela.
-      if (sentConclusion.get(ins.id) !== text) {
-        throw new Error('Esta FVS já foi concluída com o texto da tentativa anterior, que não se altera. O que você mudou depois continua na tela, mas não foi gravado.', { cause: err })
+      // Também confere o que o servidor congelou: outra aba da mesma pessoa pode ter concluído com outro texto.
+      const frozen = sentConclusion.get(ins.id) === text ? (await getInspectionDetail(props.orgId, ins.id))?.payload : null
+      if (!frozen || frozenText(frozen.answers, frozen.notes, frozen.reason)
+        !== frozenText(answersPayload(answers.value), notes.value, reason.value)) {
+        throw new Error('Esta FVS já foi concluída com um texto diferente do que está na tela, e o que foi gravado não se altera. O que está na tela não foi gravado: confira a ficha no histórico.', { cause: err })
       }
     }
     sentConclusion.set(ins.id, text)
