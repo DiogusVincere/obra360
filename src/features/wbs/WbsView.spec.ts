@@ -343,3 +343,16 @@ it('progresso recusado depois de fechar a tela fica na fila como erro; com a tel
   expect(options.keepRejected()).toBe(true)
   view = undefined as never
 })
+
+it('envio guardado com erro num serviço é anunciado numa região viva que já existia', async () => {
+  Object.assign(answers, { edit: true, second: true })
+  await open(ALLOWED)
+  await vi.waitFor(() => expect(view.find('#wbs-item-outro').exists()).toBe(true))
+  const region = view.findAll('div[role="status"]').find((r) => r.text() === '')!
+  expect(region).toBeDefined()
+  const { enqueueAs } = await import('@/features/offline/sync')
+  const op = await enqueueAs({ type: 'teste.erro', payload: {}, org_id: 'org', project_id: 'obra', target_id: 'servico', label: 'Progresso' }, 'user')
+  await db.outbox.update(op.op_id, { status: 'error', last_error: 'recusado' })
+  await vi.waitFor(() => expect(region.text()).toContain('Envio guardado neste aparelho com erro'))
+  expect(region.text()).toContain(answers.name)
+})

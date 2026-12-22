@@ -7,6 +7,7 @@ import { errorMessage } from '@/shared/lib/errors'
 import { trackUnsavedEdits, trackUnsavedForm } from '@/shared/lib/unsavedEdits'
 import { formatDate, formatDateTime } from '@/shared/lib/format'
 import { workspaceAccess } from '@/features/projects/access'
+import ConfirmDialog from '@/shared/ui/ConfirmDialog.vue'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 import WbsTemplates from './WbsTemplates.vue'
 import { useSessionStore } from '@/features/auth/session'
@@ -59,6 +60,8 @@ const projectClosed = ref(false)
 // Progresso e status vão pela fila do aparelho (ADR-0003): o op_id da fila é o identificador idempotente do envio.
 const session = useSessionStore()
 const { byTarget } = useOutbox(computed(() => session.user?.id))
+// Serviços com envio guardado em erro: anunciados numa região viva (o selo da linha muda sem aviso para leitor de tela).
+const sendFailures = computed(() => nodes.value.filter((n) => byTarget.value.get(n.id)?.some((o) => o.status === 'error')).map((n) => n.name))
 // Sem rede: a tela mostra a última versão salva no aparelho, com a data. Origem de cada leitura (permissões e árvore):
 // basta uma ter vindo do aparelho para o aviso aparecer, com a data mais antiga das duas.
 const accessCachedAt = ref<string | null>(null)
@@ -458,19 +461,20 @@ const transitions = computed<Transition[]>(() => {
 
 // Finalizar não pode ser desfeito por quem toca (só o engenheiro reabre): pede confirmação antes.
 const confirming = ref<Transition | null>(null)
-const cancelButton = ref<HTMLButtonElement | null>(null)
 const noticeEl = ref<HTMLElement | null>(null)
 
-async function askFinish(t: Transition) {
+// O ConfirmDialog prende o foco, trata o Esc e devolve o foco ao botão que abriu.
+function askFinish(t: Transition) {
   confirming.value = t
-  await nextTick()
-  cancelButton.value?.focus()
 }
 
-async function cancelFinish() {
+function cancelFinish() {
   confirming.value = null
-  await nextTick()
-  document.querySelector<HTMLElement>('[data-transition="finished"]')?.focus()
+}
+
+function confirmFinish() {
+  if (!confirming.value || readOnlyOffline.value || busy.value) return
+  void applyStatus(confirming.value, true)
 }
 
 async function applyStatus(t: Transition, confirmed = false) {
@@ -669,6 +673,14 @@ onScopeDispose(() => {
     >
       {{ error }}
     </p>
+    <div role="status">
+      <p
+        v-if="sendFailures.length"
+        class="warning"
+      >
+        Envio guardado neste aparelho com erro: {{ sendFailures.join(', ') }}.
+      </p>
+    </div>
     <p
       v-if="cachedAt"
       class="warning"
@@ -747,7 +759,7 @@ onScopeDispose(() => {
         <li
           v-for="item in rows"
           :key="item.node.id"
-          :style="{ paddingLeft: `${item.depth * 1.25}rem` }"
+          :style="{ paddingLeft: `min(${item.depth * 1.25}rem, 6rem)` }"
         >
           <div class="row-main">
             <button
@@ -917,36 +929,15 @@ onScopeDispose(() => {
                 {{ t.label }}
               </button>
             </div>
-            <div
-              v-if="confirming"
-              role="alertdialog"
-              aria-labelledby="finish-question"
-              class="actions"
-              @keydown.esc.stop="cancelFinish"
-            >
-              <p
-                id="finish-question"
-                class="warning"
-              >
-                {{ finishConfirmation(selected.name, selected.requires_inspection).question }}
-              </p>
-              <button
-                type="button"
-                :disabled="readOnlyOffline || busy"
-                :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
-                @click="applyStatus(confirming, true)"
-              >
-                {{ finishConfirmation(selected.name, selected.requires_inspection).confirm }}
-              </button>
-              <button
-                ref="cancelButton"
-                type="button"
-                class="button-secondary"
-                @click="cancelFinish"
-              >
-                {{ finishConfirmation(selected.name, selected.requires_inspection).cancel }}
-              </button>
-            </div>
+            <ConfirmDialog
+              return-focus="[data-transition='finished']"
+              :open="!!confirming"
+              :title="finishConfirmation(selected.name, selected.requires_inspection).question"
+              :confirm-label="finishConfirmation(selected.name, selected.requires_inspection).confirm"
+              :cancel-label="finishConfirmation(selected.name, selected.requires_inspection).cancel"
+              @confirm="confirmFinish"
+              @cancel="cancelFinish"
+            />
 
             <fieldset
               v-if="manage"
@@ -1333,4 +1324,6 @@ onScopeDispose(() => {
   white-space: normal;
   overflow-wrap: anywhere;
 }
+/* Em 360 px, selos longos quebram em vez de empurrar a lista para o lado. */
+.list .tag { white-space: normal; overflow-wrap: anywhere; }
 </style>
