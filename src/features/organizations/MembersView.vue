@@ -8,6 +8,7 @@ import { useSessionStore } from '@/features/auth/session'
 import { canOfferValidate, defaultCanValidate, inviteExpiryLabel } from './rules'
 import { errorMessage } from '@/shared/lib/errors'
 import { NEW_LINK_HINT, trackOpenLink, trackUnsavedEdits } from '@/shared/lib/unsavedEdits'
+import { rememberFocus } from '@/shared/lib/focus'
 import { formatDateTime, ROLE_LABELS } from '@/shared/lib/format'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 
@@ -51,6 +52,7 @@ onMounted(() => load().catch((e) => (error.value = errorMessage(e))))
 async function invite() {
   if (inviting.value) return
   error.value = ''
+  const back = rememberFocus()
   inviting.value = true
   try {
     const inv = await createInvitation(props.orgId, email.value, role.value, canOfferValidate(role.value) && inviteCanValidate.value)
@@ -63,6 +65,7 @@ async function invite() {
     await fail(errorMessage(e))
   } finally {
     inviting.value = false
+    await back()
   }
 }
 
@@ -225,7 +228,10 @@ async function copyLink() {
       <h2 id="h-convidar">
         Convidar pessoa
       </h2>
-      <form @submit.prevent="invite">
+      <form
+        :inert="inviting || undefined"
+        @submit.prevent="invite"
+      >
         <label for="inv-email">E-mail</label>
         <input
           id="inv-email"
