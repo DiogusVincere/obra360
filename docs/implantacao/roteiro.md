@@ -492,7 +492,7 @@ select status, error_code, attempts, count(*) from app.email_outbox group by 1, 
 | `cancelled` | Atualização arquivada, obra ou empresa inativa, ou cliente desvinculado antes do envio. |
 
 ### Atualizar a função com itens em envio
-A chave de idempotência mudou (passou a levar remetente, nome e endereço do produto, além do destinatário). Item aceito pelo provedor com a chave antiga e que ficou sem a marca "enviado" sai de novo depois da atualização, e a pessoa recebe dois e-mails. Antes de atualizar a função com o e-mail ligado, confira que não há item em envio: `select count(*) from app.email_outbox where status = 'sending';` deve dar 0.
+A chave de idempotência mudou (passou a levar remetente, nome e endereço do produto, além do destinatário). Item aceito pelo provedor com a chave antiga e que ficou sem a marca "enviado" sai de novo depois da atualização, e a pessoa recebe dois e-mails. Antes de atualizar a função com o e-mail ligado, confira que não há item em envio: `select count(*) from app.email_outbox where status = 'sending';` deve dar 0. A chave de idempotência da Resend vence em 24 h: um item que ficou em `sending` sem a marca por mais tempo que isso também pode sair de novo.
 
 ### Desligar e religar
 - Desligar: `update app.email_settings set updates_enabled = false;` (para na hora; o pendente espera). Se preciso,
