@@ -159,8 +159,13 @@ async function toggleVisible(photo: ServicePhoto) {
   const next = !photo.visible_to_client
   try {
     await setPhotoVisibility(photo.id, next)
+    // A lista pode ter sido trocada por uma recarga durante o envio: grava no item da lista de agora.
+    const current = photos.value.find((item) => item.id === photo.id)
+    if (current) current.visible_to_client = next
     photo.visible_to_client = next
-    emit('status', { kind: 'notice', text: photo.visible_to_client ? 'Foto visível ao cliente.' : 'Foto oculta do cliente.' })
+    // Recarga em curso pode ter lido antes da gravação: refaz depois dela.
+    if (loading.value) void load()
+    emit('status', { kind: 'notice', text: next ? 'Foto visível ao cliente.' : 'Foto oculta do cliente.' })
   } catch (err) { emit('status', { kind: 'error', text: errorMessage(err) }) }
   finally { toggling.value = new Set([...toggling.value].filter((id) => id !== photo.id)) }
 }

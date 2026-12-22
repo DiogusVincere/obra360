@@ -1,10 +1,14 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { syncState } from '@/features/offline/sync'
 import ServicePhotos from './ServicePhotos.vue'
 
 const api = vi.hoisted(() => ({ list: vi.fn(), setVisible: vi.fn() }))
 vi.mock('@/features/auth/session', () => ({ useSessionStore: () => ({ user: { id: 'user' } }) }))
-vi.mock('@/features/offline/sync', () => ({ syncState: { sentCount: 0, lastSent: null } }))
+vi.mock('@/features/offline/sync', async () => {
+  const { reactive } = await import('vue')
+  return { syncState: reactive({ sentCount: 0, lastSent: null as unknown }) }
+})
 vi.mock('@/features/offline/useOutbox', async () => {
   const { ref } = await import('vue')
   return { useOutbox: () => ({ byTarget: ref(new Map()) }) }
@@ -51,5 +55,39 @@ it('galeria aberta sem internet carrega as fotos quando a rede volta', async () 
   await flushPromises()
   expect(api.list).toHaveBeenCalledTimes(2)
   expect(view.text()).toContain('Ocultar do cliente')
+  view.unmount()
+})
+
+it('recarga no meio do envio: a tela termina com o estado gravado, e o botão volta a ficar habilitado', async () => {
+  api.list.mockResolvedValueOnce([photo(false)])
+  let answer = () => {}
+  api.setVisible.mockImplementation(() => new Promise<void>((resolve) => { answer = resolve }))
+  const view = mount(ServicePhotos, { props })
+  await flushPromises()
+  const button = () => view.findAll('button').find((item) => /do cliente|ao cliente/.test(item.text()))!
+  await button().trigger('click')
+  expect(button().attributes('disabled')).toBeDefined()
+  // Uma recarga troca a lista (objetos novos) antes de o envio responder, lendo ainda o estado antigo (objetos novos, visibilidade antiga).
+  api.list.mockResolvedValue([photo(false)])
+  syncState.lastSent = { type: 'photo', target_id: 'n' }
+  syncState.sentCount++
+  await flushPromises()
+  answer()
+  await flushPromises()
+  expect(button().text()).toBe('Ocultar do cliente')
+  expect(button().attributes('disabled')).toBeUndefined()
+  view.unmount()
+})
+
+it('erro no envio: a tela não muda e o botão volta a ficar habilitado', async () => {
+  api.list.mockResolvedValue([photo(false)])
+  api.setVisible.mockRejectedValue(new Error('Sem permissão'))
+  const view = mount(ServicePhotos, { props })
+  await flushPromises()
+  const button = () => view.findAll('button').find((item) => /do cliente|ao cliente/.test(item.text()))!
+  await button().trigger('click')
+  await flushPromises()
+  expect(button().text()).toBe('Mostrar ao cliente')
+  expect(button().attributes('disabled')).toBeUndefined()
   view.unmount()
 })
