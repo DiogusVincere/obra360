@@ -6,8 +6,9 @@ import AcceptInvitationView from './AcceptInvitationView.vue'
 const replace = vi.hoisted(() => vi.fn())
 const accept = vi.hoisted(() => vi.fn())
 const profile = vi.hoisted(() => vi.fn())
+const invitation = vi.hoisted(() => vi.fn())
 vi.mock('./api', () => ({
-  getInvitation: async () => ({ status: 'valid', organization_name: 'Construtora DEMONSTRATIVO', role: 'engineer', email_hint: 'p***@example.com' }),
+  getInvitation: invitation,
   getMyProfile: profile,
   acceptInvitation: accept,
 }))
@@ -20,6 +21,8 @@ vi.mock('./LegalAcceptance.vue', () => ({
 beforeEach(() => {
   accept.mockReset()
   accept.mockResolvedValue('org')
+  invitation.mockReset()
+  invitation.mockResolvedValue({ status: 'valid', organization_name: 'Construtora DEMONSTRATIVO', role: 'engineer', email_hint: 'p***@example.com' })
   profile.mockReset()
   profile.mockResolvedValue({ full_name: 'Pessoa DEMONSTRATIVA' })
 })
@@ -65,6 +68,21 @@ it('nome que já está no perfil não se corrige aqui: o campo fica travado e o 
   await view.get('button').trigger('click')
   await flushPromises()
   expect(accept).toHaveBeenCalledWith('DEMONSTRATIVO', ['termo'], 'Pessoa DEMONSTRATIVA')
+  view.unmount()
+})
+
+it('"Abrindo convite…" e o aviso de convite que não abre entram em regiões vivas que já existiam vazias', async () => {
+  invitation.mockResolvedValue({ status: 'used', organization_name: 'Construtora DEMONSTRATIVO', role: 'engineer', email_hint: 'p***@example.com' })
+  const view = mount(AcceptInvitationView, { props: { token: 'DEMONSTRATIVO' }, attachTo: document.body })
+  const status = view.get('div[role="status"]')
+  const alert = view.get('div[role="alert"]')
+  expect(status.text()).toContain('Abrindo convite')
+  expect(alert.text()).toBe('')
+  await flushPromises()
+  expect(view.get('div[role="status"]').element).toBe(status.element)
+  expect(status.text()).toBe('')
+  expect(alert.text()).toContain('já foi utilizado')
+  expect(document.activeElement).toBe(alert.get('p').element)
   view.unmount()
 })
 

@@ -24,6 +24,8 @@ const error = ref('')
 const loading = ref(true)
 const submitting = ref(false)
 const errorEl = ref<HTMLElement | null>(null)
+// Convite que não abre (não encontrado, usado, vencido): o aviso recebe o foco quando a consulta termina.
+const problemEl = ref<HTMLElement | null>(null)
 
 async function fail(message: string) {
   error.value = message
@@ -49,6 +51,8 @@ onMounted(async () => {
     error.value = errorMessage(e)
   } finally {
     loading.value = false
+    await nextTick()
+    problemEl.value?.focus()
   }
 })
 
@@ -75,28 +79,33 @@ async function accept() {
 
 <template>
   <main class="card">
-    <p
-      v-if="loading"
-      class="loading"
-      role="status"
-    >
-      Abrindo convite…
-    </p>
-    <p
-      v-else-if="!info"
-      role="alert"
-      class="error"
-    >
-      Convite não encontrado. Confira se o link foi copiado inteiro ou peça um novo a quem convidou você.
-    </p>
-    <p
-      v-else-if="info.status !== 'valid'"
-      role="alert"
-      class="error"
-    >
-      {{ STATUS[info.status] }}
-    </p>
-    <template v-else>
+    <div role="status">
+      <p
+        v-if="loading"
+        class="loading"
+      >
+        Abrindo convite…
+      </p>
+    </div>
+    <div role="alert">
+      <p
+        v-if="!loading && !info"
+        ref="problemEl"
+        tabindex="-1"
+        class="error"
+      >
+        Convite não encontrado. Confira se o link foi copiado inteiro ou peça um novo a quem convidou você.
+      </p>
+      <p
+        v-else-if="!loading && info && info.status !== 'valid'"
+        ref="problemEl"
+        tabindex="-1"
+        class="error"
+      >
+        {{ STATUS[info.status] }}
+      </p>
+    </div>
+    <template v-if="!loading && info && info.status === 'valid'">
       <PageStamp
         :title="`Convite de ${info.organization_name}`"
         :cells="[
