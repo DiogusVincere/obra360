@@ -5,7 +5,7 @@
 // Uso:
 //   node scripts/deploy.mjs            projeto Supabase hospedado + Cloudflare (valores em .env.deploy ou no ambiente)
 //   node scripts/deploy.mjs --ensaio   Supabase local (Docker) + build local, sem Cloudflare e sem serviço externo;
-//                                      no fim, deixa o app no ar em http://localhost:5173 e abre o navegador
+//                                      no fim, deixa o app no ar em http://localhost:5173
 //   --sem-navegador                    (com --ensaio) só confere e sai, sem deixar o app no ar
 //
 // Sem domínio próprio, SITE_URL fica vazio: o site sai no endereço gratuito *.workers.dev, e as origens das funções e as
@@ -725,10 +725,7 @@ if (ENSAIO) {
   if (KEEP_RUNNING) {
     console.log(`\nApp no ar em ${ctx.siteUrl} (dados só neste computador).`)
     if (ctx.mailpitUrl) console.log(`O e-mail de login chega na caixa de teste local: ${ctx.mailpitUrl}`)
-    console.log('Para parar o app: Ctrl+C nesta janela.')
-    const opener = process.platform === 'win32' ? ['cmd', ['/c', 'start', '', ctx.siteUrl]]
-      : [process.platform === 'darwin' ? 'open' : 'xdg-open', [ctx.siteUrl]]
-    spawn(opener[0], opener[1], { stdio: 'ignore', detached: true }).on('error', () => {}).unref()
+    console.log('Abra esse endereço no navegador. Para parar o app: Ctrl+C nesta janela.')
     process.on('SIGINT', () => { ctx.server?.kill(); process.exit(0) })
   }
 } else {
