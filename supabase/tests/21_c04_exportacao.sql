@@ -1,7 +1,7 @@
 -- Brief C-04 — Exportação completa dos dados da empresa: só admin, cotas, filtro estrito por empresa, segredos fora,
 -- contagens, reserva do processamento, limpeza e auditoria.
 begin;
-select plan(114);
+select plan(115);
 \ir _fixtures.inc
 -- Só neste teste (desfeito no rollback): o próprio teste lê colunas que o app não lê.
 grant select on public.data_exports, public.attachments, public.document_versions to service_role;
@@ -63,13 +63,17 @@ insert into public.report_snapshots (id, organization_id, project_id, kind, peri
   (tests.c04(43), tests.org('B'), tests.c04(2), 'photo', '2026-12-01', '2026-12-07', '{}', repeat('b', 64), repeat('c', 64), 20,
    false, now(), tests.uid('admin_b')),
   (tests.c04(44), tests.org('A'), tests.c04(1), 'photo', '2026-12-01', '2026-12-07', '{}', repeat('b', 64), repeat('c', 64), 20,
+   false, now(), tests.uid('admin_a')),
+  -- Finalizado antes do início, mas sem o PDF no Storage.
+  (tests.c04(45), tests.org('A'), tests.c04(1), 'photo', '2026-12-01', '2026-12-07', '{}', repeat('b', 64), repeat('c', 64), 20,
    false, now(), tests.uid('admin_a'));
 insert into storage.objects (bucket_id, name, metadata)
 select 'org-files', app.c03_report_key(organization_id, project_id, id), '{"size": "20", "mimetype": "application/pdf"}'::jsonb
 from public.report_snapshots where id in (tests.c04(41), tests.c04(42), tests.c04(43), tests.c04(44));
--- A finalização registra o relatório na cadeia de integridade; c04(34) só depois do início da exportação.
+-- A finalização registra o relatório na cadeia de integridade; c04(44) só depois do início da exportação.
 select app.chain_append(tests.org('A'), 'report_snapshots', tests.c04(41), repeat('c', 64));
 select app.chain_append(tests.org('B'), 'report_snapshots', tests.c04(43), repeat('c', 64));
+select app.chain_append(tests.org('A'), 'report_snapshots', tests.c04(45), repeat('c', 64));
 insert into public.integrity_ledger (organization_id, seq, entity, entity_id, content_hash, prev_hash, chain_hash, at)
 values (tests.org('A'), 1000000, 'report_snapshots', tests.c04(44), repeat('c', 64), repeat('0', 64), repeat('f', 64),
   now() + interval '1 minute');
@@ -294,6 +298,9 @@ select is((select array_agg(attachment_id::text || ':' || size_bytes || ':' || o
 select ok(not exists (select 1 from public.data_export_files(current_setting('tests.c04_first')::uuid,
   current_setting('tests.c04_lease')::uuid) where attachment_id = tests.c04(44)),
   'Arquivos: relatório finalizado depois do início fica fora, mesmo com o PDF gravado antes (as partes não se deslocam)');
+select is((select variant || ':' || coalesce(object_key, 'sem objeto') from public.data_export_files(
+  current_setting('tests.c04_first')::uuid, current_setting('tests.c04_lease')::uuid) where attachment_id = tests.c04(45)),
+  'report_missing:sem objeto', 'Arquivos: relatório finalizado antes do início sem PDF no Storage volta marcado, sem objeto');
 select throws_ok(format($$ select public.record_data_export_part(%L, %L, %L) $$,
   current_setting('tests.c04_first'), current_setting('tests.c04_lease'),
   jsonb_build_object('n', 1, 'path', tests.org('B') || '/' || current_setting('tests.c04_first') || '/parte-01-' || current_setting('tests.c04_lease') || '.zip',

@@ -31,7 +31,7 @@ export function uploadSizeFailure(error: { message?: string; statusCode?: string
  * shortcut: o JS compara em milissegundos e o banco em microssegundos; anexo concluído no mesmo milissegundo do início
  * pode ficar sem o arquivo. Aceito: janela de 1 ms.
  */
-export function lateRow(table: string, row: Record<string, unknown>, startedAt: number, reportIds: ReadonlySet<string>) {
+function lateRow(table: string, row: Record<string, unknown>, startedAt: number, reportIds: ReadonlySet<string>) {
   if (table === 'attachments') return typeof row.uploaded_at === 'string' && Date.parse(row.uploaded_at) > startedAt
   if (table === 'report_snapshots') return row.pdf_sha256 != null && !reportIds.has(String(row.id))
   return false
@@ -42,4 +42,23 @@ export function cutInstant(startedAt: unknown) {
   const at = typeof startedAt === 'string' ? Date.parse(startedAt) : NaN
   if (!Number.isFinite(at)) throw new Error('Exportação sem início de processamento')
   return at
+}
+
+type FileRow = { attachment_id: string; variant: string }
+
+/**
+ * Separa a lista de data_export_files: os arquivos a empacotar, os relatórios finalizados até o início (ficam nos dados) e,
+ * entre eles, os que estão sem o PDF no Storage (o manifest diz que falta, o registro não some).
+ */
+export function reportCut<T extends FileRow>(files: T[]) {
+  const missingPdf = files.filter((file) => file.variant === 'report_missing').map((file) => file.attachment_id)
+  const reportIds = new Set(files.filter((file) => file.variant === 'report').map((file) => file.attachment_id))
+  for (const id of missingPdf) reportIds.add(id)
+  return { packed: files.filter((file) => file.variant !== 'report_missing'), reportIds, missingPdf }
+}
+
+/** Uma página da parte de dados sem as linhas cortadas no início do processamento, e quantas saíram. */
+export function cutPage(table: string, page: Record<string, unknown>[], startedAt: number, reportIds: ReadonlySet<string>) {
+  const kept = page.filter((row) => !lateRow(table, row, startedAt, reportIds))
+  return { kept, late: page.length - kept.length }
 }
