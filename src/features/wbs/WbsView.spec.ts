@@ -58,6 +58,7 @@ beforeEach(async () => {
   submit.mockReset().mockResolvedValue('sent')
   Object.assign(answers, START)
   await db.cache.clear()
+  await db.outbox.clear()
 })
 afterEach(() => { view?.unmount(); leaveReadOnly(); vi.restoreAllMocks() })
 
@@ -145,6 +146,7 @@ it.each([
 
   Object.assign(answers, START)
   await db.cache.clear()
+  await db.outbox.clear()
   answers.wait = null
   field = await change(label, value, () => Promise.reject(new TypeError('Failed to fetch')))
   await vi.waitFor(() => expect(view.text()).toContain(done))
