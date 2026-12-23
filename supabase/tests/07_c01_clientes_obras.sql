@@ -1,6 +1,6 @@
 -- Matriz de isolamento e regras de negócio do C-01.
 begin;
-select plan(382);
+select plan(390);
 \ir _fixtures.inc
 
 insert into auth.users (id, email, aud, role, email_confirmed_at)
@@ -464,6 +464,30 @@ select lives_ok($$ update public.attachments set upload_status = 'complete' wher
   'Servidor pode concluir anexo pendente');
 select is((select uploaded_at is not null from public.attachments where id = tests.c01_id(54)),
   true, 'Servidor carimba a conclusão sem entrada do chamador');
+
+select tests.login('admin_a');
+select is(public.save_client(p_new_client => tests.c01_id(901), p_org => tests.org('A'),
+  p_name => 'Repetição DEMONSTRATIVA', p_type => 'PF', p_document => '000.456.789-00'),
+  tests.c01_id(901), 'Criação usa o identificador do formulário');
+select is(public.save_client(p_new_client => tests.c01_id(901), p_org => tests.org('A'),
+  p_name => 'Repetição DEMONSTRATIVA', p_type => 'PF', p_document => '000.456.789-00'),
+  tests.c01_id(901), 'Repetição confirma o identificador original');
+select is((select count(*) from public.clients where organization_id = tests.org('A') and name = 'Repetição DEMONSTRATIVA'),
+  1::bigint, 'Repetição não cria um segundo cliente');
+select is((select document_number_masked from public.clients where id = tests.c01_id(901)),
+  '***.456.789-**', 'Criação com identificador mantém a máscara');
+select throws_ok($$ select public.save_client(tests.c01_id(901), tests.org('A'), 'Alterado DEMONSTRATIVO', 'PF') $$,
+  '23505', null, 'Repetição divergente não sobrescreve o cliente');
+select tests.login('cli_a');
+select throws_ok($$ select public.save_client(tests.c01_id(902), tests.org('A'), 'Cliente DEMONSTRATIVO', 'PF') $$,
+  '42501', null, 'Cliente do portal não cria cadastro');
+select tests.login('admin_b');
+select throws_ok($$ select public.save_client(tests.c01_id(901), tests.org('A'), 'Repetição DEMONSTRATIVA', 'PF') $$,
+  '42501', null, 'Outra empresa não grava na empresa A');
+select throws_ok($$ select public.save_client(tests.c01_id(901), tests.org('B'), 'Repetição DEMONSTRATIVA', 'PF') $$,
+  '23505', null, 'Colisão na empresa B não confirma o cadastro da empresa A');
+select tests.logout();
+
 select throws_ok($$ update public.attachments set upload_status = 'pending' where id = tests.c01_id(54) $$,
   '42501', 'Anexo imutável', 'Anexo concluído não volta para pendente');
 select throws_ok($$ update public.document_versions set notes = 'alterado' where id = tests.c01_id(61) $$,
