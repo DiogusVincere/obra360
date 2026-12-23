@@ -18,7 +18,8 @@ import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
 import readline from 'node:readline/promises'
-import { emailProblems, mainProblem, partMb } from './deploy-checks.mjs'
+import { autoConfirmed, confirmationCode, emailProblems, jobOutcome, mainProblem, partMb, PUBLISHED_PATHS, untrackedProblem }
+  from './deploy-checks.mjs'
 
 const OPTIONS = ['--ensaio', '--sem-navegador']
 const unknown = process.argv.slice(2).filter((a) => !OPTIONS.includes(a))
@@ -262,6 +263,9 @@ step('Conferir ferramentas e variáveis', async () => {
   const branchIssue = mainProblem({ branch: git('rev-parse', '--abbrev-ref', 'HEAD'), behind, ahead,
     dirty: !!git('status', '--porcelain', '--untracked-files=no') })
   if (branchIssue) fail(branchIssue)
+  // --untracked-files=no acima não vê arquivo novo: uma migração não commitada seria aplicada pelo db push.
+  const untracked = untrackedProblem(git('status', '--porcelain', '--untracked-files=all', '--', ...PUBLISHED_PATHS))
+  if (untracked) fail(untracked)
   try { ctx.partMb = partMb(E.DATA_EXPORT_MAX_PART_MB) } catch (err) { fail(err.message) }
   need('SUPABASE_PROJECT_REF', 'SUPABASE_ACCESS_TOKEN', 'SUPABASE_DB_PASSWORD', 'VITE_SUPABASE_ANON_KEY',
     'VITE_APP_NAME', 'CLOUDFLARE_ACCOUNT_ID', 'PDF_CLOUDFLARE_API_TOKEN')
@@ -324,7 +328,9 @@ step(ENSAIO ? 'Subir o Supabase local' : 'Confirmar o projeto de destino', async
   // Homologação e produção na mesma conta publicam no mesmo Worker: o destino do site também precisa ser conferido.
   console.log(`      Cloudflare: conta ${E.CLOUDFLARE_ACCOUNT_ID}  ·  Worker ${workerName()}  ·  site ${ctx.siteUrl}`)
   console.log('      Antes de seguir: backup feito (PITR ou dump, roteiro seção 5) ou projeto novo e vazio.')
-  if (E.DEPLOY_CONFIRMAR === E.SUPABASE_PROJECT_REF) return
+  // Automática só com os dois destinos: o mesmo projeto numa conta Cloudflare trocada também pergunta.
+  if (autoConfirmed(E.DEPLOY_CONFIRMAR, E.SUPABASE_PROJECT_REF, E.CLOUDFLARE_ACCOUNT_ID)) return
+  if (E.DEPLOY_CONFIRMAR) console.log('      DEPLOY_CONFIRMAR não confere com os destinos acima: confirme digitando.')
   // Lê a resposta mesmo sem TTY: no Git Bash o Node não vê um terminal, mas recebe o que for digitado.
   const typed = await new Promise((resolve) => {
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: false })
@@ -336,7 +342,7 @@ step(ENSAIO ? 'Subir o Supabase local' : 'Confirmar o projeto de destino', async
   })
   if (typed === null) {
     fail('não consegui ler a confirmação digitada. Rode o comando no PowerShell, ou ponha no .env.deploy a linha'
-      + `\n      DEPLOY_CONFIRMAR=${E.SUPABASE_PROJECT_REF} (só o código deste projeto) e rode de novo.`)
+      + `\n      DEPLOY_CONFIRMAR=${confirmationCode(E.SUPABASE_PROJECT_REF, E.CLOUDFLARE_ACCOUNT_ID)} (projeto Supabase e conta Cloudflare) e rode de novo.`)
   }
   if (typed !== E.SUPABASE_PROJECT_REF) fail('o código digitado não confere; nada foi alterado.')
 })
@@ -401,16 +407,23 @@ step('Montar o site', () => {
 
 if (!ENSAIO) {
   // Antes de trocar autenticação e CORS: se o wrangler não tiver acesso à conta, o site antigo seguiria no ar com eles trocados.
-  step('Conferir o acesso do wrangler à conta da Cloudflare', () => {
+  step('Conferir o acesso do wrangler à conta da Cloudflare', async () => {
     const r = spawnSync(`npx --yes ${WRANGLER} whoami`, { cwd: ROOT, env: wranglerEnv(), shell: true, encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'] })
     if (r.status !== 0) {
       fail(`o wrangler não está autenticado: rode \`npx ${WRANGLER} login\` (ou preencha DEPLOY_CLOUDFLARE_API_TOKEN) e rode`
         + ` de novo.\n${tail(r)}`)
     }
-    // Token restrito pode não listar contas; o deploy usa CLOUDFLARE_ACCOUNT_ID de qualquer forma e falha se não tiver acesso.
-    if (!`${r.stdout}`.includes(E.CLOUDFLARE_ACCOUNT_ID)) {
-      console.log(`      AVISO: o wrangler não listou a conta ${E.CLOUDFLARE_ACCOUNT_ID}; confira que ela é a do login.`)
+    if (`${r.stdout}`.includes(E.CLOUDFLARE_ACCOUNT_ID)) return
+    // Token restrito pode não listar contas: prova o acesso lendo os Workers da conta, antes da primeira escrita.
+    // https://developers.cloudflare.com/api/resources/workers/subresources/scripts/methods/list/
+    const token = E.DEPLOY_CLOUDFLARE_API_TOKEN
+    const res = token ? await http(`https://api.cloudflare.com/client/v4/accounts/${E.CLOUDFLARE_ACCOUNT_ID}/workers/scripts`,
+      { headers: { Authorization: `Bearer ${token}` } }) : null
+    if (!res?.ok) {
+      fail(`o wrangler não listou a conta ${E.CLOUDFLARE_ACCOUNT_ID}`
+        + (res ? ` e a leitura dos Workers dela foi recusada (HTTP ${res.status})` : ' (login sem DEPLOY_CLOUDFLARE_API_TOKEN)')
+        + ': confira CLOUDFLARE_ACCOUNT_ID e o acesso do login ou do token a ela. Nada foi alterado.')
     }
   })
 
@@ -601,6 +614,7 @@ async function runJobs(list) {
   if (ids.some(([, id]) => !Number.isInteger(id))) fail('net.http_post não devolveu o número do pedido.')
   const pending = new Set(ids.map(([n]) => n))
   let failed = false
+  let denied = false
   for (let i = 0; i < 60 && pending.size; i++) {
     await new Promise((r) => setTimeout(r, 2000))
     const rows = sql(`select id, status_code, error_msg, content::text as body from net._http_response where id in (${ids.map(([, id]) => id).join(',')})`)
@@ -609,18 +623,19 @@ async function runJobs(list) {
       if (!pending.delete(name)) continue
       // data-export: 502 com "pending" = sobrou item para a próxima execução (roteiro seção 4); "Falha na limpeza" é falha.
       // O resultado do SQL pode trazer o número como texto.
-      const status = Number(row.status_code)
-      const ok = status === 200
-        || (name.endsWith('data-export') && status === 502 && /"pending"/.test(row.body ?? ''))
-      const denied = status === 401 || status === 403
-      console.log(redact(`      ${ok ? 'ok    ' : 'FALHOU'} ${name}: HTTP ${row.status_code ?? '-'}${row.error_msg ? ` ${row.error_msg}` : ''}`
-        + (denied ? ' (a chave do Vault não foi aceita)' : '')))
-      failed ||= !ok
+      const outcome = jobOutcome(name, row.status_code, row.body)
+      const label = { ok: 'ok    ', partial: 'AVISO ', denied: 'FALHOU', fail: 'FALHOU' }[outcome]
+      console.log(redact(`      ${label} ${name}: HTTP ${row.status_code ?? '-'}${row.error_msg ? ` ${row.error_msg}` : ''}`
+        + { ok: '', partial: ' (a chave valeu; parte dos itens fica para a próxima execução)', denied: ' (a chave do Vault não foi aceita)',
+          fail: '' }[outcome]))
+      if (outcome === 'denied') denied = true
+      else if (outcome === 'fail') failed = true
     }
   }
   if (pending.size) fail(`sem resposta em 2 min: ${[...pending].join(', ')}`)
-  if (failed) fail('algum agendamento não respondeu como esperado (acima). Com 401 ou 403, recrie o segredo do Vault com'
-    + ' a secret key atual do projeto (roteiro seção 4).')
+  if (denied) fail('a chave do Vault foi recusada (401 ou 403, acima): recrie o segredo do Vault com a secret key atual do'
+    + ' projeto (roteiro seção 4).')
+  if (failed) fail('algum agendamento não respondeu como esperado (acima): veja os logs da função no painel da Supabase.')
 }
 
 if (ENSAIO) {
@@ -633,7 +648,7 @@ if (ENSAIO) {
   step('Conferir que o agendador autentica nas funções', async () => {
     await runJobs(jobs().filter(([name]) => name === 'obra360-cleanup-project-pdf'))
       .catch((err) => fail(`${err.message}\n      Autenticação, segredos, funções e agendamentos já foram gravados para ${ctx.siteUrl}; o site ainda`
-        + ' não foi publicado. Corrija o segredo do Vault e rode de novo: o script repete os passos sem estragar nada.'))
+        + ' não foi publicado. Corrija o que a mensagem acima indica e rode de novo: o script repete os passos sem estragar nada.'))
   })
 }
 

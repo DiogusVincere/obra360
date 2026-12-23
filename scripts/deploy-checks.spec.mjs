@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { emailProblems, mainProblem, partMb } from './deploy-checks.mjs'
+import { autoConfirmed, confirmationCode, emailProblems, jobOutcome, mainProblem, partMb, untrackedProblem } from './deploy-checks.mjs'
 
 describe('mainProblem', () => {
   const ok = { branch: 'main', behind: 0, ahead: 0, dirty: false }
@@ -17,6 +17,12 @@ describe('partMb', () => {
 })
 
 describe('emailProblems', () => {
+  it('{{ .Token }} só dentro de comentário HTML não conta', () => {
+    const commented = '<!-- {{ .Token }} --><p>Entre pelo link</p>'
+    const { errors } = emailProblems({ smtp_host: 'smtp', mailer_templates_magic_link_content: commented,
+      mailer_templates_confirmation_content: commented }, commented)
+    expect(errors).toHaveLength(2)
+  })
   const repo = '<p>Código: {{ .Token }}</p>\n'
   const bom = { smtp_host: 'smtp.exemplo.invalid', smtp_user: 'usuario-secreto', smtp_pass: 'senha-secreta', smtp_admin_email: 'remetente@exemplo.invalid',
     mailer_templates_magic_link_content: repo, mailer_templates_confirmation_content: repo }
@@ -35,5 +41,43 @@ describe('emailProblems', () => {
   it('nunca mostra servidor, usuário, senha nem remetente', () => {
     const r = emailProblems({ ...bom, mailer_templates_magic_link_content: 'x', mailer_templates_confirmation_content: 'y {{ .Token }}' }, repo)
     for (const v of ['smtp.exemplo.invalid', 'usuario-secreto', 'senha-secreta', 'remetente@exemplo.invalid']) expect(all(r)).not.toContain(v)
+  })
+})
+
+describe('untrackedProblem', () => {
+  it('sem não rastreado segue', () => { expect(untrackedProblem('')).toBeNull(); expect(untrackedProblem(' M src/a.ts\n')).toBeNull() })
+  it('migração não rastreada para, com o nome', () => {
+    expect(untrackedProblem('?? supabase/migrations/20270199000100_x.sql\n')).toContain('supabase/migrations/20270199000100_x.sql')
+  })
+  it('lista longa resume', () => {
+    const many = Array.from({ length: 12 }, (_, i) => `?? src/n${i}.ts`).join('\r\n')
+    expect(untrackedProblem(many)).toContain('e mais 2')
+  })
+})
+
+describe('autoConfirmed', () => {
+  const ref = 'abcdefghijklmnopqrst'
+  it('vale só com projeto e conta', () => {
+    expect(confirmationCode(ref, 'conta1')).toBe('abcdefghijklmnopqrst:conta1')
+    expect(autoConfirmed(' abcdefghijklmnopqrst:conta1 ', ref, 'conta1')).toBe(true)
+  })
+  it('só o projeto, ou outra conta, não vale', () => {
+    expect(autoConfirmed(ref, ref, 'conta1')).toBe(false)
+    expect(autoConfirmed('abcdefghijklmnopqrst:conta2', ref, 'conta1')).toBe(false)
+    expect(autoConfirmed(undefined, ref, 'conta1')).toBe(false)
+  })
+})
+
+describe('jobOutcome', () => {
+  it('200 é ok, também como texto', () => expect(jobOutcome('obra360-cleanup-project-pdf', '200', '{}')).toBe('ok'))
+  it('401 e 403 são chave recusada', () => {
+    expect(jobOutcome('obra360-cleanup-project-pdf', 401, '')).toBe('denied')
+    expect(jobOutcome('obra360-cleanup-project-pdf', 403, '')).toBe('denied')
+  })
+  it('502 com cleared é limpeza incompleta', () => expect(jobOutcome('obra360-cleanup-project-pdf', 502, '{"cleared":3}')).toBe('partial'))
+  it('502 com pending na exportação é incompleta', () => expect(jobOutcome('obra360-data-export', 502, '{"pending":2}')).toBe('partial'))
+  it('502 sem esses campos e 500 são falha', () => {
+    expect(jobOutcome('obra360-cleanup-project-pdf', 502, '{"error":"Falha ao listar envios expirados"}')).toBe('fail')
+    expect(jobOutcome('obra360-cleanup-project-pdf', 500, '')).toBe('fail')
   })
 })

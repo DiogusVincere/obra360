@@ -9,6 +9,39 @@ export function mainProblem({ branch, behind, ahead, dirty }) {
   return null
 }
 
+/** Pastas e arquivos que o build e o deploy publicam: arquivo novo não rastreado aqui sairia sem estar no GitHub. */
+export const PUBLISHED_PATHS = ['supabase', 'src', 'public', 'scripts', 'index.html', 'vite.config.ts', 'package.json',
+  'package-lock.json', 'tsconfig.json', 'tsconfig.app.json', 'tsconfig.node.json', 'wrangler.jsonc']
+
+/**
+ * Saída de `git status --porcelain --untracked-files=all -- <PUBLISHED_PATHS>`: os não rastreados ("??") param o deploy.
+ * Ex.: uma migração nova em supabase/migrations que não foi commitada seria aplicada pelo db push. null = pode seguir.
+ */
+export function untrackedProblem(porcelain) {
+  const files = String(porcelain ?? '').split(/\r?\n/).filter((l) => l.startsWith('?? ')).map((l) => l.slice(3).trim())
+  if (!files.length) return null
+  const shown = files.slice(0, 10).join(', ') + (files.length > 10 ? ` e mais ${files.length - 10}` : '')
+  return `há arquivo(s) não rastreado(s) no que é publicado: ${shown}. Apague ou commite (fora da main) e rode de novo.`
+}
+
+/** Confirmação automática (DEPLOY_CONFIRMAR): o código do projeto Supabase e a conta da Cloudflare, como "ref:conta". */
+export const confirmationCode = (ref, account) => `${ref}:${account}`
+export const autoConfirmed = (value, ref, account) => String(value ?? '').trim() === confirmationCode(ref, account)
+
+/**
+ * Resposta de um agendamento executado pelo script (net._http_response): ok, chave recusada (401/403), limpeza
+ * incompleta (a chave valeu, mas parte dos itens ficou para a próxima execução: avisa e segue) ou falha.
+ */
+export function jobOutcome(name, status, body) {
+  const code = Number(status)
+  const text = String(body ?? '')
+  if (code === 200) return 'ok'
+  if (code === 401 || code === 403) return 'denied'
+  // data-export: 502 com "pending" = sobrou item (roteiro seção 4); project-pdf: 502 com "cleared" = parte não foi limpa.
+  if (code === 502 && ((name.endsWith('data-export') && /"pending"/.test(text)) || /"cleared"\s*:/.test(text))) return 'partial'
+  return 'fail'
+}
+
 /** DATA_EXPORT_MAX_PART_MB: vazio = sem limite próprio (null); senão inteiro de 1 a 90, o teto da função data-export. */
 export function partMb(raw) {
   const text = String(raw ?? '').trim()
@@ -33,9 +66,10 @@ export function emailProblems(auth, repoTemplate) {
     errors.push('sem SMTP próprio: o envio embutido da Supabase não serve para uso real (roteiro seção 0, "Autenticação").')
   }
   for (const [field, name] of Object.entries(TEMPLATES)) {
-    const content = String(auth[field] ?? '')
+    // Comentário HTML não chega ao e-mail: um {{ .Token }} só dentro dele não conta.
+    const content = String(auth[field] ?? '').replace(/<!--[\s\S]*?-->/g, '')
     if (!TOKEN.test(content)) errors.push(`o modelo "${name}" não tem o código de 6 dígitos ({{ .Token }}): cole supabase/templates/acesso.html nele.`)
-    else if (content.trim() !== repoTemplate.trim()) warnings.push(`o modelo "${name}" difere de supabase/templates/acesso.html.`)
+    else if (String(auth[field]).trim() !== repoTemplate.trim()) warnings.push(`o modelo "${name}" difere de supabase/templates/acesso.html.`)
   }
   return { errors, warnings }
 }
