@@ -357,6 +357,10 @@ it('envio guardado com erro num serviço é anunciado numa região viva que já 
   expect(region.text()).toContain(answers.name)
   // Nova falha no mesmo serviço: o texto muda (tentativas), então a região anuncia de novo.
   const before = region.text()
+  // Uma tentativa: singular.
+  await db.outbox.update(op.op_id, { attempts: 1 })
+  await vi.waitFor(() => expect(region.text()).toContain('(1 tentativa)'))
+  expect(region.text()).not.toContain('1 tentativas')
   await db.outbox.update(op.op_id, { attempts: 4 })
   await vi.waitFor(() => expect(region.text()).not.toBe(before))
   expect(region.text()).toContain('4 tentativas')

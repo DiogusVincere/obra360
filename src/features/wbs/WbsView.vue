@@ -64,7 +64,8 @@ const { byTarget } = useOutbox(computed(() => session.user?.id))
 // O número de tentativas entra no texto: uma nova falha no mesmo serviço muda o aviso e é anunciada de novo.
 const sendFailures = computed(() => nodes.value.flatMap((n) => {
   const failed = (byTarget.value.get(n.id) ?? []).filter((o) => o.status === 'error')
-  return failed.length ? [`${n.name} (${failed.reduce((sum, o) => sum + o.attempts, 0)} tentativas)`] : []
+  const attempts = failed.reduce((sum, o) => sum + o.attempts, 0)
+  return failed.length ? [`${n.name} (${attempts} ${attempts === 1 ? 'tentativa' : 'tentativas'})`] : []
 }))
 // Sem rede: a tela mostra a última versão salva no aparelho, com a data. Origem de cada leitura (permissões e árvore):
 // basta uma ter vindo do aparelho para o aviso aparecer, com a data mais antiga das duas.
