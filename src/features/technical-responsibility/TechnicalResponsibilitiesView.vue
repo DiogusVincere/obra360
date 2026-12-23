@@ -4,6 +4,7 @@ import { supabase } from '@/services/supabase'
 import { errorMessage } from '@/shared/lib/errors'
 import { LEAVE_MESSAGE, trackUnsavedForm } from '@/shared/lib/unsavedEdits'
 import { uuidv7 } from '@/shared/lib/uuid'
+import { rememberFocus } from '@/shared/lib/focus'
 import { formatDate } from '@/shared/lib/format'
 import type { Tables } from '@/shared/types/database'
 import { workspaceAccess } from '@/features/projects/access'
@@ -35,6 +36,7 @@ const edit = ref(false)
 const loading = ref(false)
 const busy = ref(false)
 const error = ref('')
+const notice = ref('')
 const fileInput = ref<HTMLInputElement>()
 const uploaded = ref<string | null>(null)
 
@@ -100,11 +102,15 @@ function open(row?: Responsibility) {
   markSaved()
   showForm.value = true
   error.value = ''
+  notice.value = ''
 }
 
 async function save() {
+  // O formulário trava durante a gravação e some ao salvar: o foco volta ao botão ou, sem ele, ao aviso de resultado.
+  const back = rememberFocus(() => document.getElementById('tr-notice'))
   busy.value = true
   error.value = ''
+  notice.value = ''
   try {
     const f = form.value
     const file = fileInput.value?.files?.[0]
@@ -143,12 +149,28 @@ async function save() {
       ? await supabase.from('technical_responsibilities').update(fields)
         .eq('organization_id', props.orgId).eq('project_id', props.projectId).eq('id', editing.value.id).select('id').single()
       : await supabase.from('technical_responsibilities').insert({ ...fields, id: newId, organization_id: props.orgId, project_id: props.projectId })
-    // Id já gravado: a tentativa anterior entrou e só a resposta se perdeu.
     if (result.error && !(!editing.value && result.error.code === '23505')) throw result.error
+    if (result.error) {
+      // Id já gravado: a tentativa anterior entrou e só a resposta se perdeu. Igual ao que está na tela, confirma; diferente,
+      // passa a editar o registro gravado mantendo a tela, e o próximo envio o atualiza.
+      await loadRows()
+      const saved = rows.value.find((r) => r.id === newId)
+      if (!saved) throw result.error
+      const same = (r: typeof fields | Responsibility) => JSON.stringify([r.type, r.council, r.number, r.professional_name, r.uf, r.registered_on,
+        r.closed_on ?? null, r.status, [...r.activities].sort(), r.parent_id ?? null, r.document_version_id ?? null])
+      if (same(saved) !== same(fields)) {
+        editing.value = saved
+        throw new Error('Este registro já tinha sido gravado antes, com outros dados. Para trocar pelos que estão na tela, salve de novo.')
+      }
+    }
     showForm.value = false
     await loadRows()
+    notice.value = 'Registro salvo.'
   } catch (err) { error.value = errorMessage(err) }
-  finally { busy.value = false }
+  finally {
+    busy.value = false
+    await back()
+  }
 }
 
 async function download(versionId: string) {
@@ -178,20 +200,27 @@ async function download(versionId: string) {
     />
     <p>O sistema registra; a emissão e a baixa são feitas no conselho profissional.</p>
     <p>O sistema não confere o número nem a autenticidade junto ao conselho. Essa conferência continua com o responsável técnico.</p>
-    <p
-      v-if="error"
-      class="error"
-      role="alert"
-    >
-      {{ error }}
-    </p>
-    <p
-      v-if="loading"
+    <div role="alert">
+      <p
+        v-if="error"
+        class="error"
+      >
+        {{ error }}
+      </p>
+    </div>
+    <div
+      id="tr-notice"
       role="status"
+      tabindex="-1"
     >
-      Carregando registros…
-    </p>
-    <p v-else-if="!project && !error">
+      <p v-if="loading">
+        Carregando registros…
+      </p>
+      <p v-else-if="notice">
+        {{ notice }}
+      </p>
+    </div>
+    <p v-if="!loading && !project && !error">
       Obra indisponível.
     </p>
     <template v-if="project && !loading">
@@ -298,6 +327,7 @@ async function download(versionId: string) {
             <label
               v-for="(label, value) in activities"
               :key="value"
+              class="check"
             ><input
               v-model="form.activities"
               :value="value"
@@ -342,12 +372,11 @@ async function download(versionId: string) {
             accept="application/pdf,.pdf"
             :disabled="!!uploaded || !!existingVersion"
           ></label>
-          <p
-            v-if="uploaded"
-            role="status"
-          >
-            PDF enviado. Salve o registro para vinculá-lo.
-          </p>
+          <div role="status">
+            <p v-if="uploaded">
+              PDF enviado. Salve o registro para vinculá-lo.
+            </p>
+          </div>
           <button>Salvar registro</button>
           <button
             type="button"

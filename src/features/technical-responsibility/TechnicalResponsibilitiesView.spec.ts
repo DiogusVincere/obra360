@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import View from './TechnicalResponsibilitiesView.vue'
 
 type Put = { title?: string; documentId?: string }
-const s = vi.hoisted(() => ({ failSave: 1, saved: [] as unknown[], puts: [] as Put[], rows: [] as unknown[], errors: [] as object[], tried: [] as unknown[] }))
+const s = vi.hoisted(() => ({ failSave: 1, saved: [] as unknown[], puts: [] as Put[], rows: [] as unknown[], errors: [] as object[], tried: [] as unknown[], updatedIds: [] as unknown[] }))
 vi.mock('@/features/projects/access', () => ({ workspaceAccess: async () => ({ edit: true }) }))
 // Cada envio devolve uma versão diferente: o teste confere qual delas foi vinculada.
 vi.mock('@/features/projects/storage', () => ({ documentStorage: { put: async (p: Put) => { s.puts.push(p); return `versao-${s.puts.length}` } } }))
@@ -23,10 +23,15 @@ vi.mock('@/services/supabase', () => {
     if (table === 'document_versions') return { data: { document_id: 'doc-1', documents: { archived_at: null, visible_to_client: false } }, error: null }
     return { data: [], error: null }
   }
-  return { supabase: { from: (table: string) => ({ select: () => chain(() => read(table)), insert: save, update: save }) } }
+  // A atualização anota o id filtrado: o teste confere que o segundo envio troca o registro já gravado.
+  const update = (row: unknown) => ({ eq: function eq(this: unknown, key: string, value: unknown): object {
+    if (key === 'id') s.updatedIds.push(value)
+    return key === 'id' ? save(row) : { eq }
+  } })
+  return { supabase: { from: (table: string) => ({ select: () => chain(() => read(table)), insert: save, update }) } }
 })
 
-beforeEach(() => { s.failSave = 1; s.saved = []; s.puts = []; s.rows = []; s.errors = []; s.tried = [] })
+beforeEach(() => { s.failSave = 1; s.saved = []; s.puts = []; s.rows = []; s.errors = []; s.tried = []; s.updatedIds = [] })
 
 const row = {
   id: 'r1', type: 'ART', council: 'CREA', number: '111', professional_name: 'Profissional DEMONSTRATIVO', uf: 'SP',
@@ -112,7 +117,8 @@ it('trocar de registro ou abrir um novo com texto digitado pergunta antes de des
   confirm.mockRestore()
 })
 
-it('resposta perdida no cadastro: a repetição usa o mesmo id e "já existe" conta como gravado', async () => {
+// A primeira tentativa grava, mas a resposta se perde; a repetição recebe "já existe" (23505).
+async function lostResponse(changeBeforeRetry: boolean) {
   s.failSave = 0
   s.errors = [{ message: 'Failed to fetch' }, { code: '23505', message: 'duplicate key value violates unique constraint' }]
   const view = await openForm(/novo registro/i)
@@ -124,9 +130,28 @@ it('resposta perdida no cadastro: a repetição usa o mesmo id e "já existe" co
   await f.findAll('input[type="checkbox"]')[0]!.setValue(true)
   await f.get('input[type="date"]').setValue('2026-12-01')
   await f.trigger('submit'); await flushPromises()
+  s.rows = [{ ...(s.tried[0] as object) }]
+  if (changeBeforeRetry) await inputs[1]!.setValue('Outro profissional DEMONSTRATIVO')
   await f.trigger('submit'); await flushPromises()
   const ids = s.tried.map((r) => (r as { id: string }).id)
   expect(ids).toHaveLength(2)
   expect(ids[1]).toBe(ids[0])
+  return { view, f, id: ids[0] }
+}
+
+it('resposta perdida e repetição igual: "já existe" conta como gravado', async () => {
+  const { view } = await lostResponse(false)
+  expect(view.find('form').exists()).toBe(false)
+  expect(view.get('#tr-notice').text()).toBe('Registro salvo.')
+})
+
+it('resposta perdida e campo mudado antes de repetir: avisa, passa a editar o gravado e o próximo envio o atualiza', async () => {
+  const { view, f, id } = await lostResponse(true)
+  expect(view.get('[role="alert"]').text()).toBe('Este registro já tinha sido gravado antes, com outros dados. Para trocar pelos que estão na tela, salve de novo.')
+  expect(f.get('legend').text()).toBe('Editar registro')
+  expect((f.findAll('input[type="text"], input:not([type])')[1]!.element as HTMLInputElement).value).toBe('Outro profissional DEMONSTRATIVO')
+  await f.trigger('submit'); await flushPromises()
+  expect(s.updatedIds).toEqual([id])
+  expect(s.saved.at(-1)).toMatchObject({ professional_name: 'Outro profissional DEMONSTRATIVO' })
   expect(view.find('form').exists()).toBe(false)
 })
