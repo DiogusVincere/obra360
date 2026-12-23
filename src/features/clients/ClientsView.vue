@@ -33,6 +33,7 @@ const copied = ref(false)
 const copyMessage = ref('')
 const linkInput = ref<HTMLInputElement | null>(null)
 const errorEl = ref<HTMLElement | null>(null)
+const searchEl = ref<HTMLElement | null>(null)
 async function copyLink() {
   try {
     await navigator.clipboard.writeText(link.value)
@@ -120,7 +121,14 @@ async function action(run: () => Promise<void>) {
     error.value = errorMessage(err)
     await nextTick()
     errorEl.value?.focus()
-  } finally { saving.value = false; invitingId.value = '' }
+  } finally {
+    saving.value = false
+    invitingId.value = ''
+    // Arquivar ou reativar recarrega a lista e a linha pode sumir com o botão que tinha o foco: se o foco caiu no body,
+    // vai para um alvo que não sai da tela (o erro, quando há, já o recebeu).
+    await nextTick()
+    if (!document.activeElement || document.activeElement === document.body) searchEl.value?.focus()
+  }
 }
 
 function save() {
@@ -223,6 +231,7 @@ watch([() => props.orgId, page, query, archived], load, { immediate: true })
     </p>
     <form @submit.prevent="page = 0; query = search.trim()">
       <label>Buscar por nome <input
+        ref="searchEl"
         v-model="search"
         type="search"
       ></label>

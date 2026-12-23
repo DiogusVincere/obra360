@@ -121,3 +121,12 @@ it('mudança de outra pessoa continua recusada, sem publicar e sem perder o digi
   expect(api.publishTemplate).not.toHaveBeenCalled()
   expect(item().element.value).toBe('Item novo')
 })
+
+it('falha ao carregar: mostra o erro e não diz que não há modelos', async () => {
+  view.unmount()
+  api.listTemplates.mockRejectedValue(new TypeError('Failed to fetch'))
+  view = mount(InspectionTemplatesView, { props: { orgId: 'org' }, global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  expect(view.get('[role="alert"]').text()).not.toBe('')
+  expect(view.text()).not.toContain('Nenhum modelo cadastrado')
+})

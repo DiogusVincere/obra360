@@ -28,12 +28,15 @@ trackUnsavedEdits(() => !!(newName.value.trim() || newCategory.value.trim()))
 
 // Troca de empresa invalida cargas anteriores: resposta atrasada de outra empresa não entra na tela.
 let generation = 0
+// A leitura falhou: a lista vazia não quer dizer que não há modelos.
+const loadFailed = ref(false)
 
 watch(() => props.orgId, async () => {
   const gen = ++generation
   templates.value = []
   editingId.value = null
   loading.value = true
+  loadFailed.value = false
   error.value = ''
   try {
     const who = await qualityAccess(props.orgId)
@@ -41,7 +44,7 @@ watch(() => props.orgId, async () => {
     if (gen !== generation) return
     manager.value = who.manager
     templates.value = list
-  } catch (err) { if (gen === generation) error.value = errorMessage(err) }
+  } catch (err) { if (gen === generation) { error.value = errorMessage(err); loadFailed.value = true } }
   finally { if (gen === generation) loading.value = false }
 }, { immediate: true })
 
@@ -172,11 +175,11 @@ async function archive(t: TemplateWithVersions) {
       </p>
     </div>
     <template v-if="!loading">
-      <p v-if="!templates.length">
+      <p v-if="!templates.length && !loadFailed">
         Nenhum modelo cadastrado.
       </p>
       <ul
-        v-else
+        v-else-if="templates.length"
         class="list list-spaced"
       >
         <li
