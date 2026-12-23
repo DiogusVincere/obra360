@@ -25,11 +25,21 @@ export function uploadSizeFailure(error: { message?: string; statusCode?: string
 }
 
 /**
- * Anexo concluído depois do início do processamento: os arquivos (data_export_files) são cortados nesse instante, então
- * o registro também sai, para o ZIP não listar foto sem o arquivo.
+ * Linha que sai da parte de dados porque o arquivo dela ficou fora do corte do início do processamento: anexo concluído
+ * depois do início, ou relatório com PDF que não está na lista de arquivos (data_export_files, finalizado depois do início).
+ * O ZIP não lista registro sem o arquivo; ele entra na próxima exportação.
  * shortcut: o JS compara em milissegundos e o banco em microssegundos; anexo concluído no mesmo milissegundo do início
  * pode ficar sem o arquivo. Aceito: janela de 1 ms.
  */
-export function uploadedAfter(row: Record<string, unknown>, startedAt: string) {
-  return typeof row.uploaded_at === 'string' && Date.parse(row.uploaded_at) > Date.parse(startedAt)
+export function lateRow(table: string, row: Record<string, unknown>, startedAt: number, reportIds: ReadonlySet<string>) {
+  if (table === 'attachments') return typeof row.uploaded_at === 'string' && Date.parse(row.uploaded_at) > startedAt
+  if (table === 'report_snapshots') return row.pdf_sha256 != null && !reportIds.has(String(row.id))
+  return false
+}
+
+/** Início do processamento em milissegundos; sem ele não há corte, e a exportação para. */
+export function cutInstant(startedAt: unknown) {
+  const at = typeof startedAt === 'string' ? Date.parse(startedAt) : NaN
+  if (!Number.isFinite(at)) throw new Error('Exportação sem início de processamento')
+  return at
 }

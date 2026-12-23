@@ -198,3 +198,19 @@ it('regiões de aviso e erro existem antes da mensagem, para o leitor de tela an
   expect(view.find('#export-notice[role="status"]').text()).toBe('')
   expect(view.findAll('[role="status"]').length).toBeGreaterThanOrEqual(3)
 })
+
+it('sair da tela durante o pedido: a resposta que chega depois não deixa acompanhamento rodando', async () => {
+  vi.useFakeTimers()
+  let accept!: (id: string) => void
+  vi.mocked(requestExport).mockReturnValue(new Promise((resolve) => { accept = resolve }))
+  await open()
+  await button('Solicitar exportação')!.trigger('click')
+  view.unmount()
+  view = undefined!
+  vi.mocked(listExports).mockClear()
+  vi.mocked(listExports).mockResolvedValue([row('nova', 'running')])
+  accept('nova')
+  await flushPromises()
+  await vi.advanceTimersByTimeAsync(20_000)
+  expect(listExports).not.toHaveBeenCalled()
+})

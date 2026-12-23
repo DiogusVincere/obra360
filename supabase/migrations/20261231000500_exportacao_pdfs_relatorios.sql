@@ -1,13 +1,20 @@
 -- Exportação completa: os PDFs dos relatórios emitidos (report_snapshots com PDF finalizado) entram nos arquivos.
 -- Antes, a consulta só lia `attachments`; o ZIP saía "Pronta para baixar" com os registros e hashes dos relatórios, mas
 -- sem os PDFs, que ficam em org/<empresa>/project/<obra>/reports/<id>/display.
--- Mesmo corte das fotos: só objeto gravado até o início do processamento, para as partes não se deslocarem entre continuações.
+-- Corte pelo instante em que o relatório foi finalizado, que é o registro dele na cadeia de integridade (finalize_report_pdf
+-- grava generated_at = created_at do relatório, não a hora da finalização; a cadeia é só de inclusão). Só entra relatório
+-- finalizado até o início do processamento, então as partes não se deslocam entre continuações. A função data-export usa
+-- esta lista para tirar da parte de dados os relatórios finalizados depois (registro e PDF entram na próxima exportação).
 -- Reversão: recriar a função como em 20261217000100_c04_exportacao.sql (sem o union dos relatórios).
 create or replace function public.data_export_files(p_export uuid, p_lease uuid)
 returns table (attachment_id uuid, project_id uuid, variant text, object_key text, size_bytes bigint, mime text)
 language plpgsql security definer set search_path = '' as $$
 declare v_org uuid := app.data_export_org(p_export, p_lease);
 begin
+  -- Sem o início do processamento não há corte: parar em vez de exportar tudo, com arquivos fora da lista.
+  if (select started_at from public.data_exports where id = p_export) is null then
+    raise exception 'Exportação sem início de processamento' using errcode = '22023';
+  end if;
   return query
   select f.attachment_id, f.project_id, f.variant, f.object_key, f.size_bytes, f.mime from (
     select a.id as attachment_id, a.project_id, v.variant, v.object_key,
@@ -27,7 +34,11 @@ begin
     from public.report_snapshots r
     join public.data_exports e on e.id = p_export
     join storage.objects o on o.bucket_id = 'org-files' and o.name = app.c03_report_key(r.organization_id, r.project_id, r.id)
-    where r.organization_id = v_org and r.pdf_sha256 is not null and o.created_at <= e.started_at
+    where r.organization_id = v_org and r.pdf_sha256 is not null
+      -- shortcut: sem índice por (entity, entity_id) para relatórios, lê a cadeia da empresa; criar índice parcial se a
+      -- exportação ficar lenta em empresa com muitos registros na cadeia.
+      and exists (select 1 from public.integrity_ledger l where l.organization_id = v_org and l.entity = 'report_snapshots'
+        and l.entity_id = r.id and l.at <= e.started_at)
   ) f
   order by f.attachment_id, f.variant;
 end;

@@ -25,6 +25,8 @@ const refreshFailed = ref(false)
 const now = ref(Date.now())
 const clock = setInterval(() => { now.value = Date.now() }, 1000)
 let timer: ReturnType<typeof setInterval> | undefined
+// Fora da tela, uma resposta que chega depois não pode criar acompanhamento: ninguém mais o pararia.
+let unmounted = false
 
 // Só ajusta a interface: quem decide é o banco (request_data_export e RLS de data_exports).
 const isAdmin = computed(() => me.value?.role === 'admin')
@@ -50,7 +52,7 @@ async function refresh() {
       live.value = `Exportação de ${formatDateTime(row.created_at)}: ${stateLabels[stateOf(row)]}.`
     }
   }
-  if (inProgress.value && !timer) timer = setInterval(() => void refreshQuietly(), 5000)
+  if (inProgress.value && !timer && !unmounted) timer = setInterval(() => void refreshQuietly(), 5000)
   if (!inProgress.value && timer) stopPolling()
 }
 
@@ -97,6 +99,7 @@ async function load() {
 // Carrega de novo ao trocar de empresa na mesma tela: nada da empresa anterior (linhas, links, consulta) fica.
 watch(() => props.orgId, load, { immediate: true })
 onBeforeUnmount(() => {
+  unmounted = true
   stopPolling()
   clearInterval(clock)
 })
@@ -110,6 +113,7 @@ async function start() {
     notice.value = 'Exportação solicitada. Acompanhe o andamento abaixo; esta página atualiza sozinha.'
     focusLater('#export-notice')
     // O pedido já foi aceito: o acompanhamento começa mesmo se a primeira leitura falhar (o aviso discreto mostra a falha).
+    if (unmounted) return
     if (!timer) timer = setInterval(() => void refreshQuietly(), 5000)
     await refreshQuietly()
   } catch (e) {

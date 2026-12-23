@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, it } from 'vitest'
-import { partLimitBytes, uploadedAfter, uploadSizeFailure, UserFacingError } from './limits.ts'
+import { cutInstant, lateRow, partLimitBytes, uploadSizeFailure, UserFacingError } from './limits.ts'
 
 const MB = 1024 * 1024
 
@@ -18,9 +18,23 @@ it('recusa por tamanho do armazenamento vira mensagem clara; outras falhas não'
 })
 
 it('anexo concluído depois do início sai da parte de dados; antes, pendente ou sem data, fica', () => {
-  const start = '2026-12-22 10:00:00.5+00'
-  expect(uploadedAfter({ uploaded_at: '2026-12-22T10:00:01.000+00:00' }, start)).toBe(true)
-  expect(uploadedAfter({ uploaded_at: '2026-12-22T09:59:59.000+00:00' }, start)).toBe(false)
-  expect(uploadedAfter({ uploaded_at: null }, start)).toBe(false)
-  expect(uploadedAfter({}, start)).toBe(false)
+  const start = cutInstant('2026-12-22 10:00:00.5+00')
+  const none = new Set<string>()
+  expect(lateRow('attachments', { uploaded_at: '2026-12-22T10:00:01.000+00:00' }, start, none)).toBe(true)
+  expect(lateRow('attachments', { uploaded_at: '2026-12-22T09:59:59.000+00:00' }, start, none)).toBe(false)
+  expect(lateRow('attachments', { uploaded_at: null }, start, none)).toBe(false)
+  expect(lateRow('projects', { uploaded_at: '2026-12-22T10:00:01.000+00:00' }, start, none)).toBe(false)
+})
+
+it('relatório com PDF fora da lista de arquivos (finalizado depois do início) sai; sem PDF ou na lista, fica', () => {
+  const start = cutInstant('2026-12-22T10:00:00Z')
+  const listed = new Set(['r1'])
+  expect(lateRow('report_snapshots', { id: 'r1', pdf_sha256: 'a' }, start, listed)).toBe(false)
+  expect(lateRow('report_snapshots', { id: 'r2', pdf_sha256: 'a' }, start, listed)).toBe(true)
+  expect(lateRow('report_snapshots', { id: 'r3', pdf_sha256: null }, start, listed)).toBe(false)
+})
+
+it('início nulo ou inválido para a exportação em vez de deixar passar tudo', () => {
+  expect(() => cutInstant(null)).toThrow('Exportação sem início de processamento')
+  expect(() => cutInstant('não é data')).toThrow('Exportação sem início de processamento')
 })
