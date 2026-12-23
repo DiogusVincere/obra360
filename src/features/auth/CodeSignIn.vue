@@ -33,11 +33,13 @@ async function submit() {
   const back = rememberFocus()
   loading.value = true
   let saved: string | null = null
+  let afterBind: string | null = null
   try {
     // Como no pedido do link: o destino guardado sem dono passa a valer para este e-mail. Se a entrada falhar (e-mail
     // digitado errado, código vencido), o destino volta como estava, para a próxima tentativa.
     saved = snapshotNext()
     bindNextEmail(email)
+    afterBind = snapshotNext()
     const { data, error: refused } = await signingInHere(() =>
       supabase.auth.verifyOtp({ email, token, type: 'email' }))
     if (refused) throw refused
@@ -49,7 +51,7 @@ async function submit() {
     if (readOnlyOffline.value) leavePage(next)
     else await router.replace(next)
   } catch (e) {
-    restoreNext(saved)
+    restoreNext(saved, afterBind)
     const { code: reason, status } = (e ?? {}) as { code?: string; status?: number }
     if (reason === 'otp_expired') error.value = 'Código errado ou vencido. Confira o e-mail mais recente ou peça um novo.'
     else if (status === 429) error.value = 'Muitas tentativas. Espere alguns minutos e tente de novo.'

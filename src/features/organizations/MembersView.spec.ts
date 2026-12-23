@@ -82,3 +82,19 @@ it('falha ao carregar os convites avisa, em vez de mostrar a lista vazia, e tem 
   view.unmount()
 })
 
+it('o cancelamento já gravou: o link some mesmo que a lista falhe ao recarregar', async () => {
+  invitationsList.mockResolvedValue([row])
+  const view = mount(MembersView, { props: { orgId: 'org' }, global: { stubs: { RouterLink: true, PageStamp: true } } })
+  await flushPromises()
+  await view.get('#inv-email').setValue('pessoa@example.com')
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(view.text()).toContain('Link criado')
+  invitationsList.mockRejectedValue(new Error('sem rede'))
+  await view.findAll('button').find((b) => b.text() === 'Cancelar convite')!.trigger('click')
+  await flushPromises()
+  expect(revoke).toHaveBeenCalledWith('i')
+  expect(view.text()).not.toContain('Link criado')
+  view.unmount()
+})
+

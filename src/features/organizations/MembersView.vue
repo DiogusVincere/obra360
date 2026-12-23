@@ -94,6 +94,13 @@ async function invite() {
 async function revoke(id: string) {
   try {
     await revokeInvitation(id)
+    // O cancelamento já gravou: o link recém-gerado não vale mais, mesmo que a lista falhe ao recarregar.
+    delete knownLinks.value[id]
+    if (id === lastInvitationId.value) {
+      lastLink.value = ''
+      lastExpiry.value = ''
+      lastInvitationId.value = ''
+    }
     await load()
   } catch (e) {
     error.value = errorMessage(e)
