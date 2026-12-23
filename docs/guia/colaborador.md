@@ -14,7 +14,7 @@
 **Primeira vez:** o convite não entra sozinho.
 1. Abra o link de convite que a empresa mandou e toque em "Entrar para aceitar".
 2. Digite o e-mail que recebeu o convite e toque em "Enviar link de acesso".
-3. Abra o e-mail no mesmo celular e toque no link: é ele que entra. Se o app abrir na tela inicial em vez do convite, abra o link do convite de novo.
+3. Abra o e-mail no mesmo celular e toque no **link de acesso** (vale pouco tempo e só uma vez): é ele que entra. Se o app abrir na tela inicial em vez do convite, abra o link do convite de novo (ele continua valendo até você aceitar).
 4. Informe o "Nome completo", marque "Li e aceito" nos termos de uso e na política de privacidade e toque em "Aceitar convite".
 
 **Nas próximas vezes:** abra o endereço do app no navegador (Chrome no Android, Safari no iPhone; guarde nos favoritos e não abra por dentro do WhatsApp), toque em "Entrar", digite o e-mail, "Enviar link de acesso" e abra o link no mesmo celular. Se usa o app pelo ícone, não toque no link: digite em "Código do e-mail" o código que veio no mesmo e-mail e toque em "Entrar com o código".
@@ -27,18 +27,18 @@
 1. Na obra, toque em "EAP e progresso" (a lista de serviços da obra).
 2. Toque no serviço.
 3. Toque em "Iniciar" quando começar.
-4. Quando terminar, lance o progresso final (passo 4 abaixo) e só então toque em "Concluir": depois de concluído, o campo do progresso some. Em serviço que exige inspeção, o botão é "Finalizar execução e enviar para inspeção". O app pergunta antes ("Finalizar e enviar"); depois disso só o engenheiro ou o administrador reabre. O serviço passa a "Aguardando inspeção" e só conta como validado quando o engenheiro responsável técnico (RT) aprovar a ficha de verificação (FVS).
+4. Quando terminar, lance o progresso final (veja "4. Lançar o progresso", logo abaixo) e só então toque em "Concluir": depois de concluído, o campo do progresso some. Em serviço que exige inspeção, o botão é "Finalizar execução e enviar para inspeção". O app pergunta antes ("Finalizar e enviar"); depois disso só o engenheiro ou o administrador reabre. O serviço passa a "Aguardando inspeção" e só conta como validado quando o engenheiro responsável técnico (RT) aprovar a ficha de verificação (FVS).
 5. Você não suspende, cancela nem reabre serviço. Peça ao engenheiro ou ao administrador.
 
 ### 4. Lançar o progresso
 1. Toque no serviço.
 2. Digite o **total executado até hoje**, não só o que foi feito no dia. Vale para "Percentual executado (%)" e para "Quantidade executada" (a unidade aparece ao lado, por exemplo m²). Exemplo: ontem 40, hoje mais 20: digite 60.
-3. Toque em "Salvar progresso".
-4. Se o número for menor que o anterior, escreva a "Justificativa da redução" antes de tocar em "Salvar progresso".
+3. Se o número for menor que o anterior, escreva a "Justificativa da redução".
+4. Toque em "Salvar progresso".
 
 ### 5. Tirar foto do serviço
 Antes de tirar: **não enquadre pessoas, documentos, telas ou placas com dados.** A câmera do celular costuma mostrar a imagem e perguntar se você quer repetir: se saiu alguém, repita ali mesmo. Depois de confirmada, a foto fica salva para envio e **você não consegue apagá-la no app**, nem antes nem depois do envio ("Descartar" só aparece quando o envio dá erro, pergunta antes e apaga de vez). Foto recusada com internet **continua no aparelho**: o app avisa, e na barra de envios, em "Ver", dá para "Tentar de novo". Se passou uma foto com pessoa, avise logo o administrador ou o engenheiro para não mostrá-la ao cliente, e tire outra.
-**Foto rápida:** na lista de serviços (EAP), toque em "Foto" ao lado do serviço. A câmera abre na hora. Essa foto vai sem local, sem descrição e sem a marca de serviço oculto.
+**Foto rápida:** na lista de serviços (EAP), toque em "Foto" ao lado do serviço. A câmera abre na hora. Essa foto vai sem local, sem descrição e sem a marca de serviço oculto (etapa que depois fica coberta).
 
 **Foto com local e descrição** (use sempre esta para serviço que vai ficar coberto):
 1. Abra o serviço e vá até "Fotos".

@@ -16,7 +16,7 @@
 ## Tarefas comuns
 
 ### Primeiro acesso
-Abra o link de convite que o administrador mandou, no mesmo aparelho que você vai usar (vale 72 horas e só funciona uma vez), toque em "Entrar para aceitar" e siga até "Aceitar convite" (informe o "Nome completo" e marque "Li e aceito" nos termos de uso e na política de privacidade). Se, depois do link de acesso, o app abrir na tela inicial em vez do convite, abra o link do convite de novo. Depois, para entrar: "Entrar", o seu e-mail e o link que chegar nele.
+Abra o link de convite que o administrador mandou, no mesmo aparelho que você vai usar (é o "link do convite": vale 72 horas e até você aceitar; não é o "link de acesso" que chega por e-mail a cada entrada, que vale pouco tempo e só uma vez), toque em "Entrar para aceitar" e siga até "Aceitar convite" (informe o "Nome completo" e marque "Li e aceito" nos termos de uso e na política de privacidade). Se, depois do link de acesso, o app abrir na tela inicial em vez do convite, abra o link do convite de novo. Depois, para entrar: "Entrar", o seu e-mail e o link que chegar nele.
 
 ### 1. Acompanhar a EAP e o progresso
 1. Na obra, abra "EAP e progresso".
@@ -37,7 +37,7 @@ Abra o link de convite que o administrador mandou, no mesmo aparelho que você v
 2. Responda cada item: "Conforme", "Não conforme" ou "Não se aplica". "Não conforme" e "Não se aplica" pedem uma justificativa. Anexe fotos do serviço; item marcado "foto obrigatória" precisa da foto no próprio item (uma foto geral da ficha não vale).
 3. "Salvar respostas".
 4. Conclua com "Aprovar FVS" ou "Reprovar FVS". Reprovar e "Descartar FVS" exigem motivo. Ao reprovar, informe a gravidade da NC: Baixa, Média, Alta ou Crítica. "Reprovar FVS" é para o serviço com defeito e abre uma NC. "Descartar FVS" encerra a FVS sem aprovar nem reprovar o serviço: ela fica no histórico e não abre NC.
-5. O resultado fica em "Histórico de FVS" com código verificador de integridade (hash SHA-256).
+5. O resultado fica em "Histórico de FVS" com código verificador de integridade (hash SHA-256: uma conferência técnica opcional, que você não precisa usar no dia a dia).
 
 ### 4. Tratar não conformidades (NC)
 1. Reprovar uma FVS abre uma NC. Também dá para "Registrar NC" manualmente.

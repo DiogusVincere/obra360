@@ -17,7 +17,7 @@
 Se você recebeu um convite para uma empresa que já existe, **não use o passo 2** (Criar a empresa): entre com o e-mail que recebeu o convite, abra o link do convite e toque em "Aceitar convite".
 1. Abra o app e vá em "Entrar".
 2. Digite o e-mail e toque em "Enviar link de acesso".
-3. Abra o e-mail **neste aparelho** e toque no link. Ele vale pouco tempo e só uma vez.
+3. Abra o e-mail **neste aparelho** e toque no **link de acesso** (o do e-mail). Ele vale pouco tempo e só uma vez.
 
 ### 2. Criar a empresa
 1. Na página inicial do app, toque em "Criar empresa".
@@ -27,15 +27,16 @@ Se você recebeu um convite para uma empresa que já existe, **não use o passo 
 ### 3. Convidar a equipe (RT e colaboradores)
 1. No painel da empresa, abra "Equipe e clientes".
 2. Em "Convidar pessoa", confira o e-mail antes de enviar e escolha o papel mínimo necessário: Engenheiro(a) / RT, Colaborador(a) ou Administrador. **Para o cliente, use o passo 4**, não este.
-3. Toque em "Gerar link de convite". O link aparece só uma vez, vale 72 horas e funciona uma única vez.
+3. Toque em "Gerar link de convite". O **link do convite** vale 72 horas e deixa de valer quando a pessoa aceita (antes disso ela pode abrir de novo); ele só aparece nesta tela. Não é o **link de acesso** que chega por e-mail a cada entrada: esse vale pouco tempo e só uma vez.
 4. Toque em "Copiar link" e envie por canal direto à pessoa, não por grupo. Enquanto a tela estiver aberta, o link também fica em "Convites gerados"; se sair da tela, ele não aparece mais (só o estado do convite) e é preciso gerar outro. "Cancelar convite" derruba o link.
 5. Em "Pessoas", marque "Pode validar serviços" só para quem for o RT.
 
 ### 4. Cadastrar o cliente e dar acesso ao portal
+Ordem: cadastre o cliente (itens 1 a 3), depois cadastre a obra e vincule o cliente a ela (passo 5) e só então conceda o acesso (item 4), para ele já encontrar a obra ao entrar.
 1. No painel, em "Obras", toque em "Clientes" e depois em "Novo cliente".
 2. Preencha só o necessário: nome, tipo de pessoa, e-mail e telefone. CPF/CNPJ é opcional: só preencha se precisar.
 3. Toque em "Salvar cliente".
-4. Na linha do cliente, toque em "Conceder acesso ao portal". Aparece o "Link do convite": toque em "Copiar link" e envie direto ao cliente (funciona uma única vez e só fica na tela enquanto você não sair dela; se perder, conceda de novo). "Revogar acesso e convites" tira o acesso. Para o cliente já encontrar a obra ao entrar, faça antes o passo 5 e vincule o cliente à obra.
+4. Na linha do cliente, toque em "Conceder acesso ao portal". Aparece o "Link do convite": toque em "Copiar link" e envie direto ao cliente (vale até o cliente aceitar e só fica na tela enquanto você não sair dela; se perder, conceda de novo). "Revogar acesso e convites" tira o acesso.
 
 ### 5. Cadastrar a obra
 1. No painel, toque em "Nova obra" e preencha Identificação, Classificação, Imóvel e legal, e Datas.
@@ -53,13 +54,13 @@ Se você recebeu um convite para uma empresa que já existe, **não use o passo 
 
 ### 7. Publicar o andamento ao cliente
 Combine com o RT o que pode ser publicado. O app não confere o conteúdo.
-1. Na EAP, em "Fotografias do progresso", toque em "Registrar fotografia agora". Essa é uma "fotografia" do percentual de avanço da obra, não uma foto de câmera. O app também registra uma por semana (domingo, 23h).
-2. Toque em "Publicar ao cliente". O cliente só vê a última fotografia publicada.
-3. Marque "Visível ao cliente" só nos itens e fotos que podem aparecer. A visibilidade de um item da EAP só entra na **próxima** fotografia publicada; numa foto de câmera já salva, use "Mostrar ao cliente" na própria foto.
+1. Antes de publicar, marque "Visível ao cliente" só nos itens que podem aparecer: a visibilidade de um item da EAP só entra na **próxima** fotografia publicada. Numa foto de câmera já salva, use "Mostrar ao cliente" na própria foto.
+2. Na EAP, em "Fotografias do progresso", toque em "Registrar fotografia agora". Essa é uma "fotografia" do percentual de avanço da obra, não uma foto de câmera. O app também registra uma por semana (domingo, 23h).
+3. Toque em "Publicar ao cliente". O cliente só vê a última fotografia publicada.
 4. Avisos por escrito: na obra, toque em "Avisos ao cliente" (administrador e engenheiro). Preencha "Tipo", "Título" e "Texto ao cliente" e, em "Quando publicar", escolha "Guardar como rascunho", "Publicar agora" ou "Agendar" (informe "Publicar em") e toque no botão de baixo ("Salvar rascunho", "Publicar agora" ou "Agendar publicação"). Rascunho e aviso agendado podem ser editados com "Editar". Depois de publicado, o aviso não se edita: use "Arquivar", confirme em "Arquivar aviso" e publique um aviso de correção. O app alerta se o texto parece ter CPF, CNPJ, e-mail ou telefone: revise antes de publicar. Use linguagem simples e não prometa conformidade; o aviso não substitui laudo, ART/RRT/TRT nem aceite formal.
 
 ### 8. Exportar e consultar
-- "Exportar dados" no painel, só administrador: "Solicitar exportação". Você recebe um arquivo ZIP (uma pasta compactada, que se abre no computador), disponível por 24 horas em "Histórico de exportações". Para baixar, toque em "Gerar links" e baixe cada parte (pode vir em mais de um arquivo ZIP). Cada link vale 2 minutos; se vencer, use "Gerar novos links". O app não envia e-mail. Dá para pedir até 3 exportações a cada 24 horas, uma por vez. O arquivo contém dados pessoais e os originais de serviço oculto com localização, e não tem senha. Guarde em local com acesso restrito, não envie por WhatsApp nem por e-mail comum, não repasse a terceiros e apague a cópia quando não precisar mais.
+- "Exportar dados" no painel, só administrador: "Solicitar exportação". Você recebe um arquivo ZIP (uma pasta compactada, que se abre no computador), disponível por 24 horas em "Histórico de exportações". Para baixar, toque em "Gerar links" e baixe cada parte (pode vir em mais de um arquivo ZIP). Cada link vale 2 minutos; se vencer, use "Gerar novos links". O app não envia e-mail. Dá para pedir até 3 exportações a cada 24 horas, uma por vez. O arquivo contém dados pessoais e os originais de serviço oculto (etapa que depois fica coberta) com localização, e não tem senha. Guarde em local com acesso restrito, não envie por WhatsApp nem por e-mail comum, não repasse a terceiros e apague a cópia quando não precisar mais.
 - "Histórico interno" (botão na obra): linha do tempo de auditoria da obra, visível só para administrador e engenheiro. Textos livres, como observações e justificativas, não aparecem nela.
 - "Exportar RDOs em PDF" (só administrador e engenheiro): na tela do "Diário de obra (RDO)", escolha "Data inicial" e "Data final" (até 31 dias; só entram RDOs fechados), toque em "Gerar PDF" e depois em "Baixar PDF". Precisa de internet. O link de download vale poucos minutos; se vencer, o primeiro toque só renova o link: toque em "Baixar PDF" de novo. O app mostra o código de integridade (SHA-256) do arquivo: uma "impressão digital" para conferir depois: se alguém questionar o PDF, o código do arquivo tem de ser igual a este. Você não precisa fazer nada com ele no dia a dia.
 
