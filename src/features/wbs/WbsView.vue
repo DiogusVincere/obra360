@@ -467,6 +467,7 @@ const transitions = computed<Transition[]>(() => {
 // Finalizar não pode ser desfeito por quem toca (só o engenheiro reabre): pede confirmação antes.
 const confirming = ref<Transition | null>(null)
 const noticeEl = ref<HTMLElement | null>(null)
+const errorEl = ref<HTMLElement | null>(null)
 
 // O ConfirmDialog prende o foco, trata o Esc e devolve o foco ao botão que abriu.
 function askFinish(t: Transition) {
@@ -484,7 +485,12 @@ function confirmFinish() {
 
 async function applyStatus(t: Transition, confirmed = false) {
   const n = selected.value
-  if (!n || blockedByError(n)) return
+  // Confirmado: o diálogo fecha antes de qualquer saída, senão um erro ficaria escrito no fundo inerte, com o diálogo aberto.
+  if (confirmed) confirming.value = null
+  if (!n || blockedByError(n)) {
+    if (confirmed) { await nextTick(); errorEl.value?.focus() }
+    return
+  }
   if (t.to === 'finished' && !manage.value && !confirmed) { await askFinish(t); return }
   confirming.value = null
   if (t.reason && !statusReason.value.trim()) { error.value = 'Escreva a justificativa desta mudança de status.'; return }
@@ -677,8 +683,10 @@ onScopeDispose(() => {
     </p>
     <p
       v-if="error"
+      ref="errorEl"
       class="error"
       role="alert"
+      tabindex="-1"
     >
       {{ error }}
     </p>

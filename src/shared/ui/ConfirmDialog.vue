@@ -36,6 +36,7 @@ const isTop = (id: symbol) => stack.value[stack.value.length - 1]?.id === id
 // Confirmação acessível (role="alertdialog"): foco inicial em "cancelar", Tab preso dentro, Esc cancela
 // (com o foco em qualquer lugar), clique fora não fecha nem tira o foco e, ao fechar, o foco volta a quem abriu.
 import { nextTick, onBeforeUnmount, onUpdated, ref, useId, watch } from 'vue'
+import { leaving, switching } from '@/features/auth/transition'
 
 const props = defineProps<{
   open: boolean; title: string; confirmLabel: string; cancelLabel: string
@@ -112,6 +113,9 @@ function deactivate() {
 }
 
 watch(() => props.open, (open) => { if (open) void activate(); else deactivate() }, { immediate: true })
+// Troca de conta ou saída da página: a tela fica inerte, e o diálogo (que mora no body) não pode seguir segurando o teclado.
+// Fecha sem confirmar.
+watch(() => switching.value || leaving.value, (going) => { if (going && props.open) emit('cancel') })
 onBeforeUnmount(deactivate)
 </script>
 
