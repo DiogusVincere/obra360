@@ -144,6 +144,7 @@ Resumo (33 histórias): **29 na main** e **4 parciais** (US-14, US-18, US-28 e U
   conferir que `app.email_outbox` não tem item em `sending`, ou ele pode sair duas vezes (#148).
 - E-mail em SMTP (só teste local): sem chave de idempotência; a mensagem pode sair duas vezes se a função cair entre o servidor
   aceitar e o banco marcar "enviado" (#148).
+- FVS aprovada por engano: a tela não oferece desfazer nem refazer uma aprovação ("Pedir reinspeção" só existe com o serviço reprovado, depois de "Iniciar correção"). O guia manda avisar o administrador e registrar uma NC. Desfazer uma aprovação mexe em registro técnico e precisa de regra própria: **pendência de produto**, fora do MVP (#146).
 - Fuso por obra: "hoje" é sempre o de Brasília; em obras de AM, AC, MT, MS, RO e RR, o RDO feito à noite (23h em Manaus, 22h no Acre) cai no dia seguinte. Piloto suposto no fuso de Brasília.
 
 ## Requisitos transversais
