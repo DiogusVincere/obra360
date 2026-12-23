@@ -28,14 +28,14 @@ Se você recebeu um convite para uma empresa que já existe, **não use o passo 
 1. No painel da empresa, abra "Equipe e clientes".
 2. Em "Convidar pessoa", confira o e-mail antes de enviar e escolha o papel mínimo necessário: Engenheiro(a) / RT, Colaborador(a) ou Administrador. **Para o cliente, use o passo 4**, não este.
 3. Toque em "Gerar link de convite". O link aparece só uma vez, vale 72 horas e funciona uma única vez.
-4. Toque em "Copiar link" e envie por canal direto à pessoa, não por grupo. "Cancelar convite" derruba o link.
+4. Toque em "Copiar link" e envie por canal direto à pessoa, não por grupo. Enquanto a tela estiver aberta, o link também fica em "Convites gerados"; se sair da tela, ele não aparece mais (só o estado do convite) e é preciso gerar outro. "Cancelar convite" derruba o link.
 5. Em "Pessoas", marque "Pode validar serviços" só para quem for o RT.
 
 ### 4. Cadastrar o cliente e dar acesso ao portal
 1. No painel, em "Obras", toque em "Clientes" e depois em "Novo cliente".
 2. Preencha só o necessário: nome, tipo de pessoa, e-mail e telefone. CPF/CNPJ é opcional: só preencha se precisar.
 3. Toque em "Salvar cliente".
-4. Na linha do cliente, toque em "Conceder acesso ao portal" e envie o link direto ao cliente. "Revogar acesso e convites" tira o acesso. Para o cliente já encontrar a obra ao entrar, faça antes o passo 5 e vincule o cliente à obra.
+4. Na linha do cliente, toque em "Conceder acesso ao portal". Aparece o "Link do convite": toque em "Copiar link" e envie direto ao cliente (funciona uma única vez e só fica na tela enquanto você não sair dela; se perder, conceda de novo). "Revogar acesso e convites" tira o acesso. Para o cliente já encontrar a obra ao entrar, faça antes o passo 5 e vincule o cliente à obra.
 
 ### 5. Cadastrar a obra
 1. No painel, toque em "Nova obra" e preencha Identificação, Classificação, Imóvel e legal, e Datas.
