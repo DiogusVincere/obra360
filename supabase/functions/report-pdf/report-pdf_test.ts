@@ -26,6 +26,17 @@ const pdf = new TextEncoder().encode('%PDF-1.7\nDEMONSTRATIVO')
 const image = vi.fn<ReportStorageProvider['image']>(async (asset) => `data:${asset.mime};base64,AA==`)
 
 describe('PDF do relatório', () => {
+  it('mostra o código da obra só quando ele vem no retrato (PDF interno)', async () => {
+    const renderer = { render: vi.fn<PdfRenderer['render']>(async () => pdf) }
+    const storage: ReportStorageProvider = { image, readPdf: async () => null, writePdf: async () => {} }
+    await renderReportPdf(renderer, source, id, created, storage)
+    await renderReportPdf(renderer, { ...source, code: '' }, id, created, storage)
+    const [internal, client] = renderer.render.mock.calls.map(([html]) => String(html))
+    expect(internal).toContain('· A1')
+    expect(client).not.toContain('· A1')
+    expect(client).toContain('Obra DEMONSTRATIVA')
+  })
+
   it('renderiza os mesmos dados para o mesmo snapshot e põe o identificador no rodapé', async () => {
     const renderer = { render: vi.fn<PdfRenderer['render']>(async () => pdf) }
     const storage: ReportStorageProvider = { image, readPdf: async () => null, writePdf: async () => {} }
