@@ -4,16 +4,25 @@ import { openLinkHint } from '@/shared/lib/unsavedEdits'
 import MembersView from './MembersView.vue'
 
 const create = vi.hoisted(() => vi.fn())
+const invitationsList = vi.hoisted(() => vi.fn())
+const revoke = vi.hoisted(() => vi.fn())
 vi.mock('@/features/auth/session', () => ({ useSessionStore: () => ({ user: { id: 'admin' } }) }))
 vi.mock('./api', () => ({
   getOrganization: async () => ({ name: 'Construtora DEMONSTRATIVO' }),
-  listInvitations: async () => [], listMembers: async () => [], validationWarning: () => null,
+  listInvitations: invitationsList, revokeInvitation: revoke, listMembers: async () => [], validationWarning: () => null,
   myPermissions: async () => ({ memberId: 'm', canManageUsers: true }),
   createInvitation: create,
 }))
 
 const invitation = { invitation_id: 'i', link: 'https://exemplo.test/convite#DEMONSTRATIVO', expires_at: '2026-12-20T12:00:00Z' }
-beforeEach(() => { create.mockReset(); create.mockResolvedValue(invitation) })
+beforeEach(() => {
+  create.mockReset()
+  create.mockResolvedValue(invitation)
+  invitationsList.mockReset()
+  invitationsList.mockResolvedValue([])
+  revoke.mockReset()
+  revoke.mockResolvedValue(undefined)
+})
 
 it('link de convite recém-gerado não some numa atualização sem aviso', async () => {
   const view = mount(MembersView, { props: { orgId: 'org' }, global: { stubs: { RouterLink: true, PageStamp: true } } })
@@ -40,3 +49,36 @@ it('o formulário de convite fica inerte enquanto o link é gerado', async () =>
   await flushPromises()
   expect(form.attributes('inert')).toBeUndefined()
 })
+
+const row = { id: 'i', email: 'pessoa@example.com', role: 'collaborator', expires_at: '2099-01-01T00:00:00Z', used_at: null, revoked_at: null }
+
+it('cancelar o convite recém-gerado tira o link do bloco "Link criado"', async () => {
+  invitationsList.mockResolvedValue([row])
+  const view = mount(MembersView, { props: { orgId: 'org' }, global: { stubs: { RouterLink: true, PageStamp: true } } })
+  await flushPromises()
+  await view.get('#inv-email').setValue('pessoa@example.com')
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(view.text()).toContain('Link criado')
+  invitationsList.mockResolvedValue([{ ...row, revoked_at: '2026-12-20T12:00:00Z' }])
+  await view.findAll('button').find((b) => b.text() === 'Cancelar convite')!.trigger('click')
+  await flushPromises()
+  expect(revoke).toHaveBeenCalledWith('i')
+  expect(view.text()).not.toContain('Link criado')
+  expect(view.find('input[aria-label="Link do convite"]').exists()).toBe(false)
+  view.unmount()
+})
+
+it('falha ao carregar os convites avisa, em vez de mostrar a lista vazia, e tem "Tentar de novo"', async () => {
+  invitationsList.mockRejectedValueOnce(new Error('sem rede'))
+  const view = mount(MembersView, { props: { orgId: 'org' }, global: { stubs: { RouterLink: true, PageStamp: true } } })
+  await flushPromises()
+  expect(view.get('div[role="alert"]').text()).toContain('Não foi possível carregar os convites')
+  invitationsList.mockResolvedValue([row])
+  await view.findAll('button').find((b) => b.text() === 'Tentar de novo')!.trigger('click')
+  await flushPromises()
+  expect(view.text()).not.toContain('Não foi possível carregar os convites')
+  expect(view.text()).toContain('pessoa@example.com')
+  view.unmount()
+})
+

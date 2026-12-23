@@ -17,6 +17,8 @@ const session = useSessionStore()
 const info = ref<Awaited<ReturnType<typeof getInvitation>>>(null)
 const documentIds = ref<string[] | null>(null)
 const fullName = ref('')
+// O nome que já está no perfil não muda ao aceitar o convite (o banco só grava o nome de quem ainda não tem um).
+const nameLocked = ref(false)
 const nameSaved = trackUnsavedForm(() => fullName.value)
 const error = ref('')
 const loading = ref(true)
@@ -41,6 +43,7 @@ onMounted(async () => {
     info.value = await getInvitation(props.token)
     // Se a pessoa já tem nome no perfil, ele vem preenchido.
     if (session.user) fullName.value = (await getMyProfile(session.user.id).catch(() => null))?.full_name ?? ''
+    nameLocked.value = fullName.value.trim().length >= 2
     nameSaved()
   } catch (e) {
     error.value = errorMessage(e)
@@ -121,10 +124,17 @@ async function accept() {
           id="accept-full-name"
           v-model="fullName"
           autocomplete="name"
+          :readonly="nameLocked"
           required
           minlength="2"
           maxlength="120"
         >
+        <p
+          v-if="nameLocked"
+          class="hint"
+        >
+          Este é o nome do seu perfil e não muda ao aceitar o convite.
+        </p>
         <LegalAcceptance
           :kinds="['terms', 'privacy']"
           @change="documentIds = $event"

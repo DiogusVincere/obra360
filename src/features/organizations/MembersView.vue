@@ -23,6 +23,8 @@ watch(role, (value) => (inviteCanValidate.value = defaultCanValidate(value)))
 const lastLink = ref('')
 trackOpenLink(() => !!lastLink.value && NEW_LINK_HINT)
 const lastExpiry = ref('')
+const lastInvitationId = ref('')
+const invitationsFailed = ref(false)
 // O link só existe no navegador de quem acabou de gerar (o banco guarda apenas o hash).
 const knownLinks = ref<Record<string, string>>({})
 const copiedId = ref('')
@@ -45,8 +47,27 @@ async function load() {
   const uid = session.user?.id
   me.value = uid ? await myPermissions(props.orgId, uid) : null
   members.value = await listMembers(props.orgId)
-  invitations.value = canManage.value ? await listInvitations(props.orgId).catch(() => []) : []
+  if (!canManage.value) {
+    invitations.value = []
+    invitationsFailed.value = false
+  } else {
+    try {
+      invitations.value = await listInvitations(props.orgId)
+      invitationsFailed.value = false
+    } catch {
+      // Mantém a lista que já estava na tela: zero convites aqui seria mentira.
+      invitationsFailed.value = true
+    }
+  }
+  // O convite que acabou de ser gerado foi cancelado ou usado (aqui ou em outro lugar): o link não serve mais.
+  const last = invitations.value.find((i) => i.id === lastInvitationId.value)
+  if (last && (last.revoked_at || last.used_at)) {
+    lastLink.value = ''
+    lastExpiry.value = ''
+    lastInvitationId.value = ''
+  }
 }
+const reloadInvitations = () => load().catch((e) => (error.value = errorMessage(e)))
 onMounted(() => load().catch((e) => (error.value = errorMessage(e))))
 
 async function invite() {
@@ -58,6 +79,7 @@ async function invite() {
     const inv = await createInvitation(props.orgId, email.value, role.value, canOfferValidate(role.value) && inviteCanValidate.value)
     lastLink.value = inv.link
     lastExpiry.value = formatDateTime(inv.expires_at)
+    lastInvitationId.value = inv.invitation_id
     knownLinks.value[inv.invitation_id] = inv.link
     email.value = ''
     await load()
@@ -119,7 +141,7 @@ const activeCount = computed(() => members.value.filter((m) => m.status === 'act
 const openInvites = computed(() => invitations.value.filter((i) => !i.used_at && !i.revoked_at && new Date(i.expires_at) > new Date()).length)
 const stampCells = computed(() => [
   { label: 'Pessoas ativas', value: activeCount.value },
-  ...(canManage.value ? [{ label: 'Convites em aberto', value: openInvites.value }] : []),
+  ...(canManage.value && !invitationsFailed.value ? [{ label: 'Convites em aberto', value: openInvites.value }] : []),
 ])
 const orgName = ref('')
 onMounted(() => getOrganization(props.orgId).then((o) => (orgName.value = o?.name ?? '')).catch(() => undefined))
@@ -307,6 +329,21 @@ async function copyLink() {
         </div>
       </div>
 
+      <div role="alert">
+        <p
+          v-if="invitationsFailed"
+          class="error"
+        >
+          Não foi possível carregar os convites gerados.
+          <button
+            type="button"
+            class="link"
+            @click="reloadInvitations"
+          >
+            Tentar de novo
+          </button>
+        </p>
+      </div>
       <h2 v-if="invitations.length">
         Convites gerados
       </h2>

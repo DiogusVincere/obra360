@@ -5,9 +5,10 @@ import AcceptInvitationView from './AcceptInvitationView.vue'
 
 const replace = vi.hoisted(() => vi.fn())
 const accept = vi.hoisted(() => vi.fn())
+const profile = vi.hoisted(() => vi.fn())
 vi.mock('./api', () => ({
   getInvitation: async () => ({ status: 'valid', organization_name: 'Construtora DEMONSTRATIVO', role: 'engineer', email_hint: 'p***@example.com' }),
-  getMyProfile: async () => ({ full_name: 'Pessoa DEMONSTRATIVA' }),
+  getMyProfile: profile,
   acceptInvitation: accept,
 }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ replace }) }))
@@ -16,12 +17,17 @@ vi.mock('./LegalAcceptance.vue', () => ({
   default: { emits: ['change'], mounted(this: { $emit: (e: string, ids: string[]) => void }) { this.$emit('change', ['termo']) }, render: () => null },
 }))
 
-beforeEach(() => { accept.mockReset(); accept.mockResolvedValue('org') })
+beforeEach(() => {
+  accept.mockReset()
+  accept.mockResolvedValue('org')
+  profile.mockReset()
+  profile.mockResolvedValue({ full_name: 'Pessoa DEMONSTRATIVA' })
+})
 
 it('nome do perfil não conta como edição; nome digitado conta até o convite ser aceito', async () => {
+  profile.mockResolvedValue({ full_name: '' })
   const view = mount(AcceptInvitationView, { props: { token: 'DEMONSTRATIVO' } })
   await flushPromises()
-  expect(view.get('input').element.value).toBe('Pessoa DEMONSTRATIVA')
   expect(hasUnsavedEdits()).toBe(false)
   await view.get('input').setValue('Outro Nome DEMONSTRATIVO')
   expect(hasUnsavedEdits()).toBe(true)
@@ -48,3 +54,17 @@ it('nome e aceite dos termos ficam inertes enquanto o convite é aceito', async 
   expect(replace).toHaveBeenCalled()
   view.unmount()
 })
+
+it('nome que já está no perfil não se corrige aqui: o campo fica travado e o aceite leva o nome do perfil', async () => {
+  const view = mount(AcceptInvitationView, { props: { token: 'DEMONSTRATIVO' } })
+  await flushPromises()
+  const field = view.get('#accept-full-name')
+  expect((field.element as HTMLInputElement).value).toBe('Pessoa DEMONSTRATIVA')
+  expect((field.element as HTMLInputElement).readOnly).toBe(true)
+  expect(view.text()).toContain('não muda ao aceitar o convite')
+  await view.get('button').trigger('click')
+  await flushPromises()
+  expect(accept).toHaveBeenCalledWith('DEMONSTRATIVO', ['termo'], 'Pessoa DEMONSTRATIVA')
+  view.unmount()
+})
+

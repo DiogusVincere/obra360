@@ -8,7 +8,7 @@ import { isTabCondemned } from '@/services/pinnedUser'
 import { readOnlyOffline } from '@/features/offline/readOnlyMode'
 import { errorMessage } from '@/shared/lib/errors'
 import { rememberFocus } from '@/shared/lib/focus'
-import { bindNextEmail, consumeNext, normalizeEmail } from './next'
+import { bindNextEmail, consumeNext, normalizeEmail, restoreNext, snapshotNext } from './next'
 import { signingInHere } from './navigation'
 import { leavePage } from './transition'
 
@@ -32,12 +32,16 @@ async function submit() {
   }
   const back = rememberFocus()
   loading.value = true
+  let saved: string | null = null
   try {
-    // Como no pedido do link: o destino guardado sem dono passa a valer para este e-mail.
+    // Como no pedido do link: o destino guardado sem dono passa a valer para este e-mail. Se a entrada falhar (e-mail
+    // digitado errado, código vencido), o destino volta como estava, para a próxima tentativa.
+    saved = snapshotNext()
     bindNextEmail(email)
     const { data, error: refused } = await signingInHere(() =>
       supabase.auth.verifyOtp({ email, token, type: 'email' }))
     if (refused) throw refused
+    saved = null
     // Havia outra pessoa conectada: a sessão já está recarregando a aba.
     if (isTabCondemned()) return
     const next = consumeNext(data.session?.user.email)
@@ -45,6 +49,7 @@ async function submit() {
     if (readOnlyOffline.value) leavePage(next)
     else await router.replace(next)
   } catch (e) {
+    restoreNext(saved)
     const { code: reason, status } = (e ?? {}) as { code?: string; status?: number }
     if (reason === 'otp_expired') error.value = 'Código errado ou vencido. Confira o e-mail mais recente ou peça um novo.'
     else if (status === 429) error.value = 'Muitas tentativas. Espere alguns minutos e tente de novo.'

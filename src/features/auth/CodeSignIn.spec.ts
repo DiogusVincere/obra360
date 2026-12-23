@@ -129,3 +129,20 @@ it('"Já tenho um código" abre o campo do código e leva o foco a ele', async (
   expect(document.activeElement).toBe(view.get('#codigo').element)
   view.unmount()
 })
+
+it('errar o e-mail na primeira tentativa não apaga o retorno ao convite', async () => {
+  // Convite aberto sem e-mail conhecido, só com a dica ("pe***@example.com").
+  saveNext('/convite/abc', undefined, undefined, undefined, 'pe***@example.com')
+  h.verifyOtp.mockRejectedValueOnce({ code: 'otp_expired', status: 403, message: 'Token has expired or is invalid' })
+  const wrong = mount(CodeSignIn, { props: { email: 'outra@example.com' } })
+  await wrong.get('input').setValue('123456')
+  await wrong.get('form').trigger('submit')
+  await flushPromises()
+  expect(h.replace).not.toHaveBeenCalled()
+  const right = mount(CodeSignIn, { props: { email } })
+  await right.get('input').setValue('123456')
+  await right.get('form').trigger('submit')
+  await flushPromises()
+  expect(h.replace).toHaveBeenCalledExactlyOnceWith('/convite/abc')
+})
+

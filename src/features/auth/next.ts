@@ -76,6 +76,17 @@ function bindStored(stored: Stored, bound: string, storage: Storage, now: number
   }
 }
 
+/** Cópia do destino guardado, para devolvê-lo se a entrada falhar (ver `restoreNext`). */
+export function snapshotNext(storage: Storage = sessionStorage): string | null {
+  try { return storage.getItem(KEY) } catch { return null }
+}
+
+/** Devolve o destino que `bindNextEmail` apagou numa tentativa de entrada que não deu certo (ex.: e-mail digitado errado). */
+export function restoreNext(raw: string | null, storage: Storage = sessionStorage): void {
+  if (raw === null) return
+  try { if (storage.getItem(KEY) === null) storage.setItem(KEY, raw) } catch { /* armazenamento bloqueado */ }
+}
+
 /** Usa o destino só se foi ligado ao e-mail de quem acabou de entrar; senão descarta e vai ao início. Sempre apaga. */
 export function consumeNext(userEmail: string | null | undefined, storage: Storage = sessionStorage, now = Date.now()): string {
   const stored = read(storage)
