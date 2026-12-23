@@ -1,0 +1,29 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { expect, it, vi } from 'vitest'
+import LegalAcceptance from './LegalAcceptance.vue'
+
+const api = vi.hoisted(() => ({ latestLegalDocuments: vi.fn() }))
+vi.mock('./api', () => api)
+vi.mock('@/shared/config', () => ({ config: { privacyContactEmail: '' } }))
+
+const docs = [
+  { id: 'd1', kind: 'terms', version: '1.0', is_draft: false, content: 'Texto DEMONSTRATIVO' },
+  { id: 'd2', kind: 'privacy', version: '1.0', is_draft: false, content: 'Texto DEMONSTRATIVO' },
+]
+
+it('se os documentos não carregam, avisa e "Tentar de novo" traz os documentos e libera o aceite', async () => {
+  api.latestLegalDocuments.mockRejectedValueOnce(new Error('sem rede'))
+  api.latestLegalDocuments.mockResolvedValueOnce(docs)
+  const view = mount(LegalAcceptance, { props: { kinds: ['terms', 'privacy'] } })
+  await flushPromises()
+  expect(view.get('div[role="alert"]').text()).toContain('Não foi possível carregar os documentos')
+  expect(view.findAll('input[type="checkbox"]')).toHaveLength(0)
+  await view.findAll('button').find((b) => b.text() === 'Tentar de novo')!.trigger('click')
+  await flushPromises()
+  expect(view.get('div[role="alert"]').text()).toBe('')
+  const boxes = view.findAll('input[type="checkbox"]')
+  expect(boxes).toHaveLength(2)
+  for (const box of boxes) await box.setValue(true)
+  expect(view.emitted('change')!.at(-1)).toEqual([['d1', 'd2']])
+  view.unmount()
+})

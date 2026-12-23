@@ -22,6 +22,8 @@ onMounted(async () => {
   if (failed || route.query.code || route.query.error) await router.replace({ path: route.path, query: {}, hash: '' })
   if (!data.session) {
     error.value = 'Link inválido ou expirado. Solicite um novo.'
+    await nextTick()
+    alertRef.value?.focus()
     return
   }
   if (failed) {
@@ -37,43 +39,65 @@ onMounted(async () => {
 
 <template>
   <main class="card">
-    <p
-      v-if="error"
-      role="alert"
-      class="error"
-    >
-      {{ error }} <RouterLink to="/entrar">
-        Pedir novo link
-      </RouterLink>
-    </p>
-    <div v-else-if="stillSignedIn">
+    <div role="status">
       <p
+        v-if="!error && !stillSignedIn"
+        class="loading"
+      >
+        Entrando…
+      </p>
+    </div>
+    <div role="alert">
+      <p
+        v-if="error"
         ref="alertRef"
-        role="alert"
+        tabindex="-1"
+        class="error"
+      >
+        {{ error }}
+      </p>
+      <p
+        v-else-if="stillSignedIn"
+        ref="alertRef"
         tabindex="-1"
       >
         Este link venceu ou já foi usado. A conta {{ stillSignedIn }} continua aberta neste aparelho.
       </p>
-      <RouterLink
-        to="/"
-        class="link"
-      >
-        Continuar nesta conta
-      </RouterLink>
-      <button
-        type="button"
-        class="link"
-        @click="store.signOut()"
-      >
-        Sair desta conta e pedir outro link
-      </button>
     </div>
-    <p
-      v-else
-      class="loading"
-      role="status"
+    <div
+      v-if="error || stillSignedIn"
+      class="actions"
     >
-      Entrando…
-    </p>
+      <RouterLink
+        v-if="error"
+        to="/entrar"
+        class="link"
+      >
+        Pedir novo link
+      </RouterLink>
+      <template v-else>
+        <RouterLink
+          to="/"
+          class="link"
+        >
+          Continuar nesta conta
+        </RouterLink>
+        <button
+          type="button"
+          class="link"
+          @click="store.signOut()"
+        >
+          Sair desta conta e pedir outro link
+        </button>
+      </template>
+    </div>
   </main>
 </template>
+
+<style scoped>
+/* O link é um <a> em linha: sem isto, a altura mínima de 44 px da classe .link não vale para ele. */
+a.link {
+  display: inline-flex;
+  align-items: center;
+}
+</style>
