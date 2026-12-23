@@ -56,22 +56,22 @@ from public.attachments a where a.id in (tests.c04(21), tests.c04(22), tests.c04
 -- (registro na cadeia depois); de B, um emitido. Só o emitido antes do início, de A, entra nos arquivos.
 insert into public.report_snapshots (id, organization_id, project_id, kind, period_start, period_end, data, content_hash,
   pdf_sha256, pdf_size_bytes, publish_to_client, generated_at, created_by) values
-  (tests.c04(31), tests.org('A'), tests.c04(1), 'photo', '2026-12-01', '2026-12-07', '{}', repeat('b', 64), repeat('c', 64), 20,
+  (tests.c04(41), tests.org('A'), tests.c04(1), 'photo', '2026-12-01', '2026-12-07', '{}', repeat('b', 64), repeat('c', 64), 20,
    false, now(), tests.uid('admin_a')),
-  (tests.c04(32), tests.org('A'), tests.c04(1), 'photo', '2026-12-01', '2026-12-07', '{}', repeat('b', 64), null, null,
+  (tests.c04(42), tests.org('A'), tests.c04(1), 'photo', '2026-12-01', '2026-12-07', '{}', repeat('b', 64), null, null,
    false, null, tests.uid('admin_a')),
-  (tests.c04(33), tests.org('B'), tests.c04(2), 'photo', '2026-12-01', '2026-12-07', '{}', repeat('b', 64), repeat('c', 64), 20,
+  (tests.c04(43), tests.org('B'), tests.c04(2), 'photo', '2026-12-01', '2026-12-07', '{}', repeat('b', 64), repeat('c', 64), 20,
    false, now(), tests.uid('admin_b')),
-  (tests.c04(34), tests.org('A'), tests.c04(1), 'photo', '2026-12-01', '2026-12-07', '{}', repeat('b', 64), repeat('c', 64), 20,
+  (tests.c04(44), tests.org('A'), tests.c04(1), 'photo', '2026-12-01', '2026-12-07', '{}', repeat('b', 64), repeat('c', 64), 20,
    false, now(), tests.uid('admin_a'));
 insert into storage.objects (bucket_id, name, metadata)
 select 'org-files', app.c03_report_key(organization_id, project_id, id), '{"size": "20", "mimetype": "application/pdf"}'::jsonb
-from public.report_snapshots where id in (tests.c04(31), tests.c04(32), tests.c04(33), tests.c04(34));
+from public.report_snapshots where id in (tests.c04(41), tests.c04(42), tests.c04(43), tests.c04(44));
 -- A finalização registra o relatório na cadeia de integridade; c04(34) só depois do início da exportação.
-select app.chain_append(tests.org('A'), 'report_snapshots', tests.c04(31), repeat('c', 64));
-select app.chain_append(tests.org('B'), 'report_snapshots', tests.c04(33), repeat('c', 64));
+select app.chain_append(tests.org('A'), 'report_snapshots', tests.c04(41), repeat('c', 64));
+select app.chain_append(tests.org('B'), 'report_snapshots', tests.c04(43), repeat('c', 64));
 insert into public.integrity_ledger (organization_id, seq, entity, entity_id, content_hash, prev_hash, chain_hash, at)
-values (tests.org('A'), 1000000, 'report_snapshots', tests.c04(34), repeat('c', 64), repeat('0', 64), repeat('f', 64),
+values (tests.org('A'), 1000000, 'report_snapshots', tests.c04(44), repeat('c', 64), repeat('0', 64), repeat('f', 64),
   now() + interval '1 minute');
 
 -- Cópia de linha na auditoria com colunas que não podem sair (IP, navegador, telefone).
@@ -104,6 +104,7 @@ reset role;
 create function tests.c04_has_b(p jsonb) returns boolean language sql stable as $$
   select p::text ~ (tests.org('B')::text || '|' || tests.uid('admin_b')::text || '|' || tests.c04(2)::text || '|'
     || tests.c04(12)::text || '|' || tests.c04(23)::text || '|' || tests.c04(32)::text || '|' || tests.c04(34)::text
+    || '|' || tests.c04(43)::text
     || '|convite-b@')
 $$;
 
@@ -288,10 +289,10 @@ select is((select array_agg(attachment_id::text || ':' || size_bytes order by at
   'Arquivos: só os concluídos da empresa A até o início, com o tamanho do anexo quando falta no Storage');
 select is((select array_agg(attachment_id::text || ':' || size_bytes || ':' || object_key order by attachment_id) from public.data_export_files(
   current_setting('tests.c04_first')::uuid, current_setting('tests.c04_lease')::uuid) where variant = 'report'),
-  array[tests.c04(31)::text || ':20:' || app.c03_report_key(tests.org('A'), tests.c04(1), tests.c04(31))],
+  array[tests.c04(41)::text || ':20:org/' || tests.org('A') || '/project/' || tests.c04(1) || '/reports/' || tests.c04(41) || '/display'],
   'Arquivos: PDF de relatório emitido da empresa A entra; sem PDF ou de outra empresa, não');
 select ok(not exists (select 1 from public.data_export_files(current_setting('tests.c04_first')::uuid,
-  current_setting('tests.c04_lease')::uuid) where attachment_id = tests.c04(34)),
+  current_setting('tests.c04_lease')::uuid) where attachment_id = tests.c04(44)),
   'Arquivos: relatório finalizado depois do início fica fora, mesmo com o PDF gravado antes (as partes não se deslocam)');
 select throws_ok(format($$ select public.record_data_export_part(%L, %L, %L) $$,
   current_setting('tests.c04_first'), current_setting('tests.c04_lease'),
