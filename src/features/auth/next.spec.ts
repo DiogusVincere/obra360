@@ -65,6 +65,22 @@ describe('saveNext / consumeNext', () => {
     })
   })
 
+  describe('destino mantido ao sair para pedir outro link', () => {
+    it('outra pessoa não herda: e-mail ligado a outro, dica que não bate ou destino parado além da janela são descartados', () => {
+      saveNext('/convite/abc', sessionStorage, Date.now(), 'jo@x.com')
+      bindNextEmail('maria@x.com')
+      expect(consumeNext('maria@x.com')).toBe('/')
+      saveNext('/convite/abc', sessionStorage, 0, undefined, 'jo***@x.com')
+      bindNextEmail('joao@x.com', sessionStorage, BIND_WINDOW_MS + 1)
+      expect(consumeNext('joao@x.com', sessionStorage, BIND_WINDOW_MS + 2)).toBe('/')
+    })
+    it('o destinatário do convite (e-mail ligado) ainda o recebe depois de sair e pedir o link', () => {
+      saveNext('/convite/abc', sessionStorage, Date.now(), 'jo@x.com')
+      bindNextEmail('jo@x.com')
+      expect(consumeNext('jo@x.com')).toBe('/convite/abc')
+    })
+  })
+
   describe('destino sem dono', () => {
     it('parado além da janela: não é ligado a quem pede o link depois, é descartado', () => {
       saveNext('/org/1/eap', sessionStorage, 0)

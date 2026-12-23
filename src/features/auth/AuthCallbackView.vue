@@ -85,7 +85,7 @@ onMounted(async () => {
         <button
           type="button"
           class="link"
-          @click="store.signOut()"
+          @click="store.signOut({ keepNext: true })"
         >
           Sair desta conta e pedir outro link
         </button>
