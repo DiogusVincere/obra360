@@ -155,6 +155,10 @@ async function open(photo: ServicePhoto, variant: PhotoVariant) {
 const toggling = ref(new Set<string>())
 async function toggleVisible(photo: ServicePhoto) {
   if (toggling.value.has(photo.id)) return
+  // O PDF de um relatório já publicado não muda: a foto continua nele até o relatório ser retirado do portal.
+  if (photo.visible_to_client && !window.confirm('Ocultar esta foto do cliente? Ela sai da galeria do portal, mas continua'
+    + ' nos relatórios já publicados. Para tirá-la de um relatório, use "Retirar do portal" nesse relatório, na tela'
+    + ' Relatórios.')) return
   toggling.value = new Set(toggling.value).add(photo.id)
   const next = !photo.visible_to_client
   try {
