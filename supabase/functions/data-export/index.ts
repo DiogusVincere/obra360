@@ -5,7 +5,7 @@ import { isSchedulerCall, publicKey, schedulerHeaders, serverKey } from '../_sha
 import { readBody } from '../_shared/body.ts'
 import { filePath, planFileParts, toCsv, ZipWriter, type StoredFile } from '../_shared/archive.ts'
 import { sha256Hex } from '../_shared/image.ts'
-import { partLimitBytes, partTooLarge, cutInstant, cutPage, planCut, readPlan, uploadSizeFailure, UserFacingError } from './limits.ts'
+import { partLimitBytes, partTooLarge, citations, cutInstant, cutPage, planCut, readPlan, uploadSizeFailure, UserFacingError } from './limits.ts'
 
 declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void } | undefined
 
@@ -74,6 +74,7 @@ async function dataPart(server: SupabaseClient, exportId: string, lease: string,
   const tables: object[] = []
   let entries = 0
   const late: Record<string, number> = { attachments: 0, report_snapshots: 0 }
+  const cited = citations()
   for (const table of await rpc<string[]>(server, 'data_export_tables', {})) {
     const files: object[] = []
     let total = 0
@@ -105,6 +106,7 @@ async function dataPart(server: SupabaseClient, exportId: string, lease: string,
       // Mesmo corte dos arquivos (data_export_files): anexo concluído depois do início não teria o arquivo no ZIP.
       const { kept, late: out } = cutPage(table, page, cut)
       if (out) late[table] = (late[table] ?? 0) + out
+      cited.add(table, kept)
       rows.push(...kept)
       total += kept.length
       const more = page.length === PAGE_ROWS
@@ -131,6 +133,8 @@ async function dataPart(server: SupabaseClient, exportId: string, lease: string,
     relatorios_depois_do_inicio: late.report_snapshots,
     // Relatórios finalizados antes do início cujo PDF não está no armazenamento: o registro fica, o arquivo falta.
     relatorios_sem_pdf: missingPdf,
+    // Linhas gravadas depois do início que citam anexos cortados: o registro fica, o anexo entra na próxima exportação.
+    anexos_citados_para_a_proxima: cited.missing(),
     inicio_do_corte: new Date(startedAt).toISOString(),
     tabelas: tables,
   }, null, 2))
@@ -194,6 +198,8 @@ async function run(server: SupabaseClient, url: string, exportId: string, starte
     const done = new Set((row.parts as Part[]).map((part) => part.n))
     // A lista é cortada no início do processamento (started_at), então o plano é o mesmo em toda continuação.
     // Plano fixado na primeira chamada (qualquer reserva lê o mesmo), lido em páginas até o fim.
+    // shortcut: cada invocação relê o plano inteiro (1 página por 1000 itens); com centenas de milhares de anexos, ler só
+    // as linhas da parte em curso.
     const startedAtMs = cutInstant(row.started_at)
     const plan = await readPlan((after) => rpc<(StoredFile & { object_key: string | null; total: number })[]>(server,
       'data_export_files', { p_export: exportId, p_lease: lease, p_after_id: after?.id ?? null, p_after_variant: after?.variant ?? null }))

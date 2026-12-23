@@ -76,3 +76,24 @@ export function cutPage(table: string, page: Record<string, unknown>[], cut: Cut
   const kept = page.filter((row) => !out(row))
   return { kept, late: page.length - kept.length }
 }
+
+/**
+ * Referências a anexo que o ZIP não tem: linha gravada depois do plano (PDF, vínculo de foto) que aponta para um anexo
+ * cortado. A linha fica (cortá-la abriria outra referência órfã em cadeia, como documents.published_version_id) e o
+ * manifest lista os anexos citados, que entram na próxima exportação. Chame com cada página já cortada, em qualquer ordem.
+ */
+export function citations() {
+  const cited = new Set<string>()
+  const present = new Set<string>()
+  return {
+    add(table: string, rows: Record<string, unknown>[]) {
+      for (const row of rows) {
+        if (table === 'attachments') { present.add(String(row.id)); continue }
+        for (const [key, value] of Object.entries(row)) {
+          if (/(^|_)attachment_id$/.test(key) && typeof value === 'string') cited.add(value)
+        }
+      }
+    },
+    missing: () => [...cited].filter((id) => !present.has(id)).sort(),
+  }
+}
