@@ -40,7 +40,12 @@ const STATUS: Record<string, string> = {
   unavailable: 'Este convite não está disponível no momento. Fale com quem convidou você.',
 }
 
-onMounted(async () => {
+// Falha ao abrir o convite (rede, servidor) não é "convite não encontrado": a pessoa não pode descartar um convite válido.
+const loadError = ref('')
+
+async function load() {
+  loading.value = true
+  loadError.value = ''
   try {
     info.value = await getInvitation(props.token)
     // Se a pessoa já tem nome no perfil, ele vem preenchido.
@@ -48,13 +53,14 @@ onMounted(async () => {
     nameLocked.value = fullName.value.trim().length >= 2
     nameSaved()
   } catch (e) {
-    error.value = errorMessage(e)
+    loadError.value = errorMessage(e)
   } finally {
     loading.value = false
     await nextTick()
     problemEl.value?.focus()
   }
-})
+}
+onMounted(load)
 
 async function accept() {
   if (!documentIds.value || submitting.value) return
@@ -89,7 +95,22 @@ async function accept() {
     </div>
     <div role="alert">
       <p
-        v-if="!loading && !info"
+        v-if="!loading && loadError"
+        ref="problemEl"
+        tabindex="-1"
+        class="error"
+      >
+        Não foi possível abrir o convite: {{ loadError }}
+        <button
+          type="button"
+          class="link"
+          @click="load"
+        >
+          Tentar de novo
+        </button>
+      </p>
+      <p
+        v-else-if="!loading && !info"
         ref="problemEl"
         tabindex="-1"
         class="error"

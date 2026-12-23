@@ -86,3 +86,23 @@ it('"Abrindo convite…" e o aviso de convite que não abre entram em regiões v
   view.unmount()
 })
 
+it('falha ao abrir o convite mostra o erro e "Tentar de novo"; "não encontrado" só para a resposta vazia', async () => {
+  invitation.mockRejectedValueOnce(new Error('sem rede'))
+  const view = mount(AcceptInvitationView, { props: { token: 'DEMONSTRATIVO' } })
+  await flushPromises()
+  expect(view.text()).toContain('Não foi possível abrir o convite')
+  expect(view.text()).not.toContain('Convite não encontrado')
+  await view.findAll('button').find((b) => b.text() === 'Tentar de novo')!.trigger('click')
+  await flushPromises()
+  expect(view.text()).not.toContain('Não foi possível abrir o convite')
+  expect(view.find('#accept-full-name').exists()).toBe(true)
+  view.unmount()
+
+  invitation.mockResolvedValueOnce(null)
+  const empty = mount(AcceptInvitationView, { props: { token: 'DEMONSTRATIVO' } })
+  await flushPromises()
+  expect(empty.text()).toContain('Convite não encontrado')
+  expect(empty.text()).not.toContain('Não foi possível abrir o convite')
+  empty.unmount()
+})
+
