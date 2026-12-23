@@ -22,6 +22,8 @@ const canEdit = ref(false)
 const canInvite = ref(false)
 const loading = ref(false)
 const loadFailed = ref(false)
+// A lista só aparece quando há o que listar (o aviso de carregando e o de vazio ficam na região viva acima dela).
+const showList = computed(() => !loading.value && (rows.value.length > 0 || contacts.value.length > 0 || loadFailed.value))
 const saving = ref(false)
 const invitingId = ref('')
 const error = ref('')
@@ -332,7 +334,7 @@ watch([() => props.orgId, page, query, archived], load, { immediate: true })
       </p>
     </div>
     <ul
-      v-else-if="!canEdit"
+      v-if="showList && !canEdit"
       class="list list-spaced"
     >
       <li
@@ -355,7 +357,7 @@ watch([() => props.orgId, page, query, archived], load, { immediate: true })
       </li>
     </ul>
     <ul
-      v-else
+      v-else-if="showList"
       class="list list-spaced"
     >
       <li

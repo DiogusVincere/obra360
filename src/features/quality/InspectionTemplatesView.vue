@@ -171,7 +171,7 @@ async function archive(t: TemplateWithVersions) {
         Carregando modelos…
       </p>
     </div>
-    <template v-else>
+    <template v-if="!loading">
       <p v-if="!templates.length">
         Nenhum modelo cadastrado.
       </p>
