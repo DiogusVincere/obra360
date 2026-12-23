@@ -5,7 +5,7 @@ import { isSchedulerCall, publicKey, schedulerHeaders, serverKey } from '../_sha
 import { readBody } from '../_shared/body.ts'
 import { filePath, planFileParts, toCsv, ZipWriter, type StoredFile } from '../_shared/archive.ts'
 import { sha256Hex } from '../_shared/image.ts'
-import { partLimitBytes, partTooLarge, cutInstant, cutPage, reportCut, uploadSizeFailure, UserFacingError } from './limits.ts'
+import { partLimitBytes, partTooLarge, cutInstant, cutPage, planCut, readPlan, uploadSizeFailure, UserFacingError } from './limits.ts'
 
 declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void } | undefined
 
@@ -69,7 +69,7 @@ function checkSize(zip: ZipWriter) {
 
 // Parte 1: uma tabela por vez, JSON + CSV (em blocos de até 20 mil linhas), e o manifest.json com contagens e hashes.
 async function dataPart(server: SupabaseClient, exportId: string, lease: string, org: string, totalParts: number,
-  startedAt: number, reportIds: ReadonlySet<string>, missingPdf: string[]) {
+  startedAt: number, cut: Parameters<typeof cutPage>[2], missingPdf: string[]) {
   const zip = new ZipWriter()
   const tables: object[] = []
   let entries = 0
@@ -103,8 +103,8 @@ async function dataPart(server: SupabaseClient, exportId: string, lease: string,
       const key = table === 'organizations' ? 'id' : 'organization_id'
       if (table !== 'profiles' && page.some((row) => row[key] !== org)) throw new Error(`Linha de outra empresa em ${table}`)
       // Mesmo corte dos arquivos (data_export_files): anexo concluído depois do início não teria o arquivo no ZIP.
-      const { kept, late: cut } = cutPage(table, page, startedAt, reportIds)
-      if (cut) late[table] = (late[table] ?? 0) + cut
+      const { kept, late: out } = cutPage(table, page, cut)
+      if (out) late[table] = (late[table] ?? 0) + out
       rows.push(...kept)
       total += kept.length
       const more = page.length === PAGE_ROWS
@@ -193,8 +193,11 @@ async function run(server: SupabaseClient, url: string, exportId: string, starte
     if (error) throw new Error('Exportação não encontrada')
     const done = new Set((row.parts as Part[]).map((part) => part.n))
     // A lista é cortada no início do processamento (started_at), então o plano é o mesmo em toda continuação.
-    const listed = await rpc<StoredFile[]>(server, 'data_export_files', { p_export: exportId, p_lease: lease })
-    const { packed: files, reportIds, missingPdf } = reportCut(listed)
+    // Plano fixado na primeira chamada (qualquer reserva lê o mesmo), lido em páginas até o fim.
+    const startedAtMs = cutInstant(row.started_at)
+    const plan = await readPlan((after) => rpc<(StoredFile & { object_key: string | null; total: number })[]>(server,
+      'data_export_files', { p_export: exportId, p_lease: lease, p_after_id: after?.id ?? null, p_after_variant: after?.variant ?? null }))
+    const { packed: files, attachmentIds, reportIds, missingPdf } = planCut(plan)
     const fileParts = planFileParts(files, PART_BYTES, PART_FILES)
     const total = 1 + fileParts.length
     for (let n = 1; n <= total; n++) {
@@ -208,7 +211,7 @@ async function run(server: SupabaseClient, url: string, exportId: string, starte
         return
       }
       const built = n === 1
-        ? await dataPart(server, exportId, lease, org, total, cutInstant(row.started_at), reportIds, missingPdf)
+        ? await dataPart(server, exportId, lease, org, total, startedAtMs, { attachmentIds, reportIds }, missingPdf)
         : await filesPart(server, exportId, lease, fileParts[n - 2]!, n)
       // A reserva entra no nome: invocação antiga (reserva vencida) nunca sobrescreve a parte de outra.
       const path = `${org}/${exportId}/parte-${String(n).padStart(2, '0')}-${lease}.zip`

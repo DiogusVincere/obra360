@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, it } from 'vitest'
-import { cutInstant, cutPage, partLimitBytes, reportCut, uploadSizeFailure, UserFacingError } from './limits.ts'
+import { cutInstant, cutPage, partLimitBytes, planCut, readPlan, uploadSizeFailure, UserFacingError } from './limits.ts'
 
 const MB = 1024 * 1024
 
@@ -17,30 +17,50 @@ it('recusa por tamanho do armazenamento vira mensagem clara; outras falhas não'
   expect(uploadSizeFailure(null)).toBeNull()
 })
 
-const start = cutInstant('2026-12-22 10:00:00.5+00')
-const keptIds = (table: string, page: Record<string, unknown>[], ids: ReadonlySet<string> = new Set()) =>
-  cutPage(table, page, start, ids).kept.map((row) => row.id)
+type Row = { attachment_id: string; variant: string; object_key: string | null; total: number }
+const linha = (attachment_id: string, variant: string, object_key: string | null = `k/${attachment_id}/${variant}`, total = 0): Row =>
+  ({ attachment_id, variant, object_key, total })
+const plano = [linha('foto', 'display'), linha('foto', 'record', null), linha('sem-arquivo', 'record', null),
+  linha('r1', 'report'), linha('r-sem-pdf', 'report_missing', null)]
+const keptIds = (table: string, page: Record<string, unknown>[]) => cutPage(table, page, planCut(plano)).kept.map((row) => row.id)
 
-it('anexo concluído depois do início sai da parte de dados; antes, pendente ou sem data, fica', () => {
-  const page = [{ id: 'depois', uploaded_at: '2026-12-22T10:00:01.000+00:00' }, { id: 'antes', uploaded_at: '2026-12-22T09:59:59.000+00:00' },
-    { id: 'pendente', uploaded_at: null }]
-  expect(keptIds('attachments', page)).toEqual(['antes', 'pendente'])
-  expect(cutPage('attachments', page, start, new Set()).late).toBe(1)
-  expect(keptIds('projects', [{ id: 'p', uploaded_at: '2026-12-22T10:00:01.000+00:00' }])).toEqual(['p'])
+it('plano → arquivos a empacotar e o que fica nos dados', () => {
+  const cut = planCut(plano)
+  expect(cut.packed.map((r) => `${r.attachment_id}/${r.variant}`)).toEqual(['foto/display', 'r1/report'])
+  expect([...cut.attachmentIds]).toEqual(['foto', 'sem-arquivo'])
+  expect([...cut.reportIds]).toEqual(['r1', 'r-sem-pdf'])
+  expect(cut.missingPdf).toEqual(['r-sem-pdf'])
 })
 
-it('lista de arquivos → corte dos relatórios: finalizado depois sai, sem PDF no Storage fica e é listado à parte', () => {
-  const { packed, reportIds, missingPdf } = reportCut([
-    { attachment_id: 'foto', variant: 'display' }, { attachment_id: 'r1', variant: 'report' },
-    { attachment_id: 'r-sem-pdf', variant: 'report_missing' },
-  ])
-  expect(packed.map((f) => f.attachment_id)).toEqual(['foto', 'r1'])
-  expect(missingPdf).toEqual(['r-sem-pdf'])
+it('anexo concluído fora do plano sai da parte de dados; no plano (com ou sem arquivo) ou pendente, fica', () => {
+  const page = [{ id: 'foto', upload_status: 'complete' }, { id: 'sem-arquivo', upload_status: 'complete' },
+    { id: 'depois', upload_status: 'complete' }, { id: 'pendente', upload_status: 'pending' }]
+  expect(keptIds('attachments', page)).toEqual(['foto', 'sem-arquivo', 'pendente'])
+  expect(cutPage('attachments', page, planCut(plano)).late).toBe(1)
+  expect(keptIds('projects', [{ id: 'depois', upload_status: 'complete' }])).toEqual(['depois'])
+})
+
+it('relatório com PDF fora do plano sai; no plano (mesmo sem o PDF no Storage) ou sem PDF, fica', () => {
   const page = [{ id: 'r1', pdf_sha256: 'a' }, { id: 'r-sem-pdf', pdf_sha256: 'a' }, { id: 'r-depois', pdf_sha256: 'a' },
     { id: 'r-rascunho', pdf_sha256: null }]
-  expect(keptIds('report_snapshots', page, reportIds)).toEqual(['r1', 'r-sem-pdf', 'r-rascunho'])
-  // Sem a lista (reportIds vazio), todo relatório com PDF sairia: o teste prova que a lista chega ao corte.
-  expect(keptIds('report_snapshots', page)).toEqual(['r-rascunho'])
+  expect(keptIds('report_snapshots', page)).toEqual(['r1', 'r-sem-pdf', 'r-rascunho'])
+  // Sem o plano, todo relatório com PDF sairia: o teste prova que o plano chega ao corte.
+  expect(cutPage('report_snapshots', page, planCut([])).kept.map((r) => r.id)).toEqual(['r-rascunho'])
+})
+
+it('plano lido em páginas pela chave até vir página vazia; total que não bate falha a exportação', async () => {
+  const todas = Array.from({ length: 5 }, (_, n) => linha(`a${n}`, 'display', 'k', 5))
+  const pedidos: unknown[] = []
+  const pagina = (tamanho: number, lista = todas) => async (after: { id: string; variant: string } | null) => {
+    pedidos.push(after)
+    const inicio = after ? lista.findIndex((r) => r.attachment_id === after.id && r.variant === after.variant) + 1 : 0
+    return lista.slice(inicio, inicio + tamanho)
+  }
+  expect((await readPlan(pagina(2))).map((r) => r.attachment_id)).toEqual(['a0', 'a1', 'a2', 'a3', 'a4'])
+  expect(pedidos).toEqual([null, { id: 'a1', variant: 'display' }, { id: 'a3', variant: 'display' }, { id: 'a4', variant: 'display' }])
+  // A API cortou a página (max_rows menor que o pedido) e a última não veio: a soma não bate com o total.
+  await expect(readPlan(async (after) => after ? [] : todas.slice(0, 3))).rejects.toThrow('Lista de arquivos incompleta: 3 de 5')
+  expect(await readPlan(async () => [])).toEqual([])
 })
 
 it('início nulo ou inválido para a exportação em vez de deixar passar tudo', () => {

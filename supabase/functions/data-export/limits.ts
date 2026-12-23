@@ -24,19 +24,6 @@ export function uploadSizeFailure(error: { message?: string; statusCode?: string
   return null
 }
 
-/**
- * Linha que sai da parte de dados porque o arquivo dela ficou fora do corte do início do processamento: anexo concluído
- * depois do início, ou relatório com PDF que não está na lista de arquivos (data_export_files, finalizado depois do início).
- * O ZIP não lista registro sem o arquivo; ele entra na próxima exportação.
- * shortcut: o JS compara em milissegundos e o banco em microssegundos; anexo concluído no mesmo milissegundo do início
- * pode ficar sem o arquivo. Aceito: janela de 1 ms.
- */
-function lateRow(table: string, row: Record<string, unknown>, startedAt: number, reportIds: ReadonlySet<string>) {
-  if (table === 'attachments') return typeof row.uploaded_at === 'string' && Date.parse(row.uploaded_at) > startedAt
-  if (table === 'report_snapshots') return row.pdf_sha256 != null && !reportIds.has(String(row.id))
-  return false
-}
-
 /** Início do processamento em milissegundos; sem ele não há corte, e a exportação para. */
 export function cutInstant(startedAt: unknown) {
   const at = typeof startedAt === 'string' ? Date.parse(startedAt) : NaN
@@ -44,21 +31,48 @@ export function cutInstant(startedAt: unknown) {
   return at
 }
 
-type FileRow = { attachment_id: string; variant: string }
+type PlanRow = { attachment_id: string; variant: string; object_key: string | null; total: number }
 
 /**
- * Separa a lista de data_export_files: os arquivos a empacotar, os relatórios finalizados até o início (ficam nos dados) e,
- * entre eles, os que estão sem o PDF no Storage (o manifest diz que falta, o registro não some).
+ * Lê o plano fixo de data_export_files inteiro, página a página pela chave (attachment_id, variant), até vir página vazia.
+ * A API corta cada resposta em max_rows: se a soma não bater com o total que o banco diz, a exportação falha em vez de
+ * sair incompleta.
  */
-export function reportCut<T extends FileRow>(files: T[]) {
-  const missingPdf = files.filter((file) => file.variant === 'report_missing').map((file) => file.attachment_id)
-  const reportIds = new Set(files.filter((file) => file.variant === 'report').map((file) => file.attachment_id))
-  for (const id of missingPdf) reportIds.add(id)
-  return { packed: files.filter((file) => file.variant !== 'report_missing'), reportIds, missingPdf }
+export async function readPlan<T extends PlanRow>(page: (after: { id: string; variant: string } | null) => Promise<T[]>) {
+  const rows: T[] = []
+  let total = 0
+  for (;;) {
+    const last = rows[rows.length - 1]
+    const next = await page(last ? { id: last.attachment_id, variant: last.variant } : null)
+    if (!next.length) break
+    total = next[0]!.total
+    rows.push(...next)
+  }
+  if (rows.length !== total) throw new Error(`Lista de arquivos incompleta: ${rows.length} de ${total}`)
+  return rows
 }
 
-/** Uma página da parte de dados sem as linhas cortadas no início do processamento, e quantas saíram. */
-export function cutPage(table: string, page: Record<string, unknown>[], startedAt: number, reportIds: ReadonlySet<string>) {
-  const kept = page.filter((row) => !lateRow(table, row, startedAt, reportIds))
+/**
+ * Separa o plano: os arquivos a empacotar e o que fica nos dados. Anexo concluído só fica se estiver no plano (linha
+ * 'record'); relatório com PDF só fica se estiver no plano ('report', ou 'report_missing' quando o PDF não está no
+ * Storage, que o manifest lista). Assim registro e arquivo saem juntos, e o que entrou depois vai na próxima exportação.
+ */
+export function planCut<T extends PlanRow>(plan: T[]) {
+  const ids = (variants: string[]) => new Set(plan.filter((row) => variants.includes(row.variant)).map((row) => row.attachment_id))
+  return {
+    packed: plan.filter((row) => row.object_key !== null && row.variant !== 'record' && row.variant !== 'report_missing'),
+    attachmentIds: ids(['record']),
+    reportIds: ids(['report', 'report_missing']),
+    missingPdf: [...ids(['report_missing'])],
+  }
+}
+type Cut = Pick<ReturnType<typeof planCut>, 'attachmentIds' | 'reportIds'>
+
+/** Uma página da parte de dados sem as linhas fora do plano, e quantas saíram. */
+export function cutPage(table: string, page: Record<string, unknown>[], cut: Cut) {
+  const out = (row: Record<string, unknown>) =>
+    (table === 'attachments' && row.upload_status === 'complete' && !cut.attachmentIds.has(String(row.id)))
+    || (table === 'report_snapshots' && row.pdf_sha256 != null && !cut.reportIds.has(String(row.id)))
+  const kept = page.filter((row) => !out(row))
   return { kept, late: page.length - kept.length }
 }

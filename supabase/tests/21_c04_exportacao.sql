@@ -1,7 +1,7 @@
 -- Brief C-04 — Exportação completa dos dados da empresa: só admin, cotas, filtro estrito por empresa, segredos fora,
 -- contagens, reserva do processamento, limpeza e auditoria.
 begin;
-select plan(115);
+select plan(120);
 \ir _fixtures.inc
 -- Só neste teste (desfeito no rollback): o próprio teste lê colunas que o app não lê.
 grant select on public.data_exports, public.attachments, public.document_versions to service_role;
@@ -289,7 +289,7 @@ select isnt(
   public.data_export_page(current_setting('tests.c04_first')::uuid, current_setting('tests.c04_lease')::uuid,
     'organization_members', 1, 1) -> 0 ->> 'id', 'Paginação avança sem repetir linha');
 select is((select array_agg(attachment_id::text || ':' || size_bytes order by attachment_id) from public.data_export_files(
-  current_setting('tests.c04_first')::uuid, current_setting('tests.c04_lease')::uuid) where variant not in ('report', 'report_missing')), array[tests.c04(21)::text || ':10'],
+  current_setting('tests.c04_first')::uuid, current_setting('tests.c04_lease')::uuid) where variant in ('display', 'thumb', 'original')), array[tests.c04(21)::text || ':10'],
   'Arquivos: só os concluídos da empresa A até o início, com o tamanho do anexo quando falta no Storage');
 select is((select array_agg(attachment_id::text || ':' || size_bytes || ':' || object_key order by attachment_id) from public.data_export_files(
   current_setting('tests.c04_first')::uuid, current_setting('tests.c04_lease')::uuid) where variant = 'report'),
@@ -301,6 +301,30 @@ select ok(not exists (select 1 from public.data_export_files(current_setting('te
 select is((select variant || ':' || coalesce(object_key, 'sem objeto') from public.data_export_files(
   current_setting('tests.c04_first')::uuid, current_setting('tests.c04_lease')::uuid) where attachment_id = tests.c04(45)),
   'report_missing:sem objeto', 'Arquivos: relatório finalizado antes do início sem PDF no Storage volta marcado, sem objeto');
+-- Plano em páginas pela chave (attachment_id, variant): página de 1 traz a primeira linha, a seguinte começa depois dela.
+create temp table c04_plano as select * from public.data_export_files(current_setting('tests.c04_first')::uuid,
+  current_setting('tests.c04_lease')::uuid);
+select is((select array_agg(attachment_id::text || '/' || variant) from public.data_export_files(current_setting('tests.c04_first')::uuid,
+  current_setting('tests.c04_lease')::uuid, (select attachment_id from c04_plano order by attachment_id, variant limit 1),
+  (select variant from c04_plano order by attachment_id, variant limit 1), 2)),
+  (select array_agg(attachment_id::text || '/' || variant) from (select * from c04_plano order by attachment_id, variant offset 1 limit 2) x),
+  'Arquivos: a página seguinte começa depois da última linha lida, na mesma ordem');
+select ok((select bool_and(total = (select count(*) from c04_plano)) from c04_plano) and (select count(*) from c04_plano) > 2,
+  'Arquivos: cada linha traz o total do plano, para conferir que a leitura foi inteira');
+select throws_ok(format($$ select * from public.data_export_files(%L, %L, null, null, 1001) $$,
+  current_setting('tests.c04_first'), current_setting('tests.c04_lease')), '22023', null, 'Página acima de 1000 linhas é recusada');
+-- Anexo que fica visível depois da primeira leitura (gravação que começou antes do início): o plano não muda.
+reset role;
+insert into public.attachments (id, organization_id, project_id, size_bytes, sha256_original, sha256_stored,
+  upload_status, uploaded_at, author_id, created_by) values
+  (tests.c04(25), tests.org('A'), tests.c04(1), 10, repeat('a', 64), repeat('a', 64), 'complete', now(), tests.uid('admin_a'), tests.uid('admin_a'));
+insert into storage.objects (bucket_id, name, metadata)
+select 'org-files', storage_key, '{"size": "10", "mimetype": "application/pdf"}'::jsonb from public.attachments where id = tests.c04(25);
+set local role service_role;
+select is((select array_agg(attachment_id::text || '/' || variant order by attachment_id, variant) from public.data_export_files(
+  current_setting('tests.c04_first')::uuid, current_setting('tests.c04_lease')::uuid)),
+  (select array_agg(attachment_id::text || '/' || variant order by attachment_id, variant) from c04_plano),
+  'Arquivos: registro que aparece entre duas continuações não muda o plano (as partes não se deslocam)');
 select throws_ok(format($$ select public.record_data_export_part(%L, %L, %L) $$,
   current_setting('tests.c04_first'), current_setting('tests.c04_lease'),
   jsonb_build_object('n', 1, 'path', tests.org('B') || '/' || current_setting('tests.c04_first') || '/parte-01-' || current_setting('tests.c04_lease') || '.zip',
@@ -336,6 +360,10 @@ select lives_ok($$ select set_config('tests.c04_expires', public.finish_data_exp
   current_setting('tests.c04_lease')::uuid)::text, true) $$, 'Exportação concluída');
 select ok(current_setting('tests.c04_expires')::timestamptz
   between now() + interval '23 hours 59 minutes' and now() + interval '24 hours 1 minute', 'Arquivos ficam 24 horas');
+reset role;
+select is((select count(*)::int from app.data_export_plans where export_id = current_setting('tests.c04_first')::uuid), 0,
+  'Plano de arquivos é apagado quando a exportação termina');
+set local role service_role;
 select throws_ok($$ select public.record_data_export_links(current_setting('tests.c04_first')::uuid, tests.uid('eng_a')) $$,
   '42501', null, 'Só admin gera links');
 select throws_ok($$ select public.record_data_export_links(current_setting('tests.c04_first')::uuid, tests.uid('admin_b')) $$,
