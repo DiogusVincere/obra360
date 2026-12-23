@@ -88,7 +88,7 @@ export default defineConfig(({ mode }) => {
       environment: 'jsdom',
       // Passa o supabase-js pelos mesmos aliases do build: os testes rodam com o Realtime substituído, como o app.
       server: { deps: { inline: [/@supabase[\\/]supabase-js/] } },
-      include: ['src/**/*.spec.ts', 'supabase/functions/rdo-pdf/rdo-pdf_test.ts', 'supabase/functions/report-pdf/report-pdf_test.ts', 'supabase/functions/email-dispatch/email-dispatch_test.ts', 'supabase/functions/data-export/limits_test.ts', 'supabase/functions/_shared/server-key_test.ts'],
+      include: ['src/**/*.spec.ts', 'supabase/functions/rdo-pdf/rdo-pdf_test.ts', 'supabase/functions/report-pdf/report-pdf_test.ts', 'supabase/functions/email-dispatch/email-dispatch_test.ts', 'supabase/functions/data-export/limits_test.ts', 'supabase/functions/_shared/server-key_test.ts', 'scripts/deploy-checks.spec.mjs'],
       // As funções importam `npm:` (Deno); no teste, o pacote instalado (simulado com vi.mock) ou um substituto.
       alias: {
         'npm:@supabase/supabase-js@2': '@supabase/supabase-js',

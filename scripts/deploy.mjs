@@ -18,6 +18,7 @@ import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
 import readline from 'node:readline/promises'
+import { emailProblems, mainProblem, partMb } from './deploy-checks.mjs'
 
 const OPTIONS = ['--ensaio', '--sem-navegador']
 const unknown = process.argv.slice(2).filter((a) => !OPTIONS.includes(a))
@@ -179,6 +180,7 @@ async function http(url, init = {}) {
 // ---------------------------------------------------------------- contexto e passos
 
 const ctx = {
+  partMb: null, // DATA_EXPORT_MAX_PART_MB já validado; null = sem limite próprio
   supabaseUrl: '', // URL pública da API (build, CSP e checagem)
   functionsFromDb: '', // URL das funções vista de dentro do banco (agendamentos)
   publishableKey: '',
@@ -249,6 +251,18 @@ step('Conferir ferramentas e variáveis', async () => {
     }
     return
   }
+  // O site e as funções saem desta pasta: fora da main (ou atrás dela) publicaria código que não está aprovado.
+  const git = (...args) => {
+    const r = spawnSync('git', args, { cwd: ROOT, env: childEnv(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+    if (r.error || r.status !== 0) fail(`git ${args[0]} falhou: o deploy precisa de uma cópia do repositório com git.\n${tail(r)}`)
+    return r.stdout.trim()
+  }
+  git('fetch', '--quiet', 'origin', 'main')
+  const [behind, ahead] = git('rev-list', '--left-right', '--count', 'origin/main...HEAD').split(/\s+/).map(Number)
+  const branchIssue = mainProblem({ branch: git('rev-parse', '--abbrev-ref', 'HEAD'), behind, ahead,
+    dirty: !!git('status', '--porcelain', '--untracked-files=no') })
+  if (branchIssue) fail(branchIssue)
+  try { ctx.partMb = partMb(E.DATA_EXPORT_MAX_PART_MB) } catch (err) { fail(err.message) }
   need('SUPABASE_PROJECT_REF', 'SUPABASE_ACCESS_TOKEN', 'SUPABASE_DB_PASSWORD', 'VITE_SUPABASE_ANON_KEY',
     'VITE_APP_NAME', 'CLOUDFLARE_ACCOUNT_ID', 'PDF_CLOUDFLARE_API_TOKEN')
   if (!/^[a-z]{20}$/.test(E.SUPABASE_PROJECT_REF)) fail('SUPABASE_PROJECT_REF precisa ser o id de 20 letras do projeto.')
@@ -417,6 +431,10 @@ if (!ENSAIO) {
       fail('a senha precisa ter no mínimo 8 caracteres e exigir letras e números (roteiro seção 0, "Autenticação"):'
         + ' ajuste em Authentication > Sign In / Providers > Email e rode de novo.')
     }
+    // SMTP e modelos: só nomes vão para a tela, nunca o servidor, o usuário, a senha nem o remetente.
+    const mail = emailProblems(auth, fs.readFileSync(path.join(ROOT, 'supabase', 'templates', 'acesso.html'), 'utf8'))
+    if (mail.errors.length) fail(`e-mail de acesso: ${mail.errors.join(' ')} Ajuste em Authentication > Emails e rode de novo.`)
+    for (const note of mail.warnings) console.log(`      AVISO: ${note}`)
     for (const note of ctx.authNotes) console.log(`      AVISO: ${note}`)
   })
 
@@ -473,6 +491,11 @@ if (!ENSAIO) {
       APP_NAME: appName,
       CLOUDFLARE_ACCOUNT_ID: E.CLOUDFLARE_ACCOUNT_ID,
       CLOUDFLARE_API_TOKEN: E.PDF_CLOUDFLARE_API_TOKEN,
+      ...(ctx.partMb ? { DATA_EXPORT_MAX_PART_MB: ctx.partMb } : {}),
+    }
+    if (!ctx.partMb) {
+      console.log('      AVISO: sem DATA_EXPORT_MAX_PART_MB, a exportação manda partes de até 90 MB: o limite global de upload do'
+        + ' projeto precisa aceitar 100 MB (plano gratuito: 50 MB, conferir na data). Senão, preencha o valor no .env.deploy.')
     }
     if (ctx.email) {
       Object.assign(secrets, { RESEND_API_KEY: E.RESEND_API_KEY, EMAIL_FROM_ADDRESS: E.EMAIL_FROM_ADDRESS,
@@ -697,7 +720,7 @@ step('Checar a saúde', async () => {
 const MANUAL = [
   `Histórico de migrações: npx supabase migration list --remote=${E.SUPABASE_PROJECT_REF ?? '<código>'} mostra cada versão nas duas colunas.`,
   'Autenticação: conferir "Confirm email" e "Allow new users to sign up" ligadas e senha mínima 8 com letras e números (roteiro seção 0).',
-  'SMTP próprio, DNS do domínio e modelos de e-mail (supabase/templates/acesso.html), seção 0: sem isso o e-mail de acesso falha.',
+  'DNS do domínio do e-mail (seção 0). SMTP próprio e o código nos modelos de e-mail já foram conferidos.',
   'E-mail "nova atualização": ligar só pelo passo 8 da seção 4b, depois do domínio verificado.',
   'Administrador da plataforma (seção 0, "Depois do primeiro acesso") e segundo fator (seção 6b).',
   'Publicar em /dev os textos revisados de Termos, Privacidade e DPA antes de liberar para clientes reais.',

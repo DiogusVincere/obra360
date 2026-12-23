@@ -45,6 +45,11 @@ node scripts/deploy.mjs --ensaio
 6. Copiar o modelo e preencher (`cp .env.deploy.example .env.deploy`). O modelo diz o que é segredo e onde achar cada
    valor. O `.env.deploy` fica só neste computador, e o git o ignora. Nunca o envie por e-mail, WhatsApp nem pasta
    compartilhada. Ele é a exceção ao "valores no cofre": vale para o deploy feito deste computador.
+7. Em Authentication > Emails: SMTP próprio configurado e `supabase/templates/acesso.html` colado nos modelos **Magic
+   link or OTP** e **Confirm sign up** (seção 0, "Autenticação"). O script para se faltar o SMTP próprio ou se um dos
+   dois modelos não tiver o código de 6 dígitos; nunca mostra servidor, usuário, senha nem remetente do SMTP.
+8. Rodar da **main**, atualizada (`git switch main` e `git pull`), sem arquivo alterado: o script para em outra branch,
+   com a main atrás ou à frente da `origin/main`, ou com mudança não commitada.
 ```bash
 node scripts/deploy.mjs            # pede o código do projeto para confirmar o destino
 ```
@@ -57,8 +62,8 @@ node scripts/deploy.mjs            # pede o código do projeto para confirmar o 
   "Desligar e religar".
 
 **Depois, à mão** (o script repete esta lista no fim):
-- configurar o servidor próprio de envio de e-mails (SMTP), o DNS do domínio e os modelos de e-mail
-  (`supabase/templates/acesso.html`), seção 0, "Autenticação": sem isso os e-mails de acesso falham no uso real;
+- configurar o DNS do domínio dos e-mails (seção 0, "Autenticação"); o SMTP próprio e o código nos modelos o script
+  já conferiu (item 7 acima);
 - ligar o e-mail "nova atualização" (seção 4b, passo 8), se for usar;
 - cadastrar o administrador da plataforma (seção 0, "Depois do primeiro acesso") e ativar o segundo fator (seção 6b);
 - publicar em `/dev` os textos revisados de Termos, Privacidade e DPA antes de liberar para clientes reais;
@@ -259,7 +264,7 @@ e cada miniatura cai no pedido normal. Mas aí o ganho de LCP some. Publicar a f
 | `project-photo` | `PROJECT_PHOTO_ALLOWED_ORIGIN` |
 | `rdo-pdf` | `APP_NAME` (nome do produto no PDF), `PROJECT_PDF_ALLOWED_ORIGIN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` |
 | `report-pdf` | `PROJECT_PDF_ALLOWED_ORIGIN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` |
-| `data-export` | `DATA_EXPORT_ALLOWED_ORIGIN`; opcional `DATA_EXPORT_MAX_PART_MB` (inteiro de 1 a 90; sem ele, 90). Com limite global de upload abaixo de 100 MB (plano gratuito: 50 MB, conferir na data), gravar `DATA_EXPORT_MAX_PART_MB` abaixo desse limite, por exemplo 45. O script de deploy não grava esse segredo |
+| `data-export` | `DATA_EXPORT_ALLOWED_ORIGIN`; opcional `DATA_EXPORT_MAX_PART_MB` (inteiro de 1 a 90; sem ele, 90). Com limite global de upload abaixo de 100 MB (plano gratuito: 50 MB, conferir na data), gravar `DATA_EXPORT_MAX_PART_MB` abaixo desse limite, por exemplo 45. Preenchido no `.env.deploy`, o script de deploy valida e grava; vazio, avisa que o plano precisa aceitar 100 MB |
 | `email-dispatch` | `RESEND_API_KEY`, `EMAIL_FROM_ADDRESS`, `EMAIL_APP_URL`, `EMAIL_APP_NAME` (seção 4b). Local: `EMAIL_PROVIDER=smtp` e `EMAIL_SMTP_URL` no lugar da chave |
 
 Exemplo (valores fictícios; cada comando grava no projeto ligado):
@@ -321,8 +326,8 @@ passa pelas funções (service role), depois da checagem de permissão no banco,
 
 Conferir depois das migrações: `select id, public, file_size_limit, allowed_mime_types from storage.buckets;` (todos
 com `public = false`). O limite global de upload do projeto precisa ser de pelo menos 100 MB para o `org-exports`
-(conferir na data no painel e no plano). Se o plano não permitir, grave o segredo `DATA_EXPORT_MAX_PART_MB` da
-`data-export` abaixo do limite global (tabela da seção 2); sem ele, uma exportação grande falha ao enviar a parte.
+(conferir na data no painel e no plano). Se o plano não permitir, preencha `DATA_EXPORT_MAX_PART_MB` no `.env.deploy`
+abaixo do limite global (tabela da seção 2) e rode o deploy; sem ele, uma exportação grande falha ao enviar a parte.
 
 ## 4. Agendamentos
 
