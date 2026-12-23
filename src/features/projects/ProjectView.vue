@@ -7,11 +7,12 @@ import { classifyFailure } from '@/features/offline/errors'
 import { ReadOnlyError, readOnlyOffline } from '@/features/offline/readOnlyMode'
 import { errorMessage } from '@/shared/lib/errors'
 import { trackUnsavedForm } from '@/shared/lib/unsavedEdits'
-import type { Tables, TablesInsert } from '@/shared/types/database'
+import type { Json, Tables, TablesInsert } from '@/shared/types/database'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 import { workspaceAccess } from './access'
 import { contractModes, projectStatuses, projectTypes } from './labels'
 import ProjectAcknowledgments from './ProjectAcknowledgments.vue'
+import { readAddress, writeAddress } from './address'
 import ProjectAlerts from './ProjectAlerts.vue'
 import ProjectDocuments from './ProjectDocuments.vue'
 import ProjectPeople from './ProjectPeople.vue'
@@ -22,7 +23,7 @@ const router = useRouter()
 const defaults = () => ({
   name: '', code: '', description: '', type: 'residential_new' as Tables<'projects'>['type'],
   contract_mode: 'lump_sum' as Tables<'projects'>['contract_mode'], status: 'planning' as Tables<'projects'>['status'],
-  financed: false, financing_agent: '', address: '', property_registration: '', built_area: null as number | null,
+  financed: false, financing_agent: '', address: '', neighborhood: '', city: '', state: '', property_registration: '', built_area: null as number | null,
   permit_number: '', permit_expires_on: '', approved_project: false, approved_on: '', cno: '',
   planned_start: '', planned_end: '', actual_start: '', actual_end: '', handover_on: '', warranty_until: '',
 })
@@ -42,6 +43,7 @@ const formReady = computed(() => !!project.value || (!props.projectId && edit.va
 const readOnly = computed(() => !!project.value && !edit.value)
 const summary = computed(() => (project.value ? projectSummary(project.value) : []))
 const isArchived = computed(() => !!project.value?.archived_at || project.value?.status === 'archived')
+const federativeUnits = 'AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' ')
 const dateFields = {
   planned_start: 'Início previsto', planned_end: 'Fim previsto', actual_start: 'Início real',
   actual_end: 'Fim real', handover_on: 'Entrega', warranty_until: 'Garantia até',
@@ -53,7 +55,8 @@ function populate(row: Tables<'projects'>) {
   form.value = {
     name: row.name, code: row.code, description: row.description ?? '', type: row.type,
     contract_mode: row.contract_mode, status: row.status, financed: row.financed, financing_agent: row.financing_agent ?? '',
-    address: typeof address === 'object' && address && !Array.isArray(address) && typeof address.text === 'string' ? address.text : '',
+    address: readAddress(address).text, neighborhood: readAddress(address).neighborhood, city: readAddress(address).city,
+    state: readAddress(address).state,
     property_registration: row.property_registration ?? '', built_area: row.built_area,
     permit_number: row.permit_number ?? '', permit_expires_on: row.permit_expires_on ?? '',
     approved_project: row.approved_project, approved_on: row.approved_on ?? '', cno: row.cno ?? '',
@@ -120,10 +123,11 @@ async function save(archive?: boolean) {
   const restoringLegacyStatus = archive === false && project.value?.status === 'archived'
   try {
     const f = form.value
-    const base = project.value?.address
-    const address = typeof base === 'object' && base && !Array.isArray(base) ? { ...base, text: f.address.trim() } : { text: f.address.trim() }
+    // Bairro, cidade e UF vão dentro do endereço (jsonb), não como colunas: ficam fora do que vai para a tabela.
+    const { neighborhood, city, state, ...columns } = f
+    const address = writeAddress(project.value?.address, f.address, { neighborhood, city, state }) as NonNullable<Json>
     const fields: Omit<TablesInsert<'projects'>, 'organization_id'> = {
-      ...f, name: f.name.trim(), code: f.code.trim(), description: f.description.trim() || null, address,
+      ...columns, name: f.name.trim(), code: f.code.trim(), description: f.description.trim() || null, address,
       financing_agent: f.financed ? f.financing_agent.trim() || null : null,
       property_registration: f.property_registration.trim() || null, built_area: typeof f.built_area === 'number' ? f.built_area : null,
       permit_number: f.permit_number.trim() || null, permit_expires_on: f.permit_expires_on || null,
@@ -323,7 +327,22 @@ async function save(archive?: boolean) {
         </fieldset>
         <fieldset :disabled="!edit || saving || isArchived">
           <legend>Imóvel e legal</legend>
-          <label>Endereço <input v-model="form.address"></label>
+          <label>Endereço (só a equipe vê) <input v-model="form.address"></label>
+          <label>Bairro (o cliente vê no portal) <input
+            v-model="form.neighborhood"
+            maxlength="80"
+            autocomplete="off"
+          ></label>
+          <label>Cidade (o cliente vê no portal) <input
+            v-model="form.city"
+            maxlength="80"
+            autocomplete="off"
+          ></label>
+          <label>UF (o cliente vê no portal) <select v-model="form.state"><option value="">Não informar</option><option
+            v-for="uf in federativeUnits"
+            :key="uf"
+            :value="uf"
+          >{{ uf }}</option></select></label>
           <label>Matrícula do imóvel <input v-model="form.property_registration"></label>
           <label>Área construída (m²) <input
             v-model.number="form.built_area"

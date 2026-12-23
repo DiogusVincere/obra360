@@ -140,3 +140,22 @@ it('arquivar pergunta antes de descartar o que foi digitado, e só quando há ed
   expect(confirm).toHaveBeenCalledOnce()
   expect(server.row.archived_at).toBeTruthy()
 })
+
+it('bairro, cidade e UF vão dentro do endereço, sem apagar as outras chaves, e voltam ao reabrir', async () => {
+  const server = fakeProjects()
+  server.row.address = { text: 'Rua DEMONSTRATIVA, 10', cep: '80000-000' }
+  const { view } = await openForm()
+  const field = (label: string) => view.findAll('label').find((item) => item.text().startsWith(label))!
+  await field('Bairro').get('input').setValue('Centro')
+  await field('Cidade').get('input').setValue('Curitiba')
+  await field('UF').get('select').setValue('PR')
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(server.row.address).toEqual({ text: 'Rua DEMONSTRATIVA, 10', cep: '80000-000', neighborhood: 'Centro', city: 'Curitiba', state: 'PR' })
+  // Não são colunas da tabela: não vão no corpo da gravação.
+  expect(server.row).not.toHaveProperty('neighborhood')
+  expect(server.row).not.toHaveProperty('city')
+  expect((field('Bairro').get('input').element as HTMLInputElement).value).toBe('Centro')
+  expect((field('UF').get('select').element as HTMLSelectElement).value).toBe('PR')
+  view.unmount()
+})
