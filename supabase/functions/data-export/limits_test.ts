@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, it } from 'vitest'
-import { cutInstant, cutPage, partLimitBytes, planCut, readPlan, uploadSizeFailure, UserFacingError } from './limits.ts'
+import { citations, cutInstant, cutPage, partLimitBytes, planCut, readPlan, uploadSizeFailure, UserFacingError } from './limits.ts'
 
 const MB = 1024 * 1024
 
@@ -66,4 +66,14 @@ it('plano lido em páginas pela chave até vir página vazia; total que não bat
 it('início nulo ou inválido para a exportação em vez de deixar passar tudo', () => {
   expect(() => cutInstant(null)).toThrow('Exportação sem início de processamento')
   expect(() => cutInstant('não é data')).toThrow('Exportação sem início de processamento')
+})
+
+it('referência a anexo cortado fica na linha e o anexo citado vai para a lista da próxima exportação', () => {
+  const c = citations()
+  // Versão de PDF e vínculo de foto lidos antes da tabela de anexos; ordem não importa.
+  c.add('document_versions', [{ id: 'v1', attachment_id: 'no-zip' }, { id: 'v2', attachment_id: 'foto' }])
+  c.add('technical_responsibilities', [{ id: 't1', pdf_attachment_id: 'pendente' }, { id: 't2', pdf_attachment_id: null }])
+  c.add('attachments', cutPage('attachments', [{ id: 'foto', upload_status: 'complete' }, { id: 'no-zip', upload_status: 'complete' },
+    { id: 'pendente', upload_status: 'pending' }], planCut(plano)).kept)
+  expect(c.missing()).toEqual(['no-zip'])
 })
