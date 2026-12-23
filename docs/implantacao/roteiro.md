@@ -259,7 +259,7 @@ e cada miniatura cai no pedido normal. Mas aí o ganho de LCP some. Publicar a f
 | `project-photo` | `PROJECT_PHOTO_ALLOWED_ORIGIN` |
 | `rdo-pdf` | `APP_NAME` (nome do produto no PDF), `PROJECT_PDF_ALLOWED_ORIGIN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` |
 | `report-pdf` | `PROJECT_PDF_ALLOWED_ORIGIN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` |
-| `data-export` | `DATA_EXPORT_ALLOWED_ORIGIN` |
+| `data-export` | `DATA_EXPORT_ALLOWED_ORIGIN`; opcional `DATA_EXPORT_MAX_PART_MB` (inteiro de 1 a 90; sem ele, 90). Com limite global de upload abaixo de 100 MB (plano gratuito: 50 MB, conferir na data), gravar `DATA_EXPORT_MAX_PART_MB` abaixo desse limite, por exemplo 45. O script de deploy não grava esse segredo |
 | `email-dispatch` | `RESEND_API_KEY`, `EMAIL_FROM_ADDRESS`, `EMAIL_APP_URL`, `EMAIL_APP_NAME` (seção 4b). Local: `EMAIL_PROVIDER=smtp` e `EMAIL_SMTP_URL` no lugar da chave |
 
 Exemplo (valores fictícios; cada comando grava no projeto ligado):
@@ -321,7 +321,8 @@ passa pelas funções (service role), depois da checagem de permissão no banco,
 
 Conferir depois das migrações: `select id, public, file_size_limit, allowed_mime_types from storage.buckets;` (todos
 com `public = false`). O limite global de upload do projeto precisa ser de pelo menos 100 MB para o `org-exports`
-(conferir na data no painel e no plano).
+(conferir na data no painel e no plano). Se o plano não permitir, grave o segredo `DATA_EXPORT_MAX_PART_MB` da
+`data-export` abaixo do limite global (tabela da seção 2); sem ele, uma exportação grande falha ao enviar a parte.
 
 ## 4. Agendamentos
 
