@@ -40,6 +40,8 @@ const localThumbs = ref(new Map<string, string>())
 const loadError = ref('')
 const loading = ref(false)
 const offline = ref(false)
+// Nome da foto para quem usa leitor de tela: a descrição, ou a data e hora se não houver. Os botões repetidos por foto o usam.
+const photoName = (p: ServicePhoto) => p.description?.trim() || formatDateTime(p.captured_at ?? p.uploaded_at)
 // Publicar/ocultar e abrir o original falam com o servidor: sem rede ficam desabilitados.
 const online = ref(typeof navigator === 'undefined' || navigator.onLine)
 const NEEDS_NETWORK = 'Precisa de internet.'
@@ -308,6 +310,7 @@ async function toggleVisible(photo: ServicePhoto) {
           class="link"
           :disabled="!online || toggling.has(p.id)"
           :title="online ? undefined : NEEDS_NETWORK"
+          :aria-label="`${p.visible_to_client ? 'Ocultar do cliente' : 'Mostrar ao cliente'}: foto ${photoName(p)}`"
           @click="toggleVisible(p)"
         >
           {{ p.visible_to_client ? 'Ocultar do cliente' : 'Mostrar ao cliente' }}
@@ -318,6 +321,7 @@ async function toggleVisible(photo: ServicePhoto) {
           class="link"
           :disabled="!online"
           :title="online ? undefined : NEEDS_NETWORK"
+          :aria-label="`Original: foto ${photoName(p)}`"
           @click="open(p, 'original')"
         >
           Original

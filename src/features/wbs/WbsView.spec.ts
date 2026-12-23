@@ -409,3 +409,12 @@ it('colaborador sem rede e com o login vencido, com o diálogo aberto: confirmar
   await new Promise((resolve) => setTimeout(resolve, 50))
   expect(submit).not.toHaveBeenCalled()
 })
+
+it('o botão de mostrar ou ocultar o serviço ao cliente diz de qual serviço se trata, começando pelo texto visível', async () => {
+  Object.assign(answers, { edit: true, second: true })
+  await open(ALLOWED)
+  await vi.waitFor(() => expect(view.find('#wbs-item-servico').exists()).toBe(true))
+  await item('servico').trigger('click')
+  const botao = view.findAll('button').find((b) => /^(Mostrar|Ocultar) (ao|do) cliente$/.test(b.text()))!
+  expect(botao.attributes('aria-label')).toBe(`${botao.text()}: serviço ${answers.name}`)
+})
