@@ -1,0 +1,174 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { computed, reactive, ref } from 'vue'
+import { beforeEach, expect, it, vi } from 'vitest'
+import type { PortalDocumentItem, PortalProjectDetail } from './api'
+import { PORTAL_PROJECT_KEY } from './context'
+import PortalDocumentsView from './PortalDocumentsView.vue'
+import PortalGalleryView from './PortalGalleryView.vue'
+import PortalProjectLayout from './PortalProjectLayout.vue'
+import PortalProjectSummaryView from './PortalProjectSummaryView.vue'
+import PortalProjectsView from './PortalProjectsView.vue'
+import PortalTimelineView from './PortalTimelineView.vue'
+import { portalStorage } from './storage'
+
+// Dados DEMONSTRATIVO; as RPCs do portal ficam simuladas.
+const api = vi.hoisted(() => ({
+  getPortalProject: vi.fn(),
+  listPortalProjects: vi.fn(),
+  listPortalDocuments: vi.fn(),
+  listPortalPhotos: vi.fn(),
+  listPortalUpdates: vi.fn(),
+}))
+const route = vi.hoisted(() => ({ value: null as unknown as { name: string; query: Record<string, string> } }))
+vi.mock('@/services/supabase', () => ({ supabase: { rpc: vi.fn(), functions: { invoke: vi.fn() } } }))
+vi.mock('@/shared/config', () => ({ config: { supabaseUrl: 'http://127.0.0.1:54321' } }))
+vi.mock('./api', async (original) => ({ ...(await original<typeof import('./api')>()), ...api }))
+vi.mock('vue-router', async (original) => ({
+  ...(await original<typeof import('vue-router')>()),
+  useRoute: () => route.value,
+}))
+vi.mock('./storage', async (original) => ({
+  ...(await original<typeof import('./storage')>()),
+  prefetchPortalCovers: vi.fn(() => Promise.resolve()),
+}))
+
+const OBRA = '00000000-0000-4000-8000-000000000001'
+const project = (progress: number) => ({ project_id: OBRA, project_name: 'Obra DEMONSTRATIVO', progress }) as unknown as PortalProjectDetail
+const doc = (attachment: string, version: number): PortalDocumentItem => ({ document_id: 'doc', title: 'Memorial DEMONSTRATIVO',
+  category: 'project' as PortalDocumentItem['category'], version_id: `v${version}`, version, attachment_id: attachment,
+  published_at: '2026-12-01T12:00:00Z' })
+const showTab = () => {
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
+  document.dispatchEvent(new Event('visibilitychange'))
+}
+const withProject = (data: PortalProjectDetail) => ({
+  global: {
+    provide: { [PORTAL_PROJECT_KEY as symbol]: { project: computed(() => data), openHiddenWorkHelp: vi.fn(), announce: vi.fn() } },
+    stubs: { RouterLink: true, PortalPhotoThumb: true, PhotoLightbox: true, PortalAcknowledgment: true },
+  },
+})
+
+beforeEach(() => {
+  for (const fn of Object.values(api)) fn.mockReset()
+  route.value = reactive({ name: 'portal-project-summary', query: {} })
+})
+
+it('obra aberta: trocar de aba e voltar à aba do navegador recarregam o avanço publicado', async () => {
+  api.getPortalProject.mockResolvedValueOnce(project(10)).mockResolvedValueOnce(project(40)).mockResolvedValueOnce(project(55))
+  const view = mount(PortalProjectLayout, { props: { projectId: OBRA }, shallow: true })
+  await flushPromises()
+  route.value.name = 'portal-project-stages'
+  await flushPromises()
+  expect(api.getPortalProject).toHaveBeenCalledTimes(2)
+  showTab()
+  await flushPromises()
+  expect(api.getPortalProject).toHaveBeenCalledTimes(3)
+  // Sem tela de carregamento no meio: a página continua montada enquanto atualiza.
+  expect(view.find('[aria-label="Carregando obra"]').exists()).toBe(false)
+  view.unmount()
+})
+
+it('Minhas obras: obra vinculada com a tela aberta aparece ao voltar à aba', async () => {
+  const obra = (name: string) => ({ project_id: name, project_name: name, organization_name: 'Construtora DEMONSTRATIVO', status: 'in_progress', handover_on: null })
+  api.listPortalProjects.mockResolvedValueOnce([obra('Obra A')]).mockResolvedValueOnce([obra('Obra A'), obra('Obra B')])
+  const view = mount(PortalProjectsView, { global: { stubs: { RouterLink: true, PortalHeader: true, PortalPhotoThumb: true } } })
+  await flushPromises()
+  expect(view.text()).not.toContain('Obra B')
+  showTab()
+  await flushPromises()
+  expect(view.text()).toContain('Obra B')
+  view.unmount()
+})
+
+it('Documentos: versão antiga recusada no download recarrega a lista e avisa o cliente', async () => {
+  api.listPortalDocuments.mockResolvedValueOnce([doc('anexo-v1', 1)]).mockResolvedValueOnce([doc('anexo-v2', 2)])
+  vi.spyOn(portalStorage, 'downloadDocumentPdf').mockRejectedValueOnce(new Error('Anexo indisponível'))
+  const view = mount(PortalDocumentsView, withProject(project(10)))
+  await flushPromises()
+  await view.get('button.portal-btn-secondary').trigger('click')
+  await flushPromises()
+  expect(api.listPortalDocuments).toHaveBeenCalledTimes(2)
+  expect(view.get('[role="alert"]').text()).toContain('mudou desde que a lista foi aberta')
+  expect(view.text()).not.toContain('Anexo indisponível')
+  view.unmount()
+})
+
+it('Resumo: consulta de destaques que falha mostra aviso em vez de sumir', async () => {
+  api.listPortalPhotos.mockRejectedValueOnce(new Error('falha DEMONSTRATIVA'))
+  api.listPortalUpdates.mockResolvedValueOnce({ items: [], totalCount: 0 })
+  const view = mount(PortalProjectSummaryView, withProject(project(10)))
+  await flushPromises()
+  expect(view.get('[role="alert"]').text()).toContain('as fotos recentes')
+  view.unmount()
+})
+
+it('Resumo: avanço recarregado pelo layout busca os destaques de novo', async () => {
+  api.listPortalPhotos.mockResolvedValue({ items: [], totalCount: 0, hiddenCount: 0 })
+  api.listPortalUpdates.mockResolvedValue({ items: [], totalCount: 0 })
+  const current = ref(project(10))
+  const view = mount(PortalProjectSummaryView, { global: { ...withProject(project(10)).global,
+    provide: { [PORTAL_PROJECT_KEY as symbol]: { project: computed(() => current.value), openHiddenWorkHelp: vi.fn(), announce: vi.fn() } } } })
+  await flushPromises()
+  current.value = project(40)
+  await flushPromises()
+  expect(api.listPortalPhotos).toHaveBeenCalledTimes(2)
+  view.unmount()
+})
+
+/** `project` trocável, como o layout faz ao recarregar a obra. */
+const reloadable = (first: PortalProjectDetail) => {
+  const current = ref(first)
+  const options = { global: { ...withProject(first).global,
+    provide: { [PORTAL_PROJECT_KEY as symbol]: { project: computed(() => current.value), openHiddenWorkHelp: vi.fn(), announce: vi.fn() } } } }
+  return { current, options }
+}
+
+it('Linha do tempo: obra recarregada pelo layout busca as atualizações de novo', async () => {
+  api.listPortalUpdates.mockResolvedValue({ items: [], totalCount: 0 })
+  const { current, options } = reloadable(project(10))
+  const view = mount(PortalTimelineView, options)
+  await flushPromises()
+  current.value = project(40)
+  await flushPromises()
+  expect(api.listPortalUpdates).toHaveBeenCalledTimes(2)
+  view.unmount()
+})
+
+it('Galeria: obra recarregada pelo layout mantém a etapa escolhida', async () => {
+  api.listPortalPhotos.mockResolvedValue({ items: [], totalCount: 0, hiddenCount: 0 })
+  const ETAPA = '00000000-0000-4000-8000-0000000000e1'
+  const withGroup = (progress: number) => ({ ...project(progress), published_snapshot: { nodes: [{ id: ETAPA, parent_id: null,
+    kind: 'group', name: 'Fundação DEMONSTRATIVA', position: 1, physical: null }] } }) as unknown as PortalProjectDetail
+  const { current, options } = reloadable(withGroup(10))
+  const view = mount(PortalGalleryView, options)
+  await flushPromises()
+  await view.get('select').setValue(ETAPA)
+  await flushPromises()
+  current.value = withGroup(40)
+  await flushPromises()
+  expect(api.listPortalPhotos).toHaveBeenCalledTimes(3)
+  expect(api.listPortalPhotos.mock.calls.at(-1)![0]).toMatchObject({ groupId: ETAPA })
+  expect((view.get('select').element as HTMLSelectElement).value).toBe(ETAPA)
+  view.unmount()
+})
+
+it('Documentos: aviso de versão nova com outra consulta ao mesmo tempo que falha; a tela fica com a lista lida', async () => {
+  let answer!: (list: PortalDocumentItem[]) => void
+  api.listPortalDocuments.mockResolvedValueOnce([doc('anexo-v1', 1)])
+    .mockImplementationOnce(() => new Promise((resolve) => { answer = resolve }))
+    .mockRejectedValueOnce(new Error('rede DEMONSTRATIVA'))
+  vi.spyOn(portalStorage, 'downloadDocumentPdf').mockRejectedValueOnce(new Error('Anexo indisponível'))
+  const { current, options } = reloadable(project(10))
+  const view = mount(PortalDocumentsView, options)
+  await flushPromises()
+  await view.get('button.portal-btn-secondary').trigger('click')
+  await flushPromises()
+  current.value = project(40)
+  await flushPromises()
+  answer([doc('anexo-v2', 2)])
+  await flushPromises()
+  expect(view.get('[role="alert"]').text()).toContain('mudou desde que a lista foi aberta')
+  expect(view.text()).toContain('v2')
+  expect(view.text()).not.toContain('Versão v1')
+  view.unmount()
+})

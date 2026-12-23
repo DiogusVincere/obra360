@@ -2,6 +2,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 import { publicKey, serverKey } from '../_shared/server-key.ts'
 import { readBody } from '../_shared/body.ts'
 import { CloudflarePdfRenderer, MAX_PDF_BYTES } from '../_shared/pdf-renderer.ts'
+import { discardRefused, lowerIds } from './refusal.ts'
 import { ReportTooLargeError, sha256, storeReportPdf, type ReportSource, type ReportStorageProvider } from './template-v1.ts'
 
 const configuredOrigin = Deno.env.get('PROJECT_PDF_ALLOWED_ORIGIN')?.trim()
@@ -87,7 +88,7 @@ Deno.serve(async (request) => {
   if (requestOrigin && requestOrigin !== origin) return fail('Origem não autorizada', 403)
   if (request.method === 'OPTIONS') return new Response(null, { headers, status: 204 })
   if (request.method !== 'POST') return fail('Método inválido', 405)
-  const input = await readBody(request).catch(() => null)
+  const input = lowerIds(await readBody(request).catch(() => null))
   if (!input || typeof input !== 'object') return fail('Pedido inválido', 400)
 
   const url = Deno.env.get('SUPABASE_URL')!
@@ -149,16 +150,21 @@ Deno.serve(async (request) => {
   if (!reservation.leaseToken || !reservation.source) return fail('O relatório está sendo preparado. Tente novamente.', 503)
 
   const lease = { ...args, p_lease: reservation.leaseToken }
+  const key = `org/${input.orgId}/project/${input.projectId}/reports/${reservation.id}/display`
   try {
     const renderer = new CloudflarePdfRenderer(Deno.env.get('CLOUDFLARE_ACCOUNT_ID') ?? '', Deno.env.get('CLOUDFLARE_API_TOKEN') ?? '')
-    const key = `org/${input.orgId}/project/${input.projectId}/reports/${reservation.id}/display`
-    const stored = await storeReportPdf(renderer, reservation.source, reservation.id, reservation.createdAt, storageProvider(bucket, key))
+    // O código da obra é interno: só sai no PDF que não vai ao cliente.
+    const source = input.publish ? { ...reservation.source, code: '' } : reservation.source
+    const stored = await storeReportPdf(renderer, source, reservation.id, reservation.createdAt, storageProvider(bucket, key))
     const result = await server.rpc('finalize_report_pdf', { ...lease, p_size: stored.size, p_sha256: stored.hash })
     if (result.error) throw result.error
     return reply({ id: reservation.id, sha256: result.data })
   } catch (error) {
+    // Apaga o PDF recusado antes de soltar a reserva. Outras falhas mantêm o PDF: a repetição com o mesmo id o reaproveita.
+    const refusal = await discardRefused(error, () => bucket.remove([key]))
     await server.rpc('release_report_pdf', lease).then(() => undefined, () => undefined)
     if (error instanceof ReportTooLargeError) return fail(error.message, 409)
+    if (refusal.message) return fail(refusal.message, 409)
     return fail('Não foi possível gerar o relatório. Tente novamente.', 502)
   }
 })
