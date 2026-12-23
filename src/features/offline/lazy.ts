@@ -69,7 +69,7 @@ export function waitOfflineQueue(): Promise<void> {
  * início da empresa): ainda não se sabe se a pessoa é cliente. Ali a fila só liga, sem segurar a tela, se este aparelho
  * já tem banco local, onde pode haver envio pendente; senão, quem liga é a tela, ao saber que a pessoa é da equipe.
  */
-export async function queueForRoute(to: { path: string; meta: { portal?: unknown } }): Promise<void> {
+export async function queueForRoute(to: { path: string; meta: Record<PropertyKey, unknown> }): Promise<void> {
   if (to.meta.portal === true) return
   if (/^\/org\/[^/]+\/./.test(to.path)) return waitOfflineQueue()
   void offlineDbState().then((state) => { if (state === 'sim') return startOfflineQueue() }).catch(() => undefined)
