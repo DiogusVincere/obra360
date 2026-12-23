@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { pdfLooksComplete, sameUpload, type UploadRequest } from './checks.ts'
+import { pdfLooksComplete, requestIdOf, sameUpload, type UploadRequest } from './checks.ts'
 
 const bytes = (text: string) => new TextEncoder().encode(text).buffer
 
@@ -45,4 +45,12 @@ describe('envio de PDF', () => {
     const archived = [{ ...versions[0]!, documents: { ...versions[0]!.documents, archived_at: '2026-12-20T00:00:00Z' } }]
     expect(sameUpload(archived, ask({ documentId: 'doc-a' }))).toBeNull()
   })
+})
+
+it('id do pedido: vazio é cliente antigo, inválido é recusado, uuid passa em minúsculas', () => {
+  const form = (value?: string) => ({ get: () => value ?? null })
+  expect(requestIdOf(null)).toBe('')
+  expect(requestIdOf(form())).toBe('')
+  expect(requestIdOf(form('nao-e-uuid'))).toBeNull()
+  expect(requestIdOf(form('0190A1B2-C3D4-7E5F-8A9B-0C1D2E3F4A5B'))).toBe('0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b')
 })
