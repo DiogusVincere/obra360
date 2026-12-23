@@ -16,7 +16,7 @@ union all select 'authenticated', t, 'INSERT' from unnest(array['project_clients
 union all select 'authenticated', t, 'UPDATE' from unnest(array['clients', 'documents', 'organization_members', 'profiles',
   'project_clients', 'project_members', 'project_updates', 'projects', 'technical_responsibilities', 'wbs_nodes',
   'wbs_templates']) t
-union all select 'service_role', t, 'SELECT' from unnest(array['attachments', 'data_exports', 'document_versions']) t
+union all select 'service_role', t, 'SELECT' from unnest(array['attachments', 'data_exports', 'document_versions', 'documents']) t
 union all select 'anon', 'legal_documents', 'SELECT';
 
 -- has_any_column_privilege: vale tanto a concessão na tabela inteira quanto a por coluna.
@@ -32,8 +32,9 @@ select is(
   ('authenticated', 'organization_members', 'id, organization_id, profile_id, role, status, can_validate, can_publish, can_manage_users, created_at'),
   ('authenticated', 'organizations', 'id, name, legal_name, archived_at'),
   ('authenticated', 'profiles', 'id, full_name, professional_council, council_number, council_uf'),
-  ('service_role', 'attachments', 'id, organization_id, project_id, created_by, storage_key'),
-  ('service_role', 'document_versions', 'id, attachment_id'),
+  ('service_role', 'attachments', 'id, organization_id, project_id, created_by, storage_key, sha256_original, created_at'),
+  ('service_role', 'document_versions', 'id, attachment_id, organization_id, project_id, document_id, notes'),
+  ('service_role', 'documents', 'id, organization_id, project_id, title, category, visible_to_client, published_version_id, archived_at'),
   ('service_role', 'data_exports', 'id, parts')
    ) v(papel, tabela, colunas), unnest(string_to_array(colunas, ', ')) coluna
    where not has_column_privilege(papel, ('public.' || tabela)::regclass, coluna, 'SELECT')),
