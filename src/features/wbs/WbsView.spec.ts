@@ -61,10 +61,11 @@ beforeEach(async () => {
 })
 afterEach(() => { view?.unmount(); leaveReadOnly(); vi.restoreAllMocks() })
 
-async function open(link: unknown) {
+async function open(link: unknown, attach = false) {
   view?.unmount()
   answers.link = link
-  view = mount(WbsView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true, WbsTemplates: true } } })
+  view = mount(WbsView, { props: { orgId: 'org', projectId: 'obra' }, attachTo: attach ? document.body : undefined,
+    global: { stubs: { RouterLink: true, WbsTemplates: true } } })
 }
 const photo = () => view.find('[data-testid="foto-rapida-servico"]').exists()
 const savedAccess = async () => (await db.cache.get('user:wbs-access:org:obra'))?.value
@@ -381,8 +382,8 @@ it('envio guardado com erro num serviço é anunciado numa região viva que já 
 // Quem só atualiza serviços (colaborador) não reabre o que concluiu: a tela pergunta antes de concluir.
 const dialog = () => document.body.querySelector<HTMLElement>('[role="alertdialog"]')
 const dialogButton = (label: string) => [...(dialog()?.querySelectorAll('button') ?? [])].find((b) => b.textContent?.trim() === label)
-async function openCompletionDialog() {
-  await open(ALLOWED)
+async function openCompletionDialog(attach = false) {
+  await open(ALLOWED, attach)
   await vi.waitFor(() => expect(view.find('#wbs-item-servico').exists()).toBe(true))
   await item('servico').trigger('click')
   await view.findAll('button').find((b) => b.text() === 'Concluir')!.trigger('click')
@@ -412,13 +413,19 @@ it('colaborador sem rede e com o login vencido, com o diálogo aberto: confirmar
 })
 
 it('confirmar concluir com um envio com erro no serviço fecha o diálogo, mostra o motivo e não grava', async () => {
-  await openCompletionDialog()
+  await openCompletionDialog(true)
   const { enqueueAs } = await import('@/features/offline/sync')
-  const op = await enqueueAs({ type: 'service.status_change', payload: {}, org_id: 'org', project_id: 'obra', target_id: 'servico', label: 'Status' }, 'user')
+  // Payload completo: a tela mostra o estado pendente do serviço a partir dele (sem `to`, o status do serviço ficaria indefinido).
+  const op = await enqueueAs({ type: 'service.status_change', payload: { nodeId: 'servico', to: 'in_progress', reason: null }, org_id: 'org', project_id: 'obra', target_id: 'servico', label: 'Status' }, 'user')
   await db.outbox.update(op.op_id, { status: 'error', last_error: 'recusado' })
   await vi.waitFor(() => expect(view.text()).toContain('Envio guardado neste aparelho com erro'))
   dialogButton('Concluir')!.click()
   await vi.waitFor(() => expect(dialog()).toBeNull())
-  expect(view.get('[role="alert"]').text()).toContain('envio com erro')
+  // O alerta do erro geral (a tela pode ter outros alertas): é ele que recebe o foco quando o diálogo fecha.
+  const alerta = view.findAll('p.error[role="alert"]').find((p) => p.text().includes('envio com erro'))!
+  expect(alerta).toBeDefined()
+  expect(document.activeElement).toBe(alerta.element)
   expect(submit).not.toHaveBeenCalled()
+  view.unmount()
+  view = undefined as never
 })

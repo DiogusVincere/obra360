@@ -140,6 +140,7 @@ it('troca de conta ou saída da página com o diálogo aberto: cancela, sem conf
   expect(w.emitted('cancel')).toHaveLength(1)
   expect(w.emitted('confirm')).toBeUndefined()
   switching.value = false
+  await nextTick()
   leaving.value = true
   await nextTick()
   expect(w.emitted('cancel')).toHaveLength(2)
