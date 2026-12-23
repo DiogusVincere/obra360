@@ -356,12 +356,13 @@ it('envio guardado com erro num serviço é anunciado numa região viva que já 
   await vi.waitFor(() => expect(region.text()).toContain('Envio guardado neste aparelho com erro'))
   expect(region.text()).toContain(answers.name)
   // Nova falha no mesmo serviço: o texto muda (tentativas), então a região anuncia de novo.
-  const before = region.text()
   // Uma tentativa: singular.
   await db.outbox.update(op.op_id, { attempts: 1 })
   await vi.waitFor(() => expect(region.text()).toContain('(1 tentativa)'))
   expect(region.text()).not.toContain('1 tentativas')
+  // Lido só depois do singular: o texto precisa mudar de novo para a região anunciar a nova falha.
+  const before = region.text()
   await db.outbox.update(op.op_id, { attempts: 4 })
-  await vi.waitFor(() => expect(region.text()).not.toBe(before))
-  expect(region.text()).toContain('4 tentativas')
+  await vi.waitFor(() => expect(region.text()).toContain('4 tentativas'))
+  expect(region.text()).not.toBe(before)
 })
