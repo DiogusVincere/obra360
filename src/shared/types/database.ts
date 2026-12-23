@@ -1598,6 +1598,8 @@ isOneToOne: false
 { Args: { "p_link": string }; Returns: boolean
                            },
 "save_client":
+{ Args: { "p_document"?: string,"p_email"?: string,"p_name": string,"p_new_client": string,"p_notes"?: string,"p_org": string,"p_phone"?: string,"p_type": Database["public"]['Enums']["person_type"] }; Returns: string
+                           } |
 { Args: { "p_client"?: string,"p_document"?: string,"p_email"?: string,"p_name": string,"p_notes"?: string,"p_org": string,"p_phone"?: string,"p_type": Database["public"]['Enums']["person_type"] }; Returns: string
                            },
 "save_daily_report_draft":

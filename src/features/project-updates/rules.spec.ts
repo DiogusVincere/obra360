@@ -40,7 +40,7 @@ describe('linha do tempo do portal', () => {
   })
   it('agendamento só no futuro', () => {
     expect(publishedAt('draft', '', now)).toEqual({ value: null })
-    expect(publishedAt('now', '', now)).toEqual({ value: '2026-12-10T12:00:00.000Z' })
+    expect(publishedAt('now', '', now + 10 * 60_000)).toEqual({ value: 'now' })
     expect(publishedAt('schedule', '', now)).toEqual({ error: 'Informe a data e a hora do agendamento.' })
     expect('error' in publishedAt('schedule', '2026-12-09T08:00', now)).toBe(true)
     expect(publishedAt('schedule', '2026-12-11T08:00:00Z', now)).toEqual({ value: '2026-12-11T08:00:00.000Z' })
