@@ -1,6 +1,6 @@
 -- Matriz de isolamento e regras de negócio do C-01.
 begin;
-select plan(390);
+select plan(392);
 \ir _fixtures.inc
 
 insert into auth.users (id, email, aud, role, email_confirmed_at)
@@ -342,6 +342,13 @@ insert into public.technical_responsibilities (
 select tests.login('admin_a');
 select throws_ok($$ update public.technical_responsibilities set parent_id = tests.c01_id(73) where id = tests.c01_id(71) $$,
   '23514', 'O vínculo entre registros principais cria um ciclo', 'Registro principal não pode apontar para seu dependente');
+-- A tela envia o id do registro novo (TechnicalResponsibilitiesView.vue): repetir depois de perder a resposta não duplica.
+select lives_ok($$ insert into public.technical_responsibilities (id, organization_id, project_id, type, number, professional_name, council, uf, activities, registered_on)
+  values (tests.c01_id(74), tests.org('A'), tests.c01_id(1), 'ART', 'DEMONSTRATIVO-74', 'RT DEMONSTRATIVO', 'CREA', 'SP', '{execution}', current_date) $$,
+  'Cadastro de responsabilidade técnica aceita o id enviado pela tela');
+select throws_ok($$ insert into public.technical_responsibilities (id, organization_id, project_id, type, number, professional_name, council, uf, activities, registered_on)
+  values (tests.c01_id(74), tests.org('A'), tests.c01_id(1), 'ART', 'DEMONSTRATIVO-74', 'RT DEMONSTRATIVO', 'CREA', 'SP', '{execution}', current_date) $$,
+  '23505', null, 'Repetir o cadastro com o mesmo id é recusado como repetido, sem criar outro registro');
 select tests.logout();
 
 create temp table c01_upload as
