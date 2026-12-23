@@ -82,7 +82,7 @@ Instalar coloca o ícone do app na tela do celular. Não é obrigatório: dá pa
 - Use sempre o mesmo lugar. O que foi salvo no Safari pode não aparecer no ícone, e o contrário também.
 - O navegador pode apagar dados de um site que fica dias sem uso. Envie o que está pendente no mesmo dia.
 
-**Teste antes de ir para a obra:**
+### Teste antes de ir para a obra
 1. Com internet, entre no app, abra a "EAP e progresso" da obra e espere cerca de um minuto. Abra também o "Diário de obra (RDO)": ele já abre e guarda o dia de hoje.
 2. Feche o app (tire-o da lista de aplicativos abertos do celular), ligue o modo avião e abra de novo, do jeito que você usa na obra (pelo ícone ou pelo navegador).
 3. Em "Obras guardadas neste aparelho", abra o "RDO" e depois a "EAP (serviços da obra)". Se os dois aparecerem, o app abre sem internet neste aparelho. Isso não garante o registro depois de horas sem sinal (veja "Quando o app fica só para leitura"). Se não aparecerem, desligue o modo avião, espere mais um pouco e repita.

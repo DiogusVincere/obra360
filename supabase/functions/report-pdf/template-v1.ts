@@ -82,7 +82,7 @@ export async function renderReportPdf(
     figure{margin:12px 0;break-inside:avoid}figure img{max-width:100%;max-height:230mm}
     li{margin:4px 0}figcaption,li,p{overflow-wrap:anywhere} footer{font-size:10pt}
     </style><body><header>${logo}<p>${escape(source.company)}</p><h1>${titles[source.kind]}</h1></header>
-    <p><strong>Obra</strong> ${escape(source.project)} · ${escape(source.code)}</p>
+    <p><strong>Obra</strong> ${escape(source.project)}${source.code ? ` · ${escape(source.code)}` : ''}</p>
     <p><strong>Cliente</strong> ${source.clients.map(escape).join(', ') || 'Não informado'}</p>
     <p><strong>Responsabilidade técnica</strong> ${source.responsibilities.map((rt) =>
       `${escape(rt.name)} · ${rt.number ? `${escape(rt.type)} nº ${escape(rt.number)}`

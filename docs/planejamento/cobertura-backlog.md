@@ -137,16 +137,15 @@ Resumo (33 histórias): **29 na main** e **4 parciais** (US-14, US-18, US-28 e U
 - Inspeção (FVS) aberta em duas abas: a gravidade da NC fica fora do que se compara; se outra aba reprovou com outra gravidade,
   a tela não percebe (#135).
 - Foto no portal: a URL assinada vale 5 minutos; depois disso o link da imagem deixa de abrir (`project-photo`, módulo de fotos).
-- Endereço da obra no portal: a função `app.portal_address_summary` mostra o texto livre do endereço quando ele existe e só cai
-  para bairro, cidade e UF quando o texto está vazio. O cadastro da obra grava só o texto, então bairro e cidade ficam sempre
-  vazios, e o cliente vê o que foi digitado (portal, #13). Corrigido na branch do portal (migração nova que devolve só bairro
-  e cidade, nunca o texto livre), ainda não enviada: até lá, o portal mostra o texto livre.
+- Endereço da obra no portal: o portal mostra só bairro e cidade, nunca o texto livre (rua, número). A ficha da obra grava só
+  o texto livre, então nenhuma obra mostra endereço no portal até a ficha ganhar bairro, cidade e UF (US-22, PR próprio).
 - E-mail "nova atualização": a chave de idempotência leva destinatário, remetente, nome e endereço do site; renomear a obra depois
   de uma recusa que o provedor tenha guardado conta como enviado sem ter saído. Antes de atualizar a função com o e-mail ligado,
   conferir que `app.email_outbox` não tem item em `sending`, ou ele pode sair duas vezes (#148).
 - E-mail em SMTP (só teste local): sem chave de idempotência; a mensagem pode sair duas vezes se a função cair entre o servidor
   aceitar e o banco marcar "enviado" (#148).
 - FVS aprovada por engano: a tela não oferece desfazer nem refazer uma aprovação ("Pedir reinspeção" só existe com o serviço reprovado, depois de "Iniciar correção"). O guia manda avisar o administrador e registrar uma NC. Desfazer uma aprovação mexe em registro técnico e precisa de regra própria: **pendência de produto**, fora do MVP (#146).
+- Fuso por obra: "hoje" é sempre o de Brasília; em obras de AM, AC, MT, MS, RO e RR, o RDO feito à noite (23h em Manaus, 22h no Acre) cai no dia seguinte. Piloto suposto no fuso de Brasília.
 
 ## Requisitos transversais
 
