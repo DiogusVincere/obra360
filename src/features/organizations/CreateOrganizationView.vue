@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import LegalAcceptance from './LegalAcceptance.vue'
 import { createOrganization } from './api'
 import { errorMessage } from '@/shared/lib/errors'
+import { rememberFocus } from '@/shared/lib/focus'
 import { trackUnsavedForm } from '@/shared/lib/unsavedEdits'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 
@@ -20,6 +21,8 @@ const loading = ref(false)
 async function submit() {
   if (!documentIds.value) return
   error.value = ''
+  // O formulário fica inerte enquanto cria: o foco volta ao botão se a criação falhar.
+  const back = rememberFocus()
   loading.value = true
   try {
     const orgId = await createOrganization({
@@ -31,6 +34,7 @@ async function submit() {
     error.value = errorMessage(e)
   } finally {
     loading.value = false
+    await back()
   }
 }
 </script>
@@ -81,13 +85,14 @@ async function submit() {
       >
         {{ loading ? 'Criando empresa…' : 'Criar empresa' }}
       </button>
-      <p
-        v-if="error"
-        role="alert"
-        class="error"
-      >
-        {{ error }}
-      </p>
+      <div role="alert">
+        <p
+          v-if="error"
+          class="error"
+        >
+          {{ error }}
+        </p>
+      </div>
     </form>
   </main>
 </template>

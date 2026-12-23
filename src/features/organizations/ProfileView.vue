@@ -4,6 +4,7 @@ import { getMyProfile, updateMyProfile } from './api'
 import { COUNCILS, UFS, validateProfile } from './rules'
 import { useSessionStore } from '@/features/auth/session'
 import { errorMessage } from '@/shared/lib/errors'
+import { rememberFocus } from '@/shared/lib/focus'
 import { trackUnsavedForm } from '@/shared/lib/unsavedEdits'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 import { config } from '@/shared/config'
@@ -57,6 +58,8 @@ async function save() {
     await fail(result.message)
     return
   }
+  // O formulário fica inerte durante a gravação e o botão focado perde o foco: ele volta no fim.
+  const back = rememberFocus()
   saving.value = true
   try {
     await updateMyProfile(uid, result.value)
@@ -67,6 +70,7 @@ async function save() {
     await fail(errorMessage(e))
   } finally {
     saving.value = false
+    await back()
   }
 }
 </script>
@@ -87,15 +91,16 @@ async function save() {
       title="Meu perfil"
       subtitle="Seu nome aparece nos registros da obra. O registro profissional é exigido de quem valida serviços."
     />
-    <p
-      v-if="loading"
-      class="loading"
-      role="status"
-    >
-      Carregando…
-    </p>
+    <div role="status">
+      <p
+        v-if="loading"
+        class="loading"
+      >
+        Carregando…
+      </p>
+    </div>
     <form
-      v-else
+      v-if="!loading"
       :inert="saving || undefined"
       @submit.prevent="save"
     >
