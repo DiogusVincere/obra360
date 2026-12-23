@@ -41,7 +41,7 @@ const notice = ref('')
 type Field = 'activities' | 'uf' | 'closed_on' | 'pdf'
 const invalid = ref<Field | ''>('')
 const fieldIds: Record<Field, string> = { activities: 'tr-activity-0', uf: 'tr-uf', closed_on: 'tr-closed-on', pdf: 'tr-pdf' }
-const fieldError = (field: Field) => invalid.value === field
+const fieldError = (field: Field): { 'aria-invalid'?: 'true'; 'aria-describedby'?: string } => invalid.value === field
   ? { 'aria-invalid': 'true', 'aria-describedby': 'tr-error' } : {}
 function fail(field: Field, message: string): never {
   invalid.value = field
