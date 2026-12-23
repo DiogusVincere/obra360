@@ -313,18 +313,21 @@ async function openHistory(ins: Inspection) {
   const projectGen = generation
   loadingDetail.value = true
   error.value = ''
+  let showed = false
   try {
     const loaded = await getInspectionDetail(props.orgId, ins.id)
     if (gen !== detailGeneration || projectGen !== generation) return
     detail.value = loaded
     backFromDetail = back
+    showed = true
   } catch (err) {
     if (gen === detailGeneration && projectGen === generation) error.value = errorMessage(err)
   } finally {
     if (gen === detailGeneration && projectGen === generation) loadingDetail.value = false
   }
-  // A seção da consulta só aparece depois de loadingDetail voltar a falso: o foco vai ao título dela agora.
-  if (detail.value && gen === detailGeneration && projectGen === generation) {
+  // A seção da consulta só aparece depois de loadingDetail voltar a falso: o foco vai ao título dela agora. Só se esta
+  // chamada carregou: se a nova falhou, a consulta antiga continua na tela e o foco não vai a ela como se fosse a pedida.
+  if (showed && gen === detailGeneration && projectGen === generation) {
     await nextTick()
     detailTitle.value?.focus()
   }
@@ -761,6 +764,7 @@ async function createNc() {
       <div role="status">
         <div
           v-if="active && activeBlockingNcs.length"
+          id="ficha-aviso"
           class="warning"
         >
           <p
@@ -785,6 +789,7 @@ async function createNc() {
             id="ficha-title"
             ref="sheetTitle"
             tabindex="-1"
+            :aria-describedby="active && activeBlockingNcs.length ? 'ficha-aviso' : undefined"
           >
             FVS: {{ nodeName(active.wbs_node_id) }} · tentativa {{ active.attempt }}
           </legend>

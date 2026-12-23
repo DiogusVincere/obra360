@@ -597,3 +597,38 @@ it('rádios e caixas de marcar usam o alvo de toque de 44 px (.check)', async ()
   expect(boxes.length).toBeGreaterThan(0)
   expect([...radios, ...boxes].every((input) => input.element.closest('label')?.classList.contains('check'))).toBe(true)
 })
+
+it('se a nova consulta falha, o foco não vai ao título da consulta antiga e o erro aparece', async () => {
+  api.listInspections.mockResolvedValue([doneInspection, { ...doneInspection, id: 'h2', attempt: 2 }])
+  api.getInspectionDetail.mockResolvedValueOnce({ ...doneInspection, payload: { notes: null, reason: null, answers: [], photos: [] } })
+  api.getInspectionDetail.mockRejectedValueOnce(new Error('Erro DEMONSTRATIVO'))
+  await remount(true)
+  const opener = () => view.findAll('button').filter((b) => b.text() === 'Ver FVS')
+  ;(opener()[0]!.element as HTMLElement).focus()
+  await opener()[0]!.trigger('click')
+  await flushPromises()
+  expect(document.activeElement).toBe(view.get('#hist-detail-title').element)
+  ;(opener()[1]!.element as HTMLElement).focus()
+  await opener()[1]!.trigger('click')
+  await flushPromises()
+  expect(view.get('div[role="alert"]').text()).toContain('Erro DEMONSTRATIVO')
+  expect(document.activeElement).not.toBe(view.find('#hist-detail-title').element)
+})
+
+it('o título da ficha aponta para o aviso da NC que impede aprovar, quando ele existe', async () => {
+  const blocking = { id: 'nc', title: 'NC DEMONSTRATIVA', description: null, severity: 'medium', probable_cause: null,
+    corrective_action: null, responsible_id: null, due_on: null, visible_to_client: false, status: 'open', wbs_node_id: 'a',
+    inspection_id: null, origin: 'fvs', created_by: 'eng', created_at: '2026-12-01T10:00:00Z' }
+  api.listNonconformities.mockResolvedValueOnce([blocking])
+  await remount()
+  await button('Continuar FVS').trigger('click')
+  await flushPromises()
+  expect(view.get('#ficha-title').attributes('aria-describedby')).toBe('ficha-aviso')
+  expect(view.get('#ficha-aviso').text()).toContain('NC DEMONSTRATIVA')
+  await remount()
+  await button('Continuar FVS').trigger('click')
+  await flushPromises()
+  expect(view.get('#ficha-title').attributes('aria-describedby')).toBeUndefined()
+  expect(view.find('#ficha-aviso').exists()).toBe(false)
+})
+
