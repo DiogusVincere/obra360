@@ -289,7 +289,7 @@ select isnt(
   public.data_export_page(current_setting('tests.c04_first')::uuid, current_setting('tests.c04_lease')::uuid,
     'organization_members', 1, 1) -> 0 ->> 'id', 'Paginação avança sem repetir linha');
 select is((select array_agg(attachment_id::text || ':' || size_bytes order by attachment_id) from public.data_export_files(
-  current_setting('tests.c04_first')::uuid, current_setting('tests.c04_lease')::uuid) where variant <> 'report'), array[tests.c04(21)::text || ':10'],
+  current_setting('tests.c04_first')::uuid, current_setting('tests.c04_lease')::uuid) where variant not in ('report', 'report_missing')), array[tests.c04(21)::text || ':10'],
   'Arquivos: só os concluídos da empresa A até o início, com o tamanho do anexo quando falta no Storage');
 select is((select array_agg(attachment_id::text || ':' || size_bytes || ':' || object_key order by attachment_id) from public.data_export_files(
   current_setting('tests.c04_first')::uuid, current_setting('tests.c04_lease')::uuid) where variant = 'report'),
