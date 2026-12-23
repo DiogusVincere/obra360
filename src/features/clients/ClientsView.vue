@@ -225,7 +225,7 @@ watch([() => props.orgId, page, query, archived], load, { immediate: true })
         type="search"
       ></label>
       <button>Buscar</button>
-      <label><input
+      <label class="check"><input
         v-model="archived"
         type="checkbox"
         @change="page = 0"
@@ -323,15 +323,14 @@ watch([() => props.orgId, page, query, archived], load, { immediate: true })
         </button>
       </template>
     </div>
-    <p
-      v-if="loading"
-      role="status"
-    >
-      Carregando clientes…
-    </p>
-    <p v-else-if="!rows.length && !contacts.length && !loadFailed">
-      Nenhum cliente encontrado.
-    </p>
+    <div role="status">
+      <p v-if="loading">
+        Carregando clientes…
+      </p>
+      <p v-else-if="!rows.length && !contacts.length && !loadFailed">
+        Nenhum cliente encontrado.
+      </p>
+    </div>
     <ul
       v-else-if="!canEdit"
       class="list list-spaced"

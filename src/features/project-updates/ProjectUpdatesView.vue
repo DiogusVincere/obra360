@@ -311,13 +311,14 @@ async function archive(row: Update) {
       :cells="project ? [{ label: 'Obra', value: project }] : []"
     />
     <p>Os avisos publicados aparecem na linha do tempo do portal do cliente. Depois de publicados, não podem ser editados: arquive e publique uma correção.</p>
-    <p
-      v-if="error"
-      class="error"
-      role="alert"
-    >
-      {{ error }}
-    </p>
+    <div role="alert">
+      <p
+        v-if="error"
+        class="error"
+      >
+        {{ error }}
+      </p>
+    </div>
     <div
       role="status"
       aria-live="polite"

@@ -155,25 +155,22 @@ async function archive(t: TemplateWithVersions) {
       use como ponto de partida e valide com o RT.
     </p>
     <p>Publicar cria uma versão nova. FVS já feitas não mudam.</p>
-    <p
-      v-if="error"
-      class="error"
-      role="alert"
-    >
-      {{ error }}
-    </p>
-    <p
-      v-if="notice"
-      role="status"
-    >
-      {{ notice }}
-    </p>
-    <p
-      v-if="loading"
-      role="status"
-    >
-      Carregando modelos…
-    </p>
+    <div role="alert">
+      <p
+        v-if="error"
+        class="error"
+      >
+        {{ error }}
+      </p>
+    </div>
+    <div role="status">
+      <p v-if="notice">
+        {{ notice }}
+      </p>
+      <p v-if="loading">
+        Carregando modelos…
+      </p>
+    </div>
     <template v-else>
       <p v-if="!templates.length">
         Nenhum modelo cadastrado.
@@ -234,11 +231,11 @@ async function archive(t: TemplateWithVersions) {
                   v-model="row.text"
                   maxlength="500"
                 ></label>
-                <label><input
+                <label class="check"><input
                   v-model="row.required"
                   type="checkbox"
                 > Obrigatório</label>
-                <label><input
+                <label class="check"><input
                   v-model="row.requires_photo"
                   type="checkbox"
                 > Exige foto</label>
