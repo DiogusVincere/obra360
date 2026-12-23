@@ -214,3 +214,17 @@ it('sair da tela durante o pedido: a resposta que chega depois não deixa acompa
   await vi.advanceTimersByTimeAsync(20_000)
   expect(listExports).not.toHaveBeenCalled()
 })
+
+it('cada exportação tem o próprio "Detalhes técnicos", distinto pela data para o leitor de tela', async () => {
+  vi.mocked(listExports).mockResolvedValue([
+    row('a', 'ready', { expires_at: future, created_at: '2026-12-10T12:00:00Z' }),
+    row('b', 'ready', { expires_at: future, created_at: '2026-12-11T12:00:00Z' }),
+  ])
+  vi.mocked(exportLinks).mockResolvedValue([{ n: 1, bytes: 10, sha256: 'a'.repeat(64), url: 'https://exemplo.supabase.co/p1' }])
+  await open()
+  for (const b of view.findAll('[aria-label^="Gerar links da exportação"]')) { await b.trigger('click'); await flushPromises() }
+  const names = view.findAll('li summary').map((s) => s.text())
+  expect(names).toHaveLength(2)
+  expect(new Set(names).size).toBe(2)
+  expect(names.every((n) => n.startsWith('Detalhes técnicos da exportação de '))).toBe(true)
+})
