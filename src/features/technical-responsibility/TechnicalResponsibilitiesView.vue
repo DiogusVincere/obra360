@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { supabase } from '@/services/supabase'
 import { errorMessage } from '@/shared/lib/errors'
 import { LEAVE_MESSAGE, trackUnsavedForm } from '@/shared/lib/unsavedEdits'
@@ -59,8 +59,15 @@ const existingVersion = ref('')
 // O título do documento nasce de tipo e número: mudando um deles, o PDF já enviado não vale mais e o campo volta a aceitar o arquivo.
 // shortcut: o documento com o título antigo fica sem registro (a tela não apaga evidência); a revisão técnica o arquiva se quiser.
 watch(() => `${form.value.type} ${form.value.number.trim()}`, () => { uploaded.value = null })
-const markSaved = trackUnsavedForm(() => [form.value, existingVersion.value], () => showForm.value)
+// O arquivo escolhido no aparelho também conta: trocar de registro sem perguntar apagaria a escolha.
+const markSaved = trackUnsavedForm(() => [form.value, existingVersion.value, fileInput.value?.files?.length ?? 0], () => showForm.value)
 const availablePdfs = ref<{ id: string; label: string }[]>([])
+// Tipo ou número mudaram: o PDF do registro antigo sai da lista.
+const offeredPdfs = computed(() => {
+  const old = editing.value
+  const renamed = !!old && (form.value.type !== old.type || form.value.number.trim() !== old.number)
+  return renamed ? availablePdfs.value.filter((pdf) => pdf.id !== old.document_version_id) : availablePdfs.value
+})
 
 async function loadRows() {
   const { data, error } = await supabase.from('technical_responsibilities').select('*')
@@ -113,6 +120,7 @@ function open(row?: Responsibility) {
   markSaved()
   showForm.value = true
   error.value = ''
+  invalid.value = ''
   notice.value = ''
 }
 
@@ -132,7 +140,9 @@ async function save() {
     if (f.status !== 'active' && f.closed_on && f.closed_on < f.registered_on) fail('closed_on', 'Confira a data da mudança de situação.')
     // Tipo ou número mudaram e nenhum PDF foi escolhido: o comprovante antigo é de outro registro e não pode ficar vinculado.
     const renamedRecord = !!editing.value && (f.type !== editing.value.type || f.number.trim() !== editing.value.number)
-    if (renamedRecord && editing.value?.document_version_id && !file && !uploaded.value && !existingVersion.value) {
+    // Escolher na lista o próprio PDF antigo não vale: ele continua sendo do outro registro.
+    const oldPdf = renamedRecord ? editing.value?.document_version_id : undefined
+    if (oldPdf && !file && !uploaded.value && (!existingVersion.value || existingVersion.value === oldPdf)) {
       fail('pdf', `O PDF anexado é do registro ${editing.value.type} ${editing.value.number}. Anexe o PDF de ${f.type} ${f.number.trim()} ou escolha um PDF já enviado.`)
     }
     if (file && !uploaded.value) {
@@ -269,7 +279,7 @@ async function download(versionId: string) {
               class="button-secondary"
               type="button"
               :disabled="busy"
-              :aria-label="`Baixar PDF de ${row.type} ${row.number}`"
+              :aria-label="`Baixar PDF de ${row.type} ${row.number} ${row.uf}`"
               @click="download(row.document_version_id)"
             >
               Baixar PDF
@@ -279,7 +289,7 @@ async function download(versionId: string) {
               class="button-secondary"
               type="button"
               :disabled="busy"
-              :aria-label="`Editar registro ${row.type} ${row.number}`"
+              :aria-label="`Editar registro ${row.type} ${row.number} ${row.uf}`"
               @click="open(row)"
             >
               Editar registro
@@ -377,14 +387,14 @@ async function download(versionId: string) {
             lang="pt-BR"
             v-bind="fieldError('closed_on')"
           ></label>
-          <label v-if="availablePdfs.length && !uploaded">Usar PDF já enviado
+          <label v-if="offeredPdfs.length && !uploaded">Usar PDF já enviado
             <select
               v-model="existingVersion"
               @change="fileInput && (fileInput.value = '')"
             >
               <option value="">Selecionar arquivo do aparelho</option>
               <option
-                v-for="pdf in availablePdfs"
+                v-for="pdf in offeredPdfs"
                 :key="pdf.id"
                 :value="pdf.id"
               >{{ pdf.label }}</option>
