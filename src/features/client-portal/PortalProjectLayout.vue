@@ -9,6 +9,7 @@ import PortalProjectNav from './components/PortalProjectNav.vue'
 import { PORTAL_PROJECT_KEY } from './context'
 import { prefetchPortalCovers } from './storage'
 import { buildBrandTheme } from './theme'
+import { useRefreshOnVisible } from './useRefreshOnVisible'
 import './portal.css'
 // Sob demanda: o rodapé fica abaixo da dobra, e a abertura do portal tem limite de tamanho (bundle-budget.json).
 const PortalFooter = defineAsyncComponent(() => import('./components/PortalFooter.vue'))
@@ -43,19 +44,22 @@ provide(PORTAL_PROJECT_KEY, {
 
 const route = useRoute()
 
-async function load() {
+/** `refresh`: mesma obra já na tela; atualiza sem esconder a página e, se falhar, mantém o que já estava. */
+async function load(refresh = false) {
   const req = ++loadSeq
-  loading.value = true
-  error.value = ''
-  project.value = null
-  // A capa (LCP do resumo) é pedida junto com os dados da obra, não depois (PERF-03).
-  if (route.name === 'portal-project-summary') void prefetchPortalCovers(props.projectId)
+  if (!refresh) {
+    loading.value = true
+    error.value = ''
+    project.value = null
+    // A capa (LCP do resumo) é pedida junto com os dados da obra, não depois (PERF-03).
+    if (route.name === 'portal-project-summary') void prefetchPortalCovers(props.projectId)
+  }
   try {
     const data = await getPortalProject(props.projectId)
     if (req !== loadSeq) return
     project.value = data
   } catch {
-    if (req !== loadSeq) return
+    if (req !== loadSeq || (refresh && project.value)) return
     error.value = 'Não foi possível carregar as informações agora. Verifique sua internet e tente novamente.'
   } finally {
     if (req === loadSeq) loading.value = false
@@ -65,6 +69,15 @@ async function load() {
 watch(() => props.projectId, () => {
   void load()
 }, { immediate: true })
+
+// Avanço publicado pela equipe com a obra aberta: Resumo, Etapas e as outras abas leem `project`, que é recarregado
+// ao trocar de aba e ao voltar à aba do navegador (as abas também recarregam as próprias listas quando ele muda).
+watch(() => route.name, (name, old) => {
+  if (old !== undefined && name !== old && project.value?.project_id === props.projectId) void load(true)
+})
+useRefreshOnVisible(() => {
+  if (project.value?.project_id === props.projectId) void load(true)
+})
 </script>
 
 <template>
@@ -142,7 +155,7 @@ watch(() => props.projectId, () => {
             <button
               type="button"
               class="portal-btn-primary"
-              @click="load"
+              @click="load()"
             >
               Tentar novamente
             </button>
