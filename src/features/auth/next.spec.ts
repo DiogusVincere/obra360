@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { BIND_WINDOW_MS, bindNextEmail, clearLegacyNext, clearNext, consumeNext, NEXT_TTL_MS, safeNext, saveNext } from './next'
+import { BIND_WINDOW_MS, bindNextEmail, clearLegacyNext, clearNext, consumeNext, NEXT_TTL_MS, releaseNextEmail, safeNext, saveNext } from './next'
 
 describe('safeNext', () => {
   it('aceita caminho interno', () => expect(safeNext('/convite/abc')).toBe('/convite/abc'))
@@ -147,5 +147,34 @@ describe('saveNext / consumeNext', () => {
       bindNextEmail(' A@x.com')
       expect(consumeNext('a@x.com')).toBe('/convite/abc')
     })
+  })
+})
+
+describe('releaseNextEmail (Usar outro e-mail)', () => {
+  beforeEach(() => sessionStorage.clear())
+  it('convite com dica: quem errou o e-mail e usa outro, ainda no destinatário certo, mantém o destino', () => {
+    saveNext('/convite/abc', sessionStorage, 0, undefined, 'jo***@x.com')
+    bindNextEmail('joaoo@x.com', sessionStorage, 1000) // errado, mas bate com a dica: fica ligado a ele
+    releaseNextEmail('joaoo@x.com', sessionStorage, BIND_WINDOW_MS + 5000)
+    bindNextEmail('joao@x.com', sessionStorage, BIND_WINDOW_MS + 6000)
+    expect(consumeNext('joao@x.com', sessionStorage, BIND_WINDOW_MS + 7000)).toBe('/convite/abc')
+  })
+  it('a dica continua barrando outra pessoa depois de soltar', () => {
+    saveNext('/convite/abc', sessionStorage, 0, undefined, 'jo***@x.com')
+    bindNextEmail('joaoo@x.com', sessionStorage, 1000)
+    releaseNextEmail('joaoo@x.com', sessionStorage, 2000)
+    bindNextEmail('maria@x.com', sessionStorage, 3000)
+    expect(consumeNext('maria@x.com', sessionStorage, 4000)).toBe('/')
+  })
+  it('destino sem dica ou já ligado de saída a um e-mail nunca é solto', () => {
+    saveNext('/org/1/eap', sessionStorage, 0)
+    bindNextEmail('a@x.com', sessionStorage, 1000)
+    releaseNextEmail('a@x.com', sessionStorage, 2000)
+    bindNextEmail('b@x.com', sessionStorage, 3000)
+    expect(consumeNext('b@x.com', sessionStorage, 4000)).toBe('/')
+    saveNext('/convite/abc', sessionStorage, 0, 'jo@x.com', 'jo***@x.com')
+    releaseNextEmail('jo@x.com', sessionStorage, 2000)
+    bindNextEmail('maria@x.com', sessionStorage, 3000)
+    expect(consumeNext('maria@x.com', sessionStorage, 4000)).toBe('/')
   })
 })

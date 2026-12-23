@@ -27,3 +27,20 @@ it('se os documentos não carregam, avisa e "Tentar de novo" traz os documentos 
   expect(view.emitted('change')!.at(-1)).toEqual([['d1', 'd2']])
   view.unmount()
 })
+
+it('"Tentar de novo" que dá certo leva o foco ao primeiro documento; se falhar de novo, volta ao botão', async () => {
+  api.latestLegalDocuments.mockReset()
+  api.latestLegalDocuments.mockRejectedValueOnce(new Error('sem rede'))
+  api.latestLegalDocuments.mockRejectedValueOnce(new Error('sem rede'))
+  api.latestLegalDocuments.mockResolvedValueOnce(docs)
+  const view = mount(LegalAcceptance, { props: { kinds: ['terms', 'privacy'] }, attachTo: document.body })
+  await flushPromises()
+  const retry = () => view.findAll('button').find((b) => b.text() === 'Tentar de novo')!
+  await retry().trigger('click')
+  await flushPromises()
+  expect(document.activeElement).toBe(retry().element)
+  await retry().trigger('click')
+  await flushPromises()
+  expect(document.activeElement).toBe(view.get('summary').element)
+  view.unmount()
+})
