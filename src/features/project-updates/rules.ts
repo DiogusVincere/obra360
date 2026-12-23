@@ -99,7 +99,7 @@ export const MIN_SCHEDULE_AHEAD_MS = 6 * 60 * 1000
 
 export function publishedAt(mode: PublishMode, local: string, now: number = Date.now()): { value: string | null } | { error: string } {
   if (mode === 'draft') return { value: null }
-  if (mode === 'now') return { value: new Date(now).toISOString() }
+  if (mode === 'now') return { value: 'now' }
   const at = Date.parse(local)
   if (Number.isNaN(at)) return { error: 'Informe a data e a hora do agendamento.' }
   // O servidor trata como "agora" qualquer horário a menos de 5 min (migração 20261216000100);
