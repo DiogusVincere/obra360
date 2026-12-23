@@ -155,3 +155,30 @@ it('resposta perdida e campo mudado antes de repetir: avisa, passa a editar o gr
   expect(s.saved.at(-1)).toMatchObject({ professional_name: 'Outro profissional DEMONSTRATIVO' })
   expect(view.find('form').exists()).toBe(false)
 })
+
+it('erro de validação marca o campo, liga à mensagem e leva o foco a ele', async () => {
+  const view = await openForm(/novo registro/i)
+  const f = view.get('form')
+  const inputs = f.findAll('input[type="text"], input:not([type])')
+  await inputs[0]!.setValue('555')
+  await inputs[1]!.setValue('Profissional DEMONSTRATIVO')
+  await f.findAll('input[type="checkbox"]')[0]!.setValue(true)
+  await f.get('input[type="date"]').setValue('2026-12-01')
+  await f.trigger('submit'); await flushPromises()
+  const uf = view.get('#tr-uf')
+  expect(view.get('#tr-error').text()).toBe('Selecione uma UF.')
+  expect(uf.attributes('aria-invalid')).toBe('true')
+  expect(uf.attributes('aria-describedby')).toBe('tr-error')
+  expect(document.activeElement).toBe(uf.element)
+  expect(s.tried).toHaveLength(0)
+  view.unmount()
+})
+
+it('botões repetidos de cada registro têm nome distinto para o leitor de tela', async () => {
+  s.rows = [row, { ...row, id: 'r2', number: '222', document_version_id: 'versao-9' }]
+  const view = mount(View, { props: { orgId: 'org', projectId: 'obra' } })
+  await flushPromises()
+  const names = view.findAll('li button').map((b) => b.attributes('aria-label'))
+  expect(names).toEqual(['Baixar PDF de ART 111', 'Editar registro ART 111', 'Baixar PDF de ART 222', 'Editar registro ART 222'])
+  view.unmount()
+})

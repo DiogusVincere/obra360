@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { nextTick, ref, watch } from 'vue'
 import { supabase } from '@/services/supabase'
 import { errorMessage } from '@/shared/lib/errors'
 import { LEAVE_MESSAGE, trackUnsavedForm } from '@/shared/lib/unsavedEdits'
@@ -37,7 +37,18 @@ const loading = ref(false)
 const busy = ref(false)
 const error = ref('')
 const notice = ref('')
+// Campo do erro de validação: fica marcado como inválido, ligado à mensagem, e recebe o foco.
+type Field = 'activities' | 'uf' | 'closed_on' | 'pdf'
+const invalid = ref<Field | ''>('')
+const fieldIds: Record<Field, string> = { activities: 'tr-activity-0', uf: 'tr-uf', closed_on: 'tr-closed-on', pdf: 'tr-pdf' }
+const fieldError = (field: Field) => invalid.value === field
+  ? { 'aria-invalid': 'true', 'aria-describedby': 'tr-error' } : {}
+function fail(field: Field, message: string): never {
+  invalid.value = field
+  throw new Error(message)
+}
 const fileInput = ref<HTMLInputElement>()
+const formEl = ref<HTMLFormElement>()
 const uploaded = ref<string | null>(null)
 
 function registrationDate(value: string) {
@@ -111,17 +122,18 @@ async function save() {
   busy.value = true
   error.value = ''
   notice.value = ''
+  invalid.value = ''
   try {
     const f = form.value
     const file = fileInput.value?.files?.[0]
-    if (!f.activities.length) throw new Error('Selecione ao menos uma atividade.')
+    if (!f.activities.length) fail('activities', 'Selecione ao menos uma atividade.')
     const uf = f.uf.trim().toUpperCase()
-    if (!federativeUnits.includes(uf)) throw new Error('Selecione uma UF.')
-    if (f.status !== 'active' && f.closed_on && f.closed_on < f.registered_on) throw new Error('Confira a data da mudança de situação.')
+    if (!federativeUnits.includes(uf)) fail('uf', 'Selecione uma UF.')
+    if (f.status !== 'active' && f.closed_on && f.closed_on < f.registered_on) fail('closed_on', 'Confira a data da mudança de situação.')
     // Tipo ou número mudaram e nenhum PDF foi escolhido: o comprovante antigo é de outro registro e não pode ficar vinculado.
     const renamedRecord = !!editing.value && (f.type !== editing.value.type || f.number.trim() !== editing.value.number)
     if (renamedRecord && editing.value?.document_version_id && !file && !uploaded.value && !existingVersion.value) {
-      throw new Error(`O PDF anexado é do registro ${editing.value.type} ${editing.value.number}. Anexe o PDF de ${f.type} ${f.number.trim()} ou escolha um PDF já enviado.`)
+      fail('pdf', `O PDF anexado é do registro ${editing.value.type} ${editing.value.number}. Anexe o PDF de ${f.type} ${f.number.trim()} ou escolha um PDF já enviado.`)
     }
     if (file && !uploaded.value) {
       let documentId = ''
@@ -169,7 +181,10 @@ async function save() {
   } catch (err) { error.value = errorMessage(err) }
   finally {
     busy.value = false
-    await back()
+    if (invalid.value) {
+      await nextTick()
+      formEl.value?.querySelector<HTMLElement>(`#${fieldIds[invalid.value]}`)?.focus()
+    } else await back()
   }
 }
 
@@ -203,6 +218,7 @@ async function download(versionId: string) {
     <div role="alert">
       <p
         v-if="error"
+        id="tr-error"
         class="error"
       >
         {{ error }}
@@ -253,6 +269,7 @@ async function download(versionId: string) {
               class="button-secondary"
               type="button"
               :disabled="busy"
+              :aria-label="`Baixar PDF de ${row.type} ${row.number}`"
               @click="download(row.document_version_id)"
             >
               Baixar PDF
@@ -262,6 +279,7 @@ async function download(versionId: string) {
               class="button-secondary"
               type="button"
               :disabled="busy"
+              :aria-label="`Editar registro ${row.type} ${row.number}`"
               @click="open(row)"
             >
               Editar registro
@@ -279,6 +297,7 @@ async function download(versionId: string) {
       </button>
       <form
         v-if="edit && showForm"
+        ref="formEl"
         @submit.prevent="save"
       >
         <fieldset :disabled="busy">
@@ -305,8 +324,10 @@ async function download(versionId: string) {
             :value="council"
           >{{ council === 'CFT' ? 'CFT (federal)' : council }}</option></select></label>
           <label>UF <select
+            id="tr-uf"
             v-model="form.uf"
             required
+            v-bind="fieldError('uf')"
           ><option value="">Selecione</option><option
             v-for="uf in federativeUnits"
             :key="uf"
@@ -321,14 +342,15 @@ async function download(versionId: string) {
               >{{ row.type }} {{ row.number }}</option>
             </select>
           </label>
-          <fieldset>
+          <fieldset v-bind="fieldError('activities')">
             <legend>Atividades técnicas</legend>
             <p>As atividades selecionadas são editáveis. Valide a seleção com o responsável técnico.</p>
             <label
-              v-for="(label, value) in activities"
+              v-for="(label, value, index) in activities"
               :key="value"
               class="check"
             ><input
+              :id="`tr-activity-${index}`"
               v-model="form.activities"
               :value="value"
               type="checkbox"
@@ -349,9 +371,11 @@ async function download(versionId: string) {
             :value="value"
           >{{ label }}</option></select></label>
           <label v-if="form.status !== 'active'">{{ statusDates[form.status] }} <input
+            id="tr-closed-on"
             v-model="form.closed_on"
             type="date"
             lang="pt-BR"
+            v-bind="fieldError('closed_on')"
           ></label>
           <label v-if="availablePdfs.length && !uploaded">Usar PDF já enviado
             <select
@@ -367,7 +391,9 @@ async function download(versionId: string) {
             </select>
           </label>
           <label>PDF (opcional) <input
+            id="tr-pdf"
             ref="fileInput"
+            v-bind="fieldError('pdf')"
             type="file"
             accept="application/pdf,.pdf"
             :disabled="!!uploaded || !!existingVersion"
