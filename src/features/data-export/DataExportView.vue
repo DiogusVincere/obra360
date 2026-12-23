@@ -187,13 +187,14 @@ async function showLinks(row: DataExport) {
     >
       {{ live }}
     </div>
-    <p
-      v-if="loaded && !loadFailed && !isAdmin"
-      role="alert"
-      class="warning"
-    >
-      Só o administrador da empresa pode exportar os dados.
-    </p>
+    <div role="alert">
+      <p
+        v-if="loaded && !loadFailed && !isAdmin"
+        class="warning"
+      >
+        Só o administrador da empresa pode exportar os dados.
+      </p>
+    </div>
     <template v-if="isAdmin">
       <section
         class="panel"
@@ -250,13 +251,14 @@ async function showLinks(row: DataExport) {
             Atualizar agora
           </button>
         </p>
-        <p
-          v-if="refreshFailed"
-          role="status"
-          class="hint"
-        >
-          Não foi possível atualizar; tentando de novo.
-        </p>
+        <div role="status">
+          <p
+            v-if="refreshFailed"
+            class="hint"
+          >
+            Não foi possível atualizar; tentando de novo.
+          </p>
+        </div>
         <p v-if="loaded && !rows.length">
           Nenhuma exportação solicitada ainda.
         </p>
@@ -351,5 +353,6 @@ async function showLinks(row: DataExport) {
 .touch { min-height: 44px; }
 .download { display: inline-flex; align-items: center; min-height: 44px; }
 .sr-live { min-height: 0; }
+summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; }
 #export-error:focus, #export-notice:focus { outline: 2px solid currentColor; }
 </style>

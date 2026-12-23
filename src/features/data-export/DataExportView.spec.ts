@@ -36,7 +36,7 @@ const button = (text: string) => view.findAll('button').find((b) => b.text().inc
 it('só o admin vê a exportação; os demais não chegam a consultar', async () => {
   vi.mocked(myPermissions).mockResolvedValue({ memberId: 'm', role: 'engineer', canManageUsers: true })
   await open()
-  expect(view.get('p.warning[role="alert"]').text()).toContain('Só o administrador da empresa pode exportar os dados.')
+  expect(view.get('[role="alert"] p.warning').text()).toContain('Só o administrador da empresa pode exportar os dados.')
   expect(button('Solicitar exportação')).toBeUndefined()
   expect(listExports).not.toHaveBeenCalled()
 })
@@ -190,4 +190,11 @@ it('pedido aceito com a primeira leitura falhando: o acompanhamento começa mesm
   vi.mocked(listExports).mockResolvedValue([row('nova', 'running')])
   await vi.advanceTimersByTimeAsync(5000)
   expect(view.text()).toContain('Em preparo')
+})
+
+it('regiões de aviso e erro existem antes da mensagem, para o leitor de tela anunciar a mudança', async () => {
+  await open()
+  expect(view.find('#export-error[role="alert"]').text()).toBe('')
+  expect(view.find('#export-notice[role="status"]').text()).toBe('')
+  expect(view.findAll('[role="status"]').length).toBeGreaterThanOrEqual(3)
 })
