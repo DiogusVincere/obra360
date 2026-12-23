@@ -376,3 +376,36 @@ it('envio guardado com erro num serviço é anunciado numa região viva que já 
   await vi.waitFor(() => expect(region.text()).toContain('4 tentativas'))
   expect(region.text()).not.toBe(before)
 })
+
+// Quem só atualiza serviços (colaborador) não reabre o que concluiu: a tela pergunta antes de concluir.
+const dialog = () => document.body.querySelector<HTMLElement>('[role="alertdialog"]')
+const dialogButton = (label: string) => [...(dialog()?.querySelectorAll('button') ?? [])].find((b) => b.textContent?.trim() === label)
+async function openCompletionDialog() {
+  await open(ALLOWED)
+  await vi.waitFor(() => expect(view.find('#wbs-item-servico').exists()).toBe(true))
+  await item('servico').trigger('click')
+  await view.findAll('button').find((b) => b.text() === 'Concluir')!.trigger('click')
+  await vi.waitFor(() => expect(dialog()).not.toBeNull())
+}
+
+it('colaborador: confirmar no diálogo muda a situação uma vez; cancelar não muda nada', async () => {
+  await openCompletionDialog()
+  dialogButton('Cancelar')!.click()
+  await vi.waitFor(() => expect(dialog()).toBeNull())
+  expect(submit).not.toHaveBeenCalled()
+  await view.findAll('button').find((b) => b.text() === 'Concluir')!.trigger('click')
+  await vi.waitFor(() => expect(dialog()).not.toBeNull())
+  dialogButton('Concluir')!.click()
+  await vi.waitFor(() => expect(submit).toHaveBeenCalledTimes(1))
+  expect((submit.mock.calls[0] as unknown[])[0]).toMatchObject({ type: 'service.status_change', payload: { nodeId: 'servico', to: 'finished' } })
+})
+
+it('colaborador sem rede e com o login vencido, com o diálogo aberto: confirmar fica bloqueado e não grava', async () => {
+  await openCompletionDialog()
+  enterReadOnly({ uid: 'user', email: null, expiresAtMs: Date.now() - 1, iatMs: null })
+  await vi.waitFor(() => expect((dialogButton('Concluir') as HTMLButtonElement).disabled).toBe(true))
+  expect(dialogButton('Concluir')!.getAttribute('aria-describedby')).toBe('faixa-somente-leitura')
+  dialogButton('Concluir')!.click()
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  expect(submit).not.toHaveBeenCalled()
+})
