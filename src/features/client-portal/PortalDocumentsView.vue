@@ -28,30 +28,34 @@ const visibleDocuments = computed(() =>
     : documents.value.filter((doc) => doc.category === selectedCategory.value),
 )
 
-async function fetchDocuments() {
+/** Devolve a lista lida, mesmo quando outra consulta mais nova já a substituiu na tela. */
+async function fetchDocuments(): Promise<PortalDocumentItem[] | null> {
   const projectId = project.value?.project_id
-  if (!projectId) return
+  if (!projectId) return null
   const req = ++loadSeq
   loading.value = true
   error.value = ''
   downloadError.value = ''
   try {
     const list = await listPortalDocuments(projectId)
-    if (req !== loadSeq) return
+    if (req !== loadSeq) return list
     documents.value = list
+    return list
   } catch {
-    if (req !== loadSeq) return
+    if (req !== loadSeq) return null
     error.value = 'Não foi possível carregar os documentos agora. Verifique sua internet e tente novamente.'
+    return null
   } finally {
     if (req === loadSeq) loading.value = false
   }
 }
 
+// O layout recarrega `project` ao trocar de aba e ao voltar à aba do navegador: a lista acompanha.
 watch(
-  () => project.value?.project_id,
-  (id) => {
-    selectedCategory.value = 'all'
-    if (id) void fetchDocuments()
+  project,
+  (current, previous) => {
+    if (current?.project_id !== previous?.project_id) selectedCategory.value = 'all'
+    if (current?.project_id) void fetchDocuments()
   },
   { immediate: true },
 )
@@ -71,8 +75,21 @@ async function downloadDocument(doc: PortalDocumentItem) {
     link.remove()
     window.setTimeout(() => URL.revokeObjectURL(objectUrl), 10_000)
   } catch (err) {
-    downloadError.value =
-      err instanceof Error ? err.message : 'Não foi possível baixar o documento agora. Tente novamente.'
+    const message = err instanceof Error ? err.message : 'Não foi possível baixar o documento agora. Tente novamente.'
+    // Versão nova publicada ou documento retirado com a lista aberta: o servidor recusa a versão antiga.
+    const list = await fetchDocuments()
+    // Outra consulta (volta à aba) pode ter tomado a frente e falhado: a lista lida aqui é a que vale na tela.
+    if (list && list !== documents.value) {
+      ++loadSeq
+      documents.value = list
+      loading.value = false
+      error.value = ''
+    }
+    const stillListed = (list ?? documents.value).some((d) => d.attachment_id === doc.attachment_id)
+    downloadError.value = stillListed
+      ? message
+      : `"${doc.title}" mudou desde que a lista foi aberta (nova versão ou retirado pelo responsável técnico). `
+        + 'A lista foi atualizada: baixe a versão que aparece agora.'
   } finally {
     downloadingId.value = null
   }

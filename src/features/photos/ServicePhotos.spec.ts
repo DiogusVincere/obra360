@@ -9,7 +9,8 @@ vi.mock('@/features/offline/useOutbox', async () => {
   const { ref } = await import('vue')
   return { useOutbox: () => ({ byTarget: ref(new Map()) }) }
 })
-vi.mock('./api', () => ({ listServicePhotos: async () => [], photoStorage: {}, setPhotoVisibility: vi.fn() }))
+const api = vi.hoisted(() => ({ listServicePhotos: vi.fn(async (): Promise<unknown[]> => []), setPhotoVisibility: vi.fn() }))
+vi.mock('./api', () => ({ ...api, photoStorage: {} }))
 vi.mock('./offline', () => ({ localThumbUrl: vi.fn(), PHOTO_OP: 'photo' }))
 const capture = vi.hoisted(() => vi.fn(async (): Promise<{ kind: string; text: string; photoId?: string }> => ({ kind: 'notice', text: 'Foto enviada.' })))
 vi.mock('./useCapture', async () => {
@@ -56,5 +57,20 @@ it.each([['guardada na fila', 'foto', ''], ['não guardada', undefined, 'Foto 1 
   await view.get('input[type="file"]').trigger('change')
   await flushPromises()
   expect(description.element.value).toBe(left)
+  view.unmount()
+})
+
+it('"Ocultar do cliente" avisa que a foto continua nos relatórios já publicados e não oculta se a pessoa desiste', async () => {
+  api.listServicePhotos.mockResolvedValueOnce([{ id: 'foto', captured_at: null, uploaded_at: '2026-12-01T12:00:00Z',
+    author_id: 'user', description: 'Foto DEMONSTRATIVA', location_text: null, is_hidden_work: false,
+    visible_to_client: true, width: null, height: null, has_original: false }])
+  const ask = vi.spyOn(window, 'confirm').mockReturnValueOnce(false)
+  const view = mount(ServicePhotos, { props: { orgId: 'o', projectId: 'p', nodeId: 'n', nodeName: 'Reboco', canCapture: false, manage: true } })
+  await flushPromises()
+  await view.findAll('button').find((b) => b.text() === 'Ocultar do cliente')!.trigger('click')
+  expect(ask.mock.calls[0]![0]).toContain('continua nos relatórios já publicados')
+  expect(ask.mock.calls[0]![0]).toContain('"Retirar do portal"')
+  expect(api.setPhotoVisibility).not.toHaveBeenCalled()
+  ask.mockRestore()
   view.unmount()
 })

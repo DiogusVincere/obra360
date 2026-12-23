@@ -122,7 +122,7 @@ anterior não envia nem mostra essas listas e pode fechar o RDO sem que a pessoa
   git clone https://github.com/DiogusVincere/obra360.git
   cd obra360
   git checkout a1b2c3d
-  ls supabase/migrations/20261231000100*   # a revisão tem de trazer este arquivo
+  ls supabase/migrations/20270101000100*   # a revisão tem de trazer este arquivo
   npm ci
   ```
 - `npx supabase login` e `npx supabase link --project-ref SEUPROJETO` (trocar `SEUPROJETO` pelo id do projeto, aqui e nos demais
@@ -605,6 +605,9 @@ de delegação do módulo.
 12. `20261228000100_mfa_admin_plataforma` (seção 6b) → `20261229000100_acesso_suspenso_removido_arquivada` →
     `20261230000100_senha_nao_usada` (conferir o gatilho, abaixo)
 13. `20261231000100_grants_data_api` (#118; conferir os acessos, abaixo)
+14. `20261231000200_exportacao_paginacao_por_chave` → `20261231000300_c01_cliente_criacao_idempotente` →
+    `20261231000400_grants_reenvio_pdf` (#151; conferir os acessos, abaixo) → `20270101000100_portal_endereco_resumido`
+    (#161: o portal mostra só bairro e cidade/UF, nunca o texto livre do endereço)
 
 **Acessos da Data API.** Projeto novo da Supabase não concede acesso automático ao schema `public` (changelog 45329,
 <https://supabase.com/changelog/45329-breaking-change-tables-not-exposed-to-data-and-graphql-api-automatically>, consultado
@@ -616,9 +619,10 @@ select has_column_privilege('authenticated', 'public.organizations', 'name', 'SE
        has_column_privilege('authenticated', 'public.profiles', 'full_name', 'SELECT') as perfis,
        has_column_privilege('service_role', 'public.attachments', 'storage_key', 'SELECT') as anexos,
        has_column_privilege('service_role', 'public.data_exports', 'parts', 'SELECT') as exportacoes,
-       has_column_privilege('service_role', 'public.document_versions', 'attachment_id', 'SELECT') as documentos;
+       has_column_privilege('service_role', 'public.document_versions', 'attachment_id', 'SELECT') as documentos,
+       has_column_privilege('service_role', 'public.documents', 'published_version_id', 'SELECT') as reenvio_pdf;
 ```
-As seis colunas vêm `true`. Depois, **entrar com um usuário comum** (engenheiro convidado, não administrador da plataforma): deu
+As sete colunas vêm `true` (sem a última, todo reenvio de PDF de projeto grava uma versão a mais). Depois, **entrar com um usuário comum** (engenheiro convidado, não administrador da plataforma): deu
 certo se a tela inicial mostra o nome da empresa. Se o app mostrar "permission denied for table", faltou GRANT: parar e chamar quem mantém o código.
 
 **Gatilho `drop_unused_password`** (remove a senha não usada quando o e-mail é confirmado). Conferir na primeira publicação e
@@ -634,7 +638,7 @@ Antes de aplicar em produção:
    - aplicar as mesmas migrações num projeto de homologação e rodar o checklist da seção 6;
    - os testes do banco (pgTAP) já rodam no CI da revisão aprovada; `npx supabase test db` sem flag usa só o banco local.
 2. **Conferir o projeto ligado** (seção 0) e rodar `npx supabase db push --remote --dry-run`. Ele lista as migrações que vão entrar; em projeto novo, a
-   última é `20261231000100_grants_data_api`.
+   última é `20270101000100_portal_endereco_resumido`.
 3. **Backup:**
    - Com PITR ou backups diários do plano: anotar o horário antes do push (plano e retenção: conferir na data).
    - Sem eles, três arquivos (documentação da Supabase, "Backup and Restore using the CLI",
@@ -647,7 +651,7 @@ Antes de aplicar em produção:
      parte e testar a restauração em homologação.
 4. **Aplicar:** `npx supabase db push --remote`.
 5. **Conferir:** `npx supabase migration list --remote` mostra todas as versões nas duas colunas (local e remoto), e
-   `20261231000100` aparece na remota.
+   `20270101000100` aparece na remota.
 
 Se o `db push` falhar no meio:
 - cada migração roda na própria transação, então as que já entraram ficam e a que falhou não fica;
