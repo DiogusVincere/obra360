@@ -27,6 +27,8 @@ it('sem sessão: "Entrando…" e o erro usam regiões que já existiam vazias, e
   expect(status.text()).toBe('')
   expect(alert.text()).toContain('Link inválido ou expirado')
   expect(document.activeElement).toBe(alert.get('p').element)
+  // A saída é um link com a classe .link (44 px), fora do parágrafo do aviso.
+  expect(view.findAll('.actions .link').map((item) => item.text())).toEqual(['Pedir novo link'])
   view.unmount()
 })
 

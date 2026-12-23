@@ -54,9 +54,7 @@ onMounted(async () => {
         tabindex="-1"
         class="error"
       >
-        {{ error }} <RouterLink to="/entrar">
-          Pedir novo link
-        </RouterLink>
+        {{ error }}
       </p>
       <p
         v-else-if="stillSignedIn"
@@ -67,22 +65,31 @@ onMounted(async () => {
       </p>
     </div>
     <div
-      v-if="stillSignedIn && !error"
+      v-if="error || stillSignedIn"
       class="actions"
     >
       <RouterLink
-        to="/"
+        v-if="error"
+        to="/entrar"
         class="link"
       >
-        Continuar nesta conta
+        Pedir novo link
       </RouterLink>
-      <button
-        type="button"
-        class="link"
-        @click="store.signOut()"
-      >
-        Sair desta conta e pedir outro link
-      </button>
+      <template v-else>
+        <RouterLink
+          to="/"
+          class="link"
+        >
+          Continuar nesta conta
+        </RouterLink>
+        <button
+          type="button"
+          class="link"
+          @click="store.signOut()"
+        >
+          Sair desta conta e pedir outro link
+        </button>
+      </template>
     </div>
   </main>
 </template>
