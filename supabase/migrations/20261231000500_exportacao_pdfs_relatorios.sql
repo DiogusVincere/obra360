@@ -28,12 +28,14 @@ begin
     where a.organization_id = v_org and a.upload_status = 'complete' and a.uploaded_at <= e.started_at
       and v.object_key = 'org/' || v_org || '/project/' || a.project_id || '/' || a.id || '/' || v.variant
     union all
-    select r.id, r.project_id, 'report', o.name,
+    -- Finalizado até o início, mas sem o PDF no Storage: volta como 'report_missing' (sem objeto), para a função manter o
+    -- registro nos dados e dizer no manifest que o PDF falta, em vez de tratá-lo como finalizado depois do início.
+    select r.id, r.project_id, case when o.name is null then 'report_missing' else 'report' end, o.name,
       coalesce(case when o.metadata ->> 'size' ~ '^[0-9]{1,12}$' then (o.metadata ->> 'size')::bigint end, r.pdf_size_bytes),
       'application/pdf'
     from public.report_snapshots r
     join public.data_exports e on e.id = p_export
-    join storage.objects o on o.bucket_id = 'org-files' and o.name = app.c03_report_key(r.organization_id, r.project_id, r.id)
+    left join storage.objects o on o.bucket_id = 'org-files' and o.name = app.c03_report_key(r.organization_id, r.project_id, r.id)
     where r.organization_id = v_org and r.pdf_sha256 is not null
       -- shortcut: sem índice por (entity, entity_id) para relatórios, lê a cadeia da empresa; criar índice parcial se a
       -- exportação ficar lenta em empresa com muitos registros na cadeia.

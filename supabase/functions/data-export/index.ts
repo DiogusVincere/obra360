@@ -5,7 +5,7 @@ import { isSchedulerCall, publicKey, schedulerHeaders, serverKey } from '../_sha
 import { readBody } from '../_shared/body.ts'
 import { filePath, planFileParts, toCsv, ZipWriter, type StoredFile } from '../_shared/archive.ts'
 import { sha256Hex } from '../_shared/image.ts'
-import { partLimitBytes, partTooLarge, lateRow, cutInstant, uploadSizeFailure, UserFacingError } from './limits.ts'
+import { partLimitBytes, partTooLarge, cutInstant, cutPage, reportCut, uploadSizeFailure, UserFacingError } from './limits.ts'
 
 declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void } | undefined
 
@@ -69,7 +69,7 @@ function checkSize(zip: ZipWriter) {
 
 // Parte 1: uma tabela por vez, JSON + CSV (em blocos de até 20 mil linhas), e o manifest.json com contagens e hashes.
 async function dataPart(server: SupabaseClient, exportId: string, lease: string, org: string, totalParts: number,
-  startedAt: number, reportIds: ReadonlySet<string>) {
+  startedAt: number, reportIds: ReadonlySet<string>, missingPdf: string[]) {
   const zip = new ZipWriter()
   const tables: object[] = []
   let entries = 0
@@ -103,8 +103,8 @@ async function dataPart(server: SupabaseClient, exportId: string, lease: string,
       const key = table === 'organizations' ? 'id' : 'organization_id'
       if (table !== 'profiles' && page.some((row) => row[key] !== org)) throw new Error(`Linha de outra empresa em ${table}`)
       // Mesmo corte dos arquivos (data_export_files): anexo concluído depois do início não teria o arquivo no ZIP.
-      const kept = page.filter((row) => !lateRow(table, row, startedAt, reportIds))
-      if (kept.length < page.length) late[table] = (late[table] ?? 0) + page.length - kept.length
+      const { kept, late: cut } = cutPage(table, page, startedAt, reportIds)
+      if (cut) late[table] = (late[table] ?? 0) + cut
       rows.push(...kept)
       total += kept.length
       const more = page.length === PAGE_ROWS
@@ -129,6 +129,8 @@ async function dataPart(server: SupabaseClient, exportId: string, lease: string,
     // Fotos sincronizadas e relatórios finalizados depois do início ficam de fora (registro e arquivo) e entram na próxima exportação.
     anexos_depois_do_inicio: late.attachments,
     relatorios_depois_do_inicio: late.report_snapshots,
+    // Relatórios finalizados antes do início cujo PDF não está no armazenamento: o registro fica, o arquivo falta.
+    relatorios_sem_pdf: missingPdf,
     inicio_do_corte: new Date(startedAt).toISOString(),
     tabelas: tables,
   }, null, 2))
@@ -191,7 +193,8 @@ async function run(server: SupabaseClient, url: string, exportId: string, starte
     if (error) throw new Error('Exportação não encontrada')
     const done = new Set((row.parts as Part[]).map((part) => part.n))
     // A lista é cortada no início do processamento (started_at), então o plano é o mesmo em toda continuação.
-    const files = await rpc<StoredFile[]>(server, 'data_export_files', { p_export: exportId, p_lease: lease })
+    const listed = await rpc<StoredFile[]>(server, 'data_export_files', { p_export: exportId, p_lease: lease })
+    const { packed: files, reportIds, missingPdf } = reportCut(listed)
     const fileParts = planFileParts(files, PART_BYTES, PART_FILES)
     const total = 1 + fileParts.length
     for (let n = 1; n <= total; n++) {
@@ -205,8 +208,7 @@ async function run(server: SupabaseClient, url: string, exportId: string, starte
         return
       }
       const built = n === 1
-        ? await dataPart(server, exportId, lease, org, total, cutInstant(row.started_at),
-          new Set(files.filter((file) => file.variant === 'report').map((file) => file.attachment_id)))
+        ? await dataPart(server, exportId, lease, org, total, cutInstant(row.started_at), reportIds, missingPdf)
         : await filesPart(server, exportId, lease, fileParts[n - 2]!, n)
       // A reserva entra no nome: invocação antiga (reserva vencida) nunca sobrescreve a parte de outra.
       const path = `${org}/${exportId}/parte-${String(n).padStart(2, '0')}-${lease}.zip`
