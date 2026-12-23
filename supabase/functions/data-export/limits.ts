@@ -23,3 +23,13 @@ export function uploadSizeFailure(error: { message?: string; statusCode?: string
   }
   return null
 }
+
+/**
+ * Anexo concluído depois do início do processamento: os arquivos (data_export_files) são cortados nesse instante, então
+ * o registro também sai, para o ZIP não listar foto sem o arquivo.
+ * shortcut: o JS compara em milissegundos e o banco em microssegundos; anexo concluído no mesmo milissegundo do início
+ * pode ficar sem o arquivo. Aceito: janela de 1 ms.
+ */
+export function uploadedAfter(row: Record<string, unknown>, startedAt: string) {
+  return typeof row.uploaded_at === 'string' && Date.parse(row.uploaded_at) > Date.parse(startedAt)
+}

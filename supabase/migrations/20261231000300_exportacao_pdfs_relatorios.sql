@@ -1,0 +1,38 @@
+-- Exportação completa: os PDFs dos relatórios emitidos (report_snapshots com PDF finalizado) entram nos arquivos.
+-- Antes, a consulta só lia `attachments`; o ZIP saía "Pronta para baixar" com os registros e hashes dos relatórios, mas
+-- sem os PDFs, que ficam em org/<empresa>/project/<obra>/reports/<id>/display.
+-- Mesmo corte das fotos: só objeto gravado até o início do processamento, para as partes não se deslocarem entre continuações.
+-- Reversão: recriar a função como em 20261217000100_c04_exportacao.sql (sem o union dos relatórios).
+create or replace function public.data_export_files(p_export uuid, p_lease uuid)
+returns table (attachment_id uuid, project_id uuid, variant text, object_key text, size_bytes bigint, mime text)
+language plpgsql security definer set search_path = '' as $$
+declare v_org uuid := app.data_export_org(p_export, p_lease);
+begin
+  return query
+  select f.attachment_id, f.project_id, f.variant, f.object_key, f.size_bytes, f.mime from (
+    select a.id as attachment_id, a.project_id, v.variant, v.object_key,
+      coalesce(case when o.metadata ->> 'size' ~ '^[0-9]{1,12}$' then (o.metadata ->> 'size')::bigint end, v.size_bytes) as size_bytes,
+      coalesce(o.metadata ->> 'mimetype', a.mime) as mime
+    from public.attachments a
+    join public.data_exports e on e.id = p_export
+    cross join lateral (values ('display', a.storage_key, a.size_bytes), ('thumb', a.thumb_key, a.thumb_size_bytes),
+      ('original', a.original_key, a.original_size_bytes)) as v(variant, object_key, size_bytes)
+    join storage.objects o on o.bucket_id = 'org-files' and o.name = v.object_key
+    where a.organization_id = v_org and a.upload_status = 'complete' and a.uploaded_at <= e.started_at
+      and v.object_key = 'org/' || v_org || '/project/' || a.project_id || '/' || a.id || '/' || v.variant
+    union all
+    select r.id, r.project_id, 'report', o.name,
+      coalesce(case when o.metadata ->> 'size' ~ '^[0-9]{1,12}$' then (o.metadata ->> 'size')::bigint end, r.pdf_size_bytes),
+      'application/pdf'
+    from public.report_snapshots r
+    join public.data_exports e on e.id = p_export
+    join storage.objects o on o.bucket_id = 'org-files' and o.name = app.c03_report_key(r.organization_id, r.project_id, r.id)
+    where r.organization_id = v_org and r.pdf_sha256 is not null and o.created_at <= e.started_at
+  ) f
+  order by f.attachment_id, f.variant;
+end;
+$$;
+
+-- A função data-export lê o início do processamento para cortar, na parte de dados, os anexos concluídos depois dele
+-- (mesmo corte dos arquivos). Reversão: revoke select (started_at) on public.data_exports from service_role.
+grant select (started_at) on public.data_exports to service_role;

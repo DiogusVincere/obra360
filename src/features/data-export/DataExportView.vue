@@ -109,7 +109,9 @@ async function start() {
     await requestExport(props.orgId)
     notice.value = 'Exportação solicitada. Acompanhe o andamento abaixo; esta página atualiza sozinha.'
     focusLater('#export-notice')
-    await refresh()
+    // O pedido já foi aceito: o acompanhamento começa mesmo se a primeira leitura falhar (o aviso discreto mostra a falha).
+    if (!timer) timer = setInterval(() => void refreshQuietly(), 5000)
+    await refreshQuietly()
   } catch (e) {
     error.value = errorMessage(e)
     focusLater('#export-error')

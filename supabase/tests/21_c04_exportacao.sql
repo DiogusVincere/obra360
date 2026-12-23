@@ -1,7 +1,7 @@
 -- Brief C-04 — Exportação completa dos dados da empresa: só admin, cotas, filtro estrito por empresa, segredos fora,
 -- contagens, reserva do processamento, limpeza e auditoria.
 begin;
-select plan(112);
+select plan(113);
 \ir _fixtures.inc
 -- Só neste teste (desfeito no rollback): o próprio teste lê colunas que o app não lê.
 grant select on public.data_exports, public.attachments, public.document_versions to service_role;
@@ -52,6 +52,18 @@ insert into storage.objects (bucket_id, name, metadata)
 select 'org-files', a.storage_key, case when a.id = tests.c04(21) then '{"mimetype": "application/pdf"}'
   else '{"size": "10", "mimetype": "application/pdf"}' end::jsonb
 from public.attachments a where a.id in (tests.c04(21), tests.c04(22), tests.c04(23), tests.c04(24));
+-- Relatórios de A: um emitido (PDF finalizado) e um sem PDF; de B, um emitido. Só o emitido de A entra nos arquivos.
+insert into public.report_snapshots (id, organization_id, project_id, kind, period_start, period_end, data, content_hash,
+  pdf_sha256, pdf_size_bytes, publish_to_client, generated_at, created_by) values
+  (tests.c04(31), tests.org('A'), tests.c04(1), 'photo', '2026-12-01', '2026-12-07', '{}', repeat('b', 64), repeat('c', 64), 20,
+   false, now(), tests.uid('admin_a')),
+  (tests.c04(32), tests.org('A'), tests.c04(1), 'photo', '2026-12-01', '2026-12-07', '{}', repeat('b', 64), null, null,
+   false, null, tests.uid('admin_a')),
+  (tests.c04(33), tests.org('B'), tests.c04(2), 'photo', '2026-12-01', '2026-12-07', '{}', repeat('b', 64), repeat('c', 64), 20,
+   false, now(), tests.uid('admin_b'));
+insert into storage.objects (bucket_id, name, metadata)
+select 'org-files', app.c03_report_key(organization_id, project_id, id), '{"size": "20", "mimetype": "application/pdf"}'::jsonb
+from public.report_snapshots where id in (tests.c04(31), tests.c04(32), tests.c04(33));
 
 -- Cópia de linha na auditoria com colunas que não podem sair (IP, navegador, telefone).
 insert into public.audit_logs (organization_id, table_name, row_id, action, old_data, new_data) values
@@ -263,8 +275,12 @@ select isnt(
   public.data_export_page(current_setting('tests.c04_first')::uuid, current_setting('tests.c04_lease')::uuid,
     'organization_members', 1, 1) -> 0 ->> 'id', 'Paginação avança sem repetir linha');
 select is((select array_agg(attachment_id::text || ':' || size_bytes order by attachment_id) from public.data_export_files(
-  current_setting('tests.c04_first')::uuid, current_setting('tests.c04_lease')::uuid)), array[tests.c04(21)::text || ':10'],
+  current_setting('tests.c04_first')::uuid, current_setting('tests.c04_lease')::uuid) where variant <> 'report'), array[tests.c04(21)::text || ':10'],
   'Arquivos: só os concluídos da empresa A até o início, com o tamanho do anexo quando falta no Storage');
+select is((select array_agg(attachment_id::text || ':' || size_bytes || ':' || object_key order by attachment_id) from public.data_export_files(
+  current_setting('tests.c04_first')::uuid, current_setting('tests.c04_lease')::uuid) where variant = 'report'),
+  array[tests.c04(31)::text || ':20:' || app.c03_report_key(tests.org('A'), tests.c04(1), tests.c04(31))],
+  'Arquivos: PDF de relatório emitido da empresa A entra; sem PDF ou de outra empresa, não');
 select throws_ok(format($$ select public.record_data_export_part(%L, %L, %L) $$,
   current_setting('tests.c04_first'), current_setting('tests.c04_lease'),
   jsonb_build_object('n', 1, 'path', tests.org('B') || '/' || current_setting('tests.c04_first') || '/parte-01-' || current_setting('tests.c04_lease') || '.zip',

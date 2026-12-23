@@ -34,7 +34,7 @@ select is(
   ('authenticated', 'profiles', 'id, full_name, professional_council, council_number, council_uf'),
   ('service_role', 'attachments', 'id, organization_id, project_id, created_by, storage_key'),
   ('service_role', 'document_versions', 'id, attachment_id'),
-  ('service_role', 'data_exports', 'id, parts')
+  ('service_role', 'data_exports', 'id, parts, started_at')
    ) v(papel, tabela, colunas), unnest(string_to_array(colunas, ', ')) coluna
    where not has_column_privilege(papel, ('public.' || tabela)::regclass, coluna, 'SELECT')),
   '', 'Toda coluna que o app lê está concedida');

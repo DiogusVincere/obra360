@@ -5,7 +5,7 @@ import { isSchedulerCall, publicKey, schedulerHeaders, serverKey } from '../_sha
 import { readBody } from '../_shared/body.ts'
 import { filePath, planFileParts, toCsv, ZipWriter, type StoredFile } from '../_shared/archive.ts'
 import { sha256Hex } from '../_shared/image.ts'
-import { partLimitBytes, partTooLarge, uploadSizeFailure, UserFacingError } from './limits.ts'
+import { partLimitBytes, partTooLarge, uploadedAfter, uploadSizeFailure, UserFacingError } from './limits.ts'
 
 declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void } | undefined
 
@@ -68,10 +68,11 @@ function checkSize(zip: ZipWriter) {
 }
 
 // Parte 1: uma tabela por vez, JSON + CSV (em blocos de até 20 mil linhas), e o manifest.json com contagens e hashes.
-async function dataPart(server: SupabaseClient, exportId: string, lease: string, org: string, totalParts: number) {
+async function dataPart(server: SupabaseClient, exportId: string, lease: string, org: string, totalParts: number, startedAt: string) {
   const zip = new ZipWriter()
   const tables: object[] = []
   let entries = 0
+  let lateAttachments = 0
   for (const table of await rpc<string[]>(server, 'data_export_tables', {})) {
     const files: object[] = []
     let total = 0
@@ -100,8 +101,11 @@ async function dataPart(server: SupabaseClient, exportId: string, lease: string,
       // Toda linha precisa ser da empresa: falha a exportação inteira se o filtro deixar passar outra.
       const key = table === 'organizations' ? 'id' : 'organization_id'
       if (table !== 'profiles' && page.some((row) => row[key] !== org)) throw new Error(`Linha de outra empresa em ${table}`)
-      rows.push(...page)
-      total += page.length
+      // Mesmo corte dos arquivos (data_export_files): anexo concluído depois do início não teria o arquivo no ZIP.
+      const kept = table === 'attachments' ? page.filter((row) => !uploadedAfter(row, startedAt)) : page
+      lateAttachments += page.length - kept.length
+      rows.push(...kept)
+      total += kept.length
       const more = page.length === PAGE_ROWS
       after = page[page.length - 1] ?? null
       if (rows.length >= CHUNK_ROWS && more) await flush(false)
@@ -120,7 +124,10 @@ async function dataPart(server: SupabaseClient, exportId: string, lease: string,
     datas: 'ISO 8601 em UTC',
     csv: 'UTF-8 com BOM, separador ";". Texto que começaria com fórmula recebe apóstrofo no CSV (o JSON guarda o original).',
     partes: totalParts,
-    arquivos_guardados: 'Partes 2 em diante: arquivos/<obra>/<anexo>/<variante>, com manifest-parte-NN.json próprio.',
+    arquivos_guardados: 'Partes 2 em diante: arquivos/<obra>/<anexo>/<variante>, com manifest-parte-NN.json próprio. PDFs de relatórios emitidos: variante "report".',
+    // Fotos sincronizadas depois do início ficam de fora (registro e arquivo) e entram na próxima exportação.
+    anexos_depois_do_inicio: lateAttachments,
+    inicio_do_corte: startedAt,
     tabelas: tables,
   }, null, 2))
   zip.add('manifest.json', manifest)
@@ -178,7 +185,7 @@ async function run(server: SupabaseClient, url: string, exportId: string, starte
     p_export: exportId, p_lease: lease, p_message: message,
   })
   try {
-    const { data: row, error } = await server.from('data_exports').select('parts').eq('id', exportId).single()
+    const { data: row, error } = await server.from('data_exports').select('parts, started_at').eq('id', exportId).single()
     if (error) throw new Error('Exportação não encontrada')
     const done = new Set((row.parts as Part[]).map((part) => part.n))
     // A lista é cortada no início do processamento (started_at), então o plano é o mesmo em toda continuação.
@@ -196,7 +203,7 @@ async function run(server: SupabaseClient, url: string, exportId: string, starte
         return
       }
       const built = n === 1
-        ? await dataPart(server, exportId, lease, org, total)
+        ? await dataPart(server, exportId, lease, org, total, String(row.started_at))
         : await filesPart(server, exportId, lease, fileParts[n - 2]!, n)
       // A reserva entra no nome: invocação antiga (reserva vencida) nunca sobrescreve a parte de outra.
       const path = `${org}/${exportId}/parte-${String(n).padStart(2, '0')}-${lease}.zip`
