@@ -532,6 +532,10 @@ async function saveEdit() {
 async function toggleVisibility() {
   const n = selected.value
   if (!n) return
+  // O PDF de um relatório já publicado não muda: o item e as fotos dele continuam nele até o relatório ser retirado.
+  if (n.visible_to_client && !window.confirm('Ocultar este item do cliente? Ele deixa de aparecer no portal, mas continua,'
+    + ' com as fotos, nos relatórios já publicados. Para tirá-lo de um relatório, use "Retirar do portal" nesse'
+    + ' relatório, na tela Relatórios.')) return
   await runOnline(() => updateNode(props.orgId, n.id, { visible_to_client: !n.visible_to_client }),
     n.visible_to_client ? 'Item oculto do cliente.' : 'Item visível ao cliente na próxima fotografia publicada.')
 }
