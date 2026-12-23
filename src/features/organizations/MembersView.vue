@@ -38,6 +38,12 @@ const listHeadEl = ref<HTMLElement | null>(null)
 const emailEl = ref<HTMLInputElement | null>(null)
 // Falha ao gerar o convite: o erro fica ligado ao campo de e-mail (aria-describedby).
 const inviteFailed = ref(false)
+const EMAIL_ERROR = /endereço de e-mail|e-mail inválido/i
+// Só mexe no foco se ele ainda está onde a pessoa deixou (corpo da página ou o controle que disparou a ação).
+const focusFree = (opener: Element | null) => {
+  const now = document.activeElement
+  return !now || now === document.body || now === opener
+}
 async function fail(message: string) {
   error.value = message
   await nextTick()
@@ -80,6 +86,7 @@ async function invite() {
   error.value = ''
   inviteFailed.value = false
   const back = rememberFocus()
+  const opener = document.activeElement
   let created = false
   inviting.value = true
   try {
@@ -92,13 +99,15 @@ async function invite() {
     created = true
     await load()
   } catch (e) {
-    inviteFailed.value = !created
-    await fail(errorMessage(e))
+    const message = errorMessage(e)
+    // Só erro do próprio e-mail liga ao campo; rede, limite e permissão ficam só no alerta.
+    inviteFailed.value = !created && EMAIL_ERROR.test(message)
+    await fail(message)
   } finally {
     inviting.value = false
     await back()
     // O resultado é o que a pessoa precisa ver e copiar: leva o foco para o aviso "Link criado".
-    if (created && lastLink.value) {
+    if (created && lastLink.value && focusFree(opener)) {
       await nextTick()
       noticeEl.value?.focus()
     }
@@ -107,9 +116,12 @@ async function invite() {
 
 async function revoke(id: string) {
   const target = invitations.value.find((i) => i.id === id)?.email
+  const opener = document.activeElement
   error.value = ''
   try {
     await revokeInvitation(id)
+    // O cancelamento já gravou: a linha sai de "Válido até" mesmo que a recarga falhe.
+    invitations.value = invitations.value.map((i) => (i.id === id ? { ...i, revoked_at: new Date().toISOString() } : i))
     // O cancelamento já gravou: o link recém-gerado não vale mais, mesmo que a lista falhe ao recarregar.
     delete knownLinks.value[id]
     if (id === lastInvitationId.value) {
@@ -121,7 +133,7 @@ async function revoke(id: string) {
     await load()
     // O botão que foi tocado saiu da tela: o foco vai para a lista (ou para o campo de e-mail, se ela sumiu).
     await nextTick()
-    ;(listHeadEl.value ?? emailEl.value)?.focus()
+    if (focusFree(opener)) (listHeadEl.value ?? emailEl.value)?.focus()
   } catch (e) {
     await fail(errorMessage(e))
   }
