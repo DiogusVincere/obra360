@@ -507,6 +507,12 @@ if (!ENSAIO) {
     const missing = Object.keys(secrets).filter((n) => !names.has(n))
     if (missing.length) fail(`segredos não aparecem na lista: ${missing.join(', ')}`)
     console.log(`      ${Object.keys(secrets).length} segredos gravados (conferidos só pelos nomes).`)
+    if (!ctx.partMb && names.has('DATA_EXPORT_MAX_PART_MB')) {
+      const note = 'DATA_EXPORT_MAX_PART_MB continua gravada de uma rodada anterior, mas não foi informada agora: a exportação'
+        + ' segue com o limite antigo. Para voltar ao padrão (90 MB), apague o segredo em Edge Functions > Secrets.'
+      console.log(`      AVISO: ${note}`)
+      ctx.authNotes.push(note)
+    }
     if (!ctx.email && names.has('RESEND_API_KEY')) {
       const note = 'RESEND_API_KEY continua gravada de uma rodada anterior, mas não foi informada agora: o envio de e-mail'
         + ' não foi desligado. Para desligar, siga a seção 4b, "Desligar e religar".'
