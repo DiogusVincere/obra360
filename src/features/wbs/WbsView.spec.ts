@@ -38,7 +38,7 @@ vi.mock('./api', async (original) => ({
   listWbs: async () => {
     await answers.wait
     const first = { id: 'servico', parent_id: null, kind: 'service', name: answers.name, position: 1,
-      weight: answers.weight, percent: answers.percent, measurement_method: 'percent', op_status: 'in_progress', active: true, quality_status: 'not_applicable' }
+      weight: answers.weight, percent: answers.percent, measurement_method: 'percent', op_status: 'in_progress', active: true, quality_status: 'not_applicable', visible_to_client: true }
     return answers.second ? [first, { ...first, id: 'outro', name: 'Reboco DEMONSTRATIVO', position: 2, percent: 20 }] : [first]
   },
   getProgress: async () => ({ project: { physical: null, validated: null, weightsDefaulted: false }, byNode: new Map() }),
@@ -331,6 +331,16 @@ it('trocar de serviço ou apertar Esc com texto digitado pergunta antes, inclusi
   await item('outro').trigger('click')
   expect(confirm).toHaveBeenCalledTimes(3)
   expect(input('Percentual executado').element.value).toBe('20')
+})
+
+it('"Ocultar do cliente" avisa que o item continua nos relatórios já publicados e não oculta se a pessoa desiste', async () => {
+  const ask = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  await openTwo()
+  await view.findAll('button').find((b) => b.text() === 'Ocultar do cliente')!.trigger('click')
+  await flushPromises()
+  expect(ask.mock.calls.at(-1)![0]).toContain('nos relatórios já publicados')
+  expect(ask.mock.calls.at(-1)![0]).toContain('"Retirar do portal"')
+  expect(view.text()).not.toContain('Item oculto do cliente.')
 })
 
 it('progresso recusado depois de fechar a tela fica na fila como erro; com a tela aberta, sai como antes', async () => {

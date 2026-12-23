@@ -110,7 +110,13 @@ function generate() {
     const fields = { orgId: props.orgId, projectId: props.projectId, kind: kind.value, from: from.value, to: to.value, publish: publish.value }
     const fingerprint = JSON.stringify(fields)
     if (request?.fingerprint !== fingerprint) request = { id: crypto.randomUUID(), fingerprint }
-    const result = await reportStorage.generate({ ...fields, reportId: request.id })
+    const sent = request
+    const result = await reportStorage.generate({ ...fields, reportId: sent.id }).catch((failure: unknown) => {
+      // Foto ocultada durante a geração: o retrato congelado neste id não fecha mais; a próxima tentativa usa outro id.
+      // Só se ainda for este pedido: a recusa atrasada de outra obra não apaga o id de uma geração mais nova.
+      if (failure instanceof Error && /Gere o relatório de novo/.test(failure.message) && request === sent) request = undefined
+      throw failure
+    })
     if (current !== scope) return
     await load(current)
     const url = await reportStorage.signedUrl(result.id)

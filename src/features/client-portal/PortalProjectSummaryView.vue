@@ -29,6 +29,8 @@ const project = ctx.project
 const recentPhotos = ref<PortalPhotoItem[]>([])
 const totalPhotoCount = ref(0)
 const latestUpdate = ref<PortalUpdateItem | null>(null)
+const photosError = ref(false)
+const updatesError = ref(false)
 const lightboxOpen = ref(false)
 const lightboxIndex = ref(0)
 let loadSeq = 0
@@ -43,30 +45,24 @@ const unpublished = computed(() => unpublishedByGroup(buildPortalWbsTree(snapsho
 
 async function loadHighlights(projectId: string) {
   const req = ++loadSeq
-  recentPhotos.value = []
-  totalPhotoCount.value = 0
-  latestUpdate.value = null
+  // Falha de uma consulta vira aviso na seção, não "nada publicado": o resto do resumo continua.
   const [photosRes, updatesRes] = await Promise.all([
-    listPortalPhotos({ projectId, limit: 4, offset: 0 }).catch(() => ({
-      items: [] as PortalPhotoItem[],
-      totalCount: 0,
-      hiddenCount: 0,
-    })),
-    listPortalUpdates({ projectId, limit: 1, offset: 0 }).catch(() => ({
-      items: [] as PortalUpdateItem[],
-      totalCount: 0,
-    })),
+    listPortalPhotos({ projectId, limit: 4, offset: 0 }).catch(() => null),
+    listPortalUpdates({ projectId, limit: 1, offset: 0 }).catch(() => null),
   ])
   if (req !== loadSeq) return
-  recentPhotos.value = photosRes.items
-  totalPhotoCount.value = photosRes.totalCount
-  latestUpdate.value = updatesRes.items[0] ?? null
+  photosError.value = !photosRes
+  updatesError.value = !updatesRes
+  recentPhotos.value = photosRes?.items ?? []
+  totalPhotoCount.value = photosRes?.totalCount ?? 0
+  latestUpdate.value = updatesRes?.items[0] ?? null
 }
 
+// `project` é recarregado pelo layout ao trocar de aba e ao voltar à aba do navegador: os destaques acompanham.
 watch(
-  () => project.value?.project_id,
-  (id) => {
-    if (id) void loadHighlights(id)
+  project,
+  (current) => {
+    if (current?.project_id) void loadHighlights(current.project_id)
   },
   { immediate: true },
 )
@@ -309,6 +305,16 @@ function openPhoto(index: number) {
         </div>
       </div>
     </section>
+
+    <p
+      v-if="updatesError || photosError"
+      class="portal-alert portal-alert--error"
+      role="alert"
+    >
+      Não foi possível carregar {{ updatesError && photosError ? 'a última atualização e as fotos recentes'
+        : updatesError ? 'a última atualização' : 'as fotos recentes' }} agora. Verifique sua internet e tente de novo
+      (ao voltar para esta aba, o portal tenta outra vez).
+    </p>
 
     <section
       v-if="latestUpdate"
