@@ -12,6 +12,7 @@ import PageStamp from '@/shared/ui/PageStamp.vue'
 import { workspaceAccess } from './access'
 import { contractModes, projectStatuses, projectTypes } from './labels'
 import ProjectAcknowledgments from './ProjectAcknowledgments.vue'
+import { rememberFocus } from '@/shared/lib/focus'
 import { readAddress, writeAddress } from './address'
 import ProjectAlerts from './ProjectAlerts.vue'
 import ProjectDocuments from './ProjectDocuments.vue'
@@ -114,6 +115,8 @@ async function loadIndicators(row: Tables<'projects'>, request = loadRequest) {
 async function save(archive?: boolean) {
   // Arquivar repõe a ficha com o que está no servidor. Arquivada, ela fica travada: ao reativar não há texto a perder.
   if (archive && markSaved.dirty() && !window.confirm('Arquivar a obra e descartar o que não foi salvo na ficha?')) return
+  // Os campos travam durante a gravação e o botão que tinha o foco o perde: ele volta no fim.
+  const back = rememberFocus()
   saving.value = true
   notice.value = ''
   error.value = ''
@@ -174,6 +177,7 @@ async function save(archive?: boolean) {
     if (request === loadRequest) error.value = errorMessage(err)
   } finally {
     saving.value = false
+    await back()
   }
 }
 </script>
@@ -190,30 +194,29 @@ async function save(archive?: boolean) {
       :title="project?.name ?? (projectId ? 'Obra' : 'Nova obra')"
       :cells="project ? [{ label: 'Código', value: project.code }, { label: 'Situação', value: project.archived_at ? 'Arquivada' : projectStatuses[project.status] }] : []"
     />
-    <p
-      v-if="loading"
-      role="status"
-    >
-      Carregando obra…
-    </p>
-    <p
-      v-if="error"
-      class="error"
-      role="alert"
-    >
-      {{ error }}
-    </p>
+    <div role="status">
+      <p v-if="loading">
+        Carregando obra…
+      </p>
+    </div>
+    <div role="alert">
+      <p
+        v-if="error"
+        class="error"
+      >
+        {{ error }}
+      </p>
+    </div>
     <SavedProjects
       v-if="noAnswer"
       :org-id="orgId"
       :project-id="projectId"
     />
-    <p
-      v-if="notice"
-      role="status"
-    >
-      {{ notice }}
-    </p>
+    <div role="status">
+      <p v-if="notice">
+        {{ notice }}
+      </p>
+    </div>
     <p v-if="!loading && !formReady && !error">
       Obra indisponível.
     </p>
@@ -319,7 +322,7 @@ async function save(archive?: boolean) {
             :value="value"
             :disabled="value === 'archived'"
           >{{ label }}</option></select></label>
-          <label><input
+          <label class="check"><input
             v-model="form.financed"
             type="checkbox"
           > Obra financiada</label>
@@ -356,7 +359,7 @@ async function save(archive?: boolean) {
             type="date"
             lang="pt-BR"
           ></label>
-          <label><input
+          <label class="check"><input
             v-model="form.approved_project"
             type="checkbox"
           > Projeto aprovado</label>

@@ -86,10 +86,11 @@ function fakeProjects() {
   return server
 }
 
-async function openForm() {
+async function openForm(attach = false) {
   vi.mocked(workspaceAccess).mockResolvedValue({ edit: true, staff: true, manageUsers: false })
   const view = mount(ProjectView, { props: { orgId: 'org', projectId: 'p1' }, global: { stubs: {
-    RouterLink: RouterLinkStub, ProjectAlerts: true, ProjectPeople: true, ProjectDocuments: true, ProjectAcknowledgments: true } } })
+    RouterLink: RouterLinkStub, ProjectAlerts: true, ProjectPeople: true, ProjectDocuments: true, ProjectAcknowledgments: true } },
+  attachTo: attach ? document.body : undefined })
   await flushPromises()
   const name = view.findAll('input').find((input) => input.element.value === 'Obra DEMONSTRATIVA')!
   const save = async (value: string) => {
@@ -117,8 +118,21 @@ it('salva duas vezes seguidas', async () => {
   await save('Primeiro nome')
   await save('Segundo nome')
   expect(server.row.name).toBe('Segundo nome')
-  expect(view.find('[role="alert"]').exists()).toBe(false)
+  expect(view.get('[role="alert"]').text()).toBe('')
   expect(view.text()).toContain('Obra salva.')
+})
+
+it('depois de salvar, o aviso entra numa região viva que já existia e o foco volta ao botão', async () => {
+  fakeProjects()
+  const { view, save } = await openForm(true)
+  const regions = view.findAll('div[role="status"]')
+  expect(regions.every((region) => region.text() === '')).toBe(true)
+  const button = view.findAll('button').find((item) => item.text() === 'Salvar obra')!
+  ;(button.element as HTMLButtonElement).focus()
+  await save('Nome novo')
+  expect(regions.some((region) => region.text() === 'Obra salva.')).toBe(true)
+  expect(document.activeElement).toBe(button.element)
+  view.unmount()
 })
 
 it('arquivar pergunta antes de descartar o que foi digitado, e só quando há edição', async () => {
