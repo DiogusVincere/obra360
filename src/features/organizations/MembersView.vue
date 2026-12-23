@@ -33,6 +33,11 @@ const inviting = ref(false)
 const copyMessage = ref('')
 const errorEl = ref<HTMLElement | null>(null)
 const linkInput = ref<HTMLInputElement | null>(null)
+const noticeEl = ref<HTMLElement | null>(null)
+const listHeadEl = ref<HTMLElement | null>(null)
+const emailEl = ref<HTMLInputElement | null>(null)
+// Falha ao gerar o convite: o erro fica ligado ao campo de e-mail (aria-describedby).
+const inviteFailed = ref(false)
 async function fail(message: string) {
   error.value = message
   await nextTick()
@@ -73,7 +78,9 @@ onMounted(() => load().catch((e) => (error.value = errorMessage(e))))
 async function invite() {
   if (inviting.value) return
   error.value = ''
+  inviteFailed.value = false
   const back = rememberFocus()
+  let created = false
   inviting.value = true
   try {
     const inv = await createInvitation(props.orgId, email.value, role.value, canOfferValidate(role.value) && inviteCanValidate.value)
@@ -82,16 +89,25 @@ async function invite() {
     lastInvitationId.value = inv.invitation_id
     knownLinks.value[inv.invitation_id] = inv.link
     email.value = ''
+    created = true
     await load()
   } catch (e) {
+    inviteFailed.value = !created
     await fail(errorMessage(e))
   } finally {
     inviting.value = false
     await back()
+    // O resultado é o que a pessoa precisa ver e copiar: leva o foco para o aviso "Link criado".
+    if (created && lastLink.value) {
+      await nextTick()
+      noticeEl.value?.focus()
+    }
   }
 }
 
 async function revoke(id: string) {
+  const target = invitations.value.find((i) => i.id === id)?.email
+  error.value = ''
   try {
     await revokeInvitation(id)
     // O cancelamento já gravou: o link recém-gerado não vale mais, mesmo que a lista falhe ao recarregar.
@@ -101,9 +117,13 @@ async function revoke(id: string) {
       lastExpiry.value = ''
       lastInvitationId.value = ''
     }
+    copyMessage.value = target ? `Convite de ${target} cancelado.` : 'Convite cancelado.'
     await load()
+    // O botão que foi tocado saiu da tela: o foco vai para a lista (ou para o campo de e-mail, se ela sumiu).
+    await nextTick()
+    ;(listHeadEl.value ?? emailEl.value)?.focus()
   } catch (e) {
-    error.value = errorMessage(e)
+    await fail(errorMessage(e))
   }
 }
 
@@ -185,6 +205,7 @@ async function copyLink() {
       :cells="stampCells"
     />
     <p
+      id="members-error"
       ref="errorEl"
       role="alert"
       class="error"
@@ -264,7 +285,10 @@ async function copyLink() {
         <label for="inv-email">E-mail</label>
         <input
           id="inv-email"
+          ref="emailEl"
           v-model="email"
+          :aria-invalid="inviteFailed || undefined"
+          :aria-describedby="inviteFailed ? 'members-error' : undefined"
           type="email"
           inputmode="email"
           autocomplete="off"
@@ -316,7 +340,12 @@ async function copyLink() {
           v-if="lastLink"
           class="notice"
         >
-          <p><strong>Link criado.</strong> Ele aparece só agora, vale 72 horas (até {{ lastExpiry }}) e funciona uma única vez. Envie por WhatsApp ou e-mail.</p>
+          <p
+            ref="noticeEl"
+            tabindex="-1"
+          >
+            <strong>Link criado.</strong> Ele aparece só agora, vale 72 horas (até {{ lastExpiry }}) e funciona uma única vez. Envie por WhatsApp ou e-mail.
+          </p>
           <div class="copy-field">
             <input
               ref="linkInput"
@@ -351,7 +380,11 @@ async function copyLink() {
           </button>
         </p>
       </div>
-      <h2 v-if="invitations.length">
+      <h2
+        v-if="invitations.length"
+        ref="listHeadEl"
+        tabindex="-1"
+      >
         Convites gerados
       </h2>
       <ul
@@ -387,6 +420,7 @@ async function copyLink() {
             v-if="!i.used_at && !i.revoked_at"
             type="button"
             class="button-secondary"
+            :aria-label="`Cancelar convite de ${i.email}, ${ROLE_LABELS[i.role]}`"
             @click="revoke(i.id)"
           >
             Cancelar convite

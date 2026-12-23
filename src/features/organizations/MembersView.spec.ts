@@ -98,3 +98,55 @@ it('o cancelamento já gravou: o link some mesmo que a lista falhe ao recarregar
   view.unmount()
 })
 
+const montar = () => mount(MembersView, { props: { orgId: 'org' }, attachTo: document.body, global: { stubs: { RouterLink: true, PageStamp: true } } })
+
+it('depois de gerar o convite, o foco vai para o aviso "Link criado"', async () => {
+  const view = montar()
+  await flushPromises()
+  await view.get('#inv-email').setValue('pessoa@example.com')
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(document.activeElement?.textContent).toContain('Link criado')
+  view.unmount()
+})
+
+it('falha ao gerar o convite: o erro recebe o foco e fica ligado ao campo de e-mail', async () => {
+  create.mockRejectedValueOnce(new Error('E-mail inválido'))
+  const view = montar()
+  await flushPromises()
+  await view.get('#inv-email').setValue('pessoa')
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  const campo = view.get('#inv-email')
+  expect(campo.attributes('aria-invalid')).toBe('true')
+  expect(campo.attributes('aria-describedby')).toBe('members-error')
+  expect(document.activeElement).toBe(view.get('#members-error').element)
+  expect(view.get('#members-error').text()).toContain('E-mail inválido')
+  view.unmount()
+})
+
+it('cancelar: o botão tem o nome da pessoa, o resultado é avisado e o foco vai para a lista', async () => {
+  invitationsList.mockResolvedValue([row])
+  const view = montar()
+  await flushPromises()
+  const botao = view.get('button[aria-label^="Cancelar convite de pessoa@example.com"]')
+  expect(botao.text()).toBe('Cancelar convite')
+  invitationsList.mockResolvedValue([{ ...row, revoked_at: '2026-12-20T12:00:00Z' }])
+  await botao.trigger('click')
+  await flushPromises()
+  expect(view.get('div[role="status"], p[role="status"]').text()).toContain('Convite de pessoa@example.com cancelado.')
+  expect(document.activeElement?.textContent).toContain('Convites gerados')
+  view.unmount()
+})
+
+it('cancelar com falha leva o foco ao erro', async () => {
+  invitationsList.mockResolvedValue([row])
+  revoke.mockRejectedValueOnce(new Error('sem rede'))
+  const view = montar()
+  await flushPromises()
+  await view.get('button[aria-label^="Cancelar convite de"]').trigger('click')
+  await flushPromises()
+  expect(document.activeElement).toBe(view.get('#members-error').element)
+  view.unmount()
+})
+

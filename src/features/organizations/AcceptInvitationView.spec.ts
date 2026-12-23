@@ -88,7 +88,7 @@ it('"Abrindo convite…" e o aviso de convite que não abre entram em regiões v
 
 it('falha ao abrir o convite mostra o erro e "Tentar de novo"; "não encontrado" só para a resposta vazia', async () => {
   invitation.mockRejectedValueOnce(new Error('sem rede'))
-  const view = mount(AcceptInvitationView, { props: { token: 'DEMONSTRATIVO' } })
+  const view = mount(AcceptInvitationView, { props: { token: 'DEMONSTRATIVO' }, attachTo: document.body })
   await flushPromises()
   expect(view.text()).toContain('Não foi possível abrir o convite')
   expect(view.text()).not.toContain('Convite não encontrado')
@@ -96,6 +96,8 @@ it('falha ao abrir o convite mostra o erro e "Tentar de novo"; "não encontrado"
   await flushPromises()
   expect(view.text()).not.toContain('Não foi possível abrir o convite')
   expect(view.find('#accept-full-name').exists()).toBe(true)
+  // O botão sumiu: o foco vai para o título do convite, não para o início da página.
+  expect(document.activeElement).toBe(view.get('h1').element)
   view.unmount()
 
   invitation.mockResolvedValueOnce(null)
