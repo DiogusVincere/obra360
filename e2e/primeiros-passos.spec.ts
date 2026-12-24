@@ -4,7 +4,7 @@
 // recarregar, nunca só pela mensagem de sucesso. Dados DEMONSTRATIVOS.
 import { randomUUID } from 'node:crypto'
 import { expect, test } from '@playwright/test'
-import { admin, signIn, type FieldScenario } from './support'
+import { admin, signIn, userClient, type FieldScenario } from './support'
 
 test.describe.configure({ mode: 'serial' })
 
@@ -61,7 +61,8 @@ test('cliente PJ cadastrado pela tela reaparece ao recarregar, com o CNPJ só ma
     .eq('organization_id', s.orgId).single()
   expect(client?.person_type).toBe('PJ')
   expect(client?.document_number_masked).toBeTruthy()
-  expect(client?.document_number_masked).not.toContain('11222333000181')
+  // Só os dígitos: uma máscara que gravasse o CNPJ inteiro com pontuação também tem de falhar.
+  expect(String(client?.document_number_masked).replace(/\D/g, '')).not.toContain('11222333000181')
 })
 
 test('EAP montada pela tela: etapa com serviço por quantidade fica no lugar certo ao recarregar', async ({ context, page }) => {
@@ -126,4 +127,49 @@ test('modelo de FVS criado e publicado pela tela fica na versão 1 com os itens 
 
   await page.reload()
   await expect(page.getByRole('listitem').filter({ hasText: name })).toContainText(/versão 1 publicada em .* · 2 itens/)
+})
+
+test('obra arquivada pela tela sai da lista ativa e recusa gravação; reativada volta a aceitar', async ({ context, page }) => {
+  const db = admin()
+  const { data: service } = await db.from('wbs_nodes').select('id').eq('project_id', s.projectId).eq('kind', 'service').single()
+  const projectName = `Obra ${tag} DEMONSTRATIVO`
+  const archivedAt = async () => (await db.from('projects').select('archived_at').eq('id', s.projectId).single()).data?.archived_at
+  // A gravação é a mesma RPC da tela de EAP, feita como o próprio administrador.
+  const setWeight = async (weight: number) => (await userClient(s)).rpc('set_wbs_weight',
+    { p_node: service!.id, p_weight: weight, p_reason: 'Ajuste DEMONSTRATIVO' })
+  // Conta depois da resposta da lista: antes dela, "nenhuma obra" passaria por engano.
+  const loaded = () => page.waitForResponse((r) => r.url().includes('/rest/v1/projects?') && r.request().method() === 'GET')
+  const listed = (archived: boolean) => async () => {
+    let response = loaded()
+    await page.goto(`/org/${s.orgId}`)
+    await response
+    if (archived) {
+      response = loaded()
+      await page.getByLabel('Mostrar arquivadas').check()
+      await response
+    }
+    await expect(page.getByText('Carregando obras…')).toHaveCount(0)
+    return page.getByRole('link', { name: projectName }).count()
+  }
+
+  await signIn(context, s)
+  await page.goto(`/org/${s.orgId}/obras/${s.projectId}`)
+  await page.getByRole('button', { name: 'Arquivar obra' }).click()
+  await expect.poll(archivedAt).not.toBeNull()
+  await expect.poll(listed(false)).toBe(0)
+  await expect.poll(listed(true)).toBe(1)
+  const refused = await setWeight(2)
+  expect(refused.error?.message).toMatch(/Obra arquivada/)
+  await page.goto(`/org/${s.orgId}/obras/${s.projectId}`)
+  await expect(page.getByLabel(/^Nome/)).toBeDisabled()
+
+  await page.getByRole('button', { name: 'Reativar obra' }).click()
+  await expect.poll(archivedAt).toBeNull()
+  await expect.poll(listed(false)).toBe(1)
+  expect((await setWeight(2)).error).toBeNull()
+  const { data: weighted } = await db.from('wbs_nodes').select('weight').eq('id', service!.id).single()
+  expect(Number(weighted?.weight)).toBe(2)
+  await page.goto(`/org/${s.orgId}/obras/${s.projectId}`)
+  await expect(page.getByLabel(/^Nome/)).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Arquivar obra' })).toBeVisible()
 })
