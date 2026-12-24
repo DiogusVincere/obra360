@@ -2,7 +2,16 @@
 -- A migração m03 agenda com pg_cron quando a extensão existe; sem ela, o agendamento vira pendência de implantação
 -- (docs/implantacao/roteiro.md). A rotina em si é coberta pelo pgTAP 09.
 begin;
-select plan(7);
+select plan(8);
+
+-- Os 6 testes abaixo só pulam se a imagem não tem pg_cron. Tendo e sem a extensão criada, a migração m03 caiu no
+-- "exception when others" e o agendamento não existe: falha aqui em vez de virar 6 pulos silenciosos no CI.
+select diag('pg_cron: ' || case when exists (select 1 from pg_extension where extname = 'pg_cron') then 'instalado'
+  when exists (select 1 from pg_available_extensions where name = 'pg_cron') then 'disponível, não instalado'
+  else 'indisponível na imagem' end);
+select ok(exists (select 1 from pg_extension where extname = 'pg_cron')
+  or not exists (select 1 from pg_available_extensions where name = 'pg_cron'),
+  'pg_cron instalado quando a imagem tem a extensão');
 
 create function pg_temp.cron_job(p_field text) returns text language plpgsql as $$
 declare

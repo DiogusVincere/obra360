@@ -117,3 +117,17 @@ it('nome travado vindo do perfil não passa pela validação: um nome antigo e c
   expect(accept).toHaveBeenCalledWith('DEMONSTRATIVO', ['termo'], '12')
   view.unmount()
 })
+
+it.each([
+  ['expired', 'Este convite expirou. Peça um novo a quem convidou você.'],
+  ['revoked', 'Este convite foi cancelado.'],
+])('convite %s: a tela mostra a mensagem certa, com o foco nela e sem formulário', async (status, mensagem) => {
+  invitation.mockResolvedValue({ status, organization_name: 'Construtora DEMONSTRATIVO', role: 'engineer', email_hint: 'p***@example.com' })
+  const view = mount(AcceptInvitationView, { props: { token: 'DEMONSTRATIVO' }, attachTo: document.body })
+  await flushPromises()
+  const alert = view.get('div[role="alert"]')
+  expect(alert.text()).toBe(mensagem)
+  expect(document.activeElement).toBe(alert.get('p').element)
+  expect(view.find('#accept-full-name').exists()).toBe(false)
+  view.unmount()
+})
