@@ -93,7 +93,7 @@ select set_eq(
     ('authenticated nonconformity_photos SELECT'),
     ('authenticated organization_members SELECT(can_manage_users,can_publish,can_validate,created_at,id,organization_id,profile_id,role,status)'),
     ('authenticated organization_members UPDATE(can_manage_users,can_publish,can_validate,role,status)'),
-    ('authenticated organizations SELECT(archived_at,id,legal_name,name)'),
+    ('authenticated organizations SELECT(archived_at,cnpj,id,legal_name,name)'),
     ('authenticated organizations UPDATE(archived_at,brand_color,cnpj,legal_name,logo_path,name,settings)'),
     ('authenticated platform_announcements SELECT'),
     ('authenticated profiles SELECT(council_number,council_uf,full_name,id,professional_council)'),
