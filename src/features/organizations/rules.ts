@@ -65,12 +65,15 @@ export function inviteExpiryLabel(inv: { revoked_at: string | null; used_at: str
   return `Válido até ${format(inv.expires_at)}`
 }
 
-/** Razão social e CNPJ da empresa: vazio grava nulo; CNPJ aceita pontuação e é guardado só com os 14 dígitos. */
+/**
+ * Razão social e CNPJ da empresa: vazio grava nulo. CNPJ alfanumérico (IN RFB 2.229/2024): 12 letras ou números e 2 dígitos
+ * verificadores; normalizado como no banco (maiúsculas, sem ponto, barra, espaço e hífen). Dígito verificador não é calculado.
+ */
 export function validateCompanyData(input: { legalName: string; cnpj: string }):
   { ok: true; value: { legal_name: string | null; cnpj: string | null } } | { ok: false; field: 'cnpj'; message: string } {
-  const digits = input.cnpj.replace(/\D/g, '')
-  if (digits && digits.length !== 14) {
-    return { ok: false, field: 'cnpj', message: `O CNPJ tem 14 números; você digitou ${digits.length}.` }
+  const cnpj = input.cnpj.trim().replace(/[./ -]/g, '').toUpperCase()
+  if (cnpj && !/^[A-Z0-9]{12}[0-9]{2}$/.test(cnpj)) {
+    return { ok: false, field: 'cnpj', message: 'Confira o CNPJ: 14 posições, as 12 primeiras com letras ou números e as 2 últimas só números.' }
   }
-  return { ok: true, value: { legal_name: input.legalName.trim() || null, cnpj: digits || null } }
+  return { ok: true, value: { legal_name: input.legalName.trim() || null, cnpj: cnpj || null } }
 }

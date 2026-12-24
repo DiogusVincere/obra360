@@ -18,7 +18,7 @@ beforeEach(() => {
   update.mockReset().mockResolvedValue(undefined)
 })
 
-it('admin salva razão social e CNPJ com pontuação: grava só os dígitos', async () => {
+it('admin salva razão social e CNPJ com pontuação: grava sem a pontuação', async () => {
   const view = mountView()
   await flushPromises()
   expect(view.text()).toContain('Construtora DEMONSTRATIVO')
@@ -48,7 +48,7 @@ it('CNPJ incompleto avisa no campo e não envia', async () => {
   await flushPromises()
   expect(update).not.toHaveBeenCalled()
   expect(view.get('#empresa-cnpj').attributes('aria-invalid')).toBe('true')
-  expect(view.get('#erro-cnpj').text()).toContain('14 números')
+  expect(view.get('#erro-cnpj').text()).toContain('14 posições')
   view.unmount()
 })
 
@@ -65,6 +65,12 @@ it('falha ao salvar mantém o que foi digitado e mostra o erro', async () => {
   expect(view.get('[role="alert"].error').text()).toContain('Falha DEMONSTRATIVA')
   expect(view.text()).not.toContain('Dados da empresa salvos.')
   view.unmount()
+})
+
+it('CNPJ alfanumérico: aceita letras, passa para maiúsculas e recusa letra nos dígitos verificadores', () => {
+  expect(validateCompanyData({ legalName: '', cnpj: '12.abc.345/01de-35' })).toEqual({ ok: true, value: { legal_name: null, cnpj: '12ABC34501DE35' } })
+  expect(validateCompanyData({ legalName: '', cnpj: '12ABC34501DE3X' }).ok).toBe(false)
+  expect(validateCompanyData({ legalName: '', cnpj: '12ABC34501DE3' }).ok).toBe(false)
 })
 
 it('campos vazios gravam nulo', () => {

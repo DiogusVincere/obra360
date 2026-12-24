@@ -139,13 +139,13 @@ async function save() {
         maxlength="200"
         autocomplete="organization"
       >
-      <label for="empresa-cnpj">CNPJ <span class="hint">Opcional. Só números ou com pontuação.</span></label>
+      <label for="empresa-cnpj">CNPJ <span class="hint">Opcional. Com ou sem pontuação; o CNPJ novo pode ter letras.</span></label>
       <input
         id="empresa-cnpj"
         ref="cnpjEl"
         v-model="cnpj"
-        inputmode="numeric"
         maxlength="18"
+        autocapitalize="characters"
         autocomplete="off"
         :aria-invalid="cnpjError ? 'true' : undefined"
         :aria-describedby="cnpjError ? 'erro-cnpj' : undefined"

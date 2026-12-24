@@ -117,11 +117,11 @@ async function submit() {
         id="legalName"
         v-model="legalName"
       >
-      <label for="cnpj">CNPJ <span class="hint">Opcional. Só números ou com pontuação.</span></label>
+      <label for="cnpj">CNPJ <span class="hint">Opcional. Com ou sem pontuação; o CNPJ novo pode ter letras.</span></label>
       <input
         id="cnpj"
         v-model="cnpj"
-        inputmode="numeric"
+        autocapitalize="characters"
       >
       <LegalAcceptance
         :kinds="['terms', 'privacy', 'dpa']"
