@@ -24,6 +24,16 @@ const newRequest = () => { requestId.value = crypto.randomUUID() }
 watch([category, title, notes, visible, documentId, () => props.orgId, () => props.projectId], newRequest)
 trackUnsavedEdits(() => !!(title.value.trim() || notes.value.trim()))
 const fileInput = ref<HTMLInputElement>()
+// Escolher de novo o mesmo arquivo (a resposta do envio se perdeu) repete o pedido: id novo criaria outro documento.
+let pickedFile = ''
+function pickFile() {
+  const file = fileInput.value?.files?.[0]
+  // Seleção cancelada esvazia o campo: não conta como troca, para o mesmo arquivo escolhido depois repetir o pedido.
+  if (!file) return
+  const key = `${file.name}|${file.size}|${file.lastModified}`
+  if (key !== pickedFile) newRequest()
+  pickedFile = key
+}
 const busy = ref(false)
 const error = ref('')
 const displayed = computed(() => documents.value.filter((doc) => !!doc.archived_at === archive.value))
@@ -70,6 +80,7 @@ function upload() {
       throw err
     }
     newRequest()
+    pickedFile = ''
     if (fileInput.value) fileInput.value.value = ''
     title.value = ''
     notes.value = ''
@@ -234,7 +245,7 @@ watch([() => props.orgId, () => props.projectId], () => action(load), { immediat
         type="file"
         accept="application/pdf,.pdf"
         required
-        @change="newRequest"
+        @change="pickFile"
       ></label>
       <button :disabled="busy">
         Enviar PDF

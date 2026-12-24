@@ -62,6 +62,29 @@ it('reenvio do mesmo formulário repete o id do pedido; outro campo ou outro env
   expect(await ids()).not.toBe(before)
 })
 
+it('resposta perdida e o mesmo arquivo escolhido de novo repete o id do pedido; outro arquivo, id novo', async () => {
+  h.put.mockReset()
+  const view = mount(ProjectDocuments, { props: { orgId: 'org', projectId: 'p', canEdit: true } })
+  await flushPromises()
+  const input = view.get('input[type="file"]')
+  const pick = async (file: File | null) => {
+    Object.defineProperty(input.element, 'files', { value: file ? [file] : [], configurable: true })
+    await input.trigger('change')
+  }
+  const pdf = (name: string, lastModified = 1_700_000_000_000) => new File(['%PDF'], name, { type: 'application/pdf', lastModified })
+  await pick(pdf('DEMONSTRATIVO.pdf'))
+  await view.get('input[maxlength="240"]').setValue('Documento DEMONSTRATIVO')
+  h.put.mockRejectedValue(new Error('Falha de rede'))
+  const send = async () => { await view.get('form').trigger('submit'); await flushPromises(); return h.put.mock.lastCall?.[0].requestId }
+  const first = await send()
+  // A pessoa cancela a janela (campo vazio) e escolhe o mesmo arquivo: é o mesmo pedido.
+  await pick(null)
+  await pick(pdf('DEMONSTRATIVO.pdf'))
+  expect(await send()).toBe(first)
+  await pick(pdf('DEMONSTRATIVO.pdf', 1_700_000_999_000))
+  expect(await send()).not.toBe(first)
+})
+
 it('servidor diz que o arquivo mudou: a próxima tentativa vai com id novo', async () => {
   h.put.mockReset()
   const view = mount(ProjectDocuments, { props: { orgId: 'org', projectId: 'p', canEdit: true } })

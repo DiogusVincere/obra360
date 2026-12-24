@@ -832,8 +832,7 @@ Usar uma empresa e uma obra **DEMONSTRATIVO**, nunca dados de cliente real.
 - [ ] **Offline**: modo avião, registrar progresso e foto, voltar a conexão; o indicador de pendentes zera.
 - [ ] **RDO**: abrir, preencher, fechar; o fechado não aceita edição, só adendo.
 - [ ] **PDF de documento**: enviar PDF, abrir pela tela (link curto).
-- [ ] **PDF real de RDO**: exportar um período; o PDF abre, tem o aviso do ADR-0006 e o rodapé com a
-      exportação; o segundo pedido idêntico reaproveita o arquivo.
+- [ ] **PDF real de RDO e de relatório**: siga "PDF com a Cloudflare de verdade", logo abaixo desta lista.
 - [ ] **Relatório e ciência**: gerar relatório, compartilhar link, abrir no celular sem login, registrar
       ciência; revogar o link e conferir que ele deixa de abrir. Um PDF aberto logo antes da revogação ainda baixa por até 30 s.
 - [ ] **Portal**: entrar como cliente; vê só a própria obra, avisos publicados e fotos marcadas como visíveis.
@@ -847,6 +846,33 @@ Usar uma empresa e uma obra **DEMONSTRATIVO**, nunca dados de cliente real.
   - Os logs de cada função ficam no painel, em Edge Functions > (a função) > Logs.
 - [ ] **E-mail "nova atualização"** (só depois da seção 4b): a atualização DEMONSTRATIVO publicada gera um e-mail só com o nome da obra e o link; a mesma atualização não gera um segundo.
 - [ ] **Isolamento**: com um usuário da empresa B, nenhuma obra, foto ou exportação da empresa A aparece.
+
+### PDF com a Cloudflare de verdade
+
+Os testes automáticos usam um renderizador falso: gravação, links e download são testados, mas a página do PDF de
+verdade (layout, acentos, rodapé, token e tempo da Cloudflare) só aparece aqui. Faça com dados **DEMONSTRATIVO**, logo
+depois do primeiro deploy e sempre que o token da Cloudflare mudar.
+
+1. No site publicado, entre como administrador, abra uma obra DEMONSTRATIVO e o RDO de hoje. Preencha o clima e a
+   condição de trabalho dos dois turnos e clique em **Fechar RDO**.
+2. Clique em **Gerar PDF**. Deu certo se aparecer "PDF pronto." com o código SHA-256 do arquivo.
+3. Clique em **Baixar PDF** e abra o arquivo. Confira:
+   - o cabeçalho tem o nome da obra e o dia da semana;
+   - os acentos estão certos;
+   - o rodapé tem o identificador da exportação e "página x de y";
+   - o aviso do ADR-0006 aparece.
+4. No PowerShell, na pasta do download, rode `Get-FileHash .\rdo-*.pdf -Algorithm SHA256`. O código tem de ser igual
+   ao da tela.
+5. Clique em **Gerar PDF** de novo, no mesmo período. O código tem de ser o mesmo, porque o arquivo é reaproveitado, não
+   refeito.
+6. Em **Relatórios**, gere um relatório semanal com **Publicar no portal** marcado e uma foto visível ao cliente no
+   período. Clique em **Abrir PDF**: a foto aparece e o período está certo.
+7. Clique em **Criar link** e abra esse link num celular sem login. Clique em **Acessar relatório**: abre o mesmo PDF.
+
+Deu errado se aparecer "Não foi possível gerar o PDF" ou "Não foi possível gerar o relatório" (erro na Cloudflare).
+Também deu errado se aparecer "ainda não foi configurada" (faltam `CLOUDFLARE_ACCOUNT_ID` ou o token nos segredos).
+Nesses casos, veja os logs de `rdo-pdf` e `report-pdf` no painel da Supabase (Edge Functions > a função > Logs) e o uso
+do Browser Rendering no painel da Cloudflare.
 
 ## 6b. Segundo fator do administrador da plataforma
 

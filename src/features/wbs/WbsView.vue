@@ -124,6 +124,8 @@ const editForm = ref({ name: '', parentId: '' })
 
 /** Tira da tela tudo o que veio do servidor ou do aparelho (permissão recusada, outra conta). */
 function clearState() {
+  // Tela limpa (obra nova, outra conta, recusa): o link volta a abrir o item na próxima leitura que o achar.
+  followedLink = ''
   projectName.value = ''
   nodes.value = []
   snapshots.value = []
@@ -172,9 +174,7 @@ async function load(force = false, keep = force) {
     applyAccess(access)
     if (projectName.value) await refresh(request, tree)
     else nodes.value = []
-    // Link direto para o serviço (?servico=<id>): abre o item já selecionado, com as fotos dele.
-    const linked = nodes.value.find((n) => n.id === route.query.servico)
-    if (request === loadRequest && linked && selectedId.value !== linked.id) select(linked)
+    if (request === loadRequest) followLink()
   } catch (err) {
     if (request !== loadRequest) return
     // Recusa (401/403, permissão revogada): nada do que estava na tela continua. Falha de rede no "Tentar de novo"
@@ -183,6 +183,18 @@ async function load(force = false, keep = force) {
     error.value = errorMessage(err)
   }
   finally { if (request === loadRequest) loading.value = false }
+}
+// Link direto para o serviço (?servico=<id>): abre o item uma vez por link e por obra, na primeira leitura que o acha.
+// Releitura de fundo (fila enviada, rede de volta) não troca o item aberto nem reabre o que a pessoa fechou.
+let followedLink = ''
+function followLink() {
+  const id = route.query.servico
+  if (typeof id !== 'string' || id === followedLink) return
+  const linked = nodes.value.find((n) => n.id === id)
+  if (!linked) return
+  // Achado conta como seguido mesmo se a pessoa recusar a troca no confirm: a pergunta não volta sozinha.
+  followedLink = id
+  if (selectedId.value !== linked.id) select(linked)
 }
 function applyAccess({ value: a, fromCache, savedAt }: Cached<Awaited<ReturnType<typeof fetchAccess>>>) {
   accessCachedAt.value = fromCache ? savedAt : null
@@ -199,6 +211,7 @@ function showLate(request: number, tree: ReturnType<typeof readTree>) {
   refresh(request, tree).then(() => {
     // Campos que a pessoa não mexeu acompanham o valor novo.
     if (request === loadRequest && selected.value) syncValues(selected.value)
+    if (request === loadRequest) followLink()
   }, (err: unknown) => { if (classifyFailure(err) !== 'network') lateRefusal(request)(err) })
 }
 async function fetchAccess(signal: AbortSignal) {
@@ -610,6 +623,8 @@ const formatNumber = (v: number | string | null) =>
   v === null ? '—' : new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 }).format(Number(v))
 
 watch([() => props.orgId, () => props.projectId], () => load(), { immediate: true })
+// Outro ?servico= na mesma obra: abre o novo (com a árvore já na tela) ou na próxima leitura que o achar.
+watch(() => route.query.servico, () => { followedLink = ''; followLink() })
 // Troca de conta ou saída em outra aba (o guarda do roteador só roda na navegação): nada da conta anterior fica na
 // tela, as leituras dela são canceladas e a EAP é lida de novo com a sessão nova.
 watch(() => session.user?.id ?? null, (now, before) => {

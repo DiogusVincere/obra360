@@ -92,6 +92,19 @@ export function runningStackProblem({ running, reuse }) {
     + ' demonstração e os agendamentos vão para esse banco local.' }
 }
 
+/**
+ * Segredos que não podem existir no projeto hospedado. CLOUDFLARE_PDF_API_BASE desvia o renderizador de PDF para o
+ * servidor falso do E2E: as funções já a ignoram fora da pilha local, e o deploy recusa para ninguém contar com ela.
+ */
+export const FORBIDDEN_SECRETS = ['CLOUDFLARE_PDF_API_BASE']
+export function forbiddenSecretsProblem(names) {
+  const found = FORBIDDEN_SECRETS.filter((n) => names.includes(n))
+  return found.length
+    ? `o projeto tem o segredo ${found.join(', ')}, que só serve para o teste local. Apague-o em Edge Functions > Secrets`
+      + ' e rode de novo.'
+    : null
+}
+
 /** Nenhum passo que grava antes da última conferência que só lê: se a conferência falhar, nada pode ter mudado. */
 export function orderProblem(steps) {
   const lastCheck = steps.findLastIndex((s) => s.kind === 'confere')

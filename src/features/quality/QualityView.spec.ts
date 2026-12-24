@@ -633,6 +633,19 @@ it('o título da ficha aponta para o aviso da NC que impede aprovar, quando ele 
 })
 
 
+// US-28: NC de gravidade alta ou crítica oculta do cliente: o sistema alerta sobre o dever de informar.
+it.each([['high', false, true], ['critical', false, true], ['high', true, false], ['medium', false, false], ['low', false, false]])(
+  'US-28: NC de gravidade %s, visível ao cliente %s: aviso de gravidade alta e oculta = %s', async (severity, visible, avisa) => {
+    view.unmount()
+    api.listNonconformities.mockResolvedValue([{ id: 'nc', title: 'NC DEMONSTRATIVA', description: null, severity, probable_cause: null,
+      corrective_action: null, responsible_id: null, due_on: null, visible_to_client: visible, status: 'open', wbs_node_id: null,
+      inspection_id: null, origin: 'inspection_visit', created_by: 'eng', created_at: '2026-12-01T10:00:00Z' }])
+    view = mount(QualityView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
+    await flushPromises()
+    expect(view.text().includes('Gravidade alta e oculta do cliente: avalie informar')).toBe(avisa)
+    api.listNonconformities.mockResolvedValue([])
+  })
+
 it('campos de texto da FVS e da NC têm o limite que o banco aceita', async () => {
   await button('Continuar FVS').trigger('click')
   await flushPromises()
