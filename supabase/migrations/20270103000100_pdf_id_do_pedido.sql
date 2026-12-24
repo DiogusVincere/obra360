@@ -7,7 +7,7 @@
 -- (pessoa, id) com a versão na mesma transação, e o reenvio com o mesmo id devolve a mesma versão.
 -- Cliente antigo, sem o id, continua pelo caminho anterior (record_project_pdf).
 -- Reversão: drop function public.record_project_pdf_request(uuid, uuid, uuid, uuid, uuid, bigint, text, uuid, text,
---   public.document_category, boolean, text, boolean); drop function public.project_pdf_request_version(uuid, uuid, uuid, uuid);
+--   public.document_category, boolean, text, boolean); drop function public.project_pdf_request_version(uuid, uuid, uuid, uuid, text);
 --   drop table app.project_pdf_requests.
 
 create table app.project_pdf_requests (
@@ -25,10 +25,24 @@ revoke all on app.project_pdf_requests from public, anon, authenticated, service
 
 -- Versão já gravada para este pedido desta pessoa nesta obra (resposta perdida), ou nulo. O mesmo id em outra obra
 -- não devolve a versão da primeira; a gravação nova esbarra na chave e falha em vez de fingir que gravou.
-create function public.project_pdf_request_version(p_actor uuid, p_org uuid, p_project uuid, p_request uuid)
-returns uuid language sql stable security definer set search_path = '' as $$
-  select r.version_id from app.project_pdf_requests r
-  where r.actor_id = p_actor and r.request_id = p_request and r.organization_id = p_org and r.project_id = p_project
+-- Arquivo diferente com o mesmo id (o navegador não trocou o id ao escolher de novo um PDF de mesmo nome): recusa, em vez de
+-- devolver a versão antiga como se tivesse gravado a nova.
+create function public.project_pdf_request_version(p_actor uuid, p_org uuid, p_project uuid, p_request uuid, p_hash text)
+returns uuid language plpgsql stable security definer set search_path = '' as $$
+declare
+  v_version uuid;
+  v_hash text;
+begin
+  select r.version_id, a.sha256_original into v_version, v_hash
+  from app.project_pdf_requests r
+  join public.document_versions v on v.id = r.version_id
+  join public.attachments a on a.id = v.attachment_id
+  where r.actor_id = p_actor and r.request_id = p_request and r.organization_id = p_org and r.project_id = p_project;
+  if v_version is not null and v_hash is distinct from p_hash then
+    raise exception 'O arquivo mudou depois do primeiro envio. Escolha o arquivo de novo e envie.' using errcode = '23514';
+  end if;
+  return v_version;
+end;
 $$;
 
 create function public.record_project_pdf_request(
@@ -43,7 +57,7 @@ begin
   if p_request is null then raise exception 'Pedido sem identificador' using errcode = '22023'; end if;
   -- Dois envios do mesmo pedido ao mesmo tempo (duas abas): o segundo espera o primeiro e devolve a mesma versão.
   perform pg_advisory_xact_lock(hashtextextended(p_actor::text || p_request::text, 0));
-  result := public.project_pdf_request_version(p_actor, p_org, p_project, p_request);
+  result := public.project_pdf_request_version(p_actor, p_org, p_project, p_request, p_hash);
   if result is not null then return result; end if;
   result := public.record_project_pdf(p_actor, p_org, p_project, p_attachment, p_size, p_hash, p_document, p_title,
     p_category, p_visible, p_notes, p_require_internal);
@@ -53,9 +67,9 @@ begin
 end;
 $$;
 
-revoke execute on function public.project_pdf_request_version(uuid, uuid, uuid, uuid) from public, anon, authenticated;
+revoke execute on function public.project_pdf_request_version(uuid, uuid, uuid, uuid, text) from public, anon, authenticated;
 revoke execute on function public.record_project_pdf_request(uuid, uuid, uuid, uuid, uuid, bigint, text, uuid, text,
   public.document_category, boolean, text, boolean) from public, anon, authenticated;
-grant execute on function public.project_pdf_request_version(uuid, uuid, uuid, uuid) to service_role;
+grant execute on function public.project_pdf_request_version(uuid, uuid, uuid, uuid, text) to service_role;
 grant execute on function public.record_project_pdf_request(uuid, uuid, uuid, uuid, uuid, bigint, text, uuid, text,
   public.document_category, boolean, text, boolean) to service_role;

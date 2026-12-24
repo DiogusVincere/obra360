@@ -1538,7 +1538,7 @@ isOneToOne: false
 { Args: { "p_actor": string,"p_from": string,"p_kind": string,"p_org": string,"p_project": string,"p_publish": boolean,"p_report": string,"p_to": string }; Returns: Json
                            },
 "project_pdf_request_version":
-{ Args: { "p_actor": string,"p_org": string,"p_project": string,"p_request": string }; Returns: string
+{ Args: { "p_actor": string,"p_hash": string,"p_org": string,"p_project": string,"p_request": string }; Returns: string
                            },
 "publish_inspection_template":
 { Args: { "p_template": string }; Returns: number

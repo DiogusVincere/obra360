@@ -48,7 +48,13 @@ function upload() {
     const file = fileInput.value?.files?.[0]
     if (!file) throw new Error('Selecione um PDF.')
     const target = documentId.value ? { documentId: documentId.value } : { title: title.value, category: category.value, visible: visible.value }
-    await documentStorage.put({ ...target, file, orgId: props.orgId, projectId: props.projectId, notes: notes.value, requestId: requestId.value })
+    try {
+      await documentStorage.put({ ...target, file, orgId: props.orgId, projectId: props.projectId, notes: notes.value, requestId: requestId.value })
+    } catch (err) {
+      // O servidor recusou o mesmo pedido com outro arquivo: a próxima tentativa é um pedido novo e grava o arquivo atual.
+      if (err instanceof Error && err.message.startsWith('O arquivo mudou depois do primeiro envio')) newRequest()
+      throw err
+    }
     newRequest()
     if (fileInput.value) fileInput.value.value = ''
     title.value = ''

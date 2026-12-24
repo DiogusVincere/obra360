@@ -48,3 +48,18 @@ it('reenvio do mesmo formulário repete o id do pedido; outro campo ou outro env
   await flushPromises()
   expect(await ids()).not.toBe(before)
 })
+
+it('servidor diz que o arquivo mudou: a próxima tentativa vai com id novo', async () => {
+  h.put.mockReset()
+  const view = mount(ProjectDocuments, { props: { orgId: 'org', projectId: 'p', canEdit: true } })
+  await flushPromises()
+  const file = new File(['%PDF'], 'DEMONSTRATIVO.pdf', { type: 'application/pdf' })
+  Object.defineProperty(view.get('input[type="file"]').element, 'files', { value: [file], configurable: true })
+  await view.get('input[maxlength="240"]').setValue('Documento DEMONSTRATIVO')
+  h.put.mockRejectedValueOnce(new Error('O arquivo mudou depois do primeiro envio. Escolha o arquivo de novo e envie.')).mockResolvedValue('v')
+  await view.get('form').trigger('submit'); await flushPromises()
+  const first = h.put.mock.lastCall?.[0].requestId
+  expect(view.text()).toContain('O arquivo mudou depois do primeiro envio')
+  await view.get('form').trigger('submit'); await flushPromises()
+  expect(h.put.mock.lastCall?.[0].requestId).not.toBe(first)
+})
