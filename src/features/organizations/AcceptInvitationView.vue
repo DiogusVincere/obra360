@@ -65,7 +65,8 @@ onMounted(load)
 async function accept() {
   if (!documentIds.value || submitting.value) return
   error.value = ''
-  const name = validateFullName(fullName.value)
+  // Nome travado vem do perfil e o banco o mantém: um nome antigo e curto não pode travar o aceite.
+  const name = nameLocked.value ? { ok: true as const, value: fullName.value.trim() } : validateFullName(fullName.value)
   if (!name.ok) {
     await fail(name.message)
     return

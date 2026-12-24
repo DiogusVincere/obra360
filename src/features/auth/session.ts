@@ -56,11 +56,12 @@ export const useSessionStore = defineStore('session', () => {
   let late: { uid: string; path: string } | null = null
 
   /** Entra em transição: tela oculta e inerte, fila congelada, dono da aba travado (só o reload libera). */
-  function beginTransition() {
+  function beginTransition(keepNext = false) {
     condemnTab()
     freezeQueue()
     switching.value = true
-    clearNext()
+    // keepNext só no "sair e pedir outro link" do retorno do link: o destino segue preso ao e-mail/dica (next.ts) e expira em 15 min.
+    if (!keepNext) clearNext()
     // <dialog> modal fica acima de qualquer z-index: fecha os abertos.
     document.querySelectorAll('dialog[open]').forEach((d) => (d as HTMLDialogElement).close())
   }
@@ -262,12 +263,12 @@ export const useSessionStore = defineStore('session', () => {
     if (error) throw error
   }
 
-  async function signOut() {
+  async function signOut(opts: { keepNext?: boolean } = {}) {
     if (isTabCondemned()) return
     const uid = user.value?.id
     const wasReadOnly = readOnlyOffline.value
     // Antes de qualquer espera: tela oculta, fila congelada, destino apagado. Nada depende da rede daqui em diante.
-    beginTransition()
+    beginTransition(opts.keepNext === true)
     stopRecoveryWatch()
     try {
       // Telas com edição ainda fora da fila guardam o rascunho sob o dono antes do reload (só local, também sem rede).
