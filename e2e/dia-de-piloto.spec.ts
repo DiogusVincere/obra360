@@ -25,9 +25,6 @@ test('dia de piloto: campo sem internet, RT fecha e publica, cliente vê só o p
   const collaborator = await fieldScenario()
   const { orgId, projectId, nodeId } = collaborator
   const engineer = await addUser(collaborator, 'engineer')
-  // O RT do piloto pode publicar ao cliente (permissão do membro, como o administrador dá em "Equipe e clientes").
-  await admin().from('organization_members').update({ can_publish: true, can_validate: true })
-    .eq('organization_id', orgId).eq('profile_id', engineer.userId).throwOnError()
   const client = await addUser(collaborator, 'client')
   const date = saoPauloToday()
   const rdoPath = `/org/${orgId}/obras/${projectId}/rdo?date=${date}`
