@@ -264,6 +264,10 @@ set local role service_role;
 select ok(public.get_report_pdf('c0300000-0000-7000-8000-0000000000f1', tests.report_id(10)) like '%/display',
   'Antes da revogação: o cliente abre o PDF publicado');
 reset role;
+-- get_report_pdf grava o ator também em request.jwt.claim.sub (c03_set_actor), que auth.uid() lê antes dos claims: sem limpar,
+-- o login seguinte do admin_a ainda seria visto como o cliente e revoke_client_access recusaria.
+select tests.logout();
+select set_config('request.jwt.claim.sub', '', true);
 select tests.login('admin_a');
 select lives_ok($$ select public.revoke_client_access(tests.org('A'), tests.report_id(7)) $$, 'Admin revoga o acesso do cliente');
 select tests.logout();
@@ -281,6 +285,7 @@ select throws_ok($$select public.get_report_pdf('c0300000-0000-7000-8000-0000000
   'Depois da revogação: o cliente não abre o PDF');
 reset role;
 select tests.logout();
+select set_config('request.jwt.claim.sub', '', true);
 
 -- Retirada do portal: cliente e links deixam de ver; equipe interna mantém o registro
 select tests.login('admin_a');
