@@ -56,6 +56,11 @@ export function isLostResponse(err: unknown): boolean {
   return !!message && (NETWORK.test(message) || SERVER_FAILURE.test(message))
 }
 
+/** A foto já está guardada no aparelho: tira da mensagem o conselho de refazê-la e a afirmação de que nada foi guardado. */
+export function photoKeptMessage(text: string): string {
+  return text.replace(/\s*Nada foi guardado( neste aparelho)?\./, '').replace(/\s*O texto digitado continua na tela(; fotos têm de ser tiradas de novo)?\./, '')
+}
+
 export function errorMessage(err: unknown): string {
   if (err && typeof err === 'object') {
     const e = err as { code?: string; message?: string }

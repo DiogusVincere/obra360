@@ -39,7 +39,8 @@ let loadSeq = 0
 const groupOptions = computed(() => {
   const fromSnapshot = topLevelGroups(project.value?.published_snapshot?.nodes ?? [])
   const seen = new Map<string, string>(fromSnapshot.map((g) => [g.id, g.name]))
-  for (const ph of stagePhotos.value) {
+  // Com "Serviços ocultos" ligado, a foto exibida pode ser de uma etapa que não está no snapshot nem em stagePhotos.
+  for (const ph of [...stagePhotos.value, ...photos.value]) {
     if (ph.group_id && ph.group_name && !seen.has(ph.group_id)) {
       seen.set(ph.group_id, ph.group_name)
     }
