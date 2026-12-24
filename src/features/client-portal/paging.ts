@@ -9,15 +9,15 @@ export interface Page<T> {
  * shortcut: item retirado entre duas leituras desloca as seguintes e um item pode faltar até a próxima atualização;
  * trocar por cursor (data + id) quando a RPC aceitar.
  */
-export async function readFromStart<T, P extends Page<T>>(input: {
+export async function readFromStart<P extends Page<unknown>>(input: {
   target: number
   pageSize: number
-  key: (item: T) => string
+  key: (item: P['items'][number]) => string
   fetchPage: (offset: number) => Promise<P>
 }): Promise<P> {
   const { target, pageSize, key, fetchPage } = input
   const seen = new Set<string>()
-  let items: T[] = []
+  let items: P['items'] = []
   let read = 0
   let page: P
   let last: P | null = null
