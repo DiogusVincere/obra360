@@ -5,7 +5,7 @@ import { isSchedulerCall, publicKey, schedulerHeaders, serverKey } from '../_sha
 import { readBody } from '../_shared/body.ts'
 import { filePath, planFileParts, toCsv, ZipWriter, type StoredFile } from '../_shared/archive.ts'
 import { sha256Hex } from '../_shared/image.ts'
-import { partLimitBytes, partTooLarge, citations, cutInstant, cutPage, planCut, readPlan, uploadSizeFailure, UserFacingError } from './limits.ts'
+import { partLimitBytes, partTooLarge, citations, cutInstant, linkTtlSeconds, LINK_TTL_S, cutPage, planCut, readPlan, uploadSizeFailure, UserFacingError } from './limits.ts'
 
 declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void } | undefined
 
@@ -40,7 +40,6 @@ const MAX_ZIP_BYTES = partLimitBytes(Deno.env.get('DATA_EXPORT_MAX_PART_MB'))
 const BUDGET_MS = 60_000
 const BUCKET = 'org-exports'
 // Link assinado curto (máx. 120 s): quem o recebe pode repassá-lo só dentro dessa janela.
-const LINK_TTL_S = 120
 
 type Part = { n: number; path: string; bytes: number; sha256: string; files: number }
 
@@ -337,7 +336,7 @@ Deno.serve(async (request) => {
       if (!partPath.test(part.path)) return fail('Exportação inválida', 409)
       // Link curto: o arquivo fica 24 h, mas cada link vale 2 min e a tela gera outro quando precisar.
       const { data, error } = await server.storage.from(BUCKET)
-        .createSignedUrl(part.path, Math.min(remaining, LINK_TTL_S), { download: part.path.split('/').pop() })
+        .createSignedUrl(part.path, linkTtlSeconds(remaining), { download: part.path.split('/').pop() })
       if (error) return fail('Não foi possível gerar o link', 502)
       const signed = new URL(data.signedUrl)
       links.push({ n: part.n, bytes: part.bytes, sha256: part.sha256, path: signed.pathname + signed.search })

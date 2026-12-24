@@ -15,6 +15,12 @@ export function partTooLarge(limitBytes: number) {
   return new UserFacingError(`A parte de dados da exportação passou de ${Math.round(limitBytes / 1048576)} MB, o limite do armazenamento. Fale com o suporte.`)
 }
 
+/** Validade máxima, em segundos, de cada link assinado de uma parte do ZIP (o arquivo em si fica 24 h). */
+export const LINK_TTL_S = 120
+
+/** Validade do link de uma parte: no máximo `LINK_TTL_S` e nunca além do vencimento do ZIP (`remainingSeconds`). */
+export const linkTtlSeconds = (remainingSeconds: number) => Math.min(remainingSeconds, LINK_TTL_S)
+
 /** O armazenamento recusou o arquivo por tamanho (plano gratuito: 50 MB)? Devolve a mensagem clara; senão, null. */
 export function uploadSizeFailure(error: { message?: string; statusCode?: string | number; status?: number } | null) {
   const status = Number(error?.statusCode ?? error?.status)

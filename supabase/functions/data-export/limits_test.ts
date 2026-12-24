@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, it } from 'vitest'
-import { citations, cutInstant, cutPage, partLimitBytes, planCut, readPlan, uploadSizeFailure, UserFacingError } from './limits.ts'
+import { citations, cutInstant, cutPage, LINK_TTL_S, linkTtlSeconds, partLimitBytes, planCut, readPlan, uploadSizeFailure, UserFacingError } from './limits.ts'
 
 const MB = 1024 * 1024
 
@@ -76,4 +76,12 @@ it('referência a anexo cortado fica na linha e o anexo citado vai para a lista 
   c.add('attachments', cutPage('attachments', [{ id: 'foto', upload_status: 'complete' }, { id: 'no-zip', upload_status: 'complete' },
     { id: 'pendente', upload_status: 'pending' }], planCut(plano)).kept)
   expect(c.missing()).toEqual(['no-zip'])
+})
+
+it('link assinado da parte vale no máximo 120 s e nunca passa do vencimento do ZIP', () => {
+  expect(LINK_TTL_S).toBe(120)
+  expect(linkTtlSeconds(24 * 3600)).toBe(120) // ZIP recém-pronto (24 h): o teto de 120 s
+  expect(linkTtlSeconds(120)).toBe(120)
+  expect(linkTtlSeconds(45)).toBe(45) // faltam 45 s para o ZIP vencer: o link vence junto
+  expect(linkTtlSeconds(1)).toBe(1)
 })
