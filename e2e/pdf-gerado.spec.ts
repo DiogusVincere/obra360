@@ -30,14 +30,18 @@ function saoPauloToday() {
 async function seedPhoto(s: FieldScenario, jpeg: Buffer, visibleToClient: boolean) {
   const db = admin()
   const id = randomUUID()
-  const up = await db.storage.from('org-files').upload(`org/${s.orgId}/project/${s.projectId}/${id}/display`, jpeg,
-    { contentType: 'image/jpeg', upsert: false })
-  if (up.error) throw up.error
+  // Mesmo formato de portal-scenario.ts: o banco exige thumb_key, tamanho da miniatura e dimensões (attachments_kind_variant_check).
+  const base = `org/${s.orgId}/project/${s.projectId}/${id}`
+  for (const variant of ['display', 'thumb']) {
+    const up = await db.storage.from('org-files').upload(`${base}/${variant}`, jpeg, { contentType: 'image/jpeg', upsert: false })
+    if (up.error) throw up.error
+  }
   const at = new Date(Date.now() - 60_000).toISOString()
   const description = `Foto ${visibleToClient ? 'visivel' : 'interna'} DEMONSTRATIVA ${id}`
   const { error } = await db.from('attachments').insert({ id, organization_id: s.orgId, project_id: s.projectId, kind: 'photo',
     mime: 'image/jpeg', size_bytes: jpeg.byteLength, sha256_original: sha256(jpeg), sha256_stored: sha256(jpeg),
     upload_status: 'complete', uploaded_at: at, captured_at: at, author_id: s.userId, created_by: s.userId,
+    thumb_key: `${base}/thumb`, thumb_size_bytes: jpeg.byteLength, width: 320, height: 240,
     description, visible_to_client: visibleToClient })
   if (error) throw error
   return description
