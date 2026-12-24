@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import {
-  createInvitation, getOrganization, listInvitations, listMembers, myPermissions, revokeInvitation, setCanValidate,
+  createInvitation, getOrganization, listInvitations, listMembers, myPermissions, revokeInvitation, setCanValidate, setMemberStatus,
   validationWarning, type MemberRole, type MyPermissions,
 } from './api'
 import { useSessionStore } from '@/features/auth/session'
@@ -10,6 +10,7 @@ import { errorMessage, isLostResponse } from '@/shared/lib/errors'
 import { NEW_LINK_HINT, trackOpenLink, trackUnsavedEdits } from '@/shared/lib/unsavedEdits'
 import { rememberFocus } from '@/shared/lib/focus'
 import { formatDateTime, ROLE_LABELS } from '@/shared/lib/format'
+import ConfirmDialog from '@/shared/ui/ConfirmDialog.vue'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 
 const props = defineProps<{ orgId: string }>()
@@ -37,6 +38,7 @@ const errorEl = ref<HTMLElement | null>(null)
 const linkInput = ref<HTMLInputElement | null>(null)
 const noticeEl = ref<HTMLElement | null>(null)
 const listHeadEl = ref<HTMLElement | null>(null)
+const peopleHeadEl = ref<HTMLElement | null>(null)
 const emailEl = ref<HTMLInputElement | null>(null)
 // Falha ao gerar o convite: o erro fica ligado ao campo de e-mail (aria-describedby).
 const inviteFailed = ref(false)
@@ -166,6 +168,70 @@ async function toggleValidate(id: string, event: Event) {
   }
 }
 
+// Suspender, reativar e retirar. A tela só oferece o que o banco aceita (guard_member_change e a política de atualização);
+// o banco decide de qualquer forma. Cliente fica de fora: o acesso dele se trata em "Clientes".
+type Action = 'suspend' | 'reactivate' | 'remove'
+type Row = (typeof members.value)[number]
+function actionsFor(m: Row): Action[] {
+  if (!canManage.value || m.id === me.value?.memberId || m.role === 'client' || m.status === 'revoked') return []
+  if (m.role === 'admin' && !isAdmin.value) return []
+  // Tirar alguém de "suspenso" é só de administrador.
+  if (m.status === 'suspended') return isAdmin.value ? ['reactivate', 'remove'] : []
+  return ['suspend', 'remove']
+}
+const ACTION_LABELS: Record<Action, string> = { suspend: 'Suspender', reactivate: 'Reativar', remove: 'Retirar' }
+const personName = (m: Row) => m.profiles?.full_name || 'Esta pessoa'
+const confirming = ref<{ member: Row; action: Action } | null>(null)
+const statusBusy = ref(false)
+
+function effectText(m: Row, action: Action) {
+  const name = personName(m)
+  const lost = `${name} perde o acesso à empresa agora, e o que ainda estiver na fila do aparelho dela será recusado pelo servidor.`
+  const invites = 'Convites que ela criou e ninguém usou deixam de valer.'
+  if (action === 'suspend') return `${lost} Os vínculos com obras ficam guardados e só um administrador reativa. ${invites}`
+  return `${lost} Para voltar, precisa de um novo convite e começa sem obras. ${invites}`
+}
+
+async function changeStatus(m: Row, action: Action) {
+  const status = action === 'suspend' ? 'suspended' : action === 'reactivate' ? 'active' : 'revoked'
+  statusBusy.value = true
+  error.value = ''
+  copyMessage.value = ''
+  let written = false
+  try {
+    await setMemberStatus(m.id, status)
+    written = true
+  } catch (e) {
+    await fail(errorMessage(e))
+  }
+  try {
+    await load()
+  } catch {
+    if (written) copyMessage.value = 'A mudança foi gravada, mas a lista não foi atualizada; recarregue a página antes de repetir.'
+  }
+  if (written && !copyMessage.value) {
+    const name = personName(m)
+    copyMessage.value = action === 'suspend' ? `Acesso de ${name} suspenso.` : action === 'reactivate' ? `Acesso de ${name} reativado.`
+      : `Acesso de ${name} removido da empresa.`
+  }
+  statusBusy.value = false
+  if (written) {
+    await nextTick()
+    peopleHeadEl.value?.focus()
+  }
+}
+
+function ask(m: Row, action: Action) {
+  if (action === 'reactivate') void changeStatus(m, action)
+  else confirming.value = { member: m, action }
+}
+async function confirmStatus() {
+  const current = confirming.value
+  if (!current || statusBusy.value) return
+  confirming.value = null
+  await changeStatus(current.member, current.action)
+}
+
 function inviteStatus(i: (typeof invitations.value)[number]): string {
   return inviteExpiryLabel(i, new Date(), formatDateTime)
 }
@@ -246,7 +312,11 @@ async function copyLink() {
     </p>
 
     <section aria-labelledby="h-membros">
-      <h2 id="h-membros">
+      <h2
+        id="h-membros"
+        ref="peopleHeadEl"
+        tabindex="-1"
+      >
         Pessoas
       </h2>
       <ul class="list">
@@ -280,6 +350,18 @@ async function copyLink() {
               v-else-if="m.can_validate"
               class="tag tag-ok"
             >Valida serviços</span>
+            <button
+              v-for="action in actionsFor(m)"
+              :key="action"
+              type="button"
+              class="button-secondary"
+              :disabled="statusBusy"
+              :aria-label="`${ACTION_LABELS[action]}: ${personName(m)}`"
+              :data-member-action="`${action}-${m.id}`"
+              @click="ask(m, action)"
+            >
+              {{ ACTION_LABELS[action] }}
+            </button>
           </div>
           <p
             v-if="validationWarning(m.profiles, m.can_validate)"
@@ -461,5 +543,18 @@ async function copyLink() {
         </li>
       </ul>
     </section>
+    <ConfirmDialog
+      return-focus="#h-membros"
+      :open="!!confirming"
+      :title="confirming ? `${confirming.action === 'suspend' ? 'Suspender' : 'Retirar'} ${personName(confirming.member)}?` : ''"
+      :confirm-label="confirming?.action === 'suspend' ? 'Suspender' : 'Retirar da empresa'"
+      cancel-label="Cancelar"
+      @confirm="confirmStatus"
+      @cancel="confirming = null"
+    >
+      <p v-if="confirming">
+        {{ effectText(confirming.member, confirming.action) }}
+      </p>
+    </ConfirmDialog>
   </main>
 </template>

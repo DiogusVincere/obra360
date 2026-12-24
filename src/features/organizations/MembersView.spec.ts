@@ -9,12 +9,13 @@ const revoke = vi.hoisted(() => vi.fn())
 const members = vi.hoisted(() => vi.fn())
 const perms = vi.hoisted(() => vi.fn())
 const setValidate = vi.hoisted(() => vi.fn())
+const setStatus = vi.hoisted(() => vi.fn())
 const warning = vi.hoisted(() => vi.fn<(...args: unknown[]) => string | null>(() => null))
 vi.mock('@/features/auth/session', () => ({ useSessionStore: () => ({ user: { id: 'admin' } }) }))
 vi.mock('./api', () => ({
   getOrganization: async () => ({ name: 'Construtora DEMONSTRATIVO' }),
   listInvitations: invitationsList, revokeInvitation: revoke, listMembers: members, validationWarning: warning, setCanValidate: setValidate,
-  myPermissions: perms,
+  myPermissions: perms, setMemberStatus: setStatus,
   createInvitation: create,
 }))
 
@@ -29,6 +30,8 @@ beforeEach(() => {
   members.mockResolvedValue([])
   perms.mockReset()
   perms.mockResolvedValue({ memberId: 'm', role: 'admin', canManageUsers: true })
+  setStatus.mockReset()
+  setStatus.mockResolvedValue(undefined)
   setValidate.mockReset()
   setValidate.mockResolvedValue(undefined)
   invitationsList.mockReset()
@@ -331,5 +334,113 @@ it('convite: "Engenheiro" escolhido antes de a lista chegar recebe a marcação 
   await view.get('form').trigger('submit')
   await flushPromises()
   expect(create).toHaveBeenCalledWith('org', 'pessoa@example.com', 'engineer', false)
+  view.unmount()
+})
+
+// ---- Suspender, reativar e retirar
+const person = (id: string, name: string, role: string, status = 'active') => ({ id, profile_id: `p-${id}`, role, status, can_validate: false,
+  profiles: { full_name: name, professional_council: null, council_number: null } })
+const team = () => [
+  person('m', 'Eu DEMONSTRATIVO', 'admin'), person('c1', 'Colaborador DEMONSTRATIVO', 'collaborator'),
+  person('e1', 'Engenheiro Suspenso DEMONSTRATIVO', 'engineer', 'suspended'), person('a2', 'Outro Admin DEMONSTRATIVO', 'admin'),
+  person('cl', 'Cliente DEMONSTRATIVO', 'client'), person('r1', 'Removido DEMONSTRATIVO', 'collaborator', 'revoked'),
+]
+const mountTeam = async () => {
+  members.mockResolvedValue(team())
+  const wrapper = mount(MembersView, { props: { orgId: 'org' }, attachTo: document.body, global: { stubs: { RouterLink: true, PageStamp: true } } })
+  await flushPromises()
+  return wrapper
+}
+const actionsOf = (wrapper: ReturnType<typeof mount>, name: string) =>
+  wrapper.findAll('li').find((li) => li.text().includes(name))!.findAll('button').map((b) => b.text())
+const dialog = () => document.querySelector('[role="alertdialog"]')
+
+it('administrador: cada linha só oferece o que o banco aceita, e nunca na própria linha', async () => {
+  const view = await mountTeam()
+  expect(actionsOf(view, 'Eu DEMONSTRATIVO')).toEqual([])
+  expect(actionsOf(view, 'Colaborador DEMONSTRATIVO')).toEqual(['Suspender', 'Retirar'])
+  expect(actionsOf(view, 'Engenheiro Suspenso')).toEqual(['Reativar', 'Retirar'])
+  expect(actionsOf(view, 'Outro Admin')).toEqual(['Suspender', 'Retirar'])
+  expect(actionsOf(view, 'Cliente DEMONSTRATIVO')).toEqual([])
+  expect(actionsOf(view, 'Removido DEMONSTRATIVO')).toEqual([])
+  view.unmount()
+})
+
+it('engenheiro que gerencia usuários: suspende e retira não administradores; não mexe em administrador nem em suspenso', async () => {
+  perms.mockResolvedValue({ memberId: 'm', role: 'engineer', canManageUsers: true })
+  const view = await mountTeam()
+  expect(actionsOf(view, 'Colaborador DEMONSTRATIVO')).toEqual(['Suspender', 'Retirar'])
+  expect(actionsOf(view, 'Outro Admin')).toEqual([])
+  expect(actionsOf(view, 'Engenheiro Suspenso')).toEqual([])
+  view.unmount()
+})
+
+it('quem não gerencia usuários não vê nenhum botão', async () => {
+  perms.mockResolvedValue({ memberId: 'm', role: 'collaborator', canManageUsers: false })
+  const view = await mountTeam()
+  expect(view.findAll('button').filter((b) => /Suspender|Retirar|Reativar/.test(b.text()))).toEqual([])
+  view.unmount()
+})
+
+it('retirar: a pergunta diz o efeito, confirmar grava "revoked", avisa e leva o foco ao título da lista', async () => {
+  const view = await mountTeam()
+  await view.get('[aria-label="Retirar: Colaborador DEMONSTRATIVO"]').trigger('click')
+  await flushPromises()
+  expect(dialog()?.textContent).toContain('Retirar Colaborador DEMONSTRATIVO?')
+  expect(dialog()?.textContent).toContain('perde o acesso à empresa agora')
+  expect(dialog()?.textContent).toContain('fila do aparelho')
+  expect(dialog()?.textContent).toContain('novo convite')
+  expect(setStatus).not.toHaveBeenCalled()
+  const confirm = [...dialog()!.querySelectorAll('button')].find((b) => b.textContent?.includes('Retirar da empresa'))!
+  confirm.click()
+  await flushPromises()
+  expect(setStatus).toHaveBeenCalledWith('c1', 'revoked')
+  expect(view.get('[role="status"]').text()).toBe('Acesso de Colaborador DEMONSTRATIVO removido da empresa.')
+  expect(document.activeElement?.id).toBe('h-membros')
+  expect(dialog()).toBeNull()
+  view.unmount()
+})
+
+it('suspender: a pergunta diz que só um administrador reativa; cancelar não grava', async () => {
+  const view = await mountTeam()
+  await view.get('[aria-label="Suspender: Colaborador DEMONSTRATIVO"]').trigger('click')
+  await flushPromises()
+  expect(dialog()?.textContent).toContain('só um administrador reativa')
+  ;[...dialog()!.querySelectorAll('button')].find((b) => b.textContent === 'Cancelar')!.click()
+  await flushPromises()
+  expect(setStatus).not.toHaveBeenCalled()
+  expect(dialog()).toBeNull()
+  view.unmount()
+})
+
+it('reativar grava "active" direto e avisa', async () => {
+  const view = await mountTeam()
+  await view.get('[aria-label="Reativar: Engenheiro Suspenso DEMONSTRATIVO"]').trigger('click')
+  await flushPromises()
+  expect(setStatus).toHaveBeenCalledWith('e1', 'active')
+  expect(view.get('[role="status"]').text()).toBe('Acesso de Engenheiro Suspenso DEMONSTRATIVO reativado.')
+  view.unmount()
+})
+
+it('recusa do banco (último administrador): o alerta recebe o foco, a lista não muda e nada diz "removido"', async () => {
+  setStatus.mockRejectedValueOnce(new Error('Esta é a única pessoa administradora ativa da empresa. Convide outra antes.'))
+  const view = await mountTeam()
+  await view.get('[aria-label="Retirar: Outro Admin DEMONSTRATIVO"]').trigger('click')
+  await flushPromises()
+  ;[...dialog()!.querySelectorAll('button')].find((b) => b.textContent?.includes('Retirar da empresa'))!.click()
+  await flushPromises()
+  expect(view.get('[role="alert"]').text()).toContain('única pessoa administradora ativa')
+  expect(document.activeElement).toBe(view.get('[role="alert"]').element)
+  expect(view.get('[role="status"]').text()).toBe('')
+  view.unmount()
+})
+
+it('gravou e a releitura da lista falhou: diz que gravou e pede para recarregar antes de repetir', async () => {
+  const view = await mountTeam()
+  members.mockRejectedValueOnce(new Error('Failed to fetch'))
+  await view.get('[aria-label="Reativar: Engenheiro Suspenso DEMONSTRATIVO"]').trigger('click')
+  await flushPromises()
+  expect(setStatus).toHaveBeenCalledWith('e1', 'active')
+  expect(view.get('[role="status"]').text()).toMatch(/gravada.*recarregue a página antes de repetir/)
   view.unmount()
 })

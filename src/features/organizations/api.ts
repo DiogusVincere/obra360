@@ -132,6 +132,20 @@ export function canManageUsers(role: MemberRole, flag: boolean): boolean {
   return role === 'admin' || (role === 'engineer' && flag)
 }
 
+export type MemberStatus = 'active' | 'suspended' | 'revoked'
+
+/** Suspende, reativa ou retira (status "revoked") uma pessoa da empresa. As regras ficam no banco (guard_member_change). */
+export async function setMemberStatus(memberId: string, status: MemberStatus) {
+  const { error } = await supabase.from('organization_members').update({ status }).eq('id', memberId).select('id').single()
+  if (error?.code === 'PGRST116') {
+    throw Object.assign(new Error('Não foi possível alterar: você não tem mais permissão para esta pessoa. Atualize a página.'), { code: 'PGRST116' })
+  }
+  if (error && /ao menos um administrador ativo/.test(error.message)) {
+    throw Object.assign(new Error('Esta é a única pessoa administradora ativa da empresa. Convide outra pessoa como administradora antes de suspender ou retirar esta.'), { code: error.code })
+  }
+  if (error) throw error
+}
+
 export async function setCanValidate(memberId: string, value: boolean) {
   // .select().single(): se a RLS filtra a linha (a pessoa perdeu a permissão com a tela aberta), nada muda e isto tem de falhar.
   const { error } = await supabase.from('organization_members').update({ can_validate: value }).eq('id', memberId).select('id').single()
