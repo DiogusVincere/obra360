@@ -632,3 +632,14 @@ it('o título da ficha aponta para o aviso da NC que impede aprovar, quando ele 
   expect(view.find('#ficha-aviso').exists()).toBe(false)
 })
 
+
+it('campos de texto da FVS e da NC têm o limite que o banco aceita', async () => {
+  await button('Continuar FVS').trigger('click')
+  await flushPromises()
+  expect(view.get('textarea').attributes('maxlength')).toBe('2000')
+  const motivo = view.findAll('label').find((l) => l.text().startsWith('Motivo (obrigatório'))!
+  expect(motivo.get('input').attributes('maxlength')).toBe('1000')
+  const limites = view.findAll('input[maxlength], textarea[maxlength]').map((campo) => campo.attributes('maxlength'))
+  expect(limites).toContain('1000')
+  expect(limites).not.toContain(undefined)
+})

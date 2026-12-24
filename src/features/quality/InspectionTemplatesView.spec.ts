@@ -121,3 +121,12 @@ it('mudança de outra pessoa continua recusada, sem publicar e sem perder o digi
   expect(api.publishTemplate).not.toHaveBeenCalled()
   expect(item().element.value).toBe('Item novo')
 })
+
+it('modelo com 100 itens: não deixa adicionar o 101º e diz o limite', async () => {
+  await all('Editar itens')[0]!.trigger('click')
+  const adicionar = () => all('Adicionar item')[0]!
+  for (let i = 0; i < 100 && !(adicionar().element as HTMLButtonElement).disabled; i++) await adicionar().trigger('click')
+  expect((adicionar().element as HTMLButtonElement).disabled).toBe(true)
+  expect(view.findAll('input[maxlength="500"]')).toHaveLength(100)
+  expect(view.text()).toContain('no máximo 100 itens')
+})

@@ -436,14 +436,19 @@ async function act(action: () => Promise<void>, message: string, landed: (data: 
   finally { busy.value = false }
 }
 
+// O banco recusa acima disto (daily_report_entries_quantity_max); sem a checagem aqui, o RDO entraria na fila e só falharia
+// na sincronização, quando a pessoa já saiu da tela.
+const MAX_QUANTITY = 100_000
+const validQuantity = (value: number) => Number.isInteger(value) && value >= 0 && value <= MAX_QUANTITY
+
 function save() {
   if (busy.value || loading.value || refreshRequired.value || blockedByRefusal.value || !writable.value || closed.value || capturing.value) return
-  if (form.value.workforce.some((entry) => !entry.role_name.trim() || !Number.isInteger(entry.quantity) || entry.quantity < 0)) {
-    error.value = 'Informe a função e uma quantidade inteira não negativa em cada linha do efetivo.'
+  if (form.value.workforce.some((entry) => !entry.role_name.trim() || !validQuantity(entry.quantity))) {
+    error.value = 'Informe a função e uma quantidade inteira de 0 a 100.000 em cada linha do efetivo.'
     return
   }
-  if (form.value.equipment.some((entry) => !entry.role_name.trim() || !Number.isInteger(entry.quantity) || entry.quantity < 0)) {
-    error.value = 'Em cada equipamento, preencha o nome e a quantidade (número inteiro, a partir de 0).'
+  if (form.value.equipment.some((entry) => !entry.role_name.trim() || !validQuantity(entry.quantity))) {
+    error.value = 'Em cada equipamento, preencha o nome e a quantidade (número inteiro, de 0 a 100.000).'
     return
   }
   return saveToQueue()
@@ -485,7 +490,7 @@ function currentDraft(): DraftInput {
 // Fixa o dono no primeiro usuário disponível (a tela pode montar antes da hidratação), nunca durante a troca.
 let ownerId: string | null = null
 watch(() => session.user?.id, (uid) => { if (!ownerId && uid && !switching.value) ownerId = uid }, { immediate: true })
-const completeEntry = (entry: { role_name: string; quantity: number }) => !!entry.role_name.trim() && Number.isInteger(entry.quantity) && entry.quantity >= 0
+const completeEntry = (entry: { role_name: string; quantity: number }) => !!entry.role_name.trim() && validQuantity(entry.quantity)
 const stopTransitionHook = onIdentityTransition(async () => {
   // Campo vazio não apaga: outra aba pode ter guardado o texto; descartar de propósito é resetAddendum.
   if (ownerId && report.value && addendum.value.trim()) keepAddendum(ownerId, report.value.id, addendum.value, addendumId.value)
@@ -930,6 +935,7 @@ watch([online, () => syncState.sentCount, failedHere], () => {
               v-model.number="entry.quantity"
               type="number"
               min="0"
+              max="100000"
               step="1"
               required
             ></label>
@@ -989,6 +995,7 @@ watch([online, () => syncState.sentCount, failedHere], () => {
               v-model.number="entry.quantity"
               type="number"
               min="0"
+              max="100000"
               step="1"
               required
             ></label>

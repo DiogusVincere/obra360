@@ -16,11 +16,15 @@ vi.mock('@/features/auth/session', async () => {
   session.store = reactive({ user: { id: 'eng' } })
   return { useSessionStore: () => session.store }
 })
+const projectRow = vi.hoisted(() => ({ archived_at: null as string | null, status: 'in_progress' }))
 vi.mock('@/services/supabase', () => {
   const member: object = new Proxy({}, { get: (_, prop) => prop === 'maybeSingle'
     ? async () => ({ data: { role: 'engineer', status: 'active' }, error: null })
     : prop === 'then' ? undefined : () => member })
-  return { supabase: { from: () => member } }
+  const project: object = new Proxy({}, { get: (_, prop) => prop === 'maybeSingle'
+    ? async () => ({ data: { ...projectRow }, error: null })
+    : prop === 'then' ? undefined : () => project })
+  return { supabase: { from: (table: string) => (table === 'projects' ? project : member) } }
 })
 vi.mock('./api', async (original) => ({
   ...await original<typeof import('./api')>(),
@@ -120,4 +124,38 @@ it('recusa atrasada da obra anterior não troca o id da geração da obra nova',
   expect(ids[2]).toBe(ids[1])
   view.unmount()
   generate.mockRestore()
+})
+
+it('período fora do limite do banco: avisa antes de enviar (semanal até 7 dias, fim não pode ser futuro)', async () => {
+  const api = await import('./api')
+  const generate = vi.spyOn(api.reportStorage, 'generate')
+  const view = mount(ReportsView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  const form = view.findAll('form').find((f) => f.text().includes('Gerar PDF'))!
+  const [inicio, fim] = form.findAll('input[type="date"]')
+  const tentar = async (de: string, ate: string) => { await inicio!.setValue(de); await fim!.setValue(ate); await form.trigger('submit'); await flushPromises() }
+  await tentar('2025-01-01', '2025-01-09')
+  expect(view.get('[role="alert"]').text()).toContain('no máximo 7 dias')
+  await tentar('2025-01-09', '2025-01-01')
+  expect(view.get('[role="alert"]').text()).toContain('antes da inicial')
+  await tentar('2999-01-01', '2999-01-02')
+  expect(view.get('[role="alert"]').text()).toContain('depois de hoje')
+  expect(generate).not.toHaveBeenCalled()
+  generate.mockRestore()
+  view.unmount()
+})
+
+it('obra arquivada: não oferece gerar PDF nem criar link, mas deixa abrir, revogar e retirar', async () => {
+  projectRow.archived_at = '2026-12-01T00:00:00Z'
+  const view = mount(ReportsView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  const botoes = view.findAll('button').map((b) => b.text())
+  expect(botoes).not.toContain('Gerar PDF')
+  expect(botoes).not.toContain('Criar link')
+  expect(botoes).toContain('Carregar PDF')
+  expect(botoes).toContain('Revogar')
+  expect(botoes).toContain('Retirar do portal')
+  expect(view.text()).toContain('Obra arquivada')
+  projectRow.archived_at = null
+  view.unmount()
 })

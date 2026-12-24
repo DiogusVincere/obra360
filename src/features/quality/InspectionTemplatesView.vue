@@ -27,6 +27,8 @@ const markSaved = trackUnsavedForm(() => rows.value, () => !!editingId.value)
 trackUnsavedEdits(() => !!(newName.value.trim() || newCategory.value.trim()))
 
 // Troca de empresa invalida cargas anteriores: resposta atrasada de outra empresa não entra na tela.
+// O banco recusa modelo com mais de 100 itens (save_inspection_template_draft: "de 1 a 100 itens").
+const MAX_ITEMS = 100
 let generation = 0
 
 watch(() => props.orgId, async () => {
@@ -114,6 +116,7 @@ function move(index: number, delta: number) {
 async function saveDraft(t: TemplateWithVersions) {
   const items = templateItemsPayload(rows.value)
   if (!items.length) { error.value = 'Inclua ao menos um item.'; return false }
+  if (items.length > MAX_ITEMS) { error.value = `O modelo tem no máximo ${MAX_ITEMS} itens.`; return false }
   if (await run(() => saveTemplateDraft(t.id, items, draftBase.value), 'Rascunho salvo. Publique para usar nas FVS.')) {
     markSaved()
     const fresh = templates.value.find((x) => x.id === t.id)
@@ -269,10 +272,17 @@ async function archive(t: TemplateWithVersions) {
               <button
                 class="button-secondary"
                 type="button"
+                :disabled="rows.length >= MAX_ITEMS"
                 @click="rows.push({ text: '', required: true, requires_photo: false })"
               >
                 Adicionar item
               </button>
+              <p
+                v-if="rows.length >= MAX_ITEMS"
+                class="hint"
+              >
+                O modelo tem no máximo {{ MAX_ITEMS }} itens.
+              </p>
               <p>Foto obrigatória por item chega com o módulo de fotos da FVS.</p>
               <button>Salvar rascunho</button>
               <button
