@@ -6,7 +6,7 @@
 // Uso: node e2e/pdf-fake.mjs <porta>
 import http from 'node:http'
 
-// Valor claramente falso; o mesmo do supabase/functions/.env do job e2e (.github/workflows/ci.yml).
+// Valor claramente falso; o mesmo do supabase/functions/.env do job e2e-partes (.github/workflows/ci.yml).
 const FAKE_TOKEN = 'token-falso-e2e-sem-valor'
 const PDF = Buffer.from('%PDF-1.4\n% renderizador falso do E2E (DEMONSTRATIVO)\n1 0 obj\n<< /Type /Catalog >>\nendobj\n'
   + 'trailer\n<< /Root 1 0 R >>\n%%EOF\n', 'latin1')
