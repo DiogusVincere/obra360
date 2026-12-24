@@ -69,8 +69,12 @@ test('foto em 3 toques: registra hash, hora da câmera e hora do servidor; GPS s
   await signIn(context, s)
   await openWbs(page, s)
   const file = await cameraJpeg(page, 1)
-  // Toque 1: "Foto" na linha do serviço. Toques 2 e 3 (disparo e confirmação) são da câmera do aparelho.
-  await page.getByTestId(`foto-rapida-${s.nodeId}`).setInputFiles(file)
+  // Toque 1: "Foto" na linha do serviço abre a câmera (seletor de arquivo). Toques 2 e 3 são da câmera do aparelho.
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page.getByTestId(`foto-rapida-${s.nodeId}`).locator('..').getByRole('button', { name: /^Tirar foto de / }).click(),
+  ])
+  await chooser.setFiles(file)
   await expect(page.getByText('Foto enviada.')).toBeVisible()
 
   const [photo] = await photos(s)
