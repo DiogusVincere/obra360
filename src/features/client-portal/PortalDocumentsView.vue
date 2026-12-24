@@ -150,7 +150,7 @@ async function downloadDocument(doc: PortalDocumentItem) {
 
     <p
       v-if="downloadError"
-      class="portal-alert portal-alert--error"
+      class="portal-alert portal-alert--error action-result"
       role="alert"
     >
       {{ downloadError }}

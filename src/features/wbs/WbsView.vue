@@ -707,7 +707,7 @@ onScopeDispose(() => {
     <p
       v-if="error"
       ref="errorEl"
-      class="error"
+      class="error action-result"
       role="alert"
       tabindex="-1"
     >
@@ -741,7 +741,10 @@ onScopeDispose(() => {
       </button>
     </p>
     <!-- Região viva sempre montada (anuncia o aviso); o botão de fechar fica fora dela. -->
-    <div class="notice-row">
+    <div
+      class="notice-row"
+      :class="{ 'action-result': notice }"
+    >
       <p
         ref="noticeEl"
         role="status"

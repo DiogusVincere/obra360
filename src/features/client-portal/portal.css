@@ -95,6 +95,9 @@
   border-radius: var(--portal-radius-sm);
 }
 
+/* Resultado de uma ação abaixo do cabeçalho fixo do portal (barra de 4 px + 58 px + borda). */
+.portal-root { --action-result-top: 63px; }
+
 /* Cabeçalho */
 .portal-root .portal-header {
   position: sticky;

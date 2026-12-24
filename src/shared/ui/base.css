@@ -93,6 +93,19 @@ strong { font-weight: 600; }
 .topbar-user .email { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 22ch; }
 @media (max-width: 30rem) { .topbar-user .email { display: none; } }
 
+/* ------------------------------------------------------------------ resultado de uma ação
+   Salvar, aprovar, baixar: o resultado fica à vista enquanto a pessoa rola telas longas no celular. Fica abaixo do
+   cabeçalho fixo e por baixo dele e da faixa de só leitura (z-index menor), que nunca ficam cobertos. Só para o
+   resultado da ação, nunca para avisos permanentes. O fundo vem antes de .error/.success, que o substituem. */
+.action-result {
+  position: sticky;
+  top: var(--action-result-top, calc(3.5rem + 2px));
+  z-index: 5;
+  background: var(--papel);
+}
+/* Campo focado não fica escondido atrás do cabeçalho e da faixa do resultado. */
+html:has(.action-result) { scroll-padding-top: calc(var(--action-result-top, calc(3.5rem + 2px)) + 6rem); }
+
 /* ------------------------------------------------------------------ folhas (páginas) */
 .page, .card {
   width: min(100% - 2rem, var(--folha));

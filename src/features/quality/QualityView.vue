@@ -617,7 +617,10 @@ async function createNc() {
       A aprovação registrada aqui é uma assinatura eletrônica simples (Lei 14.063/2020): não é assinatura qualificada
       e não substitui ART, RRT, TRT nem laudo. A decisão técnica continua com o profissional habilitado.
     </p>
-    <div role="alert">
+    <div
+      role="alert"
+      :class="{ 'action-result': error }"
+    >
       <p
         v-if="error"
         class="error"
@@ -625,7 +628,10 @@ async function createNc() {
         {{ error }}
       </p>
     </div>
-    <div role="status">
+    <div
+      role="status"
+      :class="{ 'action-result': notice }"
+    >
       <p v-if="notice">
         {{ notice }}
       </p>
