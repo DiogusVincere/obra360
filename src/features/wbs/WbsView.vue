@@ -1100,6 +1100,7 @@ onScopeDispose(() => {
                   :disabled="readOnlyOffline || busy || offline"
                   :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                   :title="offline ? NEEDS_NETWORK : undefined"
+                  :aria-label="`${selected.visible_to_client ? 'Ocultar do cliente' : 'Mostrar ao cliente'}: serviço ${selected.name}`"
                   @click="toggleVisibility"
                 >
                   {{ selected.visible_to_client ? 'Ocultar do cliente' : 'Mostrar ao cliente' }}
