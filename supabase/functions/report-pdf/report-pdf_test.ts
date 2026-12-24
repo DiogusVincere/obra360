@@ -62,6 +62,30 @@ describe('PDF do relatório', () => {
     expect(options.footer).toContain('pageNumber')
   })
 
+  it('US-29: mensal e fotográfico têm título próprio; no fotográfico as fotos vêm antes do progresso', async () => {
+    const renderer = { render: vi.fn<PdfRenderer['render']>(async () => pdf) }
+    const storage: ReportStorageProvider = { image, readPdf: async () => null, writePdf: async () => {} }
+    for (const kind of ['progress_weekly', 'progress_monthly', 'photo'] as const) {
+      await renderReportPdf(renderer, { ...source, kind }, id, created, storage)
+    }
+    const [weekly, monthly, photo] = renderer.render.mock.calls.map(([html]) => String(html))
+    const order = (html: string) => {
+      const photos = html.indexOf('Registro fotográfico')
+      const progress = html.indexOf('Progresso total da obra')
+      // Título sumido daria -1 e a comparação passaria: os dois têm de estar no HTML.
+      expect(photos).toBeGreaterThanOrEqual(0)
+      expect(progress).toBeGreaterThanOrEqual(0)
+      return photos - progress
+    }
+    expect(photo).toContain('<h1>Relatório fotográfico</h1>')
+    expect(order(photo!)).toBeLessThan(0)
+    expect(order(weekly!)).toBeGreaterThan(0)
+    expect(order(monthly!)).toBeGreaterThan(0)
+    expect(monthly).toContain('<h1>Relatório mensal de andamento</h1>')
+    expect(weekly).toContain('<h1>Relatório semanal de andamento</h1>')
+    expect(photo).toContain('Foto DEMONSTRATIVA')
+  })
+
   it('atesta os bytes armazenados e recupera gravações sem renderizar novamente', async () => {
     let stored: Uint8Array<ArrayBuffer> | null = null
     const winningPdf = new TextEncoder().encode('%PDF-1.7\nDEMONSTRATIVO armazenado')

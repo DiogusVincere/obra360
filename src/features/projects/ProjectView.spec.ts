@@ -3,6 +3,7 @@ import 'fake-indexeddb/auto'
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { beforeEach, expect, it, vi } from 'vitest'
 import ProjectView from './ProjectView.vue'
+import ProjectAlerts from './ProjectAlerts.vue'
 import { workspaceAccess } from './access'
 import { db } from '@/features/offline/db'
 import SavedProjects from '@/features/offline/SavedProjects.vue'
@@ -100,6 +101,25 @@ async function openForm(attach = false) {
   }
   return { view, name, save }
 }
+
+it('US-07: ao abrir a obra, a ficha passa os indicadores dela aos alertas', async () => {
+  fakeProjects()
+  const projects = supabase.from!
+  const indicators = { organization_id: 'org', project_id: 'p1', has_active_execution_responsibility: false }
+  const filters: Record<string, unknown> = {}
+  supabase.from = (table) => {
+    if (table !== 'project_indicators') return projects(table)
+    const query = {
+      select: () => query,
+      eq: (column: string, value: unknown) => { filters[column] = value; return query },
+      maybeSingle: async () => ({ data: indicators, error: null }),
+    }
+    return query
+  }
+  const { view } = await openForm()
+  expect(filters).toEqual({ organization_id: 'org', project_id: 'p1' })
+  expect(view.getComponent(ProjectAlerts).props('indicators')).toEqual(indicators)
+})
 
 it('não grava por cima do que mudou no servidor, avisa e mantém o que foi digitado', async () => {
   const server = fakeProjects()

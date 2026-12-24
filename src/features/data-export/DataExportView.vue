@@ -129,7 +129,8 @@ async function showLinks(row: DataExport) {
   busy.value = true
   try {
     const items = await exportLinks(row.id)
-    const until = Date.now() + LINK_TTL_MS
+    // Como o servidor: o link nunca vale além do fim da exportação.
+    const until = Math.min(Date.now() + LINK_TTL_MS, Date.parse(row.expires_at ?? '') || Infinity)
     links.value = { ...links.value, [row.id]: { items, until } }
     live.value = `Links gerados. Valem até ${formatClock(until)}.`
     focusLater(`#links-${row.id}`)

@@ -1,4 +1,6 @@
 // Classificação de falhas no envio: decide entre tentar de novo, pedir login ou mostrar erro ao usuário.
+import { NETWORK } from '@/shared/lib/errors'
+
 export type FailureKind = 'network' | 'session' | 'rejected'
 
 type ErrorLike = { code?: unknown; message?: unknown; name?: unknown; status?: unknown }
@@ -22,7 +24,7 @@ export function classifyFailure(err: unknown, online = typeof navigator === 'und
   if (TRANSIENT_SQLSTATE.test(code) || code === 'PGRST000' || code === 'PGRST001' || code === 'PGRST002') return 'network'
   if (code) return 'rejected'
   if (!online) return 'network'
-  if (e.status === 0 || /fetch|network|load failed|timeout|abort/i.test(`${name} ${message}`)) return 'network'
+  if (e.status === 0 || NETWORK.test(message) || /fetch|network|load failed|timeout|abort/i.test(`${name} ${message}`)) return 'network'
   return 'rejected'
 }
 

@@ -71,6 +71,17 @@ it('mostra o erro de cota vindo do servidor', async () => {
   expect(view.get('#export-error').text()).toBe('Limite de 3 exportações em 24 horas atingido. Tente mais tarde.')
 })
 
+it('links valem até o fim da exportação quando ela vence antes dos 2 minutos, no horário de Brasília', async () => {
+  const expiresAt = new Date(Date.now() + 10_000).toISOString()
+  vi.mocked(listExports).mockResolvedValue([row('pronta', 'ready', { expires_at: expiresAt })])
+  vi.mocked(exportLinks).mockResolvedValue([{ n: 1, bytes: 2048, sha256: 'a'.repeat(64), url: 'https://exemplo.supabase.co/storage/v1/object/sign/org-exports/p1' }])
+  await open()
+  await view.get('[aria-label^="Gerar links da exportação"]').trigger('click')
+  await flushPromises()
+  const clock = new Date(expiresAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' })
+  expect(view.text()).toContain(`Válido até ${clock}.`)
+})
+
 it('exportação pronta gera links das partes com tamanho e SHA-256', async () => {
   vi.mocked(listExports).mockResolvedValue([row('pronta', 'ready', { expires_at: future })])
   vi.mocked(exportLinks).mockResolvedValue([

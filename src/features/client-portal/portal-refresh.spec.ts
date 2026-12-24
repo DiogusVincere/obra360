@@ -123,6 +123,23 @@ const reloadable = (first: PortalProjectDetail) => {
   return { current, options }
 }
 
+
+it('Documentos: categoria filtrada que some da lista relida volta para "Todos"', async () => {
+  const of = (attachment: string, category: string, title: string) => ({ ...doc(attachment, 1), title,
+    category: category as PortalDocumentItem['category'] })
+  const memorial = of('anexo-a', 'design', 'Memorial DEMONSTRATIVO')
+  api.listPortalDocuments.mockResolvedValueOnce([memorial, of('anexo-b', 'legal', 'Alvará DEMONSTRATIVO')])
+    .mockResolvedValueOnce([memorial])
+  const { current, options } = reloadable(project(10))
+  const view = mount(PortalDocumentsView, options)
+  await flushPromises()
+  await view.findAll('button.portal-chip').find((b) => b.text() === 'Licenças e alvará')!.trigger('click')
+  expect(view.text()).not.toContain('Memorial DEMONSTRATIVO')
+  current.value = project(40)
+  await flushPromises()
+  expect(view.text()).toContain('Memorial DEMONSTRATIVO')
+  view.unmount()
+})
 it('Linha do tempo: obra recarregada pelo layout busca as atualizações de novo', async () => {
   api.listPortalUpdates.mockResolvedValue({ items: [], totalCount: 0 })
   const { current, options } = reloadable(project(10))
@@ -228,6 +245,34 @@ it('Galeria: etapa que some do seletor volta para todas e avisa', async () => {
   expect(api.listPortalPhotos.mock.calls.at(-1)![0]).toMatchObject({ groupId: null })
   expect((view.get('select').element as HTMLSelectElement).value).toBe('all')
   expect(view.text()).toContain('A etapa escolhida não tem mais fotos publicadas')
+  view.unmount()
+})
+
+it('Galeria: "Serviços ocultos" numa etapa que só aparece pelas fotos mantém a etapa no seletor, sem aviso', async () => {
+  const ETAPA = '00000000-0000-4000-8000-0000000000e4'
+  const photo = { attachment_id: 'f1', wbs_node_id: null, service_name: 'Serviço DEMONSTRATIVO', group_id: ETAPA,
+    group_name: 'Etapa DEMONSTRATIVA', captured_at: null, uploaded_at: '2026-12-01T12:00:00Z', description: null,
+    location_text: null, is_hidden_work: false, width: 10, height: 10 }
+  // A etapa não está na publicação da EAP; só tem fotos comuns, nenhuma de serviço oculto.
+  api.listPortalPhotos.mockImplementation(async ({ hiddenOnly }: { hiddenOnly: boolean }) =>
+    (hiddenOnly ? { items: [], totalCount: 0, hiddenCount: 0 } : { items: [photo], totalCount: 1, hiddenCount: 0 }))
+  const view = mount(PortalGalleryView, withProject(project(10)))
+  await flushPromises()
+  await view.get('select').setValue(ETAPA)
+  await flushPromises()
+  const chip = view.findAll('button').find((b) => b.text().startsWith('Serviços ocultos'))!
+  await chip.trigger('click')
+  await flushPromises()
+  expect(api.listPortalPhotos.mock.calls.at(-1)![0]).toMatchObject({ hiddenOnly: true, groupId: ETAPA })
+  expect(view.text()).not.toContain('A etapa escolhida não tem mais fotos publicadas')
+  expect((view.get('select').element as HTMLSelectElement).value).toBe(ETAPA)
+  expect(view.find(`option[value="${ETAPA}"]`).exists()).toBe(true)
+  expect(view.text()).toContain('Nenhuma foto encontrada com os filtros selecionados.')
+  // Saída: desligar o filtro volta às fotos da etapa.
+  await chip.trigger('click')
+  await flushPromises()
+  expect(view.text()).not.toContain('Nenhuma foto encontrada')
+  expect((view.get('select').element as HTMLSelectElement).value).toBe(ETAPA)
   view.unmount()
 })
 

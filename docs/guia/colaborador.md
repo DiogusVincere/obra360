@@ -27,7 +27,7 @@
 1. Na obra, toque em "EAP e progresso" (a lista de serviços da obra).
 2. Toque no serviço.
 3. Toque em "Iniciar" quando começar.
-4. Quando terminar, lance o progresso final (veja "4. Lançar o progresso", logo abaixo) e só então toque em "Concluir": depois de concluído, o campo do progresso some. Em serviço que exige inspeção, o botão é "Finalizar execução e enviar para inspeção". O app pergunta antes ("Finalizar e enviar"); depois disso só o engenheiro ou o administrador reabre. O serviço passa a "Aguardando inspeção" e só conta como validado quando o engenheiro responsável técnico (RT) aprovar a ficha de verificação (FVS).
+4. Quando terminar, lance o progresso final (veja "4. Lançar o progresso", logo abaixo) e só então toque em "Concluir": depois de concluído, o campo do progresso some. Em serviço que exige inspeção, o botão é "Finalizar execução e enviar para inspeção". O app pergunta antes ("Finalizar e enviar"; no modo só leitura, com o login vencido e sem internet, o botão de confirmar fica desativado e o motivo aparece dentro da pergunta); depois disso só o engenheiro ou o administrador reabre. O serviço passa a "Aguardando inspeção" e só conta como validado quando o engenheiro responsável técnico (RT) aprovar a ficha de verificação (FVS).
 5. Você não suspende, cancela nem reabre serviço. Peça ao engenheiro ou ao administrador.
 
 ### 4. Lançar o progresso
@@ -52,8 +52,8 @@ Antes de começar: **não escreva nomes de trabalhadores, CPF nem dados de saúd
 1. Na obra, abra "Diário de obra (RDO)".
 2. A tela já abre no dia de hoje. Confira a "Data do RDO". Para outro dia, escolha a data e toque em "Abrir dia".
 3. Preencha clima e condição de trabalho (Manhã e Tarde). Se não deu para trabalhar, escreva o motivo.
-4. Em "Efetivo" (quem trabalhou no dia), informe a função, se é equipe própria ou terceirizada e quantas pessoas. Dia parado: marque "Sem atividade no dia".
-5. "Equipamentos": toque em "Adicionar equipamento" e informe "Equipamento", "Origem" ("Próprio" ou "Locado ou de terceiro") e "Quantidade (unidades)"; "Remover equipamento" tira a linha. Pode deixar em branco. Se houver RDO anterior, o app pode copiar a lista dele: confira o que está hoje na obra.
+4. Em "Efetivo" (quem trabalhou no dia), informe a função, se é equipe própria ou terceirizada e quantas pessoas (número inteiro, de 0 a 100.000). Dia parado: marque "Sem atividade no dia".
+5. "Equipamentos": toque em "Adicionar equipamento" e informe "Equipamento", "Origem" ("Próprio" ou "Locado ou de terceiro") e "Quantidade (unidades)" (número inteiro, de 0 a 100.000); "Remover equipamento" tira a linha. Pode deixar em branco. Se houver RDO anterior, o app pode copiar a lista dele: confira o que está hoje na obra.
 6. "Outras anotações" (opcionais): "Materiais recebidos", "Visitas", "Ocorrências", "Pendências" e "Plano do dia seguinte". Em "Visitas", escreva só o motivo, a empresa ou a função (por exemplo, "fiscalização" ou "fornecedor"), sem nome de pessoa.
 7. Toque em "Salvar rascunho". O botão "Fechar RDO" aparece só para administrador e engenheiro.
 

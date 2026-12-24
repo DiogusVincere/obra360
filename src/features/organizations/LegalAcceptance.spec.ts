@@ -1,10 +1,12 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import LegalAcceptance from './LegalAcceptance.vue'
 
 const api = vi.hoisted(() => ({ latestLegalDocuments: vi.fn() }))
 vi.mock('./api', () => api)
-vi.mock('@/shared/config', () => ({ config: { privacyContactEmail: '' } }))
+const config = vi.hoisted(() => ({ privacyContactEmail: '' }))
+vi.mock('@/shared/config', () => ({ config }))
+afterEach(() => { config.privacyContactEmail = '' })
 
 const docs = [
   { id: 'd1', kind: 'terms', version: '1.0', is_draft: false, content: 'Texto DEMONSTRATIVO' },
@@ -25,6 +27,16 @@ it('se os documentos não carregam, avisa e "Tentar de novo" traz os documentos 
   expect(boxes).toHaveLength(2)
   for (const box of boxes) await box.setValue(true)
   expect(view.emitted('change')!.at(-1)).toEqual([['d1', 'd2']])
+  view.unmount()
+})
+
+it('US-33: a tela de aceite mostra o canal do titular de dados com o e-mail da implantação', async () => {
+  api.latestLegalDocuments.mockResolvedValueOnce(docs)
+  config.privacyContactEmail = 'privacidade@exemplo.test'
+  const view = mount(LegalAcceptance, { props: { kinds: ['terms', 'privacy'] } })
+  await flushPromises()
+  const link = view.get('a[href="mailto:privacidade@exemplo.test"]')
+  expect(link.element.closest('p')!.textContent).toContain('Solicitações sobre seus dados pessoais (LGPD)')
   view.unmount()
 })
 
