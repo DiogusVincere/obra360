@@ -30,6 +30,12 @@ const RAW: [RegExp, string][] = [
   [/invalid login credentials/i, 'E-mail ou código não conferem. Peça um novo código.'],
 ]
 
+/** Falha de rede ou do servidor sem resposta: o pedido pode ter sido gravado mesmo assim. */
+export function isLostResponse(err: unknown): boolean {
+  const message = err && typeof err === 'object' ? (err as { message?: string }).message : undefined
+  return !!message && (NETWORK.test(message) || SERVER_FAILURE.test(message))
+}
+
 export function errorMessage(err: unknown): string {
   if (err && typeof err === 'object') {
     const e = err as { code?: string; message?: string }
