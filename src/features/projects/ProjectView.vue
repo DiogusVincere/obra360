@@ -411,7 +411,8 @@ async function save(archive?: boolean) {
           :key="project.id"
           :org-id="orgId"
           :project-id="project.id"
-          :can-edit="edit && !isArchived"
+          :can-edit="edit"
+          :archived="isArchived"
         />
         <ProjectAcknowledgments
           v-if="edit"

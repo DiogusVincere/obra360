@@ -10,6 +10,40 @@ const api = vi.hoisted(() => ({
 }))
 vi.mock('./api', () => api)
 
+const linked = () => {
+  api.listProjectLinks.mockResolvedValue({
+    clients: [{ id: 'l1', client_id: 'c1', archived_at: null, clients: { name: 'Cliente DEMONSTRATIVO' } }],
+    members: [{ id: 'l2', profile_id: 'm1', archived_at: null, can_update_services: false }],
+  } as never)
+}
+
+it('obra arquivada: só desvincular (cliente e pessoa); vincular e a caixa de progresso ficam fora', async () => {
+  linked()
+  const view = mount(ProjectPeople, { props: { orgId: 'org', projectId: 'p', canEdit: true, archived: true } })
+  await flushPromises()
+  expect(view.findAll('button').filter((b) => b.text() === 'Desvincular')).toHaveLength(2)
+  expect(view.findAll('form')).toHaveLength(0)
+  expect(view.find('input[type="checkbox"]').exists()).toBe(false)
+  await view.findAll('button').find((b) => b.text() === 'Desvincular')!.trigger('click')
+  expect(api.setProjectClient).toHaveBeenCalledWith('org', 'p', 'c1', 'l1', true)
+  view.unmount()
+  api.listProjectLinks.mockResolvedValue({ clients: [], members: [] })
+})
+
+it('progresso recusado pelo servidor: a caixa volta ao valor gravado', async () => {
+  linked()
+  api.setProjectMemberCanUpdate.mockRejectedValueOnce(new Error('Você não tem permissão para esta ação.'))
+  const view = mount(ProjectPeople, { props: { orgId: 'org', projectId: 'p', canEdit: true } })
+  await flushPromises()
+  const box = view.get('input[type="checkbox"]')
+  await box.setValue(true)
+  await flushPromises()
+  expect(view.get('[role="alert"]').text()).toContain('permissão')
+  expect((box.element as HTMLInputElement).checked).toBe(false)
+  view.unmount()
+  api.listProjectLinks.mockResolvedValue({ clients: [], members: [] })
+})
+
 it('os formulários de vínculo ficam inertes enquanto o vínculo é gravado', async () => {
   const view = mount(ProjectPeople, { props: { orgId: 'org', projectId: 'p', canEdit: true } })
   await flushPromises()

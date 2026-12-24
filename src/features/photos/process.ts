@@ -33,6 +33,7 @@ export async function preparePhoto(file: Blob): Promise<PreparedPhoto> {
   const meta = readCameraMeta(bytes)
   // imageOrientation aplica a rotação do EXIF antes de recodificar (a variante sai "em pé").
   const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
+    .catch(() => { throw new Error('Não foi possível ler esta foto. Tire de novo pela câmera do aparelho.') })
   try {
     const display = await encode(bitmap, DISPLAY_MAX, 0.75)
     const thumb = await encode(bitmap, THUMB_MAX, 0.7)

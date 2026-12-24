@@ -1,17 +1,39 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { hasUnsavedEdits, LEAVE_MESSAGE } from '@/shared/lib/unsavedEdits'
 import ClientsView from './ClientsView.vue'
 
-const { rpc, search } = vi.hoisted(() => ({ rpc: vi.fn(), search: { error: null as Error | null, rows: [] as unknown[] } }))
+const { rpc, search } = vi.hoisted(() => ({ rpc: vi.fn(), search: { error: null as Error | null, rows: [] as unknown[], from: 0, byFrom: null as null | ((from: number) => unknown[]), total: null as number | null } }))
 vi.mock('@/features/projects/access', () => ({ workspaceAccess: async () => ({ staff: true, edit: true, manageUsers: true }) }))
 vi.mock('@/services/supabase', () => {
   const list: object = new Proxy({}, {
-    get: (_, prop) => prop === 'then'
-      ? (ok: (value: unknown) => unknown) => Promise.resolve({ data: search.rows, count: search.rows.length, error: search.error }).then(ok)
-      : () => list,
+    get: (_, prop) => {
+      if (prop === 'range') return (from: number) => { search.from = from; return list }
+      if (prop !== 'then') return () => list
+      const rows = search.byFrom ? search.byFrom(search.from) : search.rows
+      return (ok: (value: unknown) => unknown) => Promise.resolve({ data: rows, count: search.total ?? rows.length, error: search.error }).then(ok)
+    },
   })
   return { supabase: { from: () => list, rpc } }
+})
+
+afterEach(() => { search.byFrom = null; search.total = null })
+
+it('página seguinte que vem vazia (outro usuário mexeu nos clientes) volta uma página, sem mostrar "Nenhum cliente encontrado"', async () => {
+  const client = (n: number) => ({ id: `c${n}`, name: `Cliente ${n} DEMONSTRATIVO`, person_type: 'PF', email: null, phone: null, notes: null, archived_at: null, profile_id: null, document_number_masked: null })
+  const first = Array.from({ length: 20 }, (_, n) => client(n))
+  search.total = 21
+  search.byFrom = (from) => (from === 0 ? first : [client(20)])
+  const view = mount(ClientsView, { props: { orgId: 'org' }, global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  // Antes de abrir a página 2, o servidor perde o 21º cliente: a página 2 vem vazia.
+  search.total = 20
+  search.byFrom = (from) => (from === 0 ? first : [])
+  await view.findAll('button').find((b) => b.text() === 'Próxima')!.trigger('click')
+  await flushPromises()
+  expect(view.text()).not.toContain('Nenhum cliente encontrado.')
+  expect(view.text()).toContain('Cliente 0 DEMONSTRATIVO')
+  view.unmount()
 })
 
 it('cadastro digitado conta como não salvo até salvar ou cancelar', async () => {

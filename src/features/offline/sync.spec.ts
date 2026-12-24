@@ -61,6 +61,24 @@ describe('fila offline', () => {
     if (left) expect((await db.outbox.toArray())[0]!.status).toBe('error')
   })
 
+  it('relógio que volta entre dois lançamentos não põe o segundo na frente do primeiro', async () => {
+    const seen: string[] = []
+    let fail = true
+    registerHandler('t', async (p) => { if (fail) throw offline; seen.push((p as { label: string }).label) })
+    const at = Date.parse('2026-12-24T12:00:00Z')
+    await enqueueAs(op('30%'), 'u1', at)
+    // Acerto automático da hora: o aparelho voltou 5 minutos antes do segundo lançamento.
+    const second = await enqueueAs(op('50%'), 'u1', at - 5 * 60_000)
+    expect(second.created_at_device).toBe(new Date(at - 5 * 60_000).toISOString())
+    // O op_id que vem pronto (foto) não muda.
+    expect((await enqueueAs({ ...op('foto'), op_id: '00000000-0000-7000-8000-000000000001' }, 'u1', at)).op_id)
+      .toBe('00000000-0000-7000-8000-000000000001')
+    await db.outbox.filter((o) => o.label === 'foto').delete()
+    fail = false
+    await flush({ force: true })
+    expect(seen).toEqual(['30%', '50%'])
+  })
+
   it('mantém a ordem: nada passa na frente de um envio pendente', async () => {
     const sent: string[] = []
     let fail = true

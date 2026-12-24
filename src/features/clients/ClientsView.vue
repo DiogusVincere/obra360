@@ -89,6 +89,8 @@ async function load() {
       count.value = result.count ?? 0
     }
     if (request !== loadRequest) return
+    // Página que esvaziou (outro usuário ou esta pessoa mexeu nos clientes): volta uma, até a primeira. O watch recarrega.
+    if (page.value > 0 && !rows.value.length && !contacts.value.length) { page.value -= 1; return }
     canEdit.value = access.edit
     canInvite.value = access.manageUsers
   } catch (err) {

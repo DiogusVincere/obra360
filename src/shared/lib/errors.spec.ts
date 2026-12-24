@@ -41,3 +41,53 @@ it.each([
 it('mensagem em português das funções do banco passa como veio, mesmo com código de restrição', () => {
   expect(errorMessage(Object.assign(new Error('Template sem itens'), { code: '23514' }))).toBe('Template sem itens')
 })
+
+// Erros reais (Dexie, navegadores, GoTrue, Postgres, PostgREST): nenhum pode chegar à tela em inglês.
+const ENGLISH = /\b(the|failed|error|exceeded|quota|violates|constraint|database|rows?|object|allowed|disabled|banned|timeout|timed|aborted|connection|network|overflow|range|deadlock|statement)\b/i
+it.each([
+  'QuotaExceededError: The quota has been exceeded.',
+  'QuotaExceededError Transaction (outbox, files) ran out of space',
+  'Transaction aborted',
+  'AbortError The transaction was aborted, so the request cannot be fulfilled.',
+  'UnknownError: Internal error opening backing store for indexedDB.open.',
+  'DatabaseClosedError: Database has been closed',
+  'OpenFailedError: Connection to Indexed Database server lost. Refresh the page to try again',
+  'The network connection was lost.',
+  'The Internet connection appears to be offline.',
+  'A server with the specified hostname could not be found.',
+  'The request timed out.',
+  'The operation was aborted.',
+  'signal is aborted without reason',
+  'The user aborted a request.',
+  'Signups not allowed for otp',
+  'Email logins are disabled',
+  'Database error saving new user',
+  'User is banned',
+  'Request rate limit reached',
+  'value too long for type character varying(120)',
+  'numeric field overflow',
+  'value "99999999999" is out of range for type integer',
+  'canceling statement due to statement timeout',
+  'deadlock detected',
+  'remaining connection slots are reserved for non-replication superuser connections',
+  'JSON object requested, multiple (or no) rows returned',
+  'Cannot coerce the result to a single JSON object',
+])('erro técnico em inglês não chega à tela: %s', (message) => {
+  expect(errorMessage(new Error(message))).not.toMatch(ENGLISH)
+})
+
+it('texto do aparelho cheio diz que nada foi guardado e que o digitado continua na tela', () => {
+  expect(errorMessage(new Error('QuotaExceededError: The quota has been exceeded.'))).toMatch(/Nada foi guardado.*continua na tela/)
+})
+
+it.each([
+  'A foto deve ter até 15 MB',
+  'Limite de envios atingido. Tente mais tarde.',
+  'O envio demorou demais. Ele fica neste aparelho e será tentado de novo.',
+  'Não foi possível ler esta foto. Tire de novo pela câmera do aparelho.',
+  'Não foi possível abrir a foto (500).',
+  'Período fora do limite: o fim não pode ser depois de hoje.',
+  'Foto acima do tamanho permitido',
+])('texto nosso em português passa como veio: %s', (message) => {
+  expect(errorMessage(new Error(message))).toBe(message)
+})
