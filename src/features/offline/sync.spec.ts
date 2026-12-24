@@ -79,6 +79,32 @@ describe('fila offline', () => {
     expect(seen).toEqual(['30%', '50%'])
   })
 
+  it('servidor aceitou e o aparelho falha ao tirar da fila: fica pendente, nunca recusado', async () => {
+    let sent = 0
+    registerHandler('t', async () => { sent++ })
+    await enqueueAs(op('a'), 'u1')
+    const del = vi.spyOn(db.outbox, 'delete').mockRejectedValueOnce(new DOMException('Sem espaço', 'QuotaExceededError'))
+    const wait = vi.spyOn(globalThis, 'setTimeout')
+    await flush({ force: true })
+    del.mockRestore()
+    expect((await db.outbox.toArray())[0]?.status).toBe('pending')
+    // Nova tentativa só no teto de 5 min, não a cada 2 s com o aparelho cheio.
+    expect(wait.mock.calls.map(([, ms]) => ms)).toContain(5 * 60_000)
+    expect(wait.mock.calls.map(([, ms]) => ms)).not.toContain(2000)
+    wait.mockRestore()
+    await flush({ force: true })
+    expect(await db.outbox.count()).toBe(0)
+    expect(sent).toBe(2)
+  })
+
+  it('falha do aparelho no envio depois de guardar: submit diz "na fila", não "nada foi guardado"', async () => {
+    registerHandler('t', async () => { throw offline })
+    const update = vi.spyOn(db.outbox, 'update').mockRejectedValueOnce(new DOMException('Sem espaço', 'QuotaExceededError'))
+    expect(await submit(op('a'))).toBe('queued')
+    update.mockRestore()
+    expect(await db.outbox.count()).toBe(1)
+  })
+
   it('mantém a ordem: nada passa na frente de um envio pendente', async () => {
     const sent: string[] = []
     let fail = true
@@ -86,6 +112,19 @@ describe('fila offline', () => {
     expect(await submit(op('30%'))).toBe('queued')
     expect(await submit(op('50%'))).toBe('queued')
     fail = false
+    await flush({ force: true })
+    expect(sent).toEqual(['30%', '50%'])
+  })
+
+  it('sem force, o 30% esperando nova tentativa segura o 50% pronto', async () => {
+    const sent: string[] = []
+    registerHandler('t', async (p) => { sent.push((p as { label: string }).label) })
+    const first = await enqueueAs(op('30%'), 'u1')
+    await enqueueAs(op('50%'), 'u1')
+    await db.outbox.update(first.op_id, { attempts: 1, next_attempt_at: Date.now() + 60_000 })
+    await flush()
+    expect(sent).toEqual([])
+    expect(await db.outbox.count()).toBe(2)
     await flush({ force: true })
     expect(sent).toEqual(['30%', '50%'])
   })
