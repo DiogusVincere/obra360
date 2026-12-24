@@ -9,10 +9,11 @@ const revoke = vi.hoisted(() => vi.fn())
 const members = vi.hoisted(() => vi.fn())
 const perms = vi.hoisted(() => vi.fn())
 const setValidate = vi.hoisted(() => vi.fn())
+const warning = vi.hoisted(() => vi.fn<(...args: unknown[]) => string | null>(() => null))
 vi.mock('@/features/auth/session', () => ({ useSessionStore: () => ({ user: { id: 'admin' } }) }))
 vi.mock('./api', () => ({
   getOrganization: async () => ({ name: 'Construtora DEMONSTRATIVO' }),
-  listInvitations: invitationsList, revokeInvitation: revoke, listMembers: members, validationWarning: () => null, setCanValidate: setValidate,
+  listInvitations: invitationsList, revokeInvitation: revoke, listMembers: members, validationWarning: warning, setCanValidate: setValidate,
   myPermissions: perms,
   createInvitation: create,
 }))
@@ -31,6 +32,28 @@ beforeEach(() => {
   invitationsList.mockResolvedValue([])
   revoke.mockReset()
   revoke.mockResolvedValue(undefined)
+})
+
+it('US-03: quem valida sem registro profissional aparece com o aviso, e a permissão continua dada', async () => {
+  const { validationWarning } = await vi.importActual<typeof import('./api')>('./api')
+  warning.mockImplementation(validationWarning as (...args: unknown[]) => string | null)
+  members.mockResolvedValue([
+    { id: 'e1', profile_id: 'p1', role: 'engineer', status: 'active', can_validate: true,
+      profiles: { full_name: 'Engenheira DEMONSTRATIVO', professional_council: null, council_number: null } },
+    { id: 'e2', profile_id: 'p2', role: 'engineer', status: 'active', can_validate: true,
+      profiles: { full_name: 'Engenheiro DEMONSTRATIVO', professional_council: 'CREA', council_number: '123456' } },
+  ])
+  const view = mount(MembersView, { props: { orgId: 'org' }, global: { stubs: { RouterLink: true, PageStamp: true } } })
+  await flushPromises()
+  const rows = view.findAll('li').filter((li) => li.text().includes('DEMONSTRATIVO'))
+  const without = rows.find((li) => li.text().includes('Engenheira DEMONSTRATIVO'))!
+  const withCouncil = rows.find((li) => li.text().includes('Engenheiro DEMONSTRATIVO'))!
+  expect(without.text()).toMatch(/CREA\/CAU\/CFT\/CRT/)
+  expect(withCouncil.text()).not.toMatch(/CREA\/CAU\/CFT\/CRT/)
+  // O aviso não bloqueia: a caixa segue marcada.
+  expect((without.get('[aria-label="Pode validar serviços: Engenheira DEMONSTRATIVO"]').element as HTMLInputElement).checked).toBe(true)
+  warning.mockReset().mockReturnValue(null)
+  view.unmount()
 })
 
 it('link de convite recém-gerado não some numa atualização sem aviso', async () => {

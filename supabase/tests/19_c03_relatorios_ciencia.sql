@@ -78,6 +78,47 @@ select throws_ok($$select public.finalize_report_pdf(tests.uid('eng_a'), tests.o
   tests.report_id(10), (select (payload->>'leaseToken')::uuid from c03_reservations where report=20),
   10, repeat('b',64))$$, '23514', null, 'Finalização exige objeto no bucket');
 reset role;
+
+-- US-29: tipos e limites do período (obra A2, sem publicar: não muda as contagens da obra A1 abaixo).
+create function tests.prepare_kind(p_report integer, p_kind text, p_days integer, p_end_offset integer default 0)
+returns jsonb language sql as $$
+  select public.prepare_report_pdf(tests.uid('eng_a'), tests.org('A'), tests.report_id(2), tests.report_id(p_report),
+    p_kind, (now() at time zone 'America/Sao_Paulo')::date + p_end_offset - (p_days - 1),
+    (now() at time zone 'America/Sao_Paulo')::date + p_end_offset, false)
+$$;
+grant execute on function tests.prepare_kind(integer, text, integer, integer) to service_role;
+set local role service_role;
+select is(tests.prepare_kind(30, 'progress_monthly', 31)->'source'->>'kind', 'progress_monthly', 'Mensal com 31 dias gera');
+select throws_ok($$select tests.prepare_kind(31, 'progress_monthly', 32)$$, '23514', null, 'Mensal com 32 dias é recusado');
+select is(tests.prepare_kind(32, 'photo', 31)->'source'->>'kind', 'photo', 'Fotográfico com 31 dias gera');
+select throws_ok($$select tests.prepare_kind(33, 'photo', 32)$$, '23514', null, 'Fotográfico com 32 dias é recusado');
+select lives_ok($$select tests.prepare_kind(34, 'progress_weekly', 7)$$, 'Semanal com 7 dias gera');
+select throws_ok($$select tests.prepare_kind(35, 'progress_weekly', 8)$$, '23514', null, 'Semanal com 8 dias é recusado');
+select throws_ok($$select tests.prepare_kind(36, 'progress_weekly', 2, 1)$$, '23514', null, 'Período que termina amanhã é recusado');
+reset role;
+-- Teto de 60 fotos visíveis ao cliente no período: 60 gera, 61 é recusado.
+insert into public.attachments (id, organization_id, project_id, kind, mime, size_bytes, sha256_original, sha256_stored,
+  upload_status, uploaded_at, author_id, created_by, thumb_key, width, height, thumb_size_bytes, captured_at,
+  description, visible_to_client)
+select tests.report_id(1000 + n), tests.org('A'), tests.report_id(2), 'photo', 'image/jpeg', 1000, repeat('c', 64),
+  repeat('d', 64), 'complete', now(), tests.uid('eng_a'), tests.uid('eng_a'),
+  'org/' || tests.org('A') || '/project/' || tests.report_id(2) || '/' || tests.report_id(1000 + n) || '/thumb',
+  1200, 900, 100, now(), 'Foto DEMONSTRATIVA ' || n, true
+from generate_series(1, 60) as n;
+set local role service_role;
+select is(jsonb_array_length(tests.prepare_kind(37, 'photo', 1)->'source'->'photos'), 60, 'Fotográfico com 60 fotos gera');
+reset role;
+insert into public.attachments (id, organization_id, project_id, kind, mime, size_bytes, sha256_original, sha256_stored,
+  upload_status, uploaded_at, author_id, created_by, thumb_key, width, height, thumb_size_bytes, captured_at,
+  description, visible_to_client)
+values (tests.report_id(1061), tests.org('A'), tests.report_id(2), 'photo', 'image/jpeg', 1000, repeat('c', 64),
+  repeat('d', 64), 'complete', now(), tests.uid('eng_a'), tests.uid('eng_a'),
+  'org/' || tests.org('A') || '/project/' || tests.report_id(2) || '/' || tests.report_id(1061) || '/thumb',
+  1200, 900, 100, now(), 'Foto DEMONSTRATIVA 61', true);
+set local role service_role;
+select throws_ok($$select tests.prepare_kind(38, 'photo', 1)$$, '23514', 'Período com mais de 60 fotos. Selecione um intervalo menor.',
+  'Fotográfico com 61 fotos é recusado');
+reset role;
 select tests.logout();
 select set_config('request.jwt.claim.sub', '', true);
 

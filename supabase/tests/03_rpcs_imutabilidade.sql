@@ -1,6 +1,6 @@
 -- Onboarding, convites (US-01, US-02), aceite de termos, imutabilidade e helpers padrão.
 begin;
-select plan(34);
+select plan(36);
 \ir _fixtures.inc
 -- Só neste teste (desfeito no rollback): o próprio teste lê colunas que o app não lê.
 grant select on public.organizations, public.organization_members, public.profiles to authenticated;
@@ -15,6 +15,8 @@ grant select on docs to anon, authenticated;
 select tests.login('outsider');
 select throws_ok($$ select public.create_organization('Sem termos', '{}') $$, '23514', null, 'Criar organização exige aceitar termos, privacidade e DPA');
 select throws_ok($$ select public.create_organization('Só termos', (select tp from docs)) $$, '23514', null, 'Falta o DPA → negado');
+-- Cabeçalhos do pedido simulados como o PostgREST os entrega: o IP é o último item do x-forwarded-for (gateway).
+select set_config('request.headers', '{"x-forwarded-for":"203.0.113.9, 198.51.100.7","user-agent":"Navegador DEMONSTRATIVO"}', true);
 select lives_ok($$ select public.create_organization('Nova Org (DEMONSTRATIVO)', (select all3 from docs), null, '12.345.678/0001-90', 'Fulano') $$, 'Cria organização com documentos vigentes');
 select is((select role::text from public.organization_members m join public.organizations o on o.id = m.organization_id
            where o.name = 'Nova Org (DEMONSTRATIVO)' and m.profile_id = tests.uid('outsider')), 'admin', 'Criador vira admin');
@@ -25,6 +27,11 @@ select tests.logout();
 select ok((select bool_and(t.content_hash = d.content_hash and t.accepted_at is not null and length(t.chain_hash) = 64)
            from public.terms_acceptances t join public.legal_documents d on d.id = t.legal_document_id
            where t.profile_id = tests.uid('outsider')), 'Aceite guarda hash do conteúdo, hora do servidor e encadeamento');
+select ok((select bool_and(t.ip = '198.51.100.7'::inet and t.user_agent = 'Navegador DEMONSTRATIVO')
+           from public.terms_acceptances t join public.organizations o on o.id = t.organization_id
+           where o.name = 'Nova Org (DEMONSTRATIVO)' and t.profile_id = tests.uid('outsider')),
+          'US-01: aceite na criação da empresa grava IP e user-agent do pedido');
+select set_config('request.headers', '{}', true);
 select ok((select bool_and(l2.prev_hash = l1.chain_hash) from public.integrity_ledger l1
            join public.integrity_ledger l2 on l2.organization_id = l1.organization_id and l2.seq = l1.seq + 1),
           'Ledger encadeado: prev_hash = chain_hash anterior');
@@ -82,9 +89,15 @@ select throws_ok($$ select public.accept_invitation((select token from inv_other
 select throws_ok($$ select public.accept_invitation((select token from inv), '{}', 'Nome DEMONSTRATIVO') $$, '23514', null, 'Aceitar convite exige termos e privacidade');
 select tests.login('outsider');
 select throws_ok($$ select public.accept_invitation((select token from inv_rev), (select tp from docs), 'Nome DEMONSTRATIVO') $$, '23514', null, 'Convite revogado negado');
+select set_config('request.headers', '{"cf-connecting-ip":"192.0.2.33","user-agent":"Celular DEMONSTRATIVO"}', true);
 select is(public.accept_invitation((select token from inv), (select tp from docs), 'Nome DEMONSTRATIVO'), tests.org('A'), 'Convite válido aceito');
+select set_config('request.headers', '{}', true);
 select is((select role::text from public.organization_members where organization_id = tests.org('A') and profile_id = tests.uid('outsider')), 'collaborator', 'Vínculo criado com o papel do convite');
 select throws_ok($$ select public.accept_invitation((select token from inv), (select tp from docs), 'Nome DEMONSTRATIVO') $$, '23514', null, 'Convite não pode ser reutilizado');
+select tests.logout();
+select ok((select count(*) = 2 and bool_and(ip = '192.0.2.33'::inet and user_agent = 'Celular DEMONSTRATIVO')
+           from public.terms_acceptances where organization_id = tests.org('A') and profile_id = tests.uid('outsider')),
+          'US-01: aceite do convite grava IP e user-agent do pedido');
 
 -- ---------------------------------------------------------------- imutabilidade e guardas
 select tests.logout();

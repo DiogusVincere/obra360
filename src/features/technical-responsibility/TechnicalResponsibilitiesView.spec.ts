@@ -102,6 +102,13 @@ it('número trocado sem PDF novo: recusa em vez de manter o comprovante do núme
   expect(s.saved[0]).toMatchObject({ number: '111', document_version_id: 'versao-0' })
 })
 
+it('US-07: a tela diz que o sistema só registra e que a emissão e a baixa são feitas no conselho', async () => {
+  const view = mount(View, { props: { orgId: 'org', projectId: 'obra' } })
+  await flushPromises()
+  expect(view.text()).toContain('O sistema registra; a emissão e a baixa são feitas no conselho profissional.')
+  view.unmount()
+})
+
 it('trocar de registro ou abrir um novo com texto digitado pergunta antes de descartar', async () => {
   s.rows = [row, { ...row, id: 'r2', number: '333' }]
   const view = await openForm(/editar registro/i)
