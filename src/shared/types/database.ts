@@ -1363,8 +1363,8 @@ isOneToOne: false
 { Args: { "p_export": string,"p_lease": string,"p_table": string }; Returns: number
                            },
 "data_export_files":
-{ Args: { "p_export": string,"p_lease": string }; Returns: {
-              "attachment_id": string,"mime": string,"object_key": string,"project_id": string,"size_bytes": number,"variant": string
+{ Args: { "p_after_id"?: string,"p_after_variant"?: string,"p_export": string,"p_lease": string,"p_limit"?: number }; Returns: {
+              "attachment_id": string,"mime": string,"object_key": string,"project_id": string,"size_bytes": number,"total": number,"variant": string
             }[]
                            },
 "data_export_page":

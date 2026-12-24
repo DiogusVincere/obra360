@@ -1,7 +1,8 @@
-import { mount, type VueWrapper } from '@vue/test-utils'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import ConfirmDialog from './ConfirmDialog.vue'
+import { leaving, switching } from '@/features/auth/transition'
 
 const wrappers: VueWrapper[] = []
 const props = { open: true, title: 'Arquivar?', confirmLabel: 'Arquivar aviso', cancelLabel: 'Manter aviso' }
@@ -120,4 +121,28 @@ it('com dois diálogos, só o do topo responde ao Esc e a rolagem só solta ao f
   expect(a.emitted('cancel')?.length).toBe(1)
   await a.setProps({ open: false })
   expect(document.body.style.overflow).toBe('')
+})
+
+it('confirmar pode ficar bloqueado, com o motivo ligado ao botão', async () => {
+  const view = mount(ConfirmDialog, { props: { ...props, confirmDisabled: true, confirmDescribedby: 'motivo' }, attachTo: document.body })
+  await flushPromises()
+  const confirm = document.body.querySelectorAll<HTMLButtonElement>('.dialog-actions button')[1]!
+  expect(confirm.disabled).toBe(true)
+  expect(confirm.getAttribute('aria-describedby')).toBe('motivo')
+  view.unmount()
+})
+
+it('troca de conta ou saída da página com o diálogo aberto: cancela, sem confirmar', async () => {
+  const w = mountDialog()
+  await flushPromises()
+  switching.value = true
+  await nextTick()
+  expect(w.emitted('cancel')).toHaveLength(1)
+  expect(w.emitted('confirm')).toBeUndefined()
+  switching.value = false
+  await nextTick()
+  leaving.value = true
+  await nextTick()
+  expect(w.emitted('cancel')).toHaveLength(2)
+  leaving.value = false
 })

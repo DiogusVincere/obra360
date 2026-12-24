@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { nextTick, onMounted, ref, watch } from 'vue'
 import { config } from '@/shared/config'
 import { errorMessage } from '@/shared/lib/errors'
 import PrivacyContact from '@/shared/ui/PrivacyContact.vue'
@@ -24,6 +24,18 @@ async function load() {
 }
 onMounted(load)
 
+const rootEl = ref<HTMLElement | null>(null)
+const retryEl = ref<HTMLButtonElement | null>(null)
+// O botão tocado sai da tela: o foco vai para o primeiro documento carregado, ou volta ao botão se a falha se repetir.
+async function retry() {
+  await load()
+  await nextTick()
+  const now = document.activeElement
+  if (now && now !== document.body) return
+  const target = loadError.value ? retryEl.value : rootEl.value?.querySelector<HTMLElement>('summary')
+  target?.focus()
+}
+
 watch(accepted, () => {
   const all = docs.value.length === props.kinds.length && docs.value.every((d) => accepted.value[d.id])
   emit('change', all ? docs.value.map((d) => d.id) : null)
@@ -31,7 +43,10 @@ watch(accepted, () => {
 </script>
 
 <template>
-  <fieldset class="legal">
+  <fieldset
+    ref="rootEl"
+    class="legal"
+  >
     <legend>Termos e privacidade</legend>
     <p class="muted">
       Leia cada documento e marque o aceite. A data e a versão aceitas ficam registradas.
@@ -43,9 +58,10 @@ watch(accepted, () => {
       >
         Não foi possível carregar os documentos: {{ loadError }}
         <button
+          ref="retryEl"
           type="button"
           class="link"
-          @click="load"
+          @click="retry"
         >
           Tentar de novo
         </button>

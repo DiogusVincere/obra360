@@ -42,6 +42,7 @@ const STATUS: Record<string, string> = {
 
 // Falha ao abrir o convite (rede, servidor) não é "convite não encontrado": a pessoa não pode descartar um convite válido.
 const loadError = ref('')
+const mainEl = ref<HTMLElement | null>(null)
 
 async function load() {
   loading.value = true
@@ -61,11 +62,21 @@ async function load() {
   }
 }
 onMounted(load)
+// "Tentar de novo" deu certo: o botão sumiu da tela, então o foco vai para o título do convite.
+async function retry() {
+  await load()
+  const title = !loadError.value && info.value?.status === 'valid' ? mainEl.value?.querySelector('h1') : null
+  if (title) {
+    title.tabIndex = -1
+    title.focus()
+  }
+}
 
 async function accept() {
   if (!documentIds.value || submitting.value) return
   error.value = ''
-  const name = validateFullName(fullName.value)
+  // Nome travado vem do perfil e o banco o mantém: um nome antigo e curto não pode travar o aceite.
+  const name = nameLocked.value ? { ok: true as const, value: fullName.value.trim() } : validateFullName(fullName.value)
   if (!name.ok) {
     await fail(name.message)
     return
@@ -84,7 +95,10 @@ async function accept() {
 </script>
 
 <template>
-  <main class="card">
+  <main
+    ref="mainEl"
+    class="card"
+  >
     <div role="status">
       <p
         v-if="loading"
@@ -104,7 +118,7 @@ async function accept() {
         <button
           type="button"
           class="link"
-          @click="load"
+          @click="retry"
         >
           Tentar de novo
         </button>

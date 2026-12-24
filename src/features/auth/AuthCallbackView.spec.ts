@@ -41,5 +41,8 @@ it('link vencido com outra conta aberta: o aviso recebe o foco e as duas saídas
   expect(alert.text()).toContain('continua aberta neste aparelho')
   expect(document.activeElement).toBe(alert.get('p').element)
   expect(view.findAll('.actions .link').map((item) => item.text())).toEqual(['Continuar nesta conta', 'Sair desta conta e pedir outro link'])
+  // Só este caminho pede para manter o destino do convite; o resto do app sai apagando.
+  await view.findAll('button').find((b) => b.text().startsWith('Sair desta conta'))!.trigger('click')
+  expect(h.signOut).toHaveBeenCalledWith({ keepNext: true })
   view.unmount()
 })

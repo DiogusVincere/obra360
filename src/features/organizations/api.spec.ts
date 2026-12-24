@@ -1,8 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 
-vi.mock('@/services/supabase', () => ({ supabase: {} }))
+const update = vi.hoisted(() => vi.fn())
+vi.mock('@/services/supabase', () => ({
+  supabase: { from: () => ({ update: () => ({ eq: () => ({ select: () => ({ single: update }) }) }) }) },
+}))
 
-const { canManageUsers, validationWarning } = await import('./api')
+const { canManageUsers, setCanValidate, validationWarning } = await import('./api')
 
 describe('validationWarning (US-03)', () => {
   it('não alerta quem não valida', () => {
@@ -28,5 +31,14 @@ describe('canManageUsers', () => {
   it('colaborador e cliente nunca', () => {
     expect(canManageUsers('collaborator', true)).toBe(false)
     expect(canManageUsers('client', true)).toBe(false)
+  })
+})
+
+describe('setCanValidate', () => {
+  it('RLS que filtra a linha (nenhuma linha muda) vira erro, não sucesso', async () => {
+    update.mockResolvedValueOnce({ data: null, error: { code: 'PGRST116', message: 'JSON object requested' } })
+    await expect(setCanValidate('m', true)).rejects.toThrow('não tem mais permissão')
+    update.mockResolvedValueOnce({ data: { id: 'm' }, error: null })
+    await expect(setCanValidate('m', true)).resolves.toBeUndefined()
   })
 })
