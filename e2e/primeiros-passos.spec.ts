@@ -12,6 +12,13 @@ const tag = randomUUID().slice(0, 8)
 // Preenchido pelo 1º teste; os seguintes dependem dele (em série, falha no 1º pula o resto).
 const s = { email: `dono-${tag}@teste.local`, password: `Teste-${randomUUID()}` } as FieldScenario
 
+/** Dados da consulta; erro ou resposta vazia viram falha na hora, nunca lista vazia. */
+function must<T>(r: { data: T; error: unknown }): NonNullable<T> {
+  if (r.error) throw r.error
+  if (r.data == null) throw new Error('E2E: consulta sem dados')
+  return r.data
+}
+
 test.beforeAll(async () => {
   const { data, error } = await admin().auth.admin.createUser({ email: s.email, password: s.password, email_confirm: true })
   if (error) throw error
@@ -31,14 +38,17 @@ test('empresa criada pela tela: o criador é administrador e o aceite dos três 
   s.orgId = page.url().match(/\/org\/([0-9a-f-]{36})\//)![1]!
 
   const db = admin()
-  const { data: member } = await db.from('organization_members').select('role, can_manage_users')
-    .eq('organization_id', s.orgId).eq('profile_id', s.userId).single()
+  const member = must(await db.from('organization_members').select('role, can_manage_users')
+    .eq('organization_id', s.orgId).eq('profile_id', s.userId).single())
   expect(member).toEqual({ role: 'admin', can_manage_users: true })
-  const { count } = await db.from('terms_acceptances').select('id', { count: 'exact', head: true })
+  const accepted = await db.from('terms_acceptances').select('id', { count: 'exact', head: true })
     .eq('organization_id', s.orgId).eq('profile_id', s.userId)
-  expect(count).toBe(3)
+  if (accepted.error) throw accepted.error
+  expect(accepted.count).toBe(3)
   await page.reload()
   await expect(page).toHaveURL(new RegExp(`/org/${s.orgId}/membros$`))
+  await expect(page.getByRole('navigation', { name: 'Caminho' })).toContainText(`Construtora ${tag} DEMONSTRATIVO`)
+  await expect(page.getByRole('heading', { name: 'Equipe e clientes' })).toBeVisible()
 })
 
 test('cliente PJ cadastrado pela tela reaparece ao recarregar, com o CNPJ só mascarado', async ({ context, page }) => {
@@ -51,18 +61,17 @@ test('cliente PJ cadastrado pela tela reaparece ao recarregar, com o CNPJ só ma
   await page.getByLabel(/^CNPJ/).fill('11.222.333/0001-81')
   await page.getByLabel('E-mail').fill(`cliente-${tag}@teste.local`)
   await page.getByRole('button', { name: 'Salvar cliente' }).click()
-  await expect.poll(async () => (await admin().from('clients').select('id').eq('organization_id', s.orgId)).data?.length)
+  await expect.poll(async () => must(await admin().from('clients').select('id').eq('organization_id', s.orgId)).length)
     .toBe(1)
 
   await page.reload()
   await expect(page.getByRole('listitem').filter({ hasText: name }).first()).toBeVisible()
   await expect(page.getByText('11.222.333/0001-81')).toHaveCount(0)
-  const { data: client } = await admin().from('clients').select('person_type, document_number_masked')
-    .eq('organization_id', s.orgId).single()
-  expect(client?.person_type).toBe('PJ')
-  expect(client?.document_number_masked).toBeTruthy()
-  // Só os dígitos: uma máscara que gravasse o CNPJ inteiro com pontuação também tem de falhar.
-  expect(String(client?.document_number_masked).replace(/\D/g, '')).not.toContain('11222333000181')
+  const client = must(await admin().from('clients').select('person_type, document_number_masked')
+    .eq('organization_id', s.orgId).single())
+  // Máscara de app.mask_client_document: só o miolo do CNPJ fica legível.
+  expect(client).toEqual({ person_type: 'PJ', document_number_masked: '**.222.333/****-**' })
+  await expect(page.getByRole('listitem').filter({ hasText: name }).first()).toContainText('**.222.333/****-**')
 })
 
 test('EAP montada pela tela: etapa com serviço por quantidade fica no lugar certo ao recarregar', async ({ context, page }) => {
@@ -87,8 +96,8 @@ test('EAP montada pela tela: etapa com serviço por quantidade fica no lugar cer
   await form.getByLabel('Quantidade planejada').fill('12,5')
   await form.getByRole('button', { name: 'Incluir' }).click()
 
-  const nodes = async () => (await admin().from('wbs_nodes').select('id, parent_id, kind, name, unit, planned_qty, measurement_method')
-    .eq('project_id', s.projectId).is('archived_at', null)).data ?? []
+  const nodes = async () => must(await admin().from('wbs_nodes')
+    .select('id, parent_id, kind, name, unit, planned_qty, measurement_method').eq('project_id', s.projectId).eq('active', true))
   await expect.poll(async () => (await nodes()).length).toBe(2)
   const all = await nodes()
   const group = all.find((n) => n.kind === 'group')
@@ -109,21 +118,21 @@ test('modelo de FVS criado e publicado pela tela fica na versão 1 com os itens 
   await create.getByRole('button', { name: 'Criar modelo' }).click()
 
   const items = page.getByRole('group', { name: `Itens de ${name}` })
-  await items.getByLabel('Item 1').fill('Prumo conferido')
+  await items.getByLabel('Item 1', { exact: true }).fill('Prumo conferido')
   await items.getByRole('button', { name: 'Adicionar item' }).click()
-  await items.getByLabel('Item 2').fill('Juntas preenchidas')
+  await items.getByLabel('Item 2', { exact: true }).fill('Juntas preenchidas')
   await items.getByRole('button', { name: 'Salvar rascunho' }).click()
   await items.getByRole('button', { name: 'Publicar versão' }).click()
   await expect(page.getByText('Versão 1 publicada.')).toBeVisible()
 
   const db = admin()
-  const { data: template } = await db.from('inspection_templates').select('id').eq('organization_id', s.orgId)
-    .eq('name', name).single()
-  const { data: versions } = await db.from('inspection_template_versions').select('version, published_at')
-    .eq('template_id', template!.id)
+  const template = must(await db.from('inspection_templates').select('id').eq('organization_id', s.orgId)
+    .eq('name', name).single())
+  const versions = must(await db.from('inspection_template_versions').select('version, published_at')
+    .eq('template_id', template.id))
   expect(versions).toHaveLength(1)
-  expect(versions![0]).toMatchObject({ version: 1 })
-  expect(versions![0]!.published_at).toBeTruthy()
+  expect(versions[0]).toMatchObject({ version: 1 })
+  expect(versions[0]!.published_at).toBeTruthy()
 
   await page.reload()
   await expect(page.getByRole('listitem').filter({ hasText: name })).toContainText(/versão 1 publicada em .* · 2 itens/)
@@ -131,12 +140,12 @@ test('modelo de FVS criado e publicado pela tela fica na versão 1 com os itens 
 
 test('obra arquivada pela tela sai da lista ativa e recusa gravação; reativada volta a aceitar', async ({ context, page }) => {
   const db = admin()
-  const { data: service } = await db.from('wbs_nodes').select('id').eq('project_id', s.projectId).eq('kind', 'service').single()
+  const service = must(await db.from('wbs_nodes').select('id').eq('project_id', s.projectId).eq('kind', 'service').single())
   const projectName = `Obra ${tag} DEMONSTRATIVO`
-  const archivedAt = async () => (await db.from('projects').select('archived_at').eq('id', s.projectId).single()).data?.archived_at
+  const archivedAt = async () => must(await db.from('projects').select('archived_at').eq('id', s.projectId).single()).archived_at
   // A gravação é a mesma RPC da tela de EAP, feita como o próprio administrador.
   const setWeight = async (weight: number) => (await userClient(s)).rpc('set_wbs_weight',
-    { p_node: service!.id, p_weight: weight, p_reason: 'Ajuste DEMONSTRATIVO' })
+    { p_node: service.id, p_weight: weight, p_reason: 'Ajuste DEMONSTRATIVO' })
   // Conta depois da resposta da lista: antes dela, "nenhuma obra" passaria por engano.
   const loaded = () => page.waitForResponse((r) => r.url().includes('/rest/v1/projects?') && r.request().method() === 'GET')
   const listed = (archived: boolean) => async () => {
@@ -167,8 +176,8 @@ test('obra arquivada pela tela sai da lista ativa e recusa gravação; reativada
   await expect.poll(archivedAt).toBeNull()
   await expect.poll(listed(false)).toBe(1)
   expect((await setWeight(2)).error).toBeNull()
-  const { data: weighted } = await db.from('wbs_nodes').select('weight').eq('id', service!.id).single()
-  expect(Number(weighted?.weight)).toBe(2)
+  const weighted = must(await db.from('wbs_nodes').select('weight').eq('id', service.id).single())
+  expect(Number(weighted.weight)).toBe(2)
   await page.goto(`/org/${s.orgId}/obras/${s.projectId}`)
   await expect(page.getByLabel(/^Nome/)).toBeEnabled()
   await expect(page.getByRole('button', { name: 'Arquivar obra' })).toBeVisible()
