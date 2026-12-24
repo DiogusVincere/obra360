@@ -127,7 +127,8 @@ test('quem não é administrador não pede nem baixa a exportação', async ({ c
   expect(count).toBe(0)
 
   // Uma exportação pronta do administrador: o engenheiro não gera links nem baixa a parte direto do Storage.
-  const { data: requested, error } = await (await userClient(boss)).functions.invoke<{ exportId: string }>('data-export',
+  const asBoss = await userClient(boss)
+  const { data: requested, error } = await asBoss.functions.invoke<{ exportId: string }>('data-export',
     { body: { action: 'request', orgId: boss.orgId } })
   if (error) throw error
   const exportId = requested!.exportId
@@ -144,6 +145,9 @@ test('quem não é administrador não pede nem baixa a exportação', async ({ c
   const real = await admin().storage.from('org-exports').download(path)
   if (real.error) throw real.error
   expect(real.data.size).toBeGreaterThan(0)
+
+  // O administrador da própria empresa gera os links: um `links` que sempre desse 404 não passa nas recusas abaixo.
+  expect(await status(asBoss, { action: 'links', exportId }), 'admin da empresa: links').toBe(200)
 
   // Engenheiro da empresa e administrador de outra empresa: sem links e sem a parte direto do Storage.
   const outsider = await userClient(await addAdmin(await fieldScenario()))
