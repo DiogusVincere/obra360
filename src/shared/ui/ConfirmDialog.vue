@@ -115,12 +115,22 @@ function deactivate() {
 }
 
 watch(() => props.open, (open) => { if (open) void activate(); else deactivate() }, { immediate: true })
-// Confirmar bloqueado: o motivo mora fora do diálogo (ex.: a faixa de somente leitura), que fica inerte. O texto vem para dentro.
+// Confirmar bloqueado: o motivo mora fora do diálogo (ex.: a faixa de somente leitura), que fica inerte. O texto vem para dentro
+// e acompanha a faixa enquanto o diálogo está aberto (ela passa de "verificando…" para o texto final, ou só aparece depois).
 const blockedReason = ref('')
+let reasonObserver: MutationObserver | null = null
+const readReason = () => props.open && props.confirmDisabled && props.confirmDescribedby
+  ? document.getElementById(props.confirmDescribedby)?.textContent?.trim() ?? '' : ''
 watch(() => [props.open, props.confirmDisabled, props.confirmDescribedby], () => {
-  blockedReason.value = props.open && props.confirmDisabled && props.confirmDescribedby
-    ? document.getElementById(props.confirmDescribedby)?.textContent?.trim() ?? '' : ''
+  reasonObserver?.disconnect()
+  reasonObserver = null
+  blockedReason.value = readReason()
+  if (props.open && props.confirmDisabled && props.confirmDescribedby) {
+    reasonObserver = new MutationObserver(() => { blockedReason.value = readReason() })
+    reasonObserver.observe(document.body, { childList: true, characterData: true, subtree: true })
+  }
 }, { immediate: true, flush: 'post' })
+onBeforeUnmount(() => reasonObserver?.disconnect())
 // Troca de conta ou saída da página: a tela fica inerte, e o diálogo (que mora no body) não pode seguir segurando o teclado.
 // Fecha sem confirmar.
 watch(() => switching.value || leaving.value, (going) => { if (going && props.open) emit('cancel') })

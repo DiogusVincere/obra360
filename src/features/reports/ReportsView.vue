@@ -13,6 +13,8 @@ const session = useSessionStore()
 const reports = ref<InternalReport[]>([])
 const links = ref<ReportLink[]>([])
 const canManage = ref(false)
+// Obra arquivada: o banco recusa gerar relatório e criar link (42501); ver, revogar e retirar continuam.
+const archived = ref(false)
 const kind = ref<ReportKind>('progress_weekly')
 const from = ref('')
 const to = ref('')
@@ -51,8 +53,11 @@ async function fetchList() {
   if (member?.error) throw member.error
   const role = member?.data?.role
   const manager = member?.data?.status === 'active' && (role === 'admin' || role === 'engineer')
-  const [rows, shares] = await Promise.all([listReports(orgId, projectId), manager ? listReportLinks(orgId, projectId) : []])
-  return { manager, rows, shares }
+  const [rows, shares, project] = await Promise.all([listReports(orgId, projectId), manager ? listReportLinks(orgId, projectId) : [],
+    supabase.from('projects').select('archived_at,status').eq('organization_id', orgId).eq('id', projectId).maybeSingle()])
+  // Esta leitura só serve para esconder dois botões: se falhar, a obra vale como não arquivada (o banco recusa do mesmo jeito).
+  const archived = !project.error && (!!project.data?.archived_at || project.data?.status === 'archived')
+  return { manager, rows, shares, archived }
 }
 
 async function load(current: number) {
@@ -62,6 +67,7 @@ async function load(current: number) {
   })])
   if (current !== scope) return
   canManage.value = list.manager
+  archived.value = list.archived
   reports.value = list.rows
   links.value = list.shares
 }
@@ -72,6 +78,7 @@ async function start() {
   reports.value = []
   links.value = []
   canManage.value = false
+  archived.value = false
   opened.value = null
   shared.value = null
   error.value = ''
@@ -112,7 +119,23 @@ async function perform(action: (current: number) => Promise<void>) {
   }
 }
 
+// Limites do banco (prepare_report_pdf): semanal até 7 dias; mensal e fotográfico até 31; o fim não pode ser depois de hoje
+// (dia de São Paulo). Sem a checagem, a pessoa só descobriria na resposta do servidor.
+const MAX_DAYS: Record<ReportKind, number> = { progress_weekly: 7, progress_monthly: 31, photo: 31 }
+const todayInSaoPaulo = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date())
+function periodProblem(reportKind: ReportKind, start: string, end: string, today = todayInSaoPaulo()) {
+  if (end < start) return 'A data final não pode ser antes da inicial.'
+  if (end > today) return 'A data final não pode ser depois de hoje.'
+  const length = (Date.parse(end) - Date.parse(start)) / 86_400_000 + 1
+  if (length > MAX_DAYS[reportKind]) {
+    return `Este tipo de relatório cobre no máximo ${MAX_DAYS[reportKind]} dias. Escolha um período menor.`
+  }
+  return ''
+}
+
 function generate() {
+  const problem = periodProblem(kind.value, from.value, to.value)
+  if (problem) { error.value = problem; return }
   return perform(async (current) => {
     const fields = { orgId: props.orgId, projectId: props.projectId, kind: kind.value, from: from.value, to: to.value, publish: publish.value }
     const fingerprint = JSON.stringify(fields)
@@ -196,8 +219,14 @@ function revoke(id: string) {
     >
       Carregando relatórios…
     </p>
+    <p
+      v-if="canManage && archived"
+      class="hint"
+    >
+      Obra arquivada: não dá para gerar relatórios nem criar links. Você ainda pode abrir os relatórios, revogar links e retirar do portal.
+    </p>
     <form
-      v-if="canManage"
+      v-if="canManage && !archived"
       class="card"
       @submit.prevent="generate"
     >
@@ -224,6 +253,7 @@ function revoke(id: string) {
           v-model="to"
           type="date"
           :min="from"
+          :max="todayInSaoPaulo()"
           required
         ></label>
         <label><input
@@ -283,7 +313,10 @@ function revoke(id: string) {
         Abrir PDF
       </a>
       <template v-if="canManage && report.publish_to_client && !report.withdrawn_at">
-        <form @submit.prevent="share(report.id)">
+        <form
+          v-if="!archived"
+          @submit.prevent="share(report.id)"
+        >
           <label>Validade em dias <input
             v-model.number="days"
             type="number"

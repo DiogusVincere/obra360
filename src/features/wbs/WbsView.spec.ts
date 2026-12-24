@@ -8,7 +8,7 @@ import { listSnapshots } from './api'
 import { hasOpenEdits, hasUnsavedEdits } from '@/shared/lib/unsavedEdits'
 import WbsView from './WbsView.vue'
 
-const START = vi.hoisted(() => ({ name: 'Alvenaria DEMONSTRATIVO', weight: 1, percent: 10 }))
+const START = vi.hoisted(() => ({ name: 'Alvenaria DEMONSTRATIVO', weight: 1, percent: 10, opStatus: 'in_progress' }))
 const answers = vi.hoisted(() => ({ link: null as unknown, wait: null as Promise<void> | null, edit: false, second: false, ...START }))
 const setWeight = vi.hoisted(() => vi.fn(async () => undefined))
 const createNode = vi.hoisted(() => vi.fn(async () => undefined))
@@ -39,7 +39,7 @@ vi.mock('./api', async (original) => ({
   listWbs: async () => {
     await answers.wait
     const first = { id: 'servico', parent_id: null, kind: 'service', name: answers.name, position: 1,
-      weight: answers.weight, percent: answers.percent, measurement_method: 'percent', op_status: 'in_progress', active: true, quality_status: 'not_applicable', visible_to_client: true }
+      weight: answers.weight, percent: answers.percent, measurement_method: 'percent', op_status: answers.opStatus, active: true, quality_status: 'not_applicable', visible_to_client: true }
     return answers.second ? [first, { ...first, id: 'outro', name: 'Reboco DEMONSTRATIVO', position: 2, percent: 20 }] : [first]
   },
   getProgress: async () => ({ project: { physical: null, validated: null, weightsDefaulted: false }, byNode: new Map() }),
@@ -357,6 +357,17 @@ it('progresso recusado depois de fechar a tela fica na fila como erro; com a tel
   view.unmount()
   expect(options.keepRejected()).toBe(true)
   view = undefined as never
+})
+
+it.each(['cancelled', 'not_applicable'])('serviço %s: não oferece salvar planejado nem exigir inspeção, e diz como desfazer', async (opStatus) => {
+  Object.assign(answers, { edit: true, opStatus })
+  await open(ALLOWED)
+  await vi.waitFor(() => expect(view.find('#wbs-item-servico').exists()).toBe(true))
+  await item('servico').trigger('click')
+  const botoes = view.findAll('button').map((b) => b.text())
+  expect(botoes).not.toContain('Salvar planejado')
+  expect(botoes).not.toContain('Exigir inspeção')
+  expect(view.text()).toContain('desfaça o status')
 })
 
 it('envio guardado com erro num serviço é anunciado numa região viva que já existia', async () => {

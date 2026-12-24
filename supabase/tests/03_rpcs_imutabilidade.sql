@@ -1,6 +1,6 @@
 -- Onboarding, convites (US-01, US-02), aceite de termos, imutabilidade e helpers padrão.
 begin;
-select plan(36);
+select plan(39);
 \ir _fixtures.inc
 -- Só neste teste (desfeito no rollback): o próprio teste lê colunas que o app não lê.
 grant select on public.organizations, public.organization_members, public.profiles to authenticated;
@@ -98,6 +98,22 @@ select tests.logout();
 select ok((select count(*) = 2 and bool_and(ip = '192.0.2.33'::inet and user_agent = 'Celular DEMONSTRATIVO')
            from public.terms_acceptances where organization_id = tests.org('A') and profile_id = tests.uid('outsider')),
           'US-01: aceite do convite grava IP e user-agent do pedido');
+
+-- ---------------------------------------------------------------- get_invitation: o estado que a tela traduz em mensagem
+select tests.login('admin_a');
+create temp table inv_st_exp as select * from public.create_invitation(tests.org('A'), 'estado-exp@teste.local', 'collaborator');
+create temp table inv_st_rev as select * from public.create_invitation(tests.org('A'), 'estado-rev@teste.local', 'collaborator');
+select public.revoke_invitation((select invitation_id from inv_st_rev));
+select tests.logout();
+grant select on inv_st_exp, inv_st_rev to anon, authenticated;
+update public.invitations set expires_at = now() - interval '1 minute' where id = (select invitation_id from inv_st_exp);
+select tests.login_anon();
+select results_eq($$ select status from public.get_invitation((select token from inv_st_exp)) $$, $$ values ('expired') $$,
+  'Convite vencido volta com o estado expired');
+select results_eq($$ select status from public.get_invitation((select token from inv_st_rev)) $$, $$ values ('revoked') $$,
+  'Convite cancelado volta com o estado revoked');
+select results_eq($$ select status from public.get_invitation((select token from inv)) $$, $$ values ('used') $$,
+  'Convite já aceito volta com o estado used');
 
 -- ---------------------------------------------------------------- imutabilidade e guardas
 select tests.logout();
