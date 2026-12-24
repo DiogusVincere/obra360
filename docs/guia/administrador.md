@@ -2,6 +2,7 @@
 
 > Textos entre aspas são os da tela.
 > Exemplos e modelos marcados **DEMONSTRATIVO** são só para treinar: não use como dado real.
+> **Algo não funciona?** Veja o [atendimento do piloto](atendimento-piloto.md): o que fazer por sintoma e o que nunca fazer.
 
 ## O que o app faz e o que continua com o profissional habilitado
 - O app organiza obra, EAP (lista de serviços da obra), RDO (diário de obra), FVS (ficha de verificação de serviço), fotos e o que o cliente vê. Não confere norma nem projeto.

@@ -3,6 +3,7 @@
 > O piloto testa o uso do app. Não promete conformidade normativa.
 > Exemplos e modelos marcados **DEMONSTRATIVO** são só para treinar.
 > Guias por papel: [administrador](administrador.md), [engenheiro](engenheiro.md), [colaborador](colaborador.md), [cliente](cliente.md).
+> **Algo não funciona no piloto?** Veja o [atendimento do piloto](atendimento-piloto.md).
 
 ## Siglas usadas
 - **RT:** responsável técnico (o engenheiro que responde pela obra).
