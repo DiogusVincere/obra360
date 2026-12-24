@@ -15,14 +15,14 @@ Marcações: **[FATO]** conferido em arquivo; **[HIPÓTESE]** inferido por busca
 Testes: pgTAP em `supabase/tests/NN_*.sql`; Vitest `*.spec.ts`; Deno/Vitest de função `*_test.ts`; E2E em `e2e/*.spec.ts`. Onde só consta o arquivo pgTAP, não há E2E da história.
 PRs abertos estão na tabela própria; o que só existe neles **não** conta como pronto.
 
-Resumo (33 histórias): **29 feitas e testadas** (algumas com um critério sem teste, dito na coluna) e **4 parciais** (US-14, US-18, US-28 e US-33). Nenhuma história sem código; **nenhum critério de aceite não atendido** foi achado nesta conferência (o texto do alerta da US-07 difere do literal do backlog, mas cumpre o critério: ver a linha).
+Resumo (33 histórias): **29 feitas e testadas** (todos os critérios com teste desde o #188) e **4 parciais** (US-14, US-18, US-28 e US-33). Nenhuma história sem código; **nenhum critério de aceite não atendido** foi achado nesta conferência (o texto do alerta da US-07 difere do literal do backlog, mas cumpre o critério: ver a linha).
 
 ## O que falta para ir ao ar
 
 **Código** (merge só com o OK do usuário):
-1. PRs abertos que fecham pontas: #172 (nome acessível dos botões repetidos de visibilidade e de original) e #181 (a tela avisa o que o banco recusa: quantidade do RDO, período e obra arquivada nos relatórios, serviço cancelado, limites da Qualidade).
+1. PRs abertos que fecham pontas: #188 (testes dos critérios que estavam sem teste), #172 (nome acessível dos botões repetidos de visibilidade e de original) e #181 (a tela avisa o que o banco recusa: quantidade do RDO, período e obra arquivada nos relatórios, serviço cancelado, limites da Qualidade).
 2. `revalidate_on_change` existe nas configurações e nenhuma regra a usa (depende de R3). Tamanho P-M.
-3. Menores: teste do aviso de NC alta ou crítica oculta (US-28); paginação da trilha de ciência por cursor; limite por IP para token de link inválido; teste que conte os toques do progresso (US-12); teste do selo "Sugestão — validar com o RT" (US-25) e do texto da ciência (US-31).
+3. Menores: paginação da trilha de ciência por cursor; limite por IP para token de link inválido. Os testes que faltavam (3 toques do progresso, selo do modelo de exemplo, aviso de NC oculta, formato do link e texto da ciência) estão no #188, em rascunho.
 4. Em rascunho para a implantação: #162 (implantação em um comando, com ensaio local) e #182 (primeiros passos de uma empresa nova contra o banco real).
 
 **Depende do usuário** (roteiro em [../implantacao/roteiro.md](../implantacao/roteiro.md)):
@@ -75,7 +75,7 @@ Entraram na main desde a versão anterior (`cc2a8b8`): #135 a #137, #139, #142 a
 
 | US | Status | Critérios parciais, sem teste ou fora do MVP | Teste |
 |---|---|---|---|
-| US-12 | feito e testado, exceto "até 3 toques" | "Em até 3 toques" não tem teste que conte os toques (feito sem teste). Redução sem justificativa é bloqueada no banco, e "salvo no aparelho" e "enviado" estão no E2E | E2E `offline-progresso`; pgTAP 09, 11; `offline/sync.spec.ts` |
+| US-12 | feito e testado | "Em até 3 toques" tem teste que conta os toques: abrir o serviço, digitar e salvar são 3 (#188). Redução sem justificativa é bloqueada no banco, e "salvo no aparelho" e "enviado" estão no E2E | E2E `offline-progresso`; pgTAP 09, 11; `offline/sync.spec.ts`; `wbs/WbsView.spec.ts` (3 toques, #188) |
 | US-13 | feito e testado | — (44% do §16.3 testado) | pgTAP 09; `wbs/progress.spec.ts` |
 | US-14 | parcial | "Domingo 23h" depende do `pg_cron` existir no projeto (segunda 02:00 UTC = domingo 23:00 BRT); senão é pendência de implantação | pgTAP 25 (pula sem `pg_cron`) |
 
@@ -108,7 +108,7 @@ Entraram na main desde a versão anterior (`cc2a8b8`): #135 a #137, #139, #142 a
 
 | US | Status | Critérios parciais, sem teste ou fora do MVP | Teste |
 |---|---|---|---|
-| US-25 | feito e testado, exceto o selo | O selo "Sugestão — validar com o RT" está em `InspectionTemplatesView.vue` e **não tem teste** (feito sem teste); versionamento v1/v2 coberto | pgTAP 14 (versionamento) |
+| US-25 | feito e testado | O selo "Sugestão — validar com o RT" (`InspectionTemplatesView.vue`) aparece só no modelo de exemplo, com teste (#188); versionamento v1/v2 coberto | pgTAP 14 (versionamento); `InspectionTemplatesView.spec.ts` (selo, #188) |
 | US-26 | feito e testado | — (N/A, foto, NC, attempt+1, serviço oculto) | pgTAP 14, 15; E2E `qualidade`; `quality/rules.spec.ts` |
 | US-27 | feito e testado | — ("Finalizar execução e enviar para inspeção") | `wbs/labels.spec.ts`; E2E `us27-enviar-inspecao` |
 
@@ -116,15 +116,15 @@ Entraram na main desde a versão anterior (`cc2a8b8`): #135 a #137, #139, #142 a
 
 | US | Status | Critérios parciais, sem teste ou fora do MVP | Teste |
 |---|---|---|---|
-| US-28 | parcial | "Fotos antes/depois" **atendido em parte** (decisão de 18/12/2026): no piloto é um grupo só, e cada foto mostra a data (#122, `EvidencePhotos.vue`); separação explícita só se pedirem no piloto. O aviso de alta/crítica oculta existe, sem teste; regras abertas ao RT em R22–R27, R29, R30 | pgTAP 14, 27; E2E `qualidade` |
+| US-28 | parcial | "Fotos antes/depois" **atendido em parte** (decisão de 18/12/2026): no piloto é um grupo só, e cada foto mostra a data (#122, `EvidencePhotos.vue`); separação explícita só se pedirem no piloto. O aviso de alta/crítica oculta existe e agora tem teste (#188: alta e crítica ocultas avisam; alta visível, média e baixa não); regras abertas ao RT em R22–R27, R29, R30 | pgTAP 14, 27; E2E `qualidade`; `QualityView.spec.ts` (aviso, #188) |
 
 ## E11. Ciência e relatórios
 
 | US | Status | Critérios parciais, sem teste ou fora do MVP | Teste |
 |---|---|---|---|
 | US-29 | feito e testado | — (`report_snapshots`, hash do PDF e identificador no rodapé). Render real na Cloudflare não testado; aviso legal do PDF sem revisão de advogado ou RT | pgTAP 19, `report-pdf_test.ts`; sem E2E do PDF real |
-| US-30 | feito e testado, exceto a URL sem dados | "A URL não contém nome, CPF nem e-mail": o link leva só o token [HIPÓTESE, sem teste que o afirme] — (1 a 30 dias, revogação, 30 acessos por minuto por link). A URL assinada antes da revogação vale até 30 s; sem limite por IP para token inválido | pgTAP 19 |
-| US-31 | feito e testado, exceto o texto | O texto "Ciência indica que você viu este conteúdo…" está em `PortalAcknowledgment.vue` e **não tem teste de texto** (feito sem teste); o resto do critério (usuário, hora, IP, user-agent, hash e versão, imutável) tem pgTAP — (usuário, hora do servidor, IP, user-agent, hash e versão; administrador e engenheiro leem a trilha em "Ciência do cliente"; colaborador não). Base legal e prazo de IP e user-agent: perguntas A2 a A4 ao advogado | pgTAP 19, 28; `ProjectAcknowledgments.spec.ts`; E2E `portal-cliente` |
+| US-30 | feito e testado | "A URL não contém nome, CPF nem e-mail": o link gerado é `origem/relatorio#<64 hexadecimais>` e nada mais [FATO], com teste (#188), mesmo que o servidor devolva nome e e-mail — (1 a 30 dias, revogação, 30 acessos por minuto por link). A URL assinada antes da revogação vale até 30 s; sem limite por IP para token inválido | pgTAP 19; `ReportsView.spec.ts` (formato da URL, #188) |
+| US-31 | feito e testado | O texto "Ciência indica que você viu este conteúdo. Não é aprovação técnica nem aceite da obra." tem teste (#188); o resto do critério (usuário, hora, IP, user-agent, hash e versão, imutável) tem pgTAP — (usuário, hora do servidor, IP, user-agent, hash e versão; administrador e engenheiro leem a trilha em "Ciência do cliente"; colaborador não). Base legal e prazo de IP e user-agent: perguntas A2 a A4 ao advogado | pgTAP 19, 28; `ProjectAcknowledgments.spec.ts`; `PortalAcknowledgment.spec.ts` (texto, #188); E2E `portal-cliente` |
 
 ## E12. Dados e conformidade
 
@@ -139,6 +139,7 @@ PRs abertos na main `39210da` (nada aqui conta como pronto):
 
 | PR | Assunto | Situação |
 |---|---|---|
+| #188 | testes dos critérios sem teste (US-12, 25, 28, 30 e 31) | rascunho |
 | #172 | nome acessível dos botões repetidos de visibilidade e de original (fotos e EAP) | rascunho, espera o CI e o OK do usuário |
 | #181 | a tela avisa o que o banco vai recusar (quantidade do RDO, período e obra arquivada nos relatórios, serviço cancelado, limites da Qualidade) | em revisão, entra depois do #172 |
 | #149 | roteiro do piloto: combinado com a construtora e como medir | rascunho com decisões do dono |
@@ -204,8 +205,7 @@ O `vue-router` 5.7.6 entrou (#163); sai a linha do #82 da versão anterior.
   componente citado foi conferido por script (existe na main); cada critério de aceite foi procurado por trecho no código e nos testes.
 - [HIPÓTESE] Para as histórias cujo teste existe, conferi que o teste trata do assunto do critério, não que cada asserção cobre cada
   palavra do critério. US-05, 11, 16, 17, 20, 21, 27, 29, 30 e 31 em especial.
-- Sem teste, achados desta conferência: "em até 3 toques" (US-12), selo "Sugestão — validar com o RT" (US-25), aviso de NC alta ou
-  crítica oculta (US-28), texto da ciência (US-31) e URL do link sem dados pessoais (US-30).
+- Critérios que estavam sem teste nesta conferência (US-12, 25, 28, 30 e 31) ganharam teste no #188; nenhum mostrou critério não cumprido.
 
 ## Próximo passo
 
