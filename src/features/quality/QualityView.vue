@@ -58,6 +58,9 @@ const reason = ref('')
 const severity = ref<NcSeverity>('medium')
 const qualityReason = ref<Record<string, string>>({})
 const ncReason = ref<Record<string, string>>({})
+// O histórico guarda o motivo com até 1000 caracteres, e change_nonconformity_status acrescenta à NC de FVS resolvida uma linha
+// fixa ("Resolução manual autorizada pela reinspeção aprovada (inspeção <id>)", 101 caracteres): sobram 899 para o que se digita.
+const NC_FVS_REASON_MAX = 899
 const ncAction = ref<Record<string, string>>({})
 // O que a pessoa abriu antes de mexer: só a diferença para isto é gravada.
 const actionBase: Record<string, string | null> = {}
@@ -723,6 +726,7 @@ async function createNc() {
                 <div>
                   <label>Observação (opcional) <input
                     v-model="qualityReason[s.id]"
+                    maxlength="1000"
                     :aria-label="`Observação (opcional): ${s.name}`"
                     :disabled="busy"
                   ></label>
@@ -827,6 +831,7 @@ async function createNc() {
                 {{ answerOf(item.id).answer === 'non_conforming' ? 'Descreva o problema' : 'Por que não se aplica' }}
                 <input
                   v-model="answerOf(item.id).justification"
+                  maxlength="1000"
                   required
                 >
               </label>
@@ -870,6 +875,7 @@ async function createNc() {
           />
           <label>Observações <textarea
             v-model="notes"
+            maxlength="2000"
             rows="2"
           /></label>
           <p class="hint">
@@ -891,7 +897,10 @@ async function createNc() {
           :disabled="readOnlyOffline || busy"
           :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
         >
-          <label>Motivo (obrigatório para reprovar ou descartar) <input v-model="reason"></label>
+          <label>Motivo (obrigatório para reprovar ou descartar) <input
+            v-model="reason"
+            maxlength="1000"
+          ></label>
           <p class="hint">
             {{ LGPD_FIELD_HINT }}
           </p>
@@ -1150,10 +1159,12 @@ async function createNc() {
                     <legend>Editar não conformidade</legend>
                     <label>Título <input
                       v-model="ncEdit.title"
+                      maxlength="200"
                       required
                     ></label>
                     <label>Descrição <textarea
                       v-model="ncEdit.description"
+                      maxlength="4000"
                       rows="2"
                     /></label>
                     <p class="hint">
@@ -1170,6 +1181,7 @@ async function createNc() {
                     </label>
                     <label>Causa provável <textarea
                       v-model="ncEdit.probable_cause"
+                      maxlength="2000"
                       rows="2"
                     /></label>
                     <p class="hint">
@@ -1177,6 +1189,7 @@ async function createNc() {
                     </p>
                     <label>Ação corretiva <textarea
                       v-model="ncEdit.corrective_action"
+                      maxlength="2000"
                       rows="2"
                     /></label>
                     <p class="hint">
@@ -1261,6 +1274,7 @@ async function createNc() {
                 <div>
                   <label>Motivo <input
                     v-model="ncReason[nc.id]"
+                    :maxlength="nc.origin === 'fvs' ? NC_FVS_REASON_MAX : 1000"
                     :aria-label="`Motivo: ${nc.title}`"
                     :disabled="busy"
                   ></label>
@@ -1304,10 +1318,12 @@ async function createNc() {
             <legend>Nova não conformidade</legend>
             <label>Título <input
               v-model="ncForm.title"
+              maxlength="200"
               required
             ></label>
             <label>Descrição <textarea
               v-model="ncForm.description"
+              maxlength="4000"
               rows="2"
             /></label>
             <p class="hint">

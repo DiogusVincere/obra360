@@ -497,3 +497,41 @@ it('falha ao carregar os avisos: mostra o erro e não diz que não há avisos', 
   expect(view.get('[role="alert"]').text()).not.toBe('')
   expect(view.text()).not.toContain('Nenhum aviso ainda')
 })
+
+it('releitura que falha não diz "Nenhum aviso ainda"; a releitura boa seguinte volta a dizer', async () => {
+  rows = []
+  await open()
+  expect(view.text()).toContain('Nenhum aviso ainda.')
+  // Gravação aceita, mas a lista não volta: a tela vazia não pode afirmar que não há avisos.
+  const send = async () => {
+    await view.get('input[maxlength="240"]').setValue('Aviso DEMONSTRATIVO')
+    await view.get('textarea[maxlength="8000"]').setValue('Texto DEMONSTRATIVO')
+    await view.get('form').trigger('submit')
+    await flushPromises()
+  }
+  respond = (query) => query.table === 'project_updates' && !query.calls.some(([m]) => m === 'update' || m === 'insert')
+    ? { data: null, error: new Error('Failed to fetch') } : defaultRespond(query)
+  await send()
+  expect(view.text()).toContain('A lista não foi atualizada')
+  expect(view.text()).not.toContain('Nenhum aviso ainda.')
+  // A releitura seguinte dá certo (e ainda vazia): o aviso de lista vazia volta.
+  respond = defaultRespond
+  await send()
+  expect(view.text()).not.toContain('A lista não foi atualizada')
+  expect(view.text()).toContain('Nenhum aviso ainda.')
+})
+
+it('releitura que falha com dois avisos na tela: os dois continuam e "Nenhum aviso ainda" não aparece', async () => {
+  rows = [row('rascunho', 'Rascunho DEMONSTRATIVO', null), row('agendado', 'Agendado DEMONSTRATIVO', future)]
+  await open()
+  respond = (query) => query.table === 'project_updates' && !query.calls.some(([m]) => m === 'update' || m === 'insert')
+    ? { data: null, error: new Error('Failed to fetch') } : defaultRespond(query)
+  await view.get('[aria-label="Editar aviso Rascunho DEMONSTRATIVO"]').trigger('click')
+  await view.get('textarea').setValue('Texto novo DEMONSTRATIVO')
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(view.text()).toContain('A lista não foi atualizada')
+  expect(view.text()).toContain('Rascunho DEMONSTRATIVO')
+  expect(view.text()).toContain('Agendado DEMONSTRATIVO')
+  expect(view.text()).not.toContain('Nenhum aviso ainda.')
+})

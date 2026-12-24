@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { expect, it, vi } from 'vitest'
+import { beforeEach, expect, it, vi } from 'vitest'
 import { openLinkHint } from '@/shared/lib/unsavedEdits'
 import ReportsView from './ReportsView.vue'
 
@@ -16,11 +16,15 @@ vi.mock('@/features/auth/session', async () => {
   session.store = reactive({ user: { id: 'eng' } })
   return { useSessionStore: () => session.store }
 })
+const projectRow = vi.hoisted(() => ({ archived_at: null as string | null, status: 'in_progress', fail: false }))
 vi.mock('@/services/supabase', () => {
   const member: object = new Proxy({}, { get: (_, prop) => prop === 'maybeSingle'
     ? async () => ({ data: { role: 'engineer', status: 'active' }, error: null })
     : prop === 'then' ? undefined : () => member })
-  return { supabase: { from: () => member } }
+  const project: object = new Proxy({}, { get: (_, prop) => prop === 'maybeSingle'
+    ? async () => (projectRow.fail ? { data: null, error: new Error('falhou') } : { data: { ...projectRow }, error: null })
+    : prop === 'then' ? undefined : () => project })
+  return { supabase: { from: (table: string) => (table === 'projects' ? project : member) } }
 })
 vi.mock('./api', async (original) => ({
   ...await original<typeof import('./api')>(),
@@ -29,6 +33,9 @@ vi.mock('./api', async (original) => ({
   listReportLinks: async () => [link('l1', 'r1', '2026-12-20T12:00:00Z'), link('l2', 'r1', '2026-12-21T12:00:00Z'),
     link('l3', 'r2', '2026-12-20T12:00:00Z')],
 }))
+
+// O estado da obra simulada volta ao normal antes de cada teste (e não só no fim, onde uma falha o deixaria sujo).
+beforeEach(() => { projectRow.archived_at = null; projectRow.status = 'in_progress'; projectRow.fail = false })
 
 it('cada botão da lista tem nome próprio, que começa pelo texto visível', async () => {
   const view = mount(ReportsView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
@@ -166,4 +173,47 @@ it('US-30: o link do relatório é a origem do app + /relatorio# + o token de 64
     rpc.mockResolvedValueOnce({ data: { token: 'curto' }, error: null } as never)
     await expect(createReportLink('relatorio-1', 7)).rejects.toThrow('Link indisponível.')
   } finally { supabase.rpc = antes }
+})
+
+it('período fora do limite do banco: avisa antes de enviar (semanal até 7 dias, fim não pode ser futuro)', async () => {
+  const api = await import('./api')
+  const generate = vi.spyOn(api.reportStorage, 'generate')
+  const view = mount(ReportsView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  const form = view.findAll('form').find((f) => f.text().includes('Gerar PDF'))!
+  const [inicio, fim] = form.findAll('input[type="date"]')
+  const tentar = async (de: string, ate: string) => { await inicio!.setValue(de); await fim!.setValue(ate); await form.trigger('submit'); await flushPromises() }
+  await tentar('2025-01-01', '2025-01-09')
+  expect(view.get('[role="alert"]').text()).toContain('no máximo 7 dias')
+  await tentar('2025-01-09', '2025-01-01')
+  expect(view.get('[role="alert"]').text()).toContain('antes da inicial')
+  await tentar('2999-01-01', '2999-01-02')
+  expect(view.get('[role="alert"]').text()).toContain('depois de hoje')
+  expect(generate).not.toHaveBeenCalled()
+  generate.mockRestore()
+  view.unmount()
+})
+
+it('obra arquivada: não oferece gerar PDF nem criar link, mas deixa abrir, revogar e retirar', async () => {
+  projectRow.archived_at = '2026-12-01T00:00:00Z'
+  const view = mount(ReportsView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  const botoes = view.findAll('button').map((b) => b.text())
+  expect(botoes).not.toContain('Gerar PDF')
+  expect(botoes).not.toContain('Criar link')
+  expect(botoes).toContain('Carregar PDF')
+  expect(botoes).toContain('Revogar')
+  expect(botoes).toContain('Retirar do portal')
+  expect(view.text()).toContain('Obra arquivada')
+  view.unmount()
+})
+
+it('a leitura da obra falha: a lista de relatórios continua e a obra vale como não arquivada', async () => {
+  projectRow.fail = true
+  const view = mount(ReportsView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  expect(view.find('p[role="alert"]').exists()).toBe(false)
+  expect(view.findAll('article')).toHaveLength(2)
+  expect(view.findAll('button').map((b) => b.text())).toContain('Gerar PDF')
+  view.unmount()
 })
