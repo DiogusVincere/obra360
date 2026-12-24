@@ -111,6 +111,19 @@ describe('fila offline', () => {
     expect(sent).toEqual(['30%', '50%'])
   })
 
+  it('sem force, o 30% esperando nova tentativa segura o 50% pronto', async () => {
+    const sent: string[] = []
+    registerHandler('t', async (p) => { sent.push((p as { label: string }).label) })
+    const first = await enqueueAs(op('30%'), 'u1')
+    await enqueueAs(op('50%'), 'u1')
+    await db.outbox.update(first.op_id, { attempts: 1, next_attempt_at: Date.now() + 60_000 })
+    await flush()
+    expect(sent).toEqual([])
+    expect(await db.outbox.count()).toBe(2)
+    await flush({ force: true })
+    expect(sent).toEqual(['30%', '50%'])
+  })
+
   it('não respeita a espera sem force; com force envia', async () => {
     let calls = 0
     registerHandler('t', async () => { calls++; throw offline })
