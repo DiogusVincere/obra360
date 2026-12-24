@@ -1,32 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { crc32, filePath, planFileParts, toCsv, ZipWriter, type StoredFile } from '../../../supabase/functions/_shared/archive'
 import { exportState, formatBytes } from './rules'
+import { readZip } from './zip.fixture'
 
-// Leitor mínimo de ZIP "stored": percorre o diretório central e devolve nome → conteúdo, conferindo o CRC.
-function readZip(zip: Uint8Array) {
-  const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength)
-  const end = zip.length - 22
-  expect(view.getUint32(end, true)).toBe(0x06054b50)
-  const count = view.getUint16(end + 10, true)
-  let at = view.getUint32(end + 16, true)
-  const files = new Map<string, string>()
-  for (let i = 0; i < count; i++) {
-    expect(view.getUint32(at, true)).toBe(0x02014b50)
-    expect(view.getUint16(at + 8, true) & 0x0800).toBe(0x0800)
-    const crc = view.getUint32(at + 16, true)
-    const size = view.getUint32(at + 24, true)
-    const nameLength = view.getUint16(at + 28, true)
-    const offset = view.getUint32(at + 42, true)
-    const name = new TextDecoder().decode(zip.subarray(at + 46, at + 46 + nameLength))
-    expect(view.getUint32(offset, true)).toBe(0x04034b50)
-    const start = offset + 30 + view.getUint16(offset + 26, true)
-    const data = zip.subarray(start, start + size)
-    expect(crc32(data)).toBe(crc)
-    files.set(name, new TextDecoder().decode(data))
-    at += 46 + nameLength
-  }
-  return files
-}
 
 describe('ZIP da exportação', () => {
   it('CRC-32 confere com o valor de referência', () => {
@@ -39,7 +15,7 @@ describe('ZIP da exportação', () => {
     zip.add('arquivos/ação/foto.jpg', new Uint8Array([0xff, 0xd8, 0xff]))
     const files = readZip(zip.finish())
     expect([...files.keys()]).toEqual(['obras.json', 'arquivos/ação/foto.jpg'])
-    expect(files.get('obras.json')).toBe('[{"nome":"Obra DEMONSTRATIVA"}]')
+    expect(new TextDecoder().decode(files.get('obras.json'))).toBe('[{"nome":"Obra DEMONSTRATIVA"}]')
   })
 
   it('recusa caminho absoluto, com .. ou repetido', () => {
