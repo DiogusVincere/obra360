@@ -180,8 +180,10 @@ select ok((select a <> b from c01b_req) and (select count(distinct v.document_id
   where v.id in ((select a from c01b_req), (select b from c01b_req))),
   'Novo documento igual a um já existente, em outro pedido, cria outro documento');
 create temp table c01b_pub as select tests.c01b_send(tests.c01b_id(53), true) as v;
+-- A tabela temporária é do dono do teste: o id vai por set_config para a linha que roda como admin_a.
+select set_config('tests.c01b_pub_doc', (select document_id::text from public.document_versions where id = (select v from c01b_pub)), true);
 select tests.login('admin_a');
-select public.set_project_document_publication((select document_id from public.document_versions where id = (select v from c01b_pub)));
+select public.set_project_document_publication(current_setting('tests.c01b_pub_doc')::uuid);
 select tests.logout();
 select set_config('tests.c01b_docs', (select count(*)::text from public.documents where organization_id = tests.org('A')), true);
 select is(tests.c01b_send(tests.c01b_id(53), true), (select v from c01b_pub),
