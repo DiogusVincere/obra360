@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 vi.mock('@/features/auth/session', () => ({ useSessionStore: () => ({ user: { id: 'u1' }, ready: true }) }))
 
 import { db } from './db'
-import { enqueueAs, syncState } from './sync'
+import { enqueueAs, registerHandler, syncState } from './sync'
 import SyncIndicator from './SyncIndicator.vue'
 
 let view: ReturnType<typeof mount>
@@ -30,15 +30,37 @@ it.each([[false, 1], [true, 0]])('descartar foto com erro pergunta antes (respos
   expect(await db.outbox.count()).toBe(left)
 })
 
+it('"Tentar de novo": o botão some com o item e o foco vai para o botão da fila', async () => {
+  registerHandler('foco-ok', async () => {})
+  registerHandler('foco-sem-rede', async () => { throw { code: '', message: 'TypeError: Failed to fetch' } })
+  const first = await enqueueAs({ type: 'foco-ok', payload: {}, org_id: 'o', label: 'Progresso DEMONSTRATIVO' }, 'u1')
+  await db.outbox.update(first.op_id, { status: 'error', last_error: 'Recusado.' })
+  // Outro item segue pendente: o botão da fila continua na tela.
+  await enqueueAs({ type: 'foco-sem-rede', payload: {}, org_id: 'o', label: 'Outro DEMONSTRATIVO' }, 'u1')
+  view = mount(SyncIndicator, { attachTo: document.body, global: { stubs: { RouterLink: true } } })
+  await vi.waitFor(() => expect(view.text()).toContain('1 envio com erro'))
+  const toggle = view.findAll('button').find((b) => b.text() === 'Ver')!
+  await toggle.trigger('click')
+  const again = view.findAll('button').find((item) => item.text() === 'Tentar de novo')!
+  ;(again.element as HTMLButtonElement).focus()
+  await again.trigger('click')
+  await vi.waitFor(() => expect(view.findAll('button').some((b) => b.text() === 'Tentar de novo')).toBe(false))
+  await vi.waitFor(() => expect(document.activeElement).toBe(toggle.element))
+})
+
 it('"Tentar de novo" que falha no aparelho mostra a mensagem em vez de sumir', async () => {
   const op = await enqueueAs({ type: 't', payload: {}, org_id: 'o', label: 'Progresso DEMONSTRATIVO' }, 'u1')
   await db.outbox.update(op.op_id, { status: 'error', last_error: 'Recusado.' })
-  view = mount(SyncIndicator, { global: { stubs: { RouterLink: true } } })
+  view = mount(SyncIndicator, { attachTo: document.body, global: { stubs: { RouterLink: true } } })
   await vi.waitFor(() => expect(view.text()).toContain('1 envio com erro'))
   await view.get('button').trigger('click')
   vi.spyOn(db, 'transaction').mockRejectedValueOnce(new DOMException('Sem espaço', 'QuotaExceededError') as never)
-  await view.findAll('button').find((item) => item.text() === 'Tentar de novo')!.trigger('click')
+  const again = view.findAll('button').find((item) => item.text() === 'Tentar de novo')!
+  ;(again.element as HTMLButtonElement).focus()
+  await again.trigger('click')
   await vi.waitFor(() => expect(view.get('[role="alert"]').text()).toContain('O envio continua guardado no aparelho'))
+  // O item fica na lista: o foco volta ao próprio botão, sem a espera de 2 s pela lista.
+  await vi.waitFor(() => expect(document.activeElement).toBe(again.element), { timeout: 500 })
 })
 
 it('"Descartar" que falha no aparelho avisa que nada foi descartado', async () => {

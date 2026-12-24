@@ -112,7 +112,10 @@ watch([() => props.orgId, page, query, archived], async () => {
         :key="project.id"
       >
         <div class="row-main">
-          <RouterLink :to="`/org/${orgId}/obras/${project.id}`">
+          <RouterLink
+            class="project-link"
+            :to="`/org/${orgId}/obras/${project.id}`"
+          >
             <strong>{{ project.name }}</strong>
           </RouterLink>
           <span class="row-meta">{{ project.code }}</span>
@@ -157,3 +160,13 @@ watch([() => props.orgId, page, query, archived], async () => {
     </p>
   </div>
 </template>
+
+<style scoped>
+/* Alvo de toque no canteiro: a linha inteira da coluna, com pelo menos 44 px de altura. */
+.project-link {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  width: 100%;
+}
+</style>

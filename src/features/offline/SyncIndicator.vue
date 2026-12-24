@@ -6,6 +6,7 @@ import { useSessionStore } from '@/features/auth/session'
 import { isRdoOp } from '@/features/daily-reports/offline'
 import type { DraftInput } from '@/features/daily-reports/api'
 import { formatDateTime } from '@/shared/lib/format'
+import { rememberFocus } from '@/shared/lib/focus'
 import { foreignPendingCount } from './cache'
 import { db, type OutboxOp } from './db'
 import { offlineDbExists } from './rawDb'
@@ -18,11 +19,27 @@ const session = useSessionStore()
 const { pending, failed, stale, readFailed } = useOutbox(computed(() => session.user?.id))
 const online = ref(typeof navigator === 'undefined' ? true : navigator.onLine)
 const open = ref(false)
+const queueButton = ref<HTMLButtonElement>()
 const actionError = ref('')
+// "Tentar de novo": deu certo, o item sai da lista com o botão focado e o foco vai para o botão da fila; falhou, o item
+// fica e o foco volta ao próprio botão.
 async function retryOp(opId: string) {
   actionError.value = ''
-  try { await retry(opId) }
-  catch { actionError.value = 'Não foi possível tentar de novo agora. O envio continua guardado no aparelho; confira o espaço livre e tente de novo.' }
+  const back = rememberFocus(() => queueButton.value)
+  try { await retry(opId) } catch {
+    actionError.value = 'Não foi possível tentar de novo agora. O envio continua guardado no aparelho; confira o espaço livre e tente de novo.'
+    await back()
+    return
+  }
+  // A lista vem do aparelho (liveQuery) e se atualiza depois: espera o item sair dela (até 2 s) antes de devolver o foco.
+  if (failed.value.some((op) => op.op_id === opId)) {
+    await new Promise<void>((resolve) => {
+      const done = () => { stop(); clearTimeout(limit); resolve() }
+      const stop = watch(failed, done)
+      const limit = setTimeout(done, 2000)
+    })
+  }
+  await back()
 }
 async function discardOp(opId: string) {
   actionError.value = ''
@@ -126,6 +143,7 @@ const visible = computed(() => !online.value || !!status.value || syncState.sess
     >{{ actionError }}</span>
     <button
       v-if="pending.length || failed.length"
+      ref="queueButton"
       type="button"
       class="link"
       :aria-expanded="open"
