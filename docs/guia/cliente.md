@@ -29,9 +29,9 @@ Este portal mostra o andamento da sua obra. Você só vê o que a empresa **publ
 
 ### 3. Navegar na obra
 No celular, o menu mostra: Resumo, Etapas, Fotos, Atualizações e Documentos. No computador, os nomes são: Resumo, Etapas da obra, Galeria de fotos, Linha do tempo e Documentos.
-- **Resumo:** o avanço geral e os "Relatórios publicados" (é onde você abre o PDF e registra a ciência).
+- **Resumo:** o avanço geral, o bairro e a cidade da obra, com a UF (nunca o endereço completo; se a equipe não preencheu, a linha não aparece) e os "Relatórios publicados" (é onde você abre o PDF e registra a ciência).
 - **Etapas:** avanço por etapa. Só aparecem itens liberados.
-- **Fotos:** toque para ampliar. Use "Filtrar fotos por etapa" e "Carregar mais fotos". As fotos não trazem o ponto de GPS do celular; pode aparecer o "Local" que a equipe digitou (por exemplo, o pavimento ou o cômodo).
+- **Fotos:** toque para ampliar. Use "Filtrar fotos por etapa" e "Carregar mais fotos". Se a etapa escolhida perder todas as fotos publicadas, o app avisa e mostra todas as etapas. As fotos não trazem o ponto de GPS do celular; pode aparecer o "Local" que a equipe digitou (por exemplo, o pavimento ou o cômodo).
 - **Serviços ocultos:** serviços que depois ficam cobertos, como a armação antes de concretar, a fundação e as tubulações dentro das paredes. Na tela de Fotos, toque em "Entenda os serviços ocultos".
 - **Atualizações:** filtros Todas, Conferências, Avanço, Fotos, Documentos, Prazos e Atenção.
 - **Documentos:** toque em "Baixar PDF".
@@ -53,7 +53,7 @@ No celular, o menu mostra: Resumo, Etapas, Fotos, Atualizações e Documentos. N
 - **Sem internet, o portal não mostra a sua obra.** Se precisar de um documento num lugar sem sinal, baixe antes.
 - **Aparece "Nova versão disponível":** toque em "Atualizar". Se você abriu um relatório por link, tenha o link à mão antes: talvez precise abri-lo de novo.
 - **O e-mail de acesso não chegou:** olhe a pasta de spam (lixo eletrônico), confira se escreveu o e-mail certo e peça um novo link.
-- **O link não abre ou diz que venceu:** ele vale pouco tempo, só uma vez e só no aparelho em que você pediu. Peça outro link de acesso. Se for o convite, peça um novo à empresa.
+- **O link não abre ou diz que venceu:** ele vale pouco tempo, só uma vez e só no aparelho em que você pediu. Peça outro link de acesso. Se for o convite, peça um novo à empresa. Se aparecer "A conta … continua aberta neste aparelho", toque em "Sair desta conta e pedir outro link": o convite continua valendo.
 - **O link do relatório venceu:** peça um novo à empresa.
 - **Não aparece a sua obra ou uma foto:** a empresa pode ainda não ter publicado. Pergunte ao responsável pela obra.
 - **Para sair,** toque em "Sair" no topo.
