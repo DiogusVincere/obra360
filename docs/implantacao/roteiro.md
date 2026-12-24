@@ -112,12 +112,14 @@ A **primeira publicação** do app tem de incluir a US-22 (serviços da EAP e fo
 anterior não envia nem mostra essas listas e pode fechar o RDO sem que a pessoa as veja.
 
 ### Pré-requisitos
+- **Terminal:** o Git Bash (seção 0). Depois do `cd obra360` abaixo, todo comando deste roteiro roda dentro dessa pasta.
 - Git e **Node 22.19 ou mais novo** (exigência do `wrangler@4.176.0`) instalados; conta na Supabase e na Cloudflare. A Supabase CLI é a do projeto: chamar sempre com
   `npx supabase`, depois do `npm ci` abaixo (não usar outra versão instalada na máquina). Conferir com `git --version` e
   `node --version` (`v22.19` ou maior).
 - **Docker** em execução, se for preciso fazer dump do banco (`npx supabase db dump --remote`, seção 5).
 - **Obter a revisão aprovada** (a que foi revisada e passou no CI), não a ponta de um branch qualquer. `a1b2c3d` abaixo é
-  um exemplo: usar o identificador do commit aprovado.
+  só um exemplo: usar o identificador do commit aprovado. Ele fica no GitHub: repositório > **Commits** da `main`, o
+  mais recente com o ✓ verde (ou o que quem revisou indicar). Copiar os 7 primeiros caracteres.
   ```bash
   git clone https://github.com/DiogusVincere/obra360.git
   cd obra360
@@ -132,6 +134,7 @@ anterior não envia nem mostra essas listas e pode fechar o RDO sem que a pessoa
 - **Antes de todo comando que altera o ambiente** (`npx supabase db push --remote`, `npx supabase functions deploy`, `npx supabase
   functions delete`, `npx supabase secrets set` e `npx supabase secrets unset`):
   - conferir o projeto ligado com `npx supabase projects list`; o ligado aparece marcado;
+  - se o marcado for o errado, trocar com `npx supabase link --project-ref CODIGO_CERTO` e conferir de novo;
   - confirmar se é homologação ou produção.
 
 ### Depois do primeiro acesso: administrador da plataforma e textos legais
@@ -190,7 +193,8 @@ anterior não envia nem mostra essas listas e pode fechar o RDO sem que a pessoa
   domínio, **DKIM** assina a mensagem, **DMARC** diz o que fazer quando a conferência falha. Configurar em Authentication > Emails. O envio padrão da Supabase tem limite baixo e não serve para
   produção (limite: conferir na data).
 - **Emails com link e código (#116):** no iPhone o link abre no Safari, e não no app instalado; por isso o e-mail leva
-  também um código. Depois do SMTP próprio, em Authentication > Emails, colar o conteúdo de
+  também um código. Depois do SMTP próprio, em Authentication > Emails, primeiro copiar o texto atual dos dois
+  modelos para um arquivo fora da pasta do projeto (é o que permite voltar atrás). Depois, colar o conteúdo de
   `supabase/templates/acesso.html` (da revisão aprovada) nos modelos **Magic link or OTP** e **Confirm sign up**, os dois
   com o assunto **Seu acesso**. Sem isso, o campo do código aparece na tela, mas o e-mail não traz o código. Colar **antes de avisar os usuários** sobre o código.
   - No plano gratuito, projeto criado a partir de 03/06/2026 **não edita os modelos** enquanto usar o envio embutido:
@@ -198,11 +202,18 @@ anterior não envia nem mostra essas listas e pode fechar o RDO sem que a pessoa
     <https://supabase.com/docs/guides/auth/auth-email-templates>, consultada em 18/12/2026; conferir na data).
   - Conferir também que o provedor de e-mail está com o **rastreamento de links desligado**: ele reescreve o link e o
     quebra (mesma fonte).
-  - Voltar atrás: restaurar o texto anterior dos dois modelos (copiar antes de colar o novo).
+  - Voltar atrás: colar de volta nos dois modelos o texto copiado antes.
 - Usando primeiro a origem temporária (`*.workers.dev`), cadastrar a origem temporária e trocá-la quando o domínio
   próprio entrar.
 
 ### Termos usados
+- **Commit:** uma versão salva do código, com um identificador (ex.: `a1b2c3d`).
+- **main:** a linha principal do código no GitHub; só ela é publicada.
+- **CI:** os testes automáticos do GitHub. O ✓ verde no commit diz que passaram.
+- **CORS:** a regra que diz de qual site o navegador pode chamar as funções.
+- **403:** resposta "acesso recusado". Às vezes é o resultado esperado (o roteiro diz quando).
+- **503:** resposta "serviço indisponível". Nas funções, quase sempre falta a origem do site (seção 2).
+- **service_role:** a chave de servidor do projeto. Dá acesso total: nunca vai no site nem em conversa.
 - **JWT:** token assinado que identifica a sessão.
 - **Gateway:** a porta de entrada das Edge Functions.
 - **CSP:** lista de origens que o navegador aceita carregar.
@@ -246,7 +257,8 @@ npx supabase functions deploy email-dispatch --no-verify-jwt   # US-18: pode ser
 ```
 
 Conferir: `npx supabase functions list` mostra as seis. Sem chave nenhuma,
-`curl -i -X POST https://SEUPROJETO.supabase.co/functions/v1/email-dispatch` responde 403.
+`curl -i -X POST https://SEUPROJETO.supabase.co/functions/v1/email-dispatch` responde 403. Aqui o 403 é o resultado certo:
+a função recusa quem não tem a chave.
 
 **PERF-03 (#34): publicar a Edge Function `project-photo` junto com o front.** O portal passa a pedir as
 capas pelo modo `{ covers: true }` da função. Front novo com a função antiga não quebra a tela: o pedido de capas falha,
@@ -324,8 +336,8 @@ passa pelas funções (service role), depois da checagem de permissão no banco,
 | `org-files` | main | `application/pdf`, `image/jpeg`, `image/webp` | 15 MB | Documentos, fotos (display, miniatura, original) e PDFs de RDO/relatório. Trigger `protect_photo_objects` impede apagar ou trocar objeto de foto registrada (evidência, ADR-0004). |
 | `org-exports` | main | `application/zip` | 100 MB | Partes do ZIP da exportação; links de 120 s; arquivos removidos depois de 24 h pela limpeza agendada (seção 4). |
 
-Conferir depois das migrações: `select id, public, file_size_limit, allowed_mime_types from storage.buckets;` (todos
-com `public = false`). O limite global de upload do projeto precisa ser de pelo menos 100 MB para o `org-exports`
+Conferir depois das migrações, no SQL Editor: `select id, public, file_size_limit, allowed_mime_types from storage.buckets;`.
+Resultado esperado: as linhas `org-files` e `org-exports`, todas com `public = false`. O limite global de upload do projeto precisa ser de pelo menos 100 MB para o `org-exports`
 (conferir na data no painel e no plano). Se o plano não permitir, preencha `DATA_EXPORT_MAX_PART_MB` no `.env.deploy`
 abaixo do limite global (tabela da seção 2) e rode o deploy; sem ele, uma exportação grande falha ao enviar a parte.
 
