@@ -6,6 +6,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
 import { addAdmin, admin, fieldScenario, signIn, userClient, type FieldScenario } from './support'
+import { createDemoJpeg } from './portal-scenario'
 
 const FAKE = `http://127.0.0.1:${process.env.E2E_PDF_FAKE_PORT ?? 5189}`
 const NOT_CONFIGURED = /ainda não foi configurada neste ambiente/
@@ -15,7 +16,7 @@ async function fake(path: string, body?: object) {
   const response = await fetch(`${FAKE}${path}`, body
     ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined)
   expect(response.ok, `renderizador falso: ${path}`).toBe(true)
-  return response.json() as Promise<{ pedidos: number; problemas: string[] }>
+  return response.json() as Promise<{ pedidos: number; problemas: string[]; imagens: number }>
 }
 
 /** Pedidos que chegaram ao renderizador falso com o nome da obra, e o que ele achou de errado neles. */
@@ -23,6 +24,21 @@ const checked = (marker: string) => fake(`/__conferir?contem=${encodeURIComponen
 
 function saoPauloToday() {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date())
+}
+
+/** Foto DEMONSTRATIVA concluída no Storage e no banco, tirada agora (cai no período de hoje). */
+async function seedPhoto(s: FieldScenario, jpeg: Buffer, visibleToClient: boolean) {
+  const db = admin()
+  const id = randomUUID()
+  const up = await db.storage.from('org-files').upload(`org/${s.orgId}/project/${s.projectId}/${id}/display`, jpeg,
+    { contentType: 'image/jpeg', upsert: false })
+  if (up.error) throw up.error
+  const at = new Date(Date.now() - 60_000).toISOString()
+  const { error } = await db.from('attachments').insert({ id, organization_id: s.orgId, project_id: s.projectId, kind: 'photo',
+    mime: 'image/jpeg', size_bytes: jpeg.byteLength, sha256_original: sha256(jpeg), sha256_stored: sha256(jpeg),
+    upload_status: 'complete', uploaded_at: at, captured_at: at, author_id: s.userId, created_by: s.userId,
+    description: `Foto ${visibleToClient ? 'visível' : 'interna'} DEMONSTRATIVA`, visible_to_client: visibleToClient })
+  if (error) throw error
 }
 
 async function projectName(s: FieldScenario) {
@@ -83,7 +99,7 @@ test('PDF do RDO: erro e resposta que não é PDF aparecem na tela, e gerar de n
   expect(bytes.subarray(0, 5).toString('latin1')).toBe('%PDF-')
   await expect(page.getByText(sha256(bytes))).toBeVisible()
   const result = await checked(name)
-  expect(result).toEqual({ pedidos: 3, problemas: [] })
+  expect(result).toEqual({ pedidos: 3, problemas: [], imagens: 0 })
 })
 
 test('PDF do relatório: erro na tela, gerar de novo, abrir e abrir pelo link compartilhado sem login', async ({ browser }) => {
@@ -97,6 +113,10 @@ test('PDF do relatório: erro na tela, gerar de novo, abrir e abrir pelo link co
   const context = await browser.newContext()
   await signIn(context, boss)
   const page = await context.newPage()
+  // Uma foto visível ao cliente e uma interna, no período: o PDF embute só a visível, buscada no Storage pela função.
+  const jpeg = await createDemoJpeg(page, 'DEMONSTRATIVO')
+  await seedPhoto(boss, jpeg, true)
+  await seedPhoto(boss, jpeg, false)
   await page.goto(`/org/${boss.orgId}/obras/${boss.projectId}/relatorios`)
   await page.getByLabel('Início').fill(today)
   await page.getByLabel('Fim').fill(today)
@@ -119,7 +139,7 @@ test('PDF do relatório: erro na tela, gerar de novo, abrir e abrir pelo link co
   const { data: reports, error } = await admin().from('report_snapshots').select('pdf_sha256').eq('project_id', boss.projectId)
   if (error) throw error
   expect(reports).toEqual([{ pdf_sha256: sha256(pdf) }])
-  expect(await checked(name)).toEqual({ pedidos: 2, problemas: [] })
+  expect(await checked(name), 'uma imagem embutida (data:), só a foto visível').toEqual({ pedidos: 2, problemas: [], imagens: 1 })
 
   await page.getByRole('button', { name: /^Criar link: / }).click()
   const shared = await page.getByLabel('Link do relatório').inputValue()

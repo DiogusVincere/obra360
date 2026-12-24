@@ -12,7 +12,7 @@ const PDF = Buffer.from('%PDF-1.4\n% renderizador falso do E2E (DEMONSTRATIVO)\n
 const port = Number(process.argv[2] ?? 5189)
 /** Próxima resposta para o pedido cujo HTML contém o marcador: 'erro' (HTTP 500) ou 'nao-pdf'. */
 const next = new Map()
-/** Conferências dos pedidos que continham cada marcador registrado em /__observar. */
+/** Conferências dos pedidos que continham cada marcador registrado em /__observar (imagens: as do último pedido). */
 const seen = new Map()
 const watched = new Set()
 
@@ -72,7 +72,7 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { ok: true })
     }
     if (req.method === 'GET' && url.pathname === '/__conferir') {
-      return json(res, 200, seen.get(url.searchParams.get('contem') ?? '') ?? { pedidos: 0, problemas: [] })
+      return json(res, 200, seen.get(url.searchParams.get('contem') ?? '') ?? { pedidos: 0, problemas: [], imagens: 0 })
     }
     if (req.method !== 'POST' || !/^\/client\/v4\/accounts\/[a-z0-9]+\/browser-rendering\/pdf$/i.test(url.pathname)) {
       return json(res, 404, { success: false })
@@ -84,7 +84,9 @@ const server = http.createServer(async (req, res) => {
     for (const marker of watched) {
       if (html.includes(marker)) {
         const before = seen.get(marker) ?? { pedidos: 0, problemas: [] }
-        seen.set(marker, { pedidos: before.pedidos + 1, problemas: [...new Set([...before.problemas, ...found])] })
+        // Só a contagem de imagens embutidas (<img src="data:image/…">); o conteúdo nunca sai daqui.
+        const imagens = (html.match(/<img\b[^>]*\bsrc\s*=\s*["']data:image\//gi) ?? []).length
+        seen.set(marker, { pedidos: before.pedidos + 1, problemas: [...new Set([...before.problemas, ...found])], imagens })
       }
     }
     if (found.length) return json(res, 422, { success: false })
