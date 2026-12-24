@@ -129,6 +129,9 @@ it('modelo com 100 itens: não deixa adicionar o 101º e diz o limite', async ()
   expect((adicionar().element as HTMLButtonElement).disabled).toBe(true)
   expect(view.findAll('input[maxlength="500"]')).toHaveLength(100)
   expect(view.text()).toContain('no máximo 100 itens')
+  // O botão desabilitado aponta para o texto que explica o limite.
+  expect(adicionar().attributes('aria-describedby')).toBe('limite-itens')
+  expect(view.get('#limite-itens').text()).toContain('no máximo 100 itens')
 })
 
 it('falha ao carregar: mostra o erro e não diz que não há modelos', async () => {

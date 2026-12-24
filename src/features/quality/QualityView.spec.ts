@@ -639,9 +639,12 @@ it('campos de texto da FVS e da NC têm o limite que o banco aceita', async () =
   expect(view.get('textarea').attributes('maxlength')).toBe('2000')
   const motivo = view.findAll('label').find((l) => l.text().startsWith('Motivo (obrigatório'))!
   expect(motivo.get('input').attributes('maxlength')).toBe('1000')
-  const limites = view.findAll('input[maxlength], textarea[maxlength]').map((campo) => campo.attributes('maxlength'))
-  expect(limites).toContain('1000')
-  expect(limites).not.toContain(undefined)
+  // Todo campo de texto da ficha tem limite (o teste falha se um campo novo ou esquecido ficar sem maxlength).
+  await view.get('input[value="non_conforming"]').setValue(true)
+  const texto = 'input:not([type="radio"]):not([type="checkbox"]):not([type="date"]):not([type="file"]):not([type="hidden"]), textarea'
+  const semLimite = view.findAll(texto).filter((campo) => !campo.attributes('maxlength')).map((campo) => campo.attributes('aria-label') ?? campo.element.parentElement?.textContent?.trim().slice(0, 40))
+  expect(semLimite).toEqual([])
+  expect(view.findAll(texto).length).toBeGreaterThan(2)
 })
 
 it('motivo da NC de FVS deixa 101 caracteres para a linha que o banco acrescenta ao resolver; o das outras NC usa os 1000', async () => {

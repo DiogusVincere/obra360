@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { expect, it, vi } from 'vitest'
+import { beforeEach, expect, it, vi } from 'vitest'
 import { openLinkHint } from '@/shared/lib/unsavedEdits'
 import ReportsView from './ReportsView.vue'
 
@@ -33,6 +33,9 @@ vi.mock('./api', async (original) => ({
   listReportLinks: async () => [link('l1', 'r1', '2026-12-20T12:00:00Z'), link('l2', 'r1', '2026-12-21T12:00:00Z'),
     link('l3', 'r2', '2026-12-20T12:00:00Z')],
 }))
+
+// O estado da obra simulada volta ao normal antes de cada teste (e não só no fim, onde uma falha o deixaria sujo).
+beforeEach(() => { projectRow.archived_at = null; projectRow.status = 'in_progress'; projectRow.fail = false })
 
 it('cada botão da lista tem nome próprio, que começa pelo texto visível', async () => {
   const view = mount(ReportsView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
@@ -180,7 +183,6 @@ it('obra arquivada: não oferece gerar PDF nem criar link, mas deixa abrir, revo
   expect(botoes).toContain('Revogar')
   expect(botoes).toContain('Retirar do portal')
   expect(view.text()).toContain('Obra arquivada')
-  projectRow.archived_at = null
   view.unmount()
 })
 
@@ -191,6 +193,5 @@ it('a leitura da obra falha: a lista de relatórios continua e a obra vale como 
   expect(view.find('p[role="alert"]').exists()).toBe(false)
   expect(view.findAll('article')).toHaveLength(2)
   expect(view.findAll('button').map((b) => b.text())).toContain('Gerar PDF')
-  projectRow.fail = false
   view.unmount()
 })

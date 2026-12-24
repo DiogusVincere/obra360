@@ -275,12 +275,14 @@ async function archive(t: TemplateWithVersions) {
                 class="button-secondary"
                 type="button"
                 :disabled="rows.length >= MAX_ITEMS"
+                :aria-describedby="rows.length >= MAX_ITEMS ? 'limite-itens' : undefined"
                 @click="rows.push({ text: '', required: true, requires_photo: false })"
               >
                 Adicionar item
               </button>
               <p
                 v-if="rows.length >= MAX_ITEMS"
+                id="limite-itens"
                 class="hint"
               >
                 O modelo tem no máximo {{ MAX_ITEMS }} itens.
