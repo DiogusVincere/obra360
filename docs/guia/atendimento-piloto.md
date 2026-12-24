@@ -7,8 +7,7 @@ papel continuam valendo: [administrador](administrador.md), [engenheiro](engenhe
 ## O que NÃO fazer, nunca (perde trabalho)
 
 - **Não limpar os dados do navegador nem do site.** O que a pessoa registrou sem internet fica guardado no aparelho, no
-  navegador; limpar os dados **apaga esses itens e as fotos ainda não enviadas, sem como recuperar**. Antes, confira a barra de
-  envios: só limpe com "Tudo enviado" ou sem nenhum "item salvo no aparelho".
+  navegador; limpar os dados **apaga esses itens e as fotos ainda não enviadas, sem como recuperar**.
 - **Não desinstalar o app (o ícone) com envio pendente.** No iPhone o ícone guarda dados separados dos do Safari
   ([colaborador](colaborador.md)): o que só estava nele some. No Android, trate do mesmo modo até alguém testar.
 - **Não trocar de pessoa no mesmo celular com envio pendente.** Sair da conta **não apaga** os itens (o app avisa "ficam
@@ -29,7 +28,7 @@ papel continuam valendo: [administrador](administrador.md), [engenheiro](engenhe
 **2. Código vencido ou errado.** "Código errado ou vencido. Confira o e-mail mais recente ou peça um novo." ou "Muitas tentativas.
 Espere alguns minutos e tente de novo."
 - Pessoa: usar o código do e-mail **mais novo** e só números; ou pedir outro. Não repetir várias vezes seguidas.
-- Administrador: nada a fazer na conta; só orientar. Chamar quem mantém o app se um código recém-pedido nunca é aceito.
+- Administrador: só orientar. Chamar quem mantém o app se um código recém-pedido nunca é aceito.
 
 **3. Convite expirado ou de outro e-mail.** "Este convite expirou. Peça um novo a quem convidou você.", "Este convite foi
 cancelado.", "Este convite já foi utilizado." ou "Este convite foi enviado para outro e-mail".
@@ -74,7 +73,7 @@ ou "A geração de PDF ainda não foi configurada neste ambiente. Avise o admini
 **10. App desatualizado.** Faixa "Nova versão disponível" com "Atualizar"; o app **não atualiza sozinho**.
 - Pessoa: tocar em "Atualizar". Se perguntar "Há N itens ainda não enviados. Eles continuam guardados neste aparelho. Atualizar agora?", pode confirmar.
   Se disser "alterações nesta tela que ainda não foram salvas e serão perdidas", **salvar antes**.
-- Administrador: combinar o horário da atualização com a equipe; não atualizar no meio do registro.
+- Administrador: combinar o horário da atualização com a equipe.
 
 ## Quando chamar quem mantém o app, e o que mandar
 
