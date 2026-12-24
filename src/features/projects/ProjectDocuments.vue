@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { supabase } from '@/services/supabase'
 import { errorMessage } from '@/shared/lib/errors'
+import { savedButNotReloaded } from '@/shared/lib/reload'
 import { trackUnsavedEdits } from '@/shared/lib/unsavedEdits'
 import { documentCategories } from './labels'
 import { documentStorage } from './storage'
@@ -33,6 +34,9 @@ async function load() {
   if (error) throw error
   documents.value = data
 }
+
+// A gravação já aconteceu: se só a releitura falhar, o aviso diz que gravou (repetir o envio criaria outro documento).
+const reread = (done: string) => load().catch(() => { error.value = savedButNotReloaded(done) })
 
 async function action(run: () => Promise<void>) {
   const back = rememberFocus()
@@ -71,7 +75,7 @@ function upload() {
     notes.value = ''
     documentId.value = ''
     visible.value = false
-    await load()
+    await reread('O PDF foi gravado.')
   })
 }
 
@@ -80,7 +84,7 @@ function update(doc: Document, changes: { archived_at: string | null }) {
     const { error } = await supabase.from('documents').update(changes).eq('organization_id', props.orgId)
       .eq('project_id', props.projectId).eq('id', doc.id).select('id').single()
     if (error) throw error
-    await load()
+    await reread('Alteração gravada.')
   })
 }
 
@@ -90,7 +94,7 @@ function publish(doc: Document, versionId?: string) {
       p_document: doc.id, p_version: versionId,
     })
     if (error) throw error
-    await load()
+    await reread('Publicação gravada.')
   })
 }
 

@@ -8,6 +8,19 @@ vi.mock('@/services/supabase', () => ({
   supabase: { from: () => ({ select: () => ({ eq: () => ({ eq: () => ({ order: async () => (h.failList ? { data: null, error: new Error('Failed to fetch') } : { data: h.docs, error: null }) }) }) }) }) },
 }))
 
+it('PDF gravado e lista que não recarrega: o aviso diz que gravou e que não deve enviar de novo', async () => {
+  const view = mount(ProjectDocuments, { props: { orgId: 'org', projectId: 'p', canEdit: true } })
+  await flushPromises()
+  Object.defineProperty(view.get('input[type="file"]').element, 'files', { value: [new File(['%PDF'], 'DEMONSTRATIVO.pdf', { type: 'application/pdf' })], configurable: true })
+  await view.get('input[maxlength="240"]').setValue('Documento DEMONSTRATIVO')
+  h.put.mockImplementationOnce(async () => { h.failList = true; return 'v' })
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  h.failList = false
+  expect(view.get('[role="alert"]').text()).toMatch(/O PDF foi gravado.*recarregue a página antes de repetir/)
+  view.unmount()
+})
+
 it('o formulário de envio do PDF fica inerte enquanto o arquivo sobe', async () => {
   const view = mount(ProjectDocuments, { props: { orgId: 'org', projectId: 'p', canEdit: true } })
   await flushPromises()
