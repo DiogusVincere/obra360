@@ -170,9 +170,11 @@ test('PDF do relatório: erro na tela, gerar de novo, abrir e abrir pelo link co
   await visitor.getByRole('button', { name: 'Acessar relatório' }).click()
   const sharedLink = visitor.getByRole('link', { name: 'Abrir PDF (abre em nova aba)' })
   await expect(sharedLink).toBeVisible({ timeout: 30_000 })
-  const outside = await fetch(await sharedLink.getAttribute('href') as string)
-  expect(outside.status).toBe(200)
-  expect(Buffer.from(await outside.arrayBuffer()).equals(pdf)).toBe(true)
+  // O link é blob: criado na página do visitante (SharedReportView): só a própria página lê os bytes.
+  const href = await sharedLink.getAttribute('href') as string
+  expect(href).toMatch(/^blob:/)
+  const outside = await visitor.evaluate(async (url) => Array.from(new Uint8Array(await (await fetch(url)).arrayBuffer())), href)
+  expect(Buffer.from(outside).equals(pdf)).toBe(true)
   expect((await checked(name)).pedidos, 'o link compartilhado não pode renderizar de novo').toBe(2)
   await anonymous.close()
 })
