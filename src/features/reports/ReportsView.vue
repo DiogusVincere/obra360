@@ -113,7 +113,7 @@ async function reread(current: number, done: string) {
     await load(current)
     if (current === scope) notice.value = done
   } catch {
-    if (current === scope) notice.value = `${done} A lista não foi atualizada; recarregue a página.`
+    if (current === scope) notice.value = `${done} A lista não foi atualizada; recarregue a página antes de repetir.`
   }
 }
 

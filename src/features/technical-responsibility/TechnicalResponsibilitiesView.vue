@@ -196,7 +196,7 @@ async function save() {
       await loadRows()
       notice.value = 'Registro salvo.'
     } catch {
-      notice.value = 'Registro salvo. A lista não foi atualizada; recarregue a página.'
+      notice.value = 'Registro salvo. A lista não foi atualizada; recarregue a página antes de repetir.'
     }
   } catch (err) { error.value = errorMessage(err) }
   finally {
