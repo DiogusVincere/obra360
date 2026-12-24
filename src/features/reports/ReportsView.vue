@@ -48,8 +48,9 @@ async function fetchList() {
   const manager = member?.data?.status === 'active' && (role === 'admin' || role === 'engineer')
   const [rows, shares, project] = await Promise.all([listReports(orgId, projectId), manager ? listReportLinks(orgId, projectId) : [],
     supabase.from('projects').select('archived_at,status').eq('organization_id', orgId).eq('id', projectId).maybeSingle()])
-  if (project.error) throw project.error
-  return { manager, rows, shares, archived: !!project.data?.archived_at || project.data?.status === 'archived' }
+  // Esta leitura só serve para esconder dois botões: se falhar, a obra vale como não arquivada (o banco recusa do mesmo jeito).
+  const archived = !project.error && (!!project.data?.archived_at || project.data?.status === 'archived')
+  return { manager, rows, shares, archived }
 }
 
 async function load(current: number) {

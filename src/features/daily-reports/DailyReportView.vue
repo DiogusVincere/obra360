@@ -490,7 +490,8 @@ function currentDraft(): DraftInput {
 // Fixa o dono no primeiro usuário disponível (a tela pode montar antes da hidratação), nunca durante a troca.
 let ownerId: string | null = null
 watch(() => session.user?.id, (uid) => { if (!ownerId && uid && !switching.value) ownerId = uid }, { immediate: true })
-const completeEntry = (entry: { role_name: string; quantity: number }) => !!entry.role_name.trim() && validQuantity(entry.quantity)
+// O limite de 100.000 vale só ao salvar (validQuantity): na troca de conta a linha com valor acima dele não pode sumir do rascunho guardado.
+const completeEntry = (entry: { role_name: string; quantity: number }) => !!entry.role_name.trim() && Number.isInteger(entry.quantity) && entry.quantity >= 0
 const stopTransitionHook = onIdentityTransition(async () => {
   // Campo vazio não apaga: outra aba pode ter guardado o texto; descartar de propósito é resetAddendum.
   if (ownerId && report.value && addendum.value.trim()) keepAddendum(ownerId, report.value.id, addendum.value, addendumId.value)

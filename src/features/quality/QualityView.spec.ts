@@ -643,3 +643,19 @@ it('campos de texto da FVS e da NC têm o limite que o banco aceita', async () =
   expect(limites).toContain('1000')
   expect(limites).not.toContain(undefined)
 })
+
+it('motivo da NC de FVS deixa 101 caracteres para a linha que o banco acrescenta ao resolver; o das outras NC usa os 1000', async () => {
+  view.unmount()
+  const nc = (id: string, origin: string) => ({
+    id, title: `NC ${id} DEMONSTRATIVA`, description: null, severity: 'medium', probable_cause: null, corrective_action: null,
+    responsible_id: null, due_on: null, visible_to_client: false, status: 'open', wbs_node_id: null, inspection_id: null,
+    origin, created_by: 'eng', created_at: '2026-12-01T10:00:00Z',
+  })
+  api.listNonconformities.mockResolvedValue([nc('fvs', 'fvs'), nc('visita', 'inspection_visit')])
+  view = mount(QualityView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  const limite = (titulo: string) => view.get(`input[aria-label="Motivo: ${titulo}"]`).attributes('maxlength')
+  expect(limite('NC fvs DEMONSTRATIVA')).toBe('899')
+  expect(limite('NC visita DEMONSTRATIVA')).toBe('1000')
+  api.listNonconformities.mockResolvedValue([])
+})

@@ -58,6 +58,9 @@ const reason = ref('')
 const severity = ref<NcSeverity>('medium')
 const qualityReason = ref<Record<string, string>>({})
 const ncReason = ref<Record<string, string>>({})
+// O histórico guarda o motivo com até 1000 caracteres, e change_nonconformity_status acrescenta à NC de FVS resolvida uma linha
+// fixa ("Resolução manual autorizada pela reinspeção aprovada (inspeção <id>)", 101 caracteres): sobram 899 para o que se digita.
+const NC_FVS_REASON_MAX = 899
 const ncAction = ref<Record<string, string>>({})
 // O que a pessoa abriu antes de mexer: só a diferença para isto é gravada.
 const actionBase: Record<string, string | null> = {}
@@ -1271,7 +1274,7 @@ async function createNc() {
                 <div>
                   <label>Motivo <input
                     v-model="ncReason[nc.id]"
-                    maxlength="1000"
+                    :maxlength="nc.origin === 'fvs' ? NC_FVS_REASON_MAX : 1000"
                     :aria-label="`Motivo: ${nc.title}`"
                     :disabled="busy"
                   ></label>

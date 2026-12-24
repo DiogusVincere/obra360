@@ -16,13 +16,13 @@ vi.mock('@/features/auth/session', async () => {
   session.store = reactive({ user: { id: 'eng' } })
   return { useSessionStore: () => session.store }
 })
-const projectRow = vi.hoisted(() => ({ archived_at: null as string | null, status: 'in_progress' }))
+const projectRow = vi.hoisted(() => ({ archived_at: null as string | null, status: 'in_progress', fail: false }))
 vi.mock('@/services/supabase', () => {
   const member: object = new Proxy({}, { get: (_, prop) => prop === 'maybeSingle'
     ? async () => ({ data: { role: 'engineer', status: 'active' }, error: null })
     : prop === 'then' ? undefined : () => member })
   const project: object = new Proxy({}, { get: (_, prop) => prop === 'maybeSingle'
-    ? async () => ({ data: { ...projectRow }, error: null })
+    ? async () => (projectRow.fail ? { data: null, error: new Error('falhou') } : { data: { ...projectRow }, error: null })
     : prop === 'then' ? undefined : () => project })
   return { supabase: { from: (table: string) => (table === 'projects' ? project : member) } }
 })
@@ -157,5 +157,16 @@ it('obra arquivada: não oferece gerar PDF nem criar link, mas deixa abrir, revo
   expect(botoes).toContain('Retirar do portal')
   expect(view.text()).toContain('Obra arquivada')
   projectRow.archived_at = null
+  view.unmount()
+})
+
+it('a leitura da obra falha: a lista de relatórios continua e a obra vale como não arquivada', async () => {
+  projectRow.fail = true
+  const view = mount(ReportsView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  expect(view.find('p[role="alert"]').exists()).toBe(false)
+  expect(view.findAll('article')).toHaveLength(2)
+  expect(view.findAll('button').map((b) => b.text())).toContain('Gerar PDF')
+  projectRow.fail = false
   view.unmount()
 })
