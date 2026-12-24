@@ -36,11 +36,15 @@ const isTop = (id: symbol) => stack.value[stack.value.length - 1]?.id === id
 // Confirmação acessível (role="alertdialog"): foco inicial em "cancelar", Tab preso dentro, Esc cancela
 // (com o foco em qualquer lugar), clique fora não fecha nem tira o foco e, ao fechar, o foco volta a quem abriu.
 import { nextTick, onBeforeUnmount, onUpdated, ref, useId, watch } from 'vue'
+import { leaving, switching } from '@/features/auth/transition'
 
 const props = defineProps<{
   open: boolean; title: string; confirmLabel: string; cancelLabel: string
   /** Alvo estável (elemento ou seletor) para o foco quando quem abriu saiu da tela. */
   returnFocus?: HTMLElement | string | null
+  /** Confirmar bloqueado (ex.: sem rede), com o id do texto que explica o motivo. */
+  confirmDisabled?: boolean
+  confirmDescribedby?: string
 }>()
 const emit = defineEmits<{ confirm: []; cancel: [] }>()
 const uid = useId()
@@ -109,6 +113,9 @@ function deactivate() {
 }
 
 watch(() => props.open, (open) => { if (open) void activate(); else deactivate() }, { immediate: true })
+// Troca de conta ou saída da página: a tela fica inerte, e o diálogo (que mora no body) não pode seguir segurando o teclado.
+// Fecha sem confirmar.
+watch(() => switching.value || leaving.value, (going) => { if (going && props.open) emit('cancel') })
 onBeforeUnmount(deactivate)
 </script>
 
@@ -149,6 +156,8 @@ onBeforeUnmount(deactivate)
           </button>
           <button
             type="button"
+            :disabled="confirmDisabled"
+            :aria-describedby="confirmDescribedby"
             @click="emit('confirm')"
           >
             {{ confirmLabel }}

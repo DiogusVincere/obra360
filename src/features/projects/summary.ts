@@ -1,4 +1,5 @@
 import type { Tables } from '@/shared/types/database'
+import { readAddress } from './address'
 import { contractModes, projectStatuses, projectTypes } from './labels'
 
 export type SummaryRow = { label: string; value: string }
@@ -13,8 +14,8 @@ const text = (v: string | null | undefined) => (v && v.trim() ? v.trim() : 'Não
 
 /** Dados da obra em modo leitura (colaborador: sem formulário editável). Só campos com valor, exceto os essenciais. */
 export function projectSummary(p: Tables<'projects'>): SummaryRow[] {
-  const addr = p.address
-  const address = typeof addr === 'object' && addr && !Array.isArray(addr) && typeof addr.text === 'string' ? addr.text : ''
+  const place = readAddress(p.address)
+  const address = place.text
   const rows: SummaryRow[] = [
     { label: 'Nome', value: p.name },
     { label: 'Código', value: p.code },
@@ -22,6 +23,8 @@ export function projectSummary(p: Tables<'projects'>): SummaryRow[] {
     { label: 'Tipo', value: projectTypes[p.type] },
     { label: 'Modalidade contratual', value: contractModes[p.contract_mode] },
     { label: 'Endereço', value: text(address) },
+    { label: 'Bairro', value: text(place.neighborhood) },
+    { label: 'Cidade e UF', value: text([place.city, place.state].filter(Boolean).join('/')) },
     { label: 'Início previsto', value: isoDateToBr(p.planned_start) },
     { label: 'Fim previsto', value: isoDateToBr(p.planned_end) },
   ]
