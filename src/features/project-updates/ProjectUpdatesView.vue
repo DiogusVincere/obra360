@@ -36,6 +36,8 @@ const withoutPhoto = ref<Set<string>>(new Set())
 const loading = ref(false)
 const busy = ref(false)
 const error = ref('')
+// A leitura dos avisos falhou: a lista vazia não quer dizer que não há avisos.
+const loadFailed = ref(false)
 const notice = ref('')
 const editingId = ref<string | null>(null)
 let newId: string | null = null
@@ -129,6 +131,7 @@ watch([() => props.orgId, () => props.projectId], async () => {
   notice.value = ''
   resetForm()
   error.value = ''
+  loadFailed.value = false
   loading.value = true
   try {
     const { data, error: e } = await supabase.from('projects').select('name, archived_at, status')
@@ -146,7 +149,7 @@ watch([() => props.orgId, () => props.projectId], async () => {
     if (request !== loadRequest) return
     services.value = flatten(buildTree(nodes.data)).map((i) => i.node).filter((n) => n.kind === 'service')
     await loadRows(request)
-  } catch (err) { if (request === loadRequest) error.value = errorMessage(err) }
+  } catch (err) { if (request === loadRequest) { error.value = errorMessage(err); loadFailed.value = true } }
   finally { if (request === loadRequest) loading.value = false }
 }, { immediate: true })
 
@@ -549,11 +552,11 @@ async function archive(row: Update) {
       >
         Avisos da obra
       </h2>
-      <p v-if="!rows.length">
+      <p v-if="!rows.length && !loadFailed">
         Nenhum aviso ainda.
       </p>
       <ul
-        v-else
+        v-else-if="rows.length"
         class="list"
         aria-labelledby="lista-avisos"
       >

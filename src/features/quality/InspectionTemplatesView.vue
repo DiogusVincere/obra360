@@ -63,10 +63,12 @@ async function run(action: () => Promise<unknown>, done: string) {
   const gen = generation
   try {
     const list = await listTemplates(props.orgId)
-    if (gen === generation) templates.value = list
+    if (gen === generation) { templates.value = list; loadFailed.value = false }
     notice.value = done
   } catch {
     notice.value = `${done} A lista não foi atualizada; recarregue a página.`
+    // Sem a lista nova, "nenhum modelo" não vale.
+    if (gen === generation) loadFailed.value = true
   } finally { busy.value = false }
   return true
 }

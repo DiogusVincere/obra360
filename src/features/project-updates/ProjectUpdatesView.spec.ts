@@ -490,3 +490,10 @@ it('com texto aberto, editar outro aviso pergunta antes de substituir', async ()
   expect(page.get('textarea').element.value).toBe('digitado e não salvo')
   page.unmount()
 })
+
+it('falha ao carregar os avisos: mostra o erro e não diz que não há avisos', async () => {
+  respond = (query) => (query.table === 'project_updates' ? { data: null, error: new TypeError('Failed to fetch') as never } : defaultRespond(query))
+  await open()
+  expect(view.get('[role="alert"]').text()).not.toBe('')
+  expect(view.text()).not.toContain('Nenhum aviso ainda')
+})
