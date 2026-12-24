@@ -18,17 +18,22 @@ const session = useSessionStore()
 const { pending, failed, stale, readFailed } = useOutbox(computed(() => session.user?.id))
 const online = ref(typeof navigator === 'undefined' ? true : navigator.onLine)
 const open = ref(false)
-const retryError = ref('')
+const actionError = ref('')
 async function retryOp(opId: string) {
-  retryError.value = ''
+  actionError.value = ''
   try { await retry(opId) }
-  catch { retryError.value = 'Não foi possível tentar de novo agora. O envio continua guardado no aparelho; confira o espaço livre e tente de novo.' }
+  catch { actionError.value = 'Não foi possível tentar de novo agora. O envio continua guardado no aparelho; confira o espaço livre e tente de novo.' }
+}
+async function discardOp(opId: string) {
+  actionError.value = ''
+  try { await discard(opId) }
+  catch { actionError.value = 'Não foi possível descartar agora. Nada foi descartado: o envio continua guardado no aparelho.' }
 }
 function askDiscard(op: OutboxOp) {
   const question = isRdoOp(op) ? 'Descartar os dados locais deste envio do RDO?'
     : `Descartar “${op.label}”? O item será apagado deste aparelho e não poderá ser recuperado.${
       op.type === 'attachment.upload' ? ' Se a foto estiver em um RDO, desvincule-a lá também.' : ''}`
-  if (window.confirm(question)) void discard(op.op_id)
+  if (window.confirm(question)) void discardOp(op.op_id)
 }
 // Pendências de outra pessoa neste aparelho: não são enviadas com esta sessão; só avisamos.
 const foreign = ref(0)
@@ -116,9 +121,9 @@ const visible = computed(() => !online.value || !!status.value || syncState.sess
     </span>
     <span v-if="stale">Há itens esperando envio há mais de 24 horas. Abra o app com internet.</span>
     <span
-      v-if="retryError"
+      v-if="actionError"
       role="alert"
-    >{{ retryError }}</span>
+    >{{ actionError }}</span>
     <button
       v-if="pending.length || failed.length"
       type="button"

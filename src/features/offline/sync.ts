@@ -226,7 +226,9 @@ async function drain(force: boolean) {
       // Relê o status antes de tirar da fila: se outra aba marcou erro, o item fica para o usuário decidir.
       // Falha do aparelho ao tirar (sem espaço) não é recusa do servidor: fica pendente; o reenvio é idempotente pelo op_id.
       const removed = await removeIfPending(op.op_id).catch(() => null)
-      if (removed === null) { schedule(backoffMs(op.attempts + 1)); return }
+      // Espera o teto (5 min): attempts não é gravado aqui, e 2 s repetiria o envio (até upload de foto) sem parar.
+      // Ação da pessoa ou volta da rede continuam enviando antes.
+      if (removed === null) { schedule(backoffMs(Infinity)); return }
       if (removed) {
         syncState.lastSentAt = Date.now()
         syncState.lastSent = { type: op.type, target_id: op.target_id ?? null }
