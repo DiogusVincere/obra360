@@ -24,6 +24,8 @@ const selectedGroupId = ref<string>('all')
 const selectedNodeId = ref<string | null>(null)
 
 const photos = ref<PortalPhotoItem[]>([])
+// Etapas que só aparecem pelas fotos vêm da última lista sem "Serviços ocultos": o filtro de ocultos não as tira do seletor.
+const stagePhotos = ref<PortalPhotoItem[]>([])
 const totalCount = ref(0)
 const hiddenCount = ref(0)
 const loading = ref(true)
@@ -37,7 +39,7 @@ let loadSeq = 0
 const groupOptions = computed(() => {
   const fromSnapshot = topLevelGroups(project.value?.published_snapshot?.nodes ?? [])
   const seen = new Map<string, string>(fromSnapshot.map((g) => [g.id, g.name]))
-  for (const ph of photos.value) {
+  for (const ph of stagePhotos.value) {
     if (ph.group_id && ph.group_name && !seen.has(ph.group_id)) {
       seen.set(ph.group_id, ph.group_name)
     }
@@ -80,8 +82,9 @@ async function fetchPhotos(append = false, keep = false) {
     photos.value = page.items
     totalCount.value = page.totalCount
     hiddenCount.value = page.hiddenCount
+    if (!hiddenOnly.value) stagePhotos.value = page.items
     // A etapa filtrada saiu do seletor (a última foto dela foi ocultada): sem ela visível, a galeria ficaria vazia sem saída.
-    if (selectedGroupId.value !== 'all' && !groupOptions.value.some((g) => g.id === selectedGroupId.value)) {
+    if (!hiddenOnly.value && selectedGroupId.value !== 'all' && !groupOptions.value.some((g) => g.id === selectedGroupId.value)) {
       filterNotice.value = 'A etapa escolhida não tem mais fotos publicadas. Mostrando todas as etapas.'
       ctx?.announce(filterNotice.value)
       selectedGroupId.value = 'all'
@@ -109,7 +112,10 @@ watch(
     const projectId = current?.project_id
     if (!projectId) return
     // Só outra obra apaga o aviso: o router.replace que o próprio aviso faz muda só a etapa.
-    if (previous?.[0]?.project_id !== projectId) filterNotice.value = ''
+    if (previous?.[0]?.project_id !== projectId) {
+      filterNotice.value = ''
+      stagePhotos.value = []
+    }
     const sameList = !!previous && previous[0]?.project_id === projectId && previous[1] === etapa && previous[2] === servico
     if (!sameList) {
       selectedGroupId.value = typeof etapa === 'string' && isUuid(etapa) ? etapa : 'all'
