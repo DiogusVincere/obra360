@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { autoConfirmed, confirmationCode, emailProblems, jobOutcome, mainProblem, orderProblem, partMb, untrackedProblem }
   from './deploy-checks.mjs'
@@ -106,7 +107,7 @@ describe('orderProblem', () => {
   })
   it('deploy.mjs: nenhum passo que grava antes da última conferência', () => {
     // Na ordem do arquivo, que é a da execução: os blocos só do ensaio ou só do deploy não trocam a ordem entre si.
-    const source = fs.readFileSync(new URL('./deploy.mjs', import.meta.url), 'utf8')
+    const source = fs.readFileSync(path.join(process.cwd(), 'scripts', 'deploy.mjs'), 'utf8')
     const declared = [...source.matchAll(/step\('(\w+)', (?:ENSAIO \? '[^']+' : )?'([^']+)'/g)].map((m) => ({ kind: m[1], name: m[2] }))
     expect(declared).toHaveLength((source.match(/\bstep\(/g) ?? []).length)
     expect(declared.map((s) => s.name)).toContain('Aplicar as migrações')
