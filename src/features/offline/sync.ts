@@ -93,6 +93,12 @@ export async function enqueueAs(input: NewOp, userId: string, now = Date.now(), 
   }
   // Operação e arquivos entram juntos: nunca fica envio sem foto nem foto sem envio.
   await db.transaction('rw', db.outbox, db.files, async () => {
+    if (!input.op_id) {
+      // A fila anda na ordem do op_id: com o relógio voltando (acerto da hora), o novo ainda vai depois do último.
+      const last = (await db.outbox.where('user_id').equals(userId).last())?.op_id
+      const lastMs = last ? parseInt(last.replace(/-/g, '').slice(0, 12), 16) : 0
+      if (last && op.op_id <= last) op.op_id = uuidv7(lastMs + 1)
+    }
     await db.outbox.add(op)
     if (files) await db.files.put({ op_id: op.op_id, files })
   })
