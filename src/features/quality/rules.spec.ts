@@ -47,7 +47,8 @@ describe('passos da NC', () => {
   it('gestor avança, volta, encerra e cancela com motivo quando preciso', () => {
     expect(ncSteps('awaiting_reinspection', manager).map((s) => [s.to, s.needsReason]))
       .toEqual([['resolved', false], ['correcting', true], ['cancelled', true]])
-    expect(ncSteps('resolved', manager).map((s) => [s.to, s.needsReason])).toEqual([['closed', true]])
+    expect(ncSteps('resolved', manager).map((s) => [s.to, s.needsReason])).toEqual([['closed', true], ['cancelled', true]])
+    expect(ncSteps('resolved', field)).toEqual([])
     expect(ncSteps('closed', manager)).toEqual([])
     expect(ncSteps('cancelled', manager)).toEqual([])
   })

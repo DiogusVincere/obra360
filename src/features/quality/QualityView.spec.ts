@@ -273,7 +273,7 @@ it('NC: resolver com a ação rápida igual à base não deixa pendência', asyn
 })
 
 it.each([
-  ['Cancelar NC', 'open', false], ['Cancelar NC', 'open', true], ['Encerrar', 'resolved', false], ['Encerrar', 'resolved', true],
+  ['Cancelar NC', 'open', false], ['Cancelar NC', 'open', true], ['Cancelar NC', 'resolved', false], ['Encerrar', 'resolved', false], ['Encerrar', 'resolved', true],
 ])('NC (%s, edição aberta: %s/%s): com texto não gravado pergunta antes; aceitar limpa o texto', async (label, status, editing) => {
   const { action } = await openNc(status as string)
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
