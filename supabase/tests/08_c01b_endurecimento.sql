@@ -162,6 +162,48 @@ select lives_ok($$
     (select id from c01b_pdf), 10, repeat('a',64), tests.c01b_id(41), null, null, false, null)
 $$, 'Servidor registra PDF de tamanho conferido');
 
+-- Id do pedido gerado na tela (20270103000100): o reenvio é reconhecido pelo id, não pelo conteúdo.
+create function tests.c01b_pdf_slot() returns uuid language plpgsql as $f$
+declare v uuid := public.reserve_project_pdf(tests.uid('admin_a'), tests.org('A'), tests.c01b_id(1));
+begin
+  insert into storage.objects(bucket_id, name, metadata)
+  values ('org-files', 'org/' || tests.org('A') || '/project/' || tests.c01b_id(1) || '/' || v || '/display', '{"size":10}');
+  return v;
+end;
+$f$;
+create function tests.c01b_send(p_request uuid, p_visible boolean) returns uuid language sql as $f$
+  select public.record_project_pdf_request(p_request, tests.uid('admin_a'), tests.org('A'), tests.c01b_id(1),
+    tests.c01b_pdf_slot(), 10, repeat('b',64), null, 'Projeto DEMONSTRATIVO', 'other', p_visible, 'mesmas observações');
+$f$;
+create temp table c01b_req as select tests.c01b_send(tests.c01b_id(51), false) as a, tests.c01b_send(tests.c01b_id(52), false) as b;
+select ok((select a <> b from c01b_req) and (select count(distinct v.document_id) = 2 from public.document_versions v
+  where v.id in ((select a from c01b_req), (select b from c01b_req))),
+  'Novo documento igual a um já existente, em outro pedido, cria outro documento');
+create temp table c01b_pub as select tests.c01b_send(tests.c01b_id(53), true) as v;
+-- A tabela temporária é do dono do teste: o id vai por set_config para a linha que roda como admin_a.
+select set_config('tests.c01b_pub_doc', (select document_id::text from public.document_versions where id = (select v from c01b_pub)), true);
+select tests.login('admin_a');
+select public.set_project_document_publication(current_setting('tests.c01b_pub_doc')::uuid);
+select tests.logout();
+select set_config('tests.c01b_docs', (select count(*)::text from public.documents where organization_id = tests.org('A')), true);
+select is(tests.c01b_send(tests.c01b_id(53), true), (select v from c01b_pub),
+  'Reenvio do mesmo pedido depois de despublicado devolve a versão já gravada');
+select ok((select count(*)::text from public.documents where organization_id = tests.org('A')) = current_setting('tests.c01b_docs')
+  and not (select visible_to_client from public.documents d join public.document_versions v on v.document_id = d.id
+    where v.id = (select v from c01b_pub)),
+  'Reenvio não cria documento nem publica de novo o PDF retirado');
+select is(public.project_pdf_request_version(tests.uid('admin_a'), tests.org('A'), tests.c01b_id(99), tests.c01b_id(53), repeat('b',64)), null,
+  'Mesmo id de pedido em outra obra não devolve a versão da primeira');
+select throws_ok($$ select public.record_project_pdf_request(tests.c01b_id(53), tests.uid('admin_a'), tests.org('A'), tests.c01b_id(1),
+    tests.c01b_pdf_slot(), 10, repeat('c',64), null, 'Projeto DEMONSTRATIVO', 'other', true, 'mesmas observações') $$,
+  '23514', 'O arquivo mudou depois do primeiro envio. Escolha o arquivo de novo e envie.',
+  'Mesmo id com arquivo diferente é recusado, em vez de devolver a versão antiga');
+select throws_ok($$ select public.project_pdf_request_version(tests.uid('admin_a'), tests.org('A'), tests.c01b_id(1), tests.c01b_id(53),
+    repeat('c',64)) $$, '23514', null, 'Conferência antes do envio também recusa arquivo diferente');
+select ok(not has_function_privilege('authenticated', 'public.record_project_pdf_request(uuid, uuid, uuid, uuid, uuid, bigint, text, uuid, text, public.document_category, boolean, text, boolean)', 'execute')
+  and not has_function_privilege('authenticated', 'public.project_pdf_request_version(uuid, uuid, uuid, uuid, text)', 'execute'),
+  'Gravação por pedido só pelo servidor');
+
 select set_config('request.jwt.claim.sub', '', true);
 select tests.login('admin_a');
 select is((select count(*)::int from storage.objects where bucket_id = 'org-files'), 0, 'Admin ativo não lê o bucket diretamente');

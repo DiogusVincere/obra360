@@ -1,7 +1,7 @@
 -- G-02c: "Publicar agora" e arquivar com o relógio do servidor; isenção do guard só para cargas administrativas;
 -- TRUNCATE bloqueado.
 begin;
-select plan(24);
+select plan(26);
 \ir _fixtures.inc
 
 create function tests.g02c(p_n int) returns uuid language sql immutable as $$
@@ -41,8 +41,10 @@ select is(tests.g02c_at(10, 'archived_at'), now() - interval '30 minutes', 'Carg
 select tests.login('eng_a');
 select lives_ok($$ select tests.g02c_insert(11, now() - interval '4 minutes') $$, 'Relógio 4 min atrasado: publica');
 select is(tests.g02c_at(11, 'published_at'), now(), 'Relógio 4 min atrasado: grava a hora do servidor');
-select lives_ok($$ select tests.g02c_insert(12, now() + interval '4 minutes') $$, 'Relógio 4 min adiantado: publica');
-select is(tests.g02c_at(12, 'published_at'), now(), 'Relógio 4 min adiantado: grava a hora do servidor (aparece já no portal)');
+select lives_ok($$ select tests.g02c_insert(12, 'now') $$, '"Publicar agora" como a tela envia: publica');
+select is(tests.g02c_at(12, 'published_at'), now(), '"Publicar agora" grava a hora do servidor (aparece já no portal)');
+select lives_ok($$ select tests.g02c_insert(40, now() + interval '4 minutes') $$, 'Agendado com o relógio do aparelho atrasado: aceito');
+select is(tests.g02c_at(40, 'published_at'), now() + interval '4 minutes', 'Data futura próxima fica agendada, não sai na hora');
 select lives_ok($$ select tests.g02c_insert(13, now() + interval '2 days') $$, 'Data futura distante: agenda');
 select is(tests.g02c_at(13, 'published_at'), now() + interval '2 days', 'Data futura distante continua agendada');
 select throws_ok($$ select tests.g02c_insert(14, now() - interval '10 minutes') $$, '23514', null,
@@ -70,9 +72,9 @@ select throws_ok(format($f$ update public.project_updates set archived_at = null
 select lives_ok(format($f$ update public.project_updates set archived_at = now() + interval '1 day' where id = %L $f$,
   tests.g02c(11)), 'Rearquivar aviso arquivado não muda nada');
 select is(tests.g02c_at(11, 'archived_at'), now(), 'Rearquivar mantém a data de arquivamento do servidor');
--- Bordas da janela de "agora" (±5 min)
+-- Bordas: futuro é sempre agendamento; passado só até 5 min
 select lives_ok($$ select tests.g02c_insert(16, now() + interval '6 minutes') $$, '+6 min: agenda');
-select is(tests.g02c_at(16, 'published_at'), now() + interval '6 minutes', '+6 min fica agendado (fora da janela de agora)');
+select is(tests.g02c_at(16, 'published_at'), now() + interval '6 minutes', '+6 min fica agendado');
 select throws_ok($$ select tests.g02c_insert(17, now() - interval '6 minutes') $$, '23514', null, '-6 min é recusado');
 select tests.logout();
 
