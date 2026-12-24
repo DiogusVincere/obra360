@@ -19,6 +19,20 @@ vi.mock('@/services/supabase', () => {
 
 afterEach(() => { search.byFrom = null; search.total = null })
 
+it('cliente gravado e lista que não recarrega: o aviso diz que gravou', async () => {
+  const view = mount(ClientsView, { props: { orgId: 'org' }, global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  await view.findAll('button').find((b) => b.text() === 'Novo cliente')!.trigger('click')
+  await view.get('section input').setValue('Cliente DEMONSTRATIVO')
+  rpc.mockResolvedValueOnce({ error: null })
+  search.error = new Error('Failed to fetch')
+  await view.get('section form').trigger('submit')
+  await flushPromises()
+  search.error = null
+  expect(view.get('[role="alert"]').text()).toMatch(/Cliente gravado.*recarregue a página antes de repetir/)
+  view.unmount()
+})
+
 it('página seguinte que vem vazia (outro usuário mexeu nos clientes) volta uma página, sem mostrar "Nenhum cliente encontrado"', async () => {
   const client = (n: number) => ({ id: `c${n}`, name: `Cliente ${n} DEMONSTRATIVO`, person_type: 'PF', email: null, phone: null, notes: null, archived_at: null, profile_id: null, document_number_masked: null })
   const first = Array.from({ length: 20 }, (_, n) => client(n))

@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { rememberFocus } from '@/shared/lib/focus'
 import { errorMessage } from '@/shared/lib/errors'
+import { savedButNotReloaded } from '@/shared/lib/reload'
 import {
   listAvailableProjectClients, listAvailableProjectMembers, listProjectLinks, setProjectClient, setProjectMember,
   setProjectMemberCanUpdate,
@@ -26,7 +27,8 @@ async function load() {
       listAvailableProjectMembers(props.orgId),
       props.canEdit ? listAvailableProjectClients(props.orgId) : Promise.resolve([]),
     ])
-  } catch (err) { error.value = errorMessage(err) }
+    return true
+  } catch (err) { error.value = errorMessage(err); return false }
 }
 
 async function setClient(id: string, archive: boolean) {
@@ -57,7 +59,7 @@ async function change(run: () => Promise<void>) {
   const back = rememberFocus()
   busy.value = true
   error.value = ''
-  try { await run(); await load() }
+  try { await run(); if (!await load()) error.value = savedButNotReloaded('Vínculo gravado.') }
   catch (err) { error.value = errorMessage(err) }
   finally { busy.value = false; await back() }
 }
