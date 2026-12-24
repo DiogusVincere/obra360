@@ -27,18 +27,21 @@ let lostSince = ''
 const lostNames = new Set<string>()
 const found = ref<{ id: string; name: string } | null>(null)
 const noticeEl = ref<HTMLElement | null>(null)
+// Criar outra de propósito: esquece a busca e já envia (o botão tocado some; o foco vai ao botão de criar se falhar).
 function createAnyway() {
   found.value = null
   lostSince = ''
   lostNames.clear()
+  return submit()
 }
+const submitEl = ref<HTMLButtonElement | null>(null)
 
 async function submit() {
   if (!documentIds.value) return
   error.value = ''
   found.value = null
   // O formulário fica inerte enquanto cria: o foco volta ao botão se a criação falhar.
-  const back = rememberFocus()
+  const back = rememberFocus(() => submitEl.value)
   // Hora tomada antes de chamar: um pedido lento não deixa a janela começar depois da gravação. Margem de 2 min para a
   // diferença entre o relógio do aparelho e o do servidor.
   const attemptAt = new Date(Date.now() - 2 * 60_000).toISOString()
@@ -125,6 +128,7 @@ async function submit() {
         @change="documentIds = $event"
       />
       <button
+        ref="submitEl"
         type="submit"
         :disabled="loading || !documentIds"
       >
