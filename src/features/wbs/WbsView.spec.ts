@@ -431,3 +431,16 @@ it('confirmar concluir com um envio com erro no serviço fecha o diálogo, mostr
   view.unmount()
   view = undefined as never
 })
+
+// US-12: "atualizar % ou quantidade do serviço em até 3 toques no modo campo". Cada interação do dedo conta um toque.
+it('US-12: lançar o progresso leva até 3 toques, contando o toque que abre o serviço', async () => {
+  await open(ALLOWED)
+  await vi.waitFor(() => expect(view.find('#wbs-item-servico').exists()).toBe(true))
+  let toques = 0
+  await item('servico').trigger('click'); toques++ // 1: abrir o serviço
+  await input('Percentual executado').setValue('60'); toques++ // 2: digitar o valor
+  await view.findAll('form').find((f) => f.element.contains(input('Percentual executado').element))!.trigger('submit'); toques++ // 3: Salvar progresso
+  expect(submit).toHaveBeenCalledOnce()
+  expect((submit.mock.calls[0] as unknown[])[0]).toMatchObject({ type: 'progress_entry.create', target_id: 'servico' })
+  expect(toques).toBeLessThanOrEqual(3)
+})

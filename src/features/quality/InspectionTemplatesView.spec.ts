@@ -145,3 +145,14 @@ it('modelo criado e a lista não recarregou: diz que a lista não foi atualizada
   expect(view.text()).toContain('A lista não foi atualizada')
   expect(view.text()).not.toContain('Nenhum modelo cadastrado')
 })
+
+// US-25: modelos-exemplo exibem o selo "Sugestão — validar com o RT"; os da empresa não.
+it('US-25: só o modelo de exemplo traz o selo "Sugestão — validar com o RT"', async () => {
+  view.unmount()
+  api.listTemplates.mockResolvedValue([{ ...template('exemplo'), is_demo: true }, { ...template('proprio'), is_demo: false }])
+  view = mount(InspectionTemplatesView, { props: { orgId: 'org' }, global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  const linha = (nome: string) => view.findAll('li').find((li) => li.text().includes(nome))!
+  expect(linha('Modelo exemplo DEMONSTRATIVO').text()).toContain('Sugestão — validar com o RT')
+  expect(linha('Modelo proprio DEMONSTRATIVO').text()).not.toContain('Sugestão — validar com o RT')
+})
