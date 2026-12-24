@@ -59,9 +59,18 @@ test('serviço e foto do dia salvos sem rede sincronizam uma única vez, mesmo c
   await page.getByRole('button', { name: 'Salvar rascunho' }).click()
   await expect(page.getByText(/Rascunho salvo neste aparelho/)).toBeVisible()
 
+  // Ordem dos envios ao voltar a rede: o rascunho sai antes da foto.
+  const sent: string[] = []
+  page.on('request', (r) => {
+    if (r.method() !== 'POST') return
+    if (r.url().includes('/rest/v1/rpc/save_daily_report_draft')) sent.push('rascunho')
+    else if (r.url().includes('/functions/v1/project-photo')) sent.push('foto')
+  })
   await context.setOffline(false)
   await page.evaluate("window.dispatchEvent(new Event('online'))")
   await expect(page.getByTestId('sync-indicator')).toContainText('Tudo enviado', { timeout: 60000 })
+  expect(sent.indexOf('rascunho'), `ordem: ${sent.join(', ')}`).toBeGreaterThanOrEqual(0)
+  expect(sent.indexOf('foto'), `ordem: ${sent.join(', ')}`).toBeGreaterThan(sent.indexOf('rascunho'))
   const state = await serverState(s)
   expect(state.services).toEqual([{ wbs_node_id: s.nodeId, node_name: 'Alvenaria DEMONSTRATIVO', note: 'Eixo A DEMONSTRATIVO' }])
   expect(state.attachments).toHaveLength(1)
