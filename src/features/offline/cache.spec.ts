@@ -14,12 +14,6 @@ function slow<T>() {
   return { promise, done }
 }
 
-it('aparelho sem espaço para a cópia: a leitura que o servidor atendeu chega à tela', async () => {
-  const put = vi.spyOn(db.cache, 'put').mockRejectedValueOnce(new DOMException('Sem espaço', 'QuotaExceededError'))
-  expect(await cachedRead('k', 'a', async () => 'dados DEMONSTRATIVOS')).toMatchObject({ value: 'dados DEMONSTRATIVOS', fromCache: false })
-  put.mockRestore()
-})
-
 describe('época do cache de leitura', () => {
   it('leitura de A iniciada antes do logout não repõe dados depois da limpeza', async () => {
     const fetchA = slow<string>()

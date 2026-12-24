@@ -130,10 +130,7 @@ export async function cachedRead<T>(key: string, userId: string | null, fetcher:
   // Pela fila de microtarefas: um erro síncrono do fetcher vira rejeição e passa pela mesma regra (rede x recusa).
   const live = Promise.resolve().then(() => fetcher(controller.signal)).then(async (value) => {
     answered.set(fullKey, Math.max(id, answered.get(fullKey) ?? 0))
-    // A cópia é conveniência: aparelho sem espaço não derruba a leitura que o servidor atendeu.
-    if (userId && current() && !droppedSince(fullKey, id)) {
-      await db.cache.put({ key: fullKey, user_id: userId, value: pack(value), saved_at: new Date().toISOString() }).catch(() => undefined)
-    }
+    if (userId && current() && !droppedSince(fullKey, id)) await db.cache.put({ key: fullKey, user_id: userId, value: pack(value), saved_at: new Date().toISOString() })
     return { value, fromCache: false, savedAt: null } as Cached<T>
   })
   // A leitura pendurada pode terminar (ou falhar) depois que a tela já usou a cópia: não vira rejeição solta.

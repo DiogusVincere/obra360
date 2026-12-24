@@ -158,14 +158,8 @@ export async function submit(input: NewOp, files?: FilesInput, options: {
   if (!userId) throw new Error('Entre novamente para salvar.')
   assertTabOwner(userId)
   const op = await (options.save ?? enqueue)(input, userId, Date.now(), files)
-  let after: OutboxOp | undefined
-  try {
-    await flush({ force: true })
-    after = await db.outbox.get(op.op_id)
-  } catch {
-    // Falha do aparelho depois de guardar (ex.: sem espaço): o registro está na fila e sai no próximo envio.
-    return 'queued'
-  }
+  await flush({ force: true })
+  const after = await db.outbox.get(op.op_id)
   if (!after) return 'sent'
   if (after.status === 'error') {
     const err = rejections.get(op.op_id) ?? new Error(after.last_error ?? 'Envio recusado.')
@@ -224,10 +218,7 @@ async function drain(force: boolean) {
       // Handler que só retorna depois de ver a sessão mudar não enviou nada: não tira da fila.
       if (!await isCurrent()) return
       // Relê o status antes de tirar da fila: se outra aba marcou erro, o item fica para o usuário decidir.
-      // Falha do aparelho ao tirar (sem espaço) não é recusa do servidor: fica pendente; o reenvio é idempotente pelo op_id.
-      const removed = await removeIfPending(op.op_id).catch(() => null)
-      if (removed === null) { schedule(backoffMs(op.attempts + 1)); return }
-      if (removed) {
+      if (await removeIfPending(op.op_id)) {
         syncState.lastSentAt = Date.now()
         syncState.lastSent = { type: op.type, target_id: op.target_id ?? null }
         syncState.sentCount++

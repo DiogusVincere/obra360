@@ -79,27 +79,6 @@ describe('fila offline', () => {
     expect(seen).toEqual(['30%', '50%'])
   })
 
-  it('servidor aceitou e o aparelho falha ao tirar da fila: fica pendente, nunca recusado', async () => {
-    let sent = 0
-    registerHandler('t', async () => { sent++ })
-    await enqueueAs(op('a'), 'u1')
-    const del = vi.spyOn(db.outbox, 'delete').mockRejectedValueOnce(new DOMException('Sem espaço', 'QuotaExceededError'))
-    await flush({ force: true })
-    del.mockRestore()
-    expect((await db.outbox.toArray())[0]?.status).toBe('pending')
-    await flush({ force: true })
-    expect(await db.outbox.count()).toBe(0)
-    expect(sent).toBe(2)
-  })
-
-  it('falha do aparelho no envio depois de guardar: submit diz "na fila", não "nada foi guardado"', async () => {
-    registerHandler('t', async () => { throw offline })
-    const update = vi.spyOn(db.outbox, 'update').mockRejectedValueOnce(new DOMException('Sem espaço', 'QuotaExceededError'))
-    expect(await submit(op('a'))).toBe('queued')
-    update.mockRestore()
-    expect(await db.outbox.count()).toBe(1)
-  })
-
   it('mantém a ordem: nada passa na frente de um envio pendente', async () => {
     const sent: string[] = []
     let fail = true

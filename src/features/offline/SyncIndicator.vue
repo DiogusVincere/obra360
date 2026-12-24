@@ -18,12 +18,6 @@ const session = useSessionStore()
 const { pending, failed, stale, readFailed } = useOutbox(computed(() => session.user?.id))
 const online = ref(typeof navigator === 'undefined' ? true : navigator.onLine)
 const open = ref(false)
-const retryError = ref('')
-async function retryOp(opId: string) {
-  retryError.value = ''
-  try { await retry(opId) }
-  catch { retryError.value = 'Não foi possível tentar de novo agora. O envio continua guardado no aparelho; confira o espaço livre e tente de novo.' }
-}
 function askDiscard(op: OutboxOp) {
   const question = isRdoOp(op) ? 'Descartar os dados locais deste envio do RDO?'
     : `Descartar “${op.label}”? O item será apagado deste aparelho e não poderá ser recuperado.${
@@ -115,10 +109,6 @@ const visible = computed(() => !online.value || !!status.value || syncState.sess
       Há {{ foreign }} {{ foreign === 1 ? 'envio' : 'envios' }} de outra pessoa neste aparelho, aguardando o login dela.
     </span>
     <span v-if="stale">Há itens esperando envio há mais de 24 horas. Abra o app com internet.</span>
-    <span
-      v-if="retryError"
-      role="alert"
-    >{{ retryError }}</span>
     <button
       v-if="pending.length || failed.length"
       type="button"
@@ -170,7 +160,7 @@ const visible = computed(() => !online.value || !!status.value || syncState.sess
               type="button"
               class="link"
               :disabled="writesBlocked"
-              @click="retryOp(op.op_id)"
+              @click="retry(op.op_id)"
             >
               Tentar de novo
             </button>
