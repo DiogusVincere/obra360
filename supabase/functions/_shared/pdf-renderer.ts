@@ -1,4 +1,25 @@
 export const MAX_PDF_BYTES = 15 * 1024 * 1024
+export const CLOUDFLARE_API = 'https://api.cloudflare.com'
+// Endereço da pilha local do Supabase visto de dentro do edge runtime (SUPABASE_URL do `supabase start`).
+const LOCAL_STACK = 'http://kong:8000'
+const LOCAL_HOSTS = ['127.0.0.1', 'localhost', 'host.docker.internal']
+
+/**
+ * Endereço da API de renderização. CLOUDFLARE_PDF_API_BASE (servidor falso do E2E) só vale com host local, http, sem
+ * usuário, caminho ou consulta, e com SUPABASE_URL igual à pilha local; em qualquer outro caso vale o endereço fixo:
+ * em produção o HTML leva dados da obra e o pedido leva o token, então nada de fora pode desviar o destino.
+ */
+export function rendererBase(env: (name: string) => string | undefined): string {
+  const override = env('CLOUDFLARE_PDF_API_BASE')?.trim()
+  const supabase = env('SUPABASE_URL')?.trim()
+  if (!override || !supabase || !URL.canParse(override) || !URL.canParse(supabase)) return CLOUDFLARE_API
+  const target = new URL(override)
+  const stack = new URL(supabase)
+  const local = target.protocol === 'http:' && LOCAL_HOSTS.includes(target.hostname) && !target.username
+    && !target.password && target.pathname === '/' && !target.search && !target.hash
+  const inStack = stack.origin === LOCAL_STACK && stack.pathname === '/' && !stack.username && !stack.search
+  return local && inStack ? target.origin : CLOUDFLARE_API
+}
 
 export interface PdfRenderer {
   render(html: string, options: { footer: string }): Promise<Uint8Array<ArrayBuffer>>
@@ -10,11 +31,11 @@ export function isPdf(bytes: Uint8Array) {
 }
 
 export class CloudflarePdfRenderer implements PdfRenderer {
-  constructor(private readonly account: string, private readonly token: string) {}
+  constructor(private readonly account: string, private readonly token: string, private readonly base = CLOUDFLARE_API) {}
 
   async render(html: string, { footer }: { footer: string }) {
     if (!/^[a-z0-9]+$/i.test(this.account) || !this.token) throw new Error('Renderização de PDF indisponível')
-    const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${this.account}/browser-rendering/pdf`, {
+    const response = await fetch(`${this.base}/client/v4/accounts/${this.account}/browser-rendering/pdf`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${this.token}`, 'Content-Type': 'application/json' },
       signal: AbortSignal.timeout(45000),

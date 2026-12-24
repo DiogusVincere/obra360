@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { type Page } from '@playwright/test'
 import { admin, userClient, type FieldScenario } from './support'
 /** Gera um JPEG real (320×240, sem EXIF/GPS) no próprio navegador para testar Storage local e img. */
-async function createDemoJpeg(page: Page, label: string): Promise<Buffer> {
+export async function createDemoJpeg(page: Page, label: string): Promise<Buffer> {
   const base64 = await page.evaluate((text) => {
     const canvas = document.createElement('canvas')
     canvas.width = 320

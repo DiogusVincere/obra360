@@ -1,6 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { publicKey, serverKey } from '../_shared/server-key.ts'
-import { CloudflarePdfRenderer, isPdf, MAX_PDF_BYTES } from '../_shared/pdf-renderer.ts'
+import { CloudflarePdfRenderer, isPdf, MAX_PDF_BYTES, rendererBase } from '../_shared/pdf-renderer.ts'
 import type { RdoPdfSource } from './template-v1.ts'
 import { DEFAULT_APP_NAME, RdoPdfTooLargeError, renderRdoPdf } from './template-v2.ts'
 
@@ -100,7 +100,7 @@ Deno.serve(async (request) => {
         const apiToken = Deno.env.get('CLOUDFLARE_API_TOKEN') ?? ''
         // Sem segredos não adianta tentar de novo: avisa que falta configuração.
         if (!/^[a-z0-9]+$/i.test(account) || !apiToken) return release(fail('A geração de PDF ainda não foi configurada neste ambiente. Avise o administrador da conta ou o suporte.', 503))
-        const renderer = new CloudflarePdfRenderer(account, apiToken)
+        const renderer = new CloudflarePdfRenderer(account, apiToken, rendererBase((name) => Deno.env.get(name)))
         const bytes = await renderRdoPdf(renderer, reservation.source, reservation.id, reservation.createdAt, { appName })
         const { error: uploadError } = await bucket.upload(key, bytes, { contentType: 'application/pdf', upsert: false })
         // Conflito de gravação é tratado abaixo: prevalecem os bytes já armazenados.

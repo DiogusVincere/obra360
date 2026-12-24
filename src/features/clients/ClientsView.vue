@@ -3,6 +3,7 @@ import { formatDateTime } from '@/shared/lib/format'
 import { computed, nextTick, reactive, ref, shallowRef, watch } from 'vue'
 import { supabase } from '@/services/supabase'
 import { errorMessage } from '@/shared/lib/errors'
+import { savedButNotReloaded } from '@/shared/lib/reload'
 import { LEAVE_MESSAGE, trackUnsavedForm } from '@/shared/lib/unsavedEdits'
 import { uuidv7 } from '@/shared/lib/uuid'
 import type { Tables } from '@/shared/types/database'
@@ -157,15 +158,21 @@ function save() {
     }
     if (error) throw error
     showForm.value = false
-    await load()
+    await reloadAfter('Cliente gravado.')
   })
+}
+
+// A gravação já aconteceu: se só a releitura falhar, a faixa de erro diz que gravou (load() mostra o erro dela sozinho).
+async function reloadAfter(done: string) {
+  await load()
+  if (loadFailed.value) error.value = savedButNotReloaded(done)
 }
 
 function changeDocument(row: Tables<'clients'>) {
   return action(async () => {
     const { error } = await supabase.rpc('set_client_document', { p_org: props.orgId, p_client: row.id, p_document: '' })
     if (error) throw error
-    await load()
+    await reloadAfter('Documento removido.')
   })
 }
 
@@ -178,7 +185,7 @@ function archive(row: Tables<'clients'>) {
     // Só fecha o formulário do próprio cliente: o de outro pode ter texto digitado.
     if (editing.value === row.id) showForm.value = false
     if (rows.value.length === 1 && page.value > 0) page.value -= 1
-    else await load()
+    else await reloadAfter('Alteração gravada.')
   })
 }
 
@@ -194,7 +201,7 @@ function invite(row: Tables<'clients'>) {
     if (token) link.value = new URL(`/convite/${token}`, window.location.origin).href
     else {
       notice.value = 'Conta existente vinculada ao cliente.'
-      await load()
+      await reloadAfter('Conta vinculada.')
     }
   })
 }
@@ -204,7 +211,7 @@ function revoke(row: Tables<'clients'>) {
     const { error } = await supabase.rpc('revoke_client_access', { p_org: props.orgId, p_client: row.id })
     if (error) throw error
     link.value = ''
-    await load()
+    await reloadAfter('Acesso revogado.')
   })
 }
 

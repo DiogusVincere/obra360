@@ -44,6 +44,18 @@ it('progresso recusado pelo servidor: a caixa volta ao valor gravado', async () 
   api.listProjectLinks.mockResolvedValue({ clients: [], members: [] })
 })
 
+it('vínculo gravado e lista que não recarrega: o aviso diz que gravou', async () => {
+  const view = mount(ProjectPeople, { props: { orgId: 'org', projectId: 'p', canEdit: true } })
+  await flushPromises()
+  api.setProjectClient.mockResolvedValueOnce(undefined)
+  api.listProjectLinks.mockRejectedValueOnce(new Error('Failed to fetch'))
+  await view.findAll('select')[0]!.setValue('c1')
+  await view.findAll('form')[0]!.trigger('submit')
+  await flushPromises()
+  expect(view.get('[role="alert"]').text()).toMatch(/Vínculo gravado.*recarregue a página antes de repetir/)
+  view.unmount()
+})
+
 it('os formulários de vínculo ficam inertes enquanto o vínculo é gravado', async () => {
   const view = mount(ProjectPeople, { props: { orgId: 'org', projectId: 'p', canEdit: true } })
   await flushPromises()

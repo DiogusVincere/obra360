@@ -48,6 +48,34 @@ it('"Tentar de novo": o botão some com o item e o foco vai para o botão da fil
   await vi.waitFor(() => expect(document.activeElement).toBe(toggle.element))
 })
 
+it('"Tentar de novo" que falha no aparelho mostra a mensagem em vez de sumir', async () => {
+  const op = await enqueueAs({ type: 't', payload: {}, org_id: 'o', label: 'Progresso DEMONSTRATIVO' }, 'u1')
+  await db.outbox.update(op.op_id, { status: 'error', last_error: 'Recusado.' })
+  view = mount(SyncIndicator, { attachTo: document.body, global: { stubs: { RouterLink: true } } })
+  await vi.waitFor(() => expect(view.text()).toContain('1 envio com erro'))
+  await view.get('button').trigger('click')
+  vi.spyOn(db, 'transaction').mockRejectedValueOnce(new DOMException('Sem espaço', 'QuotaExceededError') as never)
+  const again = view.findAll('button').find((item) => item.text() === 'Tentar de novo')!
+  ;(again.element as HTMLButtonElement).focus()
+  await again.trigger('click')
+  await vi.waitFor(() => expect(view.get('[role="alert"]').text()).toContain('O envio continua guardado no aparelho'))
+  // O item fica na lista: o foco volta ao próprio botão, sem a espera de 2 s pela lista.
+  await vi.waitFor(() => expect(document.activeElement).toBe(again.element), { timeout: 500 })
+})
+
+it('"Descartar" que falha no aparelho avisa que nada foi descartado', async () => {
+  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  const op = await enqueueAs({ type: 't', payload: {}, org_id: 'o', label: 'Progresso DEMONSTRATIVO' }, 'u1')
+  await db.outbox.update(op.op_id, { status: 'error', last_error: 'Recusado.' })
+  view = mount(SyncIndicator, { global: { stubs: { RouterLink: true } } })
+  await vi.waitFor(() => expect(view.text()).toContain('1 envio com erro'))
+  await view.get('button').trigger('click')
+  vi.spyOn(db, 'transaction').mockRejectedValueOnce(new DOMException('Sem espaço', 'QuotaExceededError') as never)
+  await view.findAll('button').find((item) => item.text() === 'Descartar')!.trigger('click')
+  await vi.waitFor(() => expect(view.get('[role="alert"]').text()).toContain('Nada foi descartado'))
+  expect(await db.outbox.count()).toBe(1)
+})
+
 it('falha ao ler o aparelho: avisa em vez de mostrar a lista vazia ou "Tudo enviado"', async () => {
   // Só a lista do usuário falha; a contagem de envios de outras pessoas segue normal.
   const where = db.outbox.where.bind(db.outbox)

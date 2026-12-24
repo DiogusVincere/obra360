@@ -91,6 +91,11 @@ jobs:
           PROJECT_PDF_ALLOWED_ORIGIN=http://localhost:$E2E_PORT
           PROJECT_PHOTO_ALLOWED_ORIGIN=http://localhost:$E2E_PORT,http://localhost:5184
           DATA_EXPORT_ALLOWED_ORIGIN=http://localhost:$E2E_PORT
+          # Renderizador de PDF falso (e2e/pdf-fake.mjs, servidor do Playwright): rdo-pdf e report-pdf só aceitam este
+          # endereço na pilha local (supabase/functions/_shared/pdf-renderer.ts). Conta e token são de mentira.
+          CLOUDFLARE_ACCOUNT_ID=contafalsae2e
+          CLOUDFLARE_API_TOKEN=token-falso-e2e-sem-valor
+          CLOUDFLARE_PDF_API_BASE=http://host.docker.internal:5189
           ENV
           # O E2E de CSP exige o download do ZIP quando esta variável existe no ambiente dele.
           echo "DATA_EXPORT_ALLOWED_ORIGIN=http://localhost:$E2E_PORT" >> "$GITHUB_ENV"
