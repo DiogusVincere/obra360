@@ -26,7 +26,7 @@ function saoPauloToday() {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date())
 }
 
-/** Foto DEMONSTRATIVA concluída no Storage e no banco, tirada agora (cai no período de hoje). */
+/** Foto DEMONSTRATIVA concluída no Storage e no banco, tirada agora (cai no período de hoje). Devolve a descrição única. */
 async function seedPhoto(s: FieldScenario, jpeg: Buffer, visibleToClient: boolean) {
   const db = admin()
   const id = randomUUID()
@@ -34,11 +34,13 @@ async function seedPhoto(s: FieldScenario, jpeg: Buffer, visibleToClient: boolea
     { contentType: 'image/jpeg', upsert: false })
   if (up.error) throw up.error
   const at = new Date(Date.now() - 60_000).toISOString()
+  const description = `Foto ${visibleToClient ? 'visivel' : 'interna'} DEMONSTRATIVA ${id}`
   const { error } = await db.from('attachments').insert({ id, organization_id: s.orgId, project_id: s.projectId, kind: 'photo',
     mime: 'image/jpeg', size_bytes: jpeg.byteLength, sha256_original: sha256(jpeg), sha256_stored: sha256(jpeg),
     upload_status: 'complete', uploaded_at: at, captured_at: at, author_id: s.userId, created_by: s.userId,
-    description: `Foto ${visibleToClient ? 'visível' : 'interna'} DEMONSTRATIVA`, visible_to_client: visibleToClient })
+    description, visible_to_client: visibleToClient })
   if (error) throw error
+  return description
 }
 
 async function projectName(s: FieldScenario) {
@@ -120,9 +122,12 @@ test('PDF do relatório: erro na tela, gerar de novo, abrir e abrir pelo link co
   await signIn(context, boss)
   const page = await context.newPage()
   // Uma foto visível ao cliente e uma interna, no período: o PDF embute só a visível, buscada no Storage pela função.
+  // Os bytes são iguais; a legenda (descrição única, impressa no modelo) diz qual entrou.
   const jpeg = await createDemoJpeg(page, 'DEMONSTRATIVO')
-  await seedPhoto(boss, jpeg, true)
-  await seedPhoto(boss, jpeg, false)
+  const shown = await seedPhoto(boss, jpeg, true)
+  const hidden = await seedPhoto(boss, jpeg, false)
+  await fake('/__observar', { contem: shown })
+  await fake('/__observar', { contem: hidden })
   await page.goto(`/org/${boss.orgId}/obras/${boss.projectId}/relatorios`)
   await page.getByLabel('Início').fill(today)
   await page.getByLabel('Fim').fill(today)
@@ -146,6 +151,8 @@ test('PDF do relatório: erro na tela, gerar de novo, abrir e abrir pelo link co
   if (error) throw error
   expect(reports).toEqual([{ pdf_sha256: sha256(pdf) }])
   expect(await checked(name), 'uma imagem embutida (data:), só a foto visível').toEqual({ pedidos: 2, problemas: [], imagens: 1 })
+  expect((await checked(shown)).pedidos, 'a legenda da foto visível está no PDF').toBeGreaterThanOrEqual(1)
+  expect((await checked(hidden)).pedidos, 'a foto interna não entra no PDF').toBe(0)
 
   await page.getByRole('button', { name: /^Criar link: / }).click()
   const shared = await page.getByLabel('Link do relatório').inputValue()
