@@ -1,5 +1,7 @@
 # Roteiro de implantação (Supabase + frontend)
 
+> **Quem vai publicar e não programa:** comece pela [lista do dono](lista-do-dono.md) (duas páginas, só o que você mesmo faz).
+
 Data: 20/12/2026 · Base: `origin/main` em `ee6376f` (6 Edge Functions, 2 buckets; as migrações são as de `supabase/migrations`).
 
 Preços, limites e planos de fornecedor (Supabase, Cloudflare): **conferir na data**. Este roteiro lista só nomes de
