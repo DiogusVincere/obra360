@@ -253,7 +253,7 @@ it('engenheiro sem permissão de validar retira, mas não concede: caixa desmarc
 
 const engineer = { id: 'e', profile_id: 'p-e', role: 'engineer', status: 'active', can_validate: false, profiles: { full_name: 'Engenheira DEMONSTRATIVO' } }
 
-it('"pode validar": recarga que falha ou resposta perdida avisam que a mudança pode ter sido gravada', async () => {
+it('"pode validar": recarga que falha, resposta perdida e permissão perdida dão cada uma o aviso certo', async () => {
   members.mockResolvedValue([engineer])
   const view = mount(MembersView, { props: { orgId: 'org' }, global: { stubs: { RouterLink: true, PageStamp: true } } })
   await flushPromises()
@@ -264,13 +264,24 @@ it('"pode validar": recarga que falha ou resposta perdida avisam que a mudança 
   await flushPromises()
   expect(setValidate).toHaveBeenCalledWith('e', true)
   expect(view.get('[role="alert"]').text()).toContain('A mudança pode ter sido gravada, mas a lista não foi atualizada')
-  // A gravação não teve resposta: a caixa volta e o aviso diz que pode ter gravado.
+  // A gravação não teve resposta e a recarga deu certo: a lista já mostra o gravado, sem pedir para recarregar.
   // (a caixa ficou marcada na tela: desmarcar é a próxima mudança)
   setValidate.mockRejectedValueOnce(new Error('Failed to fetch'))
   await box().setValue(false)
   await flushPromises()
-  expect(view.get('[role="alert"]').text()).toContain('pode ter sido gravada: recarregue a página')
-  expect((box().element as HTMLInputElement).checked).toBe(true)
+  expect(view.get('[role="alert"]').text()).toBe('A resposta não chegou. A lista mostra o que está gravado.')
+  // Resposta perdida e recarga que também falha: aí sim pede para recarregar.
+  setValidate.mockRejectedValueOnce(new Error('Failed to fetch'))
+  members.mockRejectedValueOnce(new Error('Failed to fetch'))
+  await box().setValue(false)
+  await flushPromises()
+  expect(view.get('[role="alert"]').text()).toContain('Recarregue a página para conferir.')
+  // Permissão perdida (PGRST116 com code): só a recusa, sem "pode ter sido gravada".
+  setValidate.mockRejectedValueOnce(Object.assign(new Error('Não foi possível alterar: você não tem mais permissão para esta pessoa. Atualize a página.'), { code: 'PGRST116' }))
+  await box().setValue(false)
+  await flushPromises()
+  expect(view.get('[role="alert"]').text()).toContain('não tem mais permissão')
+  expect(view.get('[role="alert"]').text()).not.toContain('pode ter sido gravada')
   view.unmount()
 })
 

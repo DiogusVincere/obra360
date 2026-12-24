@@ -6,7 +6,7 @@ import {
 } from './api'
 import { useSessionStore } from '@/features/auth/session'
 import { canOfferValidate, defaultCanValidate, inviteExpiryLabel } from './rules'
-import { errorMessage } from '@/shared/lib/errors'
+import { errorMessage, isLostResponse } from '@/shared/lib/errors'
 import { NEW_LINK_HINT, trackOpenLink, trackUnsavedEdits } from '@/shared/lib/unsavedEdits'
 import { rememberFocus } from '@/shared/lib/focus'
 import { formatDateTime, ROLE_LABELS } from '@/shared/lib/format'
@@ -149,16 +149,18 @@ async function toggleValidate(id: string, event: Event) {
   const box = event.target as HTMLInputElement
   const value = box.checked
   error.value = ''
+  // Resposta perdida: o banco pode ter gravado; a recarga logo abaixo é que mostra o valor real.
+  let lost = false
   try {
     await setCanValidate(id, value)
   } catch (e) {
     box.checked = !value
-    // Sem código, a resposta não chegou (rede): o banco pode ter gravado mesmo assim.
-    const lost = !(e as { code?: string } | null)?.code
-    await fail(lost ? `${errorMessage(e)} A mudança pode ter sido gravada: recarregue a página para conferir.` : errorMessage(e))
+    lost = isLostResponse(e)
+    if (!lost) await fail(errorMessage(e))
   }
   try {
     await load()
+    if (lost) await fail('A resposta não chegou. A lista mostra o que está gravado.')
   } catch {
     if (!error.value) await fail('A mudança pode ter sido gravada, mas a lista não foi atualizada. Recarregue a página para conferir.')
   }
