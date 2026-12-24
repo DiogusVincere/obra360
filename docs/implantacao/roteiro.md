@@ -29,6 +29,10 @@ node scripts/deploy.mjs --ensaio
 - Monta o site e confere se ele responde. No fim, abre o app em `http://localhost:5173`.
 - O e-mail de login chega na caixa de teste local (Mailpit), cujo endereço o script mostra no fim.
 - Ctrl+C para o app; `npx supabase stop` para o banco.
+- Se o Supabase local já estiver no ar, o ensaio para sem gravar nada: pode ser de outra pasta ou pessoa. Para repetir o
+  seu próprio ensaio com ele, rode com `--usar-supabase-no-ar`.
+- O nome do projeto (`project_id`) e as portas do Supabase local ficam em `supabase/config.jsonc`, e o app usa a porta
+  5173; dois ensaios ao mesmo tempo no mesmo computador exigem trocar esses valores numa das cópias.
 - O Supabase local é só para ensaio: não serve de produção nem deve ser exposto na internet.
 
 **Deploy de verdade** (projeto Supabase na nuvem + Cloudflare). Antes, uma vez, à mão:

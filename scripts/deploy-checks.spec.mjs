@@ -1,7 +1,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { autoConfirmed, confirmationCode, emailProblems, jobOutcome, mainProblem, orderProblem, partMb, untrackedProblem }
+import { autoConfirmed, confirmationCode, emailProblems, jobOutcome, mainProblem, orderProblem, partMb, runningStackProblem,
+  untrackedProblem }
   from './deploy-checks.mjs'
 
 describe('mainProblem', () => {
@@ -94,6 +95,29 @@ describe('jobOutcome', () => {
   it('502 sem esses campos e 500 são falha', () => {
     expect(jobOutcome('obra360-cleanup-project-pdf', 502, '{"error":"Falha ao listar envios expirados"}')).toBe('fail')
     expect(jobOutcome('obra360-cleanup-project-pdf', 500, '')).toBe('fail')
+  })
+})
+
+describe('runningStackProblem', () => {
+  it('pilha parada: segue sem aviso', () => {
+    expect(runningStackProblem({ running: false, reuse: false })).toBeNull()
+  })
+  it('pilha no ar sem a opção: para, diz que pode ser de outra sessão e não manda parar', () => {
+    const r = runningStackProblem({ running: true, reuse: false })
+    expect(r?.stop).toMatch(/outr[oa]/)
+    expect(r?.stop).toContain('--usar-supabase-no-ar')
+    expect(r?.stop).not.toContain('supabase stop')
+    expect(r?.warn).toBeUndefined()
+  })
+  it('pilha no ar com --usar-supabase-no-ar: segue e avisa que grava nela', () => {
+    const r = runningStackProblem({ running: true, reuse: true })
+    expect(r?.stop).toBeUndefined()
+    expect(r?.warn).toMatch(/banco local/)
+  })
+  it('deploy.mjs: confere a pilha no ar antes de gravar o .env', () => {
+    const source = fs.readFileSync(path.join(process.cwd(), 'scripts', 'deploy.mjs'), 'utf8')
+    expect(source.indexOf('runningStackProblem({')).toBeGreaterThan(0)
+    expect(source.indexOf('runningStackProblem({')).toBeLessThan(source.indexOf('fs.writeFileSync(envFile'))
   })
 })
 

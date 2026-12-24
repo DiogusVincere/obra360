@@ -75,6 +75,23 @@ export function emailProblems(auth, repoTemplate) {
   return { errors, warnings }
 }
 
+/**
+ * Ensaio com o Supabase local já no ar: pode ser a pilha de outra sessão ou pasta com o mesmo project_id.
+ * Sem --usar-supabase-no-ar, para antes de gravar qualquer coisa; com ela, segue e avisa.
+ */
+export function runningStackProblem({ running, reuse }) {
+  if (!running) return null
+  if (!reuse) {
+    return {
+      stop: 'o Supabase local já está no ar e pode ser de outro ensaio ou de outra pasta deste projeto: nada foi gravado.'
+        + ' Confira de quem é a pilha (`npx supabase status` nesta pasta, Docker Desktop > Containers) antes de pará-la.'
+        + ' Se é a do seu ensaio anterior, rode de novo com --usar-supabase-no-ar.',
+    }
+  }
+  return { warn: 'AVISO: usando o Supabase local que já estava no ar (--usar-supabase-no-ar): as migrações, a chave de'
+    + ' demonstração e os agendamentos vão para esse banco local.' }
+}
+
 /** Nenhum passo que grava antes da última conferência que só lê: se a conferência falhar, nada pode ter mudado. */
 export function orderProblem(steps) {
   const lastCheck = steps.findLastIndex((s) => s.kind === 'confere')

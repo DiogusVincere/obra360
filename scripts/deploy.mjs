@@ -23,10 +23,10 @@ import net from 'node:net'
 import path from 'node:path'
 import readline from 'node:readline/promises'
 import { autoConfirmed, confirmationCode, emailProblems, jobOutcome, mainProblem, orderProblem, partMb, PUBLISHED_PATHS,
-  untrackedProblem }
+  runningStackProblem, untrackedProblem }
   from './deploy-checks.mjs'
 
-const OPTIONS = ['--ensaio', '--sem-navegador']
+const OPTIONS = ['--ensaio', '--sem-navegador', '--usar-supabase-no-ar']
 const unknown = process.argv.slice(2).filter((a) => !OPTIONS.includes(a))
 if (unknown.length) {
   // Um erro de digitação (--ensaios) não pode virar deploy de verdade.
@@ -36,6 +36,11 @@ if (unknown.length) {
 const ENSAIO = process.argv.includes('--ensaio')
 if (process.argv.includes('--sem-navegador') && !ENSAIO) {
   console.error('--sem-navegador só vale junto com --ensaio.')
+  process.exit(1)
+}
+const REUSE_STACK = process.argv.includes('--usar-supabase-no-ar')
+if (REUSE_STACK && !ENSAIO) {
+  console.error('--usar-supabase-no-ar só vale junto com --ensaio.')
   process.exit(1)
 }
 const KEEP_RUNNING = ENSAIO && !process.argv.includes('--sem-navegador')
@@ -312,6 +317,10 @@ step('confere', 'Conferir ferramentas e variáveis', async () => {
 step('confere', ENSAIO ? 'Subir o Supabase local' : 'Confirmar o projeto de destino', async () => {
   if (ENSAIO) {
     const running = spawnSync(process.execPath, [SUPABASE_CLI, 'status'], { cwd: ROOT, env: childEnv(), stdio: 'ignore' }).status === 0
+    // Antes de gravar qualquer coisa, inclusive o .env abaixo: a pilha no ar pode ser de outra sessão.
+    const stack = runningStackProblem({ running, reuse: REUSE_STACK })
+    if (stack?.stop) fail(stack.stop)
+    if (stack?.warn) console.log(`      ${stack.warn}`)
     // As funções locais leem as origens de supabase/functions/.env (ignorado pelo git) ao subir, como no CI.
     // Só origens, nenhum segredo; outras linhas do arquivo ficam como estão.
     const envFile = path.join(ROOT, 'supabase', 'functions', '.env')
@@ -321,8 +330,13 @@ step('confere', ENSAIO ? 'Subir o Supabase local' : 'Confirmar o projeto de dest
     const kept = before.split(/\r?\n/).filter((l) => l.trim() && !origins.some((n) => l.startsWith(`${n}=`)))
     const after = [...kept, ...origins.map((n) => `${n}=${LOCAL_SITE}`)].join('\n') + '\n'
     if (after !== before) {
+      // A pilha no ar só lê o .env ao subir: gravar agora não adiantaria.
+      if (running) {
+        fail('as origens de supabase/functions/.env precisam mudar, e o Supabase local no ar só lê o arquivo ao subir.'
+          + ' Nada foi gravado. Se a pilha é do seu ensaio, pare-a com `npx supabase stop` nesta pasta e rode de novo'
+          + ' sem --usar-supabase-no-ar; se não é, não pare a pilha de outra sessão.')
+      }
       fs.writeFileSync(envFile, after)
-      if (running) fail('supabase/functions/.env mudou e o Supabase local já estava no ar: rode `npx supabase stop` e de novo.')
     }
     if (!running) {
       console.log('      subindo o Supabase local (na primeira vez baixa as imagens do Docker; pode levar alguns minutos)')
@@ -718,7 +732,7 @@ step('depois', 'Checar a saúde', async () => {
   let ok = false
   const domainHint = E.SITE_URL && !ENSAIO && !E.SITE_URL.endsWith('.workers.dev')
     ? '\n      Domínio próprio: confira se ele está ligado ao Worker obra360-web (Cloudflare > Domains & Routes).' : ''
-  const restartHint = ENSAIO ? '\n      Se for CORS: rode `npx supabase stop` e o ensaio de novo (as funções leem as origens ao subir).' : ''
+  const restartHint = ENSAIO ? '\n      Se for CORS e a pilha for deste ensaio: rode `npx supabase stop` nesta pasta e o ensaio de novo (as funções leem as origens ao subir).' : ''
   try {
     const problems = []
     const home = await http(`${base}/`)
@@ -806,8 +820,13 @@ for (const [i, s] of steps.entries()) {
       ? `Já gravado antes deste passo: ${written.join('; ')}.`
       : 'Nada foi gravado no banco, nos serviços nem no site.'
     const partial = s.kind === 'grava' ? ' Este passo grava e pode ter ficado pela metade; rodar de novo o completa.' : ''
+    const stack = ENSAIO && ctx.startedSupabase
+      ? '\nO Supabase local iniciado por este ensaio ficou no ar. Para repetir com ele, rode de novo com'
+        + ' --usar-supabase-no-ar; para pará-lo, `npx supabase stop` nesta pasta.'
+      : ''
     console.error(`\nPAROU no passo ${i + 1} (${s.name}):\n      ${msg}\n${done}${partial}`
-      + '\nOs passos seguintes não foram feitos. Corrija e rode de novo (o script pode rodar outra vez sem estragar nada).')
+      + '\nOs passos seguintes não foram feitos. Corrija e rode de novo (o script pode rodar outra vez sem estragar nada).'
+      + stack)
     process.exit(1)
   }
 }
