@@ -27,7 +27,12 @@ vi.mock('@/services/supabase', () => {
   }
 })
 vi.mock('@/shared/config', () => ({ config: { supabaseUrl: 'http://127.0.0.1:54321' } }))
-vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }) }))
+const route = vi.hoisted(() => ({ value: null as unknown as { query: Record<string, string> } }))
+vi.mock('vue-router', async () => {
+  const { reactive } = await import('vue')
+  route.value = reactive({ query: {} })
+  return { useRoute: () => route.value }
+})
 vi.mock('@/features/offline/sync', async (original) => ({
   ...await original<typeof import('@/features/offline/sync')>(), submit,
 }))
@@ -55,6 +60,7 @@ beforeEach(async () => {
   answers.wait = null
   answers.edit = false
   answers.second = false
+  route.value.query = {}
   submit.mockReset().mockResolvedValue('sent')
   Object.assign(answers, START)
   await db.cache.clear()
@@ -152,6 +158,70 @@ it.each([
   await vi.waitFor(() => expect(view.text()).toContain(done))
   expect(field().element.value).toBe(value)
 }, 15_000)
+
+const panelOpen = (id: string) => view.find(`#wbs-painel-titulo-${id}`).exists()
+/** Permissão vinda do aparelho (o vínculo falha por rede): a fila enviada relê tudo com load(false, true). */
+async function openFromLink(id: string) {
+  Object.assign(answers, { edit: true, second: true })
+  await open(ALLOWED)
+  await vi.waitFor(async () => expect(await db.cache.count()).toBe(2))
+  route.value.query = { servico: id }
+  await open({ data: null, error: { message: 'TypeError: Failed to fetch', code: '' } })
+  await vi.waitFor(() => expect(panelOpen(id)).toBe(true))
+}
+/** Releitura de fundo que chegou: o nome novo na tela prova que ela passou. */
+async function backgroundReload() {
+  answers.name = 'Alvenaria relida DEMONSTRATIVO'
+  syncState.lastSentAt++
+  await vi.waitFor(() => expect(view.text()).toContain('Alvenaria relida DEMONSTRATIVO'))
+  await flushPromises()
+}
+
+it('link ?servico=: releitura de fundo com outro item aberto e texto digitado não pergunta nem troca', async () => {
+  const ask = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  await openFromLink('servico')
+  await view.get('#wbs-item-outro').trigger('click')
+  const weight = view.findAll('label').filter((l) => l.text().startsWith('Peso')).map((l) => l.find('input')).find((i) => i.exists())!
+  await weight.setValue('7')
+  ask.mockClear()
+  await backgroundReload()
+  expect(ask).not.toHaveBeenCalled()
+  expect(panelOpen('outro')).toBe(true)
+  expect(panelOpen('servico')).toBe(false)
+  expect((weight.element as HTMLInputElement).value).toBe('7')
+})
+
+it('link ?servico=: o item que a pessoa fechou não reabre numa releitura de fundo', async () => {
+  await openFromLink('servico')
+  await view.get('#wbs-item-servico').trigger('click')
+  expect(panelOpen('servico')).toBe(false)
+  await backgroundReload()
+  expect(panelOpen('servico')).toBe(false)
+})
+
+it('link ?servico=: o item que ainda não tinha chegado abre no "Tentar de novo"', async () => {
+  await open(ALLOWED)
+  await vi.waitFor(async () => expect(await db.cache.count()).toBe(2))
+  // A cópia do aparelho não tem o item do link e o servidor demora: nada abre ainda.
+  route.value.query = { servico: 'outro' }
+  let arrive!: () => void
+  answers.wait = new Promise((resolve) => { arrive = resolve })
+  answers.second = true
+  await open(ALLOWED)
+  await vi.waitFor(() => expect(view.text()).toContain('O servidor ainda não respondeu'), { timeout: 5_000 })
+  expect(panelOpen('outro')).toBe(false)
+  answers.wait = null
+  await view.findAll('button').find((b) => b.text() === 'Tentar de novo')!.trigger('click')
+  await vi.waitFor(() => expect(panelOpen('outro')).toBe(true))
+  arrive()
+})
+
+it('link ?servico=: outro link na mesma obra abre o item novo', async () => {
+  await openFromLink('servico')
+  route.value.query = { servico: 'outro' }
+  await vi.waitFor(() => expect(panelOpen('outro')).toBe(true))
+  expect(panelOpen('servico')).toBe(false)
+})
 
 it('lista de fotografias de progresso: a resposta antiga não cobre a mais nova', async () => {
   const shot = (id: string, physical: number) => ({ id, kind: 'manual', taken_at: '2026-12-01T12:00:00Z', published: false,
