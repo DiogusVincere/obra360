@@ -61,13 +61,18 @@ const existingVersion = ref('')
 watch(() => `${form.value.type} ${form.value.number.trim()}`, () => { uploaded.value = null })
 // O arquivo escolhido no aparelho também conta: trocar de registro sem perguntar apagaria a escolha.
 const markSaved = trackUnsavedForm(() => [form.value, existingVersion.value, fileInput.value?.files?.length ?? 0], () => showForm.value)
-const availablePdfs = ref<{ id: string; label: string }[]>([])
+const availablePdfs = ref<{ id: string; documentId: string; label: string }[]>([])
 // Tipo ou número mudaram: o PDF do registro antigo sai da lista.
 const offeredPdfs = computed(() => {
   const old = editing.value
   const renamed = !!old && (form.value.type !== old.type || form.value.number.trim() !== old.number)
-  return renamed ? availablePdfs.value.filter((pdf) => pdf.id !== old.document_version_id) : availablePdfs.value
+  if (!renamed) return availablePdfs.value
+  // Toda versão do documento do registro antigo é comprovante dele, não só a vinculada.
+  const oldDocument = availablePdfs.value.find((pdf) => pdf.id === old.document_version_id)?.documentId
+  return availablePdfs.value.filter((pdf) => pdf.id !== old.document_version_id && (!oldDocument || pdf.documentId !== oldDocument))
 })
+// Escolha que saiu da lista (o número mudou): zera, para o campo de arquivo voltar a valer e a mensagem de erro ter onde agir.
+watch(offeredPdfs, (list) => { if (existingVersion.value && !list.some((pdf) => pdf.id === existingVersion.value)) existingVersion.value = '' })
 
 async function loadRows() {
   const { data, error } = await supabase.from('technical_responsibilities').select('*')
@@ -75,11 +80,11 @@ async function loadRows() {
   if (error) throw error
   rows.value = data
   if (edit.value) {
-    const pdfs = await supabase.from('documents').select('title, document_versions!document_versions_document_fk(id, version)')
+    const pdfs = await supabase.from('documents').select('id, title, document_versions!document_versions_document_fk(id, version)')
       .eq('organization_id', props.orgId).eq('project_id', props.projectId)
       .eq('category', 'technical_responsibility').is('archived_at', null).order('title')
     if (pdfs.error) throw pdfs.error
-    availablePdfs.value = pdfs.data.flatMap((doc) => doc.document_versions.map((v) => ({ id: v.id, label: `${doc.title} · versão ${v.version}` })))
+    availablePdfs.value = pdfs.data.flatMap((doc) => doc.document_versions.map((v) => ({ id: v.id, documentId: doc.id, label: `${doc.title} · versão ${v.version}` })))
   }
 }
 
@@ -142,7 +147,7 @@ async function save() {
     const renamedRecord = !!editing.value && (f.type !== editing.value.type || f.number.trim() !== editing.value.number)
     // Escolher na lista o próprio PDF antigo não vale: ele continua sendo do outro registro.
     const oldPdf = renamedRecord ? editing.value?.document_version_id : undefined
-    if (oldPdf && !file && !uploaded.value && (!existingVersion.value || existingVersion.value === oldPdf)) {
+    if (oldPdf && !file && !uploaded.value && (!existingVersion.value || !offeredPdfs.value.some((pdf) => pdf.id === existingVersion.value))) {
       fail('pdf', `O PDF anexado é do registro ${editing.value?.type} ${editing.value?.number}. Anexe o PDF de ${f.type} ${f.number.trim()} ou escolha um PDF já enviado.`)
     }
     if (file && !uploaded.value) {

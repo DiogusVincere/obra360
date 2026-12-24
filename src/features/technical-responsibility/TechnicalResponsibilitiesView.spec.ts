@@ -194,13 +194,19 @@ it('botões repetidos de cada registro têm nome distinto para o leitor de tela'
 it('número trocado: o PDF do registro antigo sai da lista e, se escolhido antes, é recusado', async () => {
   s.rows = [row]
   s.failSave = 0
-  s.docs = [{ title: 'ART 111', document_versions: [{ id: 'versao-0', version: 1 }] }, { title: 'ART 222', document_versions: [{ id: 'versao-9', version: 1 }] }]
+  // O documento do registro antigo tem duas versões: nenhuma das duas pode ir para o registro novo.
+  s.docs = [{ id: 'doc-111', title: 'ART 111', document_versions: [{ id: 'versao-0', version: 2 }, { id: 'versao-1', version: 1 }] },
+    { id: 'doc-222', title: 'ART 222', document_versions: [{ id: 'versao-9', version: 1 }] }]
   const view = await openForm(/editar registro/i)
   const f = view.get('form')
   const pick = () => f.findAll('select').find((sel) => sel.findAll('option').some((o) => o.element.value === 'versao-9'))!
-  await pick().setValue('versao-0')
+  await pick().setValue('versao-1')
+  expect(f.get('input[type="file"]').attributes('disabled')).toBeDefined()
   await f.findAll('input[type="text"], input:not([type])')[0]!.setValue('222')
-  expect(pick().findAll('option').map((o) => o.element.value)).not.toContain('versao-0')
+  expect(pick().findAll('option').map((o) => o.element.value)).toEqual(['', 'versao-9'])
+  // A escolha saiu da lista: o campo de arquivo volta a valer para anexar o comprovante novo.
+  expect((pick().element as HTMLSelectElement).value).toBe('')
+  expect(f.get('input[type="file"]').attributes('disabled')).toBeUndefined()
   await f.trigger('submit'); await flushPromises()
   expect(view.text()).toContain('O PDF anexado é do registro ART 111')
   expect(s.tried).toHaveLength(0)
