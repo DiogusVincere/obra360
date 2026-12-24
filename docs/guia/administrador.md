@@ -26,10 +26,10 @@ Se você recebeu um convite para uma empresa que já existe, **não use a seçã
 
 ### 3. Convidar a equipe (RT e colaboradores)
 1. No painel da empresa, abra "Equipe e clientes".
-2. Em "Convidar pessoa", confira o e-mail antes de enviar e escolha o papel mínimo necessário: Engenheiro(a) / RT, Colaborador(a) ou Administrador. **Para o cliente, use o passo 4**, não este.
+2. Em "Convidar pessoa", confira o e-mail antes de enviar e escolha o papel mínimo necessário: Engenheiro(a) / RT, Colaborador(a) ou Administrador (esta opção só aparece para quem é administrador). **Para o cliente, use o passo 4**, não este.
 3. Toque em "Gerar link de convite". O **link do convite** vale 72 horas e deixa de valer quando a pessoa aceita (antes disso ela pode abrir de novo); ele só aparece nesta tela. Não é o **link de acesso** que chega por e-mail a cada entrada: esse vale pouco tempo e só uma vez.
-4. Toque em "Copiar link" e envie por canal direto à pessoa, não por grupo. Enquanto a tela estiver aberta, o link também fica em "Convites gerados"; se sair da tela, ele não aparece mais (só o estado do convite) e é preciso gerar outro. "Cancelar convite" derruba o link.
-5. Em "Pessoas", marque "Pode validar serviços" só para quem for o RT.
+4. Toque em "Copiar link" e envie por canal direto à pessoa, não por grupo. Enquanto a tela estiver aberta, o link também fica em "Convites gerados"; se sair da tela, ele não aparece mais (só o estado do convite) e é preciso gerar outro. "Cancelar convite" derruba o link e o app avisa "Convite de … cancelado."
+5. Em "Pessoas", marque "Pode validar serviços" só para quem for o RT. Só o administrador, ou quem já valida, concede essa permissão; engenheiro(a) sem ela só pode retirar. A caixa de um administrador só outro administrador muda.
 
 ### 4. Cadastrar o cliente e dar acesso ao portal
 Ordem: cadastre o cliente (itens 1 a 3), depois cadastre a obra e vincule o cliente a ela (passo 5) e só então conceda o acesso (item 4), para ele já encontrar a obra ao entrar.
@@ -39,7 +39,7 @@ Ordem: cadastre o cliente (itens 1 a 3), depois cadastre a obra e vincule o clie
 4. Na linha do cliente, toque em "Conceder acesso ao portal". Aparece o "Link do convite": toque em "Copiar link" e envie direto ao cliente (vale até o cliente aceitar e só fica na tela enquanto você não sair dela; se perder, conceda de novo). Se a pessoa já tem conta, aparece "Conta existente vinculada ao cliente" e não há link para copiar: avise o cliente para entrar normalmente. "Revogar acesso e convites" tira o acesso.
 
 ### 5. Cadastrar a obra
-1. No painel, toque em "Nova obra" e preencha Identificação, Classificação, Imóvel e legal, e Datas.
+1. No painel, toque em "Nova obra" e preencha Identificação, Classificação, Imóvel e legal, e Datas. Em "Imóvel e legal", o "Endereço" é só da equipe; "Bairro" e "Cidade" (com a "UF") o cliente vê no portal; sem bairro nem cidade, nada aparece.
 2. Toque em "Salvar obra".
 3. Na obra, em "Vincular cliente", escolha o cliente. Em "Atribuir colaborador", escolha quem trabalha nela.
 4. Em "Documentos", use "Enviar PDF". Só vai ao cliente o que for publicado ("Publicar versão"). "Despublicar documento" tira do portal.
@@ -99,7 +99,7 @@ Instalar no celular, abrir sem internet, modo só para leitura e atualização d
 - **"Tentar novamente":** busca de novo os dados da tela. Não reenvia o que está no aparelho (isso é "Enviar agora", ou "Tentar de novo" na lista de itens com erro).
 - **"Nova versão disponível":** salve o que estiver digitando e só depois toque em "Atualizar". Texto não salvo se perde se você confirmar; itens já salvos no aparelho continuam guardados. Se aparecer "Copie antes o link gerado nesta tela", copie o link antes de atualizar.
 - **Link de acesso não chegou:** olhe a pasta de spam (lixo eletrônico), confira se o e-mail está certo e peça um novo link.
-- **Link de acesso ou convite não abre:** ele vale pouco tempo e só uma vez, e precisa abrir no mesmo aparelho. Peça outro. Para convite, gere um novo em "Equipe e clientes".
+- **Link de acesso ou convite não abre:** ele vale pouco tempo e só uma vez, e precisa abrir no mesmo aparelho. Peça outro. Para convite, gere um novo em "Equipe e clientes". Se aparecer "A conta … continua aberta neste aparelho", toque em "Sair desta conta e pedir outro link": o convite continua valendo.
 - **Enviou convite para o e-mail errado:** use "Cancelar convite" e gere outro.
 - **"Fechar RDO" não aparece ou não funciona:** precisa de internet e de rascunho salvo. Fechado, o RDO não se edita; use "Registrar adendo".
 - **Itens com erro:** "Tentar de novo". Se repetir, anote o texto do erro e o horário e avise quem conduz o piloto.

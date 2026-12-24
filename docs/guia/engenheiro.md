@@ -57,8 +57,9 @@ Abra o link de convite que o administrador mandou, no mesmo aparelho que você v
 
 ### 6. Registrar ART, RRT e TRT
 1. Na obra, abra "ART, RRT e TRT" e toque em "Novo registro".
-2. Preencha tipo, número, profissional, conselho, atividades técnicas e situação. "PDF (opcional)" anexa o comprovante.
+2. Preencha tipo, número, profissional, conselho, atividades técnicas e situação. "PDF (opcional)" anexa o comprovante, ou use "Usar PDF já enviado".
 3. "Salvar registro". Confira número e autenticidade no conselho.
+4. Para corrigir, toque em "Editar registro". Se mudar o tipo ou o número, o PDF do registro antigo não vale mais: anexe o do novo registro ou escolha outro PDF já enviado, senão o app recusa. Ao trocar de registro com algo digitado ou um PDF escolhido, o app pergunta antes de descartar.
 
 ### 7. Publicar ao cliente
 1. Na obra, abra "EAP e progresso" e vá até "Fotografias do progresso". "Registrar fotografia agora" guarda o percentual de avanço da obra naquele momento (não é foto de câmera). Depois, na lista dessa mesma parte, "Publicar ao cliente".
@@ -96,7 +97,7 @@ Instalar no celular, abrir sem internet, modo só para leitura e atualização d
 - **"Nova versão disponível":** salve o que estiver digitando e só depois toque em "Atualizar". Texto não salvo se perde se você confirmar; itens já salvos no aparelho continuam guardados. Se aparecer "Copie antes o link gerado nesta tela", copie o link antes de atualizar.
 - **"A obra não foi salva":** ela mudou depois que você abriu a tela, ou o seu acesso mudou. Anote o que digitou (recarregar descarta), recarregue a página e salve de novo.
 - **"Aprovar FVS" não aparece:** falta "Pode validar serviços" no seu cadastro (peça ao administrador), ou a execução do serviço ainda não foi finalizada, ou outra pessoa já tem a FVS em preenchimento.
-- **Item com erro de envio:** "Tentar de novo". Se repetir, anote o texto do erro e o horário e avise quem conduz o piloto.
+- **Item com erro de envio:** "Tentar de novo". Na EAP, o aviso "Envio guardado neste aparelho com erro" lista o serviço e as tentativas. Se repetir, anote o texto do erro e o horário e avise quem conduz o piloto.
 - **Reprovou por engano:** a FVS não se edita. Com o serviço reprovado, toque em "Iniciar correção" e depois em "Pedir reinspeção" para fazer uma FVS nova, e anote o motivo.
 - **Aprovou por engano:** a tela não tem botão para desfazer nem para refazer uma FVS aprovada. Avise o administrador e, para deixar registrado, use "Registrar NC" e explique o que aconteceu.
 - **RDO fechado com erro:** "Registrar adendo".
