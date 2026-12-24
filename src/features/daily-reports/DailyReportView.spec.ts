@@ -1047,3 +1047,14 @@ it('botões do histórico e de remover serviço dizem a qual dia e serviço se r
   expect(history).toHaveLength(2)
   expect(new Set(history).size).toBe(2)
 })
+
+it('quantidade do efetivo acima de 100.000: avisa na tela e não entra na fila', async () => {
+  vi.mocked(queueDraft).mockClear()
+  await open({ ...snapshot(draft), workforce: [{ id: 'entry', role_name: 'Equipe DEMONSTRATIVA', own_or_third: 'own', quantity: 2 }] })
+  const quantidade = view.get('input[type="number"]')
+  expect(quantidade.attributes('max')).toBe('100000')
+  await quantidade.setValue(100001)
+  await save()
+  expect(view.get('[role="alert"]').text()).toContain('de 0 a 100.000')
+  expect(queueDraft).not.toHaveBeenCalled()
+})

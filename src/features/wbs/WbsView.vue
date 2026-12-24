@@ -102,6 +102,8 @@ const groups = computed(() => nodes.value.filter((n) => n.kind === 'group'))
 // Item inativo ou dentro de grupo inativo: fora do cálculo e sem lançamentos (o banco recusa).
 const inactive = computed(() => inactiveChain(nodes.value))
 const selectedInactive = computed(() => !!selected.value && inactive.value.has(selected.value.id))
+// Cancelado ou N/A: o banco recusa mudar o planejado e a exigência de inspeção ("Desfaça o status antes").
+const selectedSetAside = computed(() => selected.value?.op_status === 'cancelled' || selected.value?.op_status === 'not_applicable')
 const moveTargets = computed(() => {
   const n = selected.value
   if (!n) return []
@@ -122,6 +124,8 @@ const editForm = ref({ name: '', parentId: '' })
 
 /** Tira da tela tudo o que veio do servidor ou do aparelho (permissão recusada, outra conta). */
 function clearState() {
+  // Tela limpa (obra nova, outra conta, recusa): o link volta a abrir o item na próxima leitura que o achar.
+  followedLink = ''
   projectName.value = ''
   nodes.value = []
   snapshots.value = []
@@ -170,9 +174,7 @@ async function load(force = false, keep = force) {
     applyAccess(access)
     if (projectName.value) await refresh(request, tree)
     else nodes.value = []
-    // Link direto para o serviço (?servico=<id>): abre o item já selecionado, com as fotos dele.
-    const linked = nodes.value.find((n) => n.id === route.query.servico)
-    if (request === loadRequest && linked && selectedId.value !== linked.id) select(linked)
+    if (request === loadRequest) followLink()
   } catch (err) {
     if (request !== loadRequest) return
     // Recusa (401/403, permissão revogada): nada do que estava na tela continua. Falha de rede no "Tentar de novo"
@@ -181,6 +183,18 @@ async function load(force = false, keep = force) {
     error.value = errorMessage(err)
   }
   finally { if (request === loadRequest) loading.value = false }
+}
+// Link direto para o serviço (?servico=<id>): abre o item uma vez por link e por obra, na primeira leitura que o acha.
+// Releitura de fundo (fila enviada, rede de volta) não troca o item aberto nem reabre o que a pessoa fechou.
+let followedLink = ''
+function followLink() {
+  const id = route.query.servico
+  if (typeof id !== 'string' || id === followedLink) return
+  const linked = nodes.value.find((n) => n.id === id)
+  if (!linked) return
+  // Achado conta como seguido mesmo se a pessoa recusar a troca no confirm: a pergunta não volta sozinha.
+  followedLink = id
+  if (selectedId.value !== linked.id) select(linked)
 }
 function applyAccess({ value: a, fromCache, savedAt }: Cached<Awaited<ReturnType<typeof fetchAccess>>>) {
   accessCachedAt.value = fromCache ? savedAt : null
@@ -197,6 +211,7 @@ function showLate(request: number, tree: ReturnType<typeof readTree>) {
   refresh(request, tree).then(() => {
     // Campos que a pessoa não mexeu acompanham o valor novo.
     if (request === loadRequest && selected.value) syncValues(selected.value)
+    if (request === loadRequest) followLink()
   }, (err: unknown) => { if (classifyFailure(err) !== 'network') lateRefusal(request)(err) })
 }
 async function fetchAccess(signal: AbortSignal) {
@@ -575,6 +590,8 @@ async function addNode() {
     return
   }
   const siblings = nodes.value.filter((n) => (n.parent_id ?? '') === f.parentId)
+  // O formulário segue editável durante a gravação: só limpa o campo que ainda tem o valor enviado (como run faz com o motivo).
+  const sent = { name: f.name, plannedQty: f.plannedQty, weight: f.weight, unit: f.unit }
   const ok = await runOnline(() => createNode({
     organization_id: props.orgId,
     project_id: props.projectId,
@@ -594,14 +611,20 @@ async function addNode() {
       : {}),
   }), 'Item incluído na EAP.')
   if (!ok) return
-  newNode.value = { ...newNode.value, name: '', plannedQty: '' }
-  newNodeSaved()
+  const now = newNode.value
+  const name = now.name === sent.name ? '' : now.name
+  const plannedQty = now.plannedQty === sent.plannedQty ? '' : now.plannedQty
+  newNode.value = { ...now, name, plannedQty }
+  // Digitado durante a gravação continua contando para a pergunta de "não salvo".
+  if (!name && !plannedQty && now.weight === sent.weight && now.unit === sent.unit) newNodeSaved()
 }
 
 const formatNumber = (v: number | string | null) =>
   v === null ? '—' : new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 }).format(Number(v))
 
 watch([() => props.orgId, () => props.projectId], () => load(), { immediate: true })
+// Outro ?servico= na mesma obra: abre o novo (com a árvore já na tela) ou na próxima leitura que o achar.
+watch(() => route.query.servico, () => { followedLink = ''; followLink() })
 // Troca de conta ou saída em outra aba (o guarda do roteador só roda na navegação): nada da conta anterior fica na
 // tela, as leituras dela são canceladas e a EAP é lida de novo com a sessão nova.
 watch(() => session.user?.id ?? null, (now, before) => {
@@ -1039,8 +1062,14 @@ onScopeDispose(() => {
                   Salvar peso
                 </button>
               </form>
+              <p
+                v-if="selected.kind === 'service' && !selectedInactive && selectedSetAside"
+                class="hint"
+              >
+                Serviço cancelado ou não se aplica: desfaça o status para mudar o planejado ou a exigência de inspeção.
+              </p>
               <form
-                v-if="selected.kind === 'service' && !selectedInactive"
+                v-else-if="selected.kind === 'service' && !selectedInactive"
                 class="inline-form"
                 @submit.prevent="savePlan"
               >
@@ -1100,6 +1129,7 @@ onScopeDispose(() => {
                   :disabled="readOnlyOffline || busy || offline"
                   :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                   :title="offline ? NEEDS_NETWORK : undefined"
+                  :aria-label="`${selected.visible_to_client ? 'Ocultar do cliente' : 'Mostrar ao cliente'}: serviço ${selected.name}`"
                   @click="toggleVisibility"
                 >
                   {{ selected.visible_to_client ? 'Ocultar do cliente' : 'Mostrar ao cliente' }}

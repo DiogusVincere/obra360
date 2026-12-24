@@ -27,7 +27,7 @@
 1. Na obra, toque em "EAP e progresso" (a lista de serviços da obra).
 2. Toque no serviço.
 3. Toque em "Iniciar" quando começar.
-4. Quando terminar, lance o progresso final (veja "4. Lançar o progresso", logo abaixo) e só então toque em "Concluir": depois de concluído, o campo do progresso some. Em serviço que exige inspeção, o botão é "Finalizar execução e enviar para inspeção". O app pergunta antes ("Finalizar e enviar"); depois disso só o engenheiro ou o administrador reabre. O serviço passa a "Aguardando inspeção" e só conta como validado quando o engenheiro responsável técnico (RT) aprovar a ficha de verificação (FVS).
+4. Quando terminar, lance o progresso final (veja "4. Lançar o progresso", logo abaixo) e só então toque em "Concluir": depois de concluído, o campo do progresso some. Em serviço que exige inspeção, o botão é "Finalizar execução e enviar para inspeção". O app pergunta antes ("Finalizar e enviar"; no modo só leitura, com o login vencido e sem internet, o botão de confirmar fica desativado e o motivo aparece dentro da pergunta); depois disso só o engenheiro ou o administrador reabre. O serviço passa a "Aguardando inspeção" e só conta como validado quando o engenheiro responsável técnico (RT) aprovar a ficha de verificação (FVS).
 5. Você não suspende, cancela nem reabre serviço. Peça ao engenheiro ou ao administrador.
 
 ### 4. Lançar o progresso
@@ -52,8 +52,8 @@ Antes de começar: **não escreva nomes de trabalhadores, CPF nem dados de saúd
 1. Na obra, abra "Diário de obra (RDO)".
 2. A tela já abre no dia de hoje. Confira a "Data do RDO". Para outro dia, escolha a data e toque em "Abrir dia".
 3. Preencha clima e condição de trabalho (Manhã e Tarde). Se não deu para trabalhar, escreva o motivo.
-4. Em "Efetivo" (quem trabalhou no dia), informe a função, se é equipe própria ou terceirizada e quantas pessoas. Dia parado: marque "Sem atividade no dia".
-5. "Equipamentos": toque em "Adicionar equipamento" e informe "Equipamento", "Origem" ("Próprio" ou "Locado ou de terceiro") e "Quantidade (unidades)"; "Remover equipamento" tira a linha. Pode deixar em branco. Se houver RDO anterior, o app pode copiar a lista dele: confira o que está hoje na obra.
+4. Em "Efetivo" (quem trabalhou no dia), informe a função, se é equipe própria ou terceirizada e quantas pessoas (número inteiro, de 0 a 100.000). Dia parado: marque "Sem atividade no dia".
+5. "Equipamentos": toque em "Adicionar equipamento" e informe "Equipamento", "Origem" ("Próprio" ou "Locado ou de terceiro") e "Quantidade (unidades)" (número inteiro, de 0 a 100.000); "Remover equipamento" tira a linha. Pode deixar em branco. Se houver RDO anterior, o app pode copiar a lista dele: confira o que está hoje na obra.
 6. "Outras anotações" (opcionais): "Materiais recebidos", "Visitas", "Ocorrências", "Pendências" e "Plano do dia seguinte". Em "Visitas", escreva só o motivo, a empresa ou a função (por exemplo, "fiscalização" ou "fornecedor"), sem nome de pessoa.
 7. Toque em "Salvar rascunho". O botão "Fechar RDO" aparece só para administrador e engenheiro.
 
@@ -125,12 +125,12 @@ Login vencido quer dizer que o app precisa de internet para confirmar de novo qu
 - **"Tentar novamente":** busca de novo os dados da tela. Não reenvia o que está no aparelho (isso é "Enviar agora", ou "Tentar de novo" na lista de itens com erro).
 - **Aviso "Há itens esperando envio há mais de 24 horas":** abra o app com internet hoje e toque em "Enviar agora".
 - **Aviso "Sua sessão expirou: entre de novo para enviar. Nada foi perdido.":** entre de novo com seu e-mail.
-- **Item com "erro":** na barra do topo da tela, ao lado de "envio com erro", toque em "Ver". Em progresso, status ou foto, toque em "Tentar de novo". No RDO, toque em "Ver dados locais do RDO" (o que você preencheu e só está neste celular) e siga o aviso na tela do RDO. Se o erro continuar, o serviço pode não aceitar novo lançamento: avise o engenheiro. Só use "Descartar" ou "Descartar dados locais" se ele mandar: descartar apaga o que ainda não foi enviado. Se o app avisar que um progresso ou status foi recusado e ele não estiver na lista, lance de novo.
+- **Item com "erro":** na barra do topo da tela, ao lado de "envio com erro", toque em "Ver". Na EAP, o aviso "Envio guardado neste aparelho com erro" também lista o serviço. Em progresso, status ou foto, toque em "Tentar de novo". No RDO, toque em "Ver dados locais do RDO" (o que você preencheu e só está neste celular) e siga o aviso na tela do RDO. Se o erro continuar, o serviço pode não aceitar novo lançamento: avise o engenheiro. Só use "Descartar" ou "Descartar dados locais" se ele mandar: descartar apaga o que ainda não foi enviado. Se o app avisar que um progresso ou status foi recusado e ele não estiver na lista, lance de novo.
 - **"Sair" pergunta se quer sair com itens não enviados:** prefira não sair. Os itens ficam guardados e são enviados no seu próximo login.
 - **"Sair" sem internet:** funciona, mas evite. Pode levar alguns segundos. O app apaga a cópia da EAP e do RDO deste aparelho, e você só entra de novo com internet. Os itens não enviados ficam guardados até o seu próximo login.
 - **Texto digitado na hora de "Sair":** com algo não salvo, o app pergunta antes; "Cancelar" mantém você na tela. O rascunho do RDO ele tenta guardar (linhas incompletas ficam de fora); nas outras telas, o que não foi salvo se perde se você confirmar.
 - **Aparece "Sessão encerrada. Sem internet para abrir a entrada.":** você já saiu. Quando a internet voltar, toque em "Tentar novamente".
-- **Link de acesso não chegou ou não abre:** olhe a pasta de spam (lixo eletrônico) do e-mail, peça outro e abra no mesmo celular, ou use o código que veio no e-mail. Link e código valem por pouco tempo e só uma vez. Se o convite venceu, peça outro ao administrador.
+- **Link de acesso não chegou ou não abre:** olhe a pasta de spam (lixo eletrônico) do e-mail, peça outro e abra no mesmo celular, ou use o código que veio no e-mail. Link e código valem por pouco tempo e só uma vez. Se o convite venceu, peça outro ao administrador. Se aparecer "A conta … continua aberta neste aparelho", toque em "Sair desta conta e pedir outro link": o convite continua valendo.
 - **Errou um número, uma foto ou um texto:** avise o engenheiro. Número: lance o total certo (se for menor, o app pede a justificativa). Não tente esconder o erro.
 - **Travou e não sabe o que fazer:** anote a tela, o horário e o texto do erro e avise o administrador. Durante o piloto, avise quem conduz o piloto.
 

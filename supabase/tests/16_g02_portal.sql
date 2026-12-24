@@ -1,6 +1,6 @@
 -- Brief G-02 (Fase B) — Isolamento e regras do Portal do Cliente (US-18, US-19, US-20).
 begin;
-select plan(54);
+select plan(70);
 \ir _fixtures.inc
 
 -- Segundo cliente na Org A (Cliente A2, vinculado somente à Obra A2).
@@ -354,6 +354,58 @@ select throws_ok(
   '42501', null,
   '49. DELETE em public.project_updates é negado mesmo para admin'
 );
+
+-- ===============================================================================================================
+-- 5b. Cliente revogado (US-05): com a sessão do próprio cliente ainda válida, nada mais volta
+-- ===============================================================================================================
+-- Cliente A2 (Obra A2). Antes, uma leitura com acesso: sem ela, o teste passaria por estar sempre vazio.
+select tests.logout();
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-7000-8000-0000000000d2","role":"authenticated"}', true);
+set local role authenticated;
+select is((select array_agg(project_id) from public.portal_list_projects()), array[tests.g02_id(2)],
+  '55. Antes da revogação: o Cliente A2 lista a Obra A2');
+select is((select count(*)::int from public.portal_get_project(tests.g02_id(2))), 1,
+  '56. Antes da revogação: abre os detalhes da Obra A2');
+select is((select count(*)::int from public.portal_list_project_photos(tests.g02_id(2))), 1,
+  '57. Antes da revogação: vê a foto publicada da Obra A2');
+select is((select count(*)::int from public.portal_list_project_updates(tests.g02_id(2))), 1,
+  '58. Antes da revogação: vê a atualização publicada da Obra A2');
+select is((select count(*)::int from public.portal_list_project_documents(tests.g02_id(2))), 1,
+  '59. Antes da revogação: vê o documento publicado da Obra A2');
+select ok(public.photo_object_key(tests.g02_id(305), 'thumb') like '%/thumb',
+  '60. Antes da revogação: abre a miniatura da foto da Obra A2');
+select is(public.can_download_project_pdf(tests.g02_id(513)), true,
+  '61. Antes da revogação: baixa o PDF publicado da Obra A2');
+
+select tests.login('admin_a');
+select lives_ok($$ select public.revoke_client_access(tests.org('A'), tests.g02_id(12)) $$,
+  '62. Admin revoga o acesso do Cliente A2');
+
+-- A mesma sessão do cliente (mesmo token, mesmo papel de banco): a revogação vale na hora.
+select tests.logout();
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-7000-8000-0000000000d2","role":"authenticated"}', true);
+set local role authenticated;
+select is((select count(*)::int from public.portal_list_projects()), 0,
+  '63. Depois da revogação: o Cliente A2 não lista nenhuma obra');
+select is((select count(*)::int from public.portal_get_project(tests.g02_id(2))), 0,
+  '64. Depois da revogação: não abre os detalhes da obra');
+select is((select count(*)::int from public.portal_list_project_photos(tests.g02_id(2))), 0,
+  '65. Depois da revogação: não vê fotos');
+select is((select count(*)::int from public.portal_list_project_updates(tests.g02_id(2))), 0,
+  '66. Depois da revogação: não vê atualizações');
+select is((select count(*)::int from public.portal_list_project_documents(tests.g02_id(2))), 0,
+  '67. Depois da revogação: não vê documentos');
+select is(public.photo_object_key(tests.g02_id(305), 'thumb'), null,
+  '68. Depois da revogação: não abre a miniatura da foto');
+select is(public.can_download_project_pdf(tests.g02_id(513)), false,
+  '69. Depois da revogação: não baixa o PDF publicado');
+select is(
+  (select count(*) from public.projects) + (select count(*) from public.project_clients) + (select count(*) from public.project_updates)
+  + (select count(*) from public.wbs_nodes) + (select count(*) from public.documents) + (select count(*) from public.attachments),
+  0::bigint,
+  '70. Depois da revogação: as tabelas do portal seguem ilegíveis para o cliente'
+);
+select tests.logout();
 
 -- ===============================================================================================================
 -- 6. Revogação imediata: ocultar serviço da EAP e suspender empresa

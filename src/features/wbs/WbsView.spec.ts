@@ -8,9 +8,10 @@ import { listSnapshots } from './api'
 import { hasOpenEdits, hasUnsavedEdits } from '@/shared/lib/unsavedEdits'
 import WbsView from './WbsView.vue'
 
-const START = vi.hoisted(() => ({ name: 'Alvenaria DEMONSTRATIVO', weight: 1, percent: 10 }))
+const START = vi.hoisted(() => ({ name: 'Alvenaria DEMONSTRATIVO', weight: 1, percent: 10, opStatus: 'in_progress' }))
 const answers = vi.hoisted(() => ({ link: null as unknown, wait: null as Promise<void> | null, edit: false, second: false, ...START }))
 const setWeight = vi.hoisted(() => vi.fn(async () => undefined))
+const createNode = vi.hoisted(() => vi.fn(async () => undefined))
 const submit = vi.hoisted(() => vi.fn(async (): Promise<string> => 'sent'))
 vi.mock('@/services/supabase', () => {
   const query = (answer: () => unknown) => {
@@ -27,18 +28,28 @@ vi.mock('@/services/supabase', () => {
   }
 })
 vi.mock('@/shared/config', () => ({ config: { supabaseUrl: 'http://127.0.0.1:54321' } }))
-vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }) }))
+const route = vi.hoisted(() => ({ value: null as unknown as { query: Record<string, string> } }))
+vi.mock('vue-router', async () => {
+  const { reactive } = await import('vue')
+  route.value = reactive({ query: {} })
+  return { useRoute: () => route.value }
+})
 vi.mock('@/features/offline/sync', async (original) => ({
   ...await original<typeof import('@/features/offline/sync')>(), submit,
 }))
-vi.mock('@/features/auth/session', () => ({ useSessionStore: () => ({ user: { id: 'user' } }) }))
+const session = vi.hoisted(() => ({ value: null as unknown as { user: { id: string } | null } }))
+vi.mock('@/features/auth/session', async () => {
+  const { reactive } = await import('vue')
+  session.value = reactive({ user: { id: 'user' } })
+  return { useSessionStore: () => session.value }
+})
 vi.mock('@/features/projects/access', () => ({ workspaceAccess: async () => ({ staff: true, edit: answers.edit, manageUsers: false }) }))
 vi.mock('./api', async (original) => ({
   ...await original<typeof import('./api')>(),
   listWbs: async () => {
     await answers.wait
     const first = { id: 'servico', parent_id: null, kind: 'service', name: answers.name, position: 1,
-      weight: answers.weight, percent: answers.percent, measurement_method: 'percent', op_status: 'in_progress', active: true, quality_status: 'not_applicable', visible_to_client: true }
+      weight: answers.weight, percent: answers.percent, measurement_method: 'percent', op_status: answers.opStatus, active: true, quality_status: 'not_applicable', visible_to_client: true }
     return answers.second ? [first, { ...first, id: 'outro', name: 'Reboco DEMONSTRATIVO', position: 2, percent: 20 }] : [first]
   },
   getProgress: async () => ({ project: { physical: null, validated: null, weightsDefaulted: false }, byNode: new Map() }),
@@ -46,6 +57,7 @@ vi.mock('./api', async (original) => ({
   listTemplates: async () => [{ id: 'modelo', name: 'Modelo DEMONSTRATIVO', description: null, is_demo: false }],
   updateNode: async () => undefined,
   setWeight,
+  createNode,
 }))
 
 const ALLOWED = { data: { can_update_services: true, can_publish: false }, error: null }
@@ -55,6 +67,8 @@ beforeEach(async () => {
   answers.wait = null
   answers.edit = false
   answers.second = false
+  route.value.query = {}
+  session.value.user = { id: 'user' }
   submit.mockReset().mockResolvedValue('sent')
   Object.assign(answers, START)
   await db.cache.clear()
@@ -152,6 +166,103 @@ it.each([
   await vi.waitFor(() => expect(view.text()).toContain(done))
   expect(field().element.value).toBe(value)
 }, 15_000)
+
+const panelOpen = (id: string) => view.find(`#wbs-painel-titulo-${id}`).exists()
+/** Permissão vinda do aparelho (o vínculo falha por rede): a fila enviada relê tudo com load(false, true). */
+async function openFromLink(id: string) {
+  Object.assign(answers, { edit: true, second: true })
+  await open(ALLOWED)
+  await vi.waitFor(async () => expect(await db.cache.count()).toBe(2))
+  route.value.query = { servico: id }
+  await open({ data: null, error: { message: 'TypeError: Failed to fetch', code: '' } })
+  await vi.waitFor(() => expect(panelOpen(id)).toBe(true))
+}
+/** Releitura de fundo que chegou: o nome novo na tela prova que ela passou. */
+async function backgroundReload() {
+  answers.name = 'Alvenaria relida DEMONSTRATIVO'
+  syncState.lastSentAt++
+  await vi.waitFor(() => expect(view.text()).toContain('Alvenaria relida DEMONSTRATIVO'))
+  await flushPromises()
+}
+
+it('link ?servico=: releitura de fundo com outro item aberto e texto digitado não pergunta nem troca', async () => {
+  const ask = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  await openFromLink('servico')
+  await view.get('#wbs-item-outro').trigger('click')
+  const weight = view.findAll('label').filter((l) => l.text().startsWith('Peso')).map((l) => l.find('input')).find((i) => i.exists())!
+  await weight.setValue('7')
+  ask.mockClear()
+  await backgroundReload()
+  expect(ask).not.toHaveBeenCalled()
+  expect(panelOpen('outro')).toBe(true)
+  expect(panelOpen('servico')).toBe(false)
+  expect((weight.element as HTMLInputElement).value).toBe('7')
+})
+
+it('link ?servico=: o item que a pessoa fechou não reabre numa releitura de fundo', async () => {
+  await openFromLink('servico')
+  await view.get('#wbs-item-servico').trigger('click')
+  expect(panelOpen('servico')).toBe(false)
+  await backgroundReload()
+  expect(panelOpen('servico')).toBe(false)
+})
+
+it('link ?servico=: o item que ainda não tinha chegado abre no "Tentar de novo"', async () => {
+  await open(ALLOWED)
+  await vi.waitFor(async () => expect(await db.cache.count()).toBe(2))
+  // A cópia do aparelho não tem o item do link e o servidor demora: nada abre ainda.
+  route.value.query = { servico: 'outro' }
+  let arrive!: () => void
+  answers.wait = new Promise((resolve) => { arrive = resolve })
+  answers.second = true
+  await open(ALLOWED)
+  await vi.waitFor(() => expect(view.text()).toContain('O servidor ainda não respondeu'), { timeout: 5_000 })
+  expect(panelOpen('outro')).toBe(false)
+  answers.wait = null
+  await view.findAll('button').find((b) => b.text() === 'Tentar de novo')!.trigger('click')
+  await vi.waitFor(() => expect(panelOpen('outro')).toBe(true))
+  arrive()
+})
+
+it('link ?servico=: troca de conta com a mesma URL abre de novo o item do link', async () => {
+  Object.assign(answers, { edit: true, second: true })
+  route.value.query = { servico: 'outro' }
+  await open(ALLOWED)
+  await vi.waitFor(() => expect(panelOpen('outro')).toBe(true))
+  // A troca de conta limpa a tela (clearState) e relê: sem zerar o link seguido, o item não abriria de novo.
+  session.value.user = { id: 'outra-conta' }
+  // A leitura da conta nova chegou (a cópia dela é gravada no aparelho com o id dela).
+  await vi.waitFor(async () => expect(await db.cache.get('outra-conta:wbs-tree:org:obra')).toBeDefined())
+  await flushPromises()
+  expect(panelOpen('outro')).toBe(true)
+})
+
+it('link ?servico=: depois de uma recusa tardia, a próxima leitura abre de novo o item do link', async () => {
+  Object.assign(answers, { edit: true, second: true })
+  await open(ALLOWED)
+  await vi.waitFor(async () => expect(await db.cache.count()).toBe(2))
+  route.value.query = { servico: 'outro' }
+  let refuse!: (err: unknown) => void
+  let grant!: (link: unknown) => void
+  answers.wait = new Promise((_resolve, reject) => { refuse = reject })
+  await open(new Promise((resolve) => { grant = resolve }))
+  // A cópia do aparelho já abre o item do link; a recusa do servidor chega depois e limpa a tela.
+  await vi.waitFor(() => expect(panelOpen('outro')).toBe(true), { timeout: 5_000 })
+  refuse(Object.assign(new Error('permission denied'), { code: '42501', status: 403 }))
+  await vi.waitFor(() => expect(panelOpen('outro')).toBe(false))
+  grant(ALLOWED)
+  answers.wait = null
+  // A permissão voltou: a fila enviada relê (como a volta da rede) e o link abre de novo.
+  syncState.lastSentAt++
+  await vi.waitFor(() => expect(panelOpen('outro')).toBe(true))
+}, 15_000)
+
+it('link ?servico=: outro link na mesma obra abre o item novo', async () => {
+  await openFromLink('servico')
+  route.value.query = { servico: 'outro' }
+  await vi.waitFor(() => expect(panelOpen('outro')).toBe(true))
+  expect(panelOpen('servico')).toBe(false)
+})
 
 it('lista de fotografias de progresso: a resposta antiga não cobre a mais nova', async () => {
   const shot = (id: string, physical: number) => ({ id, kind: 'manual', taken_at: '2026-12-01T12:00:00Z', published: false,
@@ -357,6 +468,17 @@ it('progresso recusado depois de fechar a tela fica na fila como erro; com a tel
   view = undefined as never
 })
 
+it.each(['cancelled', 'not_applicable'])('serviço %s: não oferece salvar planejado nem exigir inspeção, e diz como desfazer', async (opStatus) => {
+  Object.assign(answers, { edit: true, opStatus })
+  await open(ALLOWED)
+  await vi.waitFor(() => expect(view.find('#wbs-item-servico').exists()).toBe(true))
+  await item('servico').trigger('click')
+  const botoes = view.findAll('button').map((b) => b.text())
+  expect(botoes).not.toContain('Salvar planejado')
+  expect(botoes).not.toContain('Exigir inspeção')
+  expect(view.text()).toContain('desfaça o status')
+})
+
 it('envio guardado com erro num serviço é anunciado numa região viva que já existia', async () => {
   Object.assign(answers, { edit: true, second: true })
   await open(ALLOWED)
@@ -414,6 +536,15 @@ it('colaborador sem rede e com o login vencido, com o diálogo aberto: confirmar
   expect(submit).not.toHaveBeenCalled()
 })
 
+it('o botão de mostrar ou ocultar o serviço ao cliente diz de qual serviço se trata, começando pelo texto visível', async () => {
+  Object.assign(answers, { edit: true, second: true })
+  await open(ALLOWED)
+  await vi.waitFor(() => expect(view.find('#wbs-item-servico').exists()).toBe(true))
+  await item('servico').trigger('click')
+  const botao = view.findAll('button').find((b) => /^(Mostrar|Ocultar) (ao|do) cliente$/.test(b.text()))!
+  expect(botao.attributes('aria-label')).toBe(`${botao.text()}: serviço ${answers.name}`)
+})
+
 it('confirmar concluir com um envio com erro no serviço fecha o diálogo, mostra o motivo e não grava', async () => {
   await openCompletionDialog(true)
   const { enqueueAs } = await import('@/features/offline/sync')
@@ -430,4 +561,42 @@ it('confirmar concluir com um envio com erro no serviço fecha o diálogo, mostr
   expect(submit).not.toHaveBeenCalled()
   view.unmount()
   view = undefined as never
+})
+
+// US-12: "atualizar % ou quantidade do serviço em até 3 toques no modo campo". Cada interação do dedo conta um toque.
+it('US-12: lançar o progresso leva até 3 toques, contando o toque que abre o serviço', async () => {
+  await open(ALLOWED)
+  await vi.waitFor(() => expect(view.find('#wbs-item-servico').exists()).toBe(true))
+  let toques = 0
+  await item('servico').trigger('click'); toques++ // 1: abrir o serviço
+  await input('Percentual executado').setValue('60'); toques++ // 2: digitar o valor
+  await view.findAll('form').find((f) => f.element.contains(input('Percentual executado').element))!.trigger('submit'); toques++ // 3: Salvar progresso
+  expect(submit).toHaveBeenCalledOnce()
+  expect((submit.mock.calls[0] as unknown[])[0]).toMatchObject({ type: 'progress_entry.create', target_id: 'servico' })
+  expect(toques).toBeLessThanOrEqual(3)
+})
+
+/** Campo do formulário "Incluir item na EAP". */
+const newField = (label: string) => view.get('form[aria-label="Incluir item na EAP"]').findAll('label')
+  .filter((l) => l.text().startsWith(label)).map((l) => l.find('input')).find((i) => i.exists())!
+
+it('incluir item: nome digitado para o próximo durante a gravação não é apagado; o enviado é limpo', async () => {
+  answers.edit = true
+  await open(ALLOWED)
+  await vi.waitFor(() => expect(view.find('form[aria-label="Incluir item na EAP"]').exists()).toBe(true))
+  let saved!: () => void
+  createNode.mockImplementationOnce(() => new Promise((resolve) => { saved = () => resolve(undefined) }))
+  await newField('Nome').setValue('Fundação DEMONSTRATIVA')
+  await view.get('form[aria-label="Incluir item na EAP"]').trigger('submit')
+  await newField('Nome').setValue('Sapatas DEMONSTRATIVO')
+  saved()
+  await vi.waitFor(() => expect(view.text()).toContain('Item incluído na EAP.'))
+  expect(createNode).toHaveBeenCalledWith(expect.objectContaining({ name: 'Fundação DEMONSTRATIVA' }))
+  expect((newField('Nome').element as HTMLInputElement).value).toBe('Sapatas DEMONSTRATIVO')
+  expect(hasUnsavedEdits()).toBe(true)
+
+  await view.get('form[aria-label="Incluir item na EAP"]').trigger('submit')
+  await vi.waitFor(() => expect(createNode).toHaveBeenCalledTimes(2))
+  await vi.waitFor(() => expect((newField('Nome').element as HTMLInputElement).value).toBe(''))
+  expect(hasUnsavedEdits()).toBe(false)
 })

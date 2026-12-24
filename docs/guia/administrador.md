@@ -23,13 +23,14 @@ Se você recebeu um convite para uma empresa que já existe, **não use a seçã
 1. Na página inicial do app, toque em "Criar empresa".
 2. Preencha "Seu nome" e "Nome da empresa". "Razão social" e "CNPJ" são opcionais.
 3. Leia e aceite os documentos legais exibidos e toque em "Criar empresa". O botão só libera depois do aceite.
+4. Se a internet cair e você tocar de novo, o app confere antes se a empresa já foi criada. Se achar uma com o mesmo nome, abre essa. Se achar com outro nome (você corrigiu o nome), mostra "A empresa … já foi criada na tentativa anterior" com "Abrir …" e "Criar outra mesmo assim"; toque no segundo só se quiser mesmo uma empresa nova.
 
 ### 3. Convidar a equipe (RT e colaboradores)
 1. No painel da empresa, abra "Equipe e clientes".
-2. Em "Convidar pessoa", confira o e-mail antes de enviar e escolha o papel mínimo necessário: Engenheiro(a) / RT, Colaborador(a) ou Administrador. **Para o cliente, use o passo 4**, não este.
+2. Em "Convidar pessoa", confira o e-mail antes de enviar e escolha o papel mínimo necessário: Engenheiro(a) / RT, Colaborador(a) ou Administrador (esta opção só aparece para quem é administrador). **Para o cliente, use o passo 4**, não este.
 3. Toque em "Gerar link de convite". O **link do convite** vale 72 horas e deixa de valer quando a pessoa aceita (antes disso ela pode abrir de novo); ele só aparece nesta tela. Não é o **link de acesso** que chega por e-mail a cada entrada: esse vale pouco tempo e só uma vez.
-4. Toque em "Copiar link" e envie por canal direto à pessoa, não por grupo. Enquanto a tela estiver aberta, o link também fica em "Convites gerados"; se sair da tela, ele não aparece mais (só o estado do convite) e é preciso gerar outro. "Cancelar convite" derruba o link.
-5. Em "Pessoas", marque "Pode validar serviços" só para quem for o RT.
+4. Toque em "Copiar link" e envie por canal direto à pessoa, não por grupo. Enquanto a tela estiver aberta, o link também fica em "Convites gerados"; se sair da tela, ele não aparece mais (só o estado do convite) e é preciso gerar outro. "Cancelar convite" derruba o link e o app avisa "Convite de … cancelado."
+5. Em "Pessoas", marque "Pode validar serviços" só para quem for o RT. Só o administrador, ou quem já valida, concede essa permissão; engenheiro(a) sem ela só pode retirar. A caixa de um administrador só outro administrador muda.
 
 ### 4. Cadastrar o cliente e dar acesso ao portal
 Ordem: cadastre o cliente (itens 1 a 3), depois cadastre a obra e vincule o cliente a ela (passo 5) e só então conceda o acesso (item 4), para ele já encontrar a obra ao entrar.
@@ -39,10 +40,10 @@ Ordem: cadastre o cliente (itens 1 a 3), depois cadastre a obra e vincule o clie
 4. Na linha do cliente, toque em "Conceder acesso ao portal". Aparece o "Link do convite": toque em "Copiar link" e envie direto ao cliente (vale até o cliente aceitar e só fica na tela enquanto você não sair dela; se perder, conceda de novo). Se a pessoa já tem conta, aparece "Conta existente vinculada ao cliente" e não há link para copiar: avise o cliente para entrar normalmente. "Revogar acesso e convites" tira o acesso.
 
 ### 5. Cadastrar a obra
-1. No painel, toque em "Nova obra" e preencha Identificação, Classificação, Imóvel e legal, e Datas.
+1. No painel, toque em "Nova obra" e preencha Identificação, Classificação, Imóvel e legal, e Datas. Em "Imóvel e legal", o "Endereço" é só da equipe; "Bairro" e "Cidade" (com a "UF") o cliente vê no portal; sem bairro nem cidade, nada aparece.
 2. Toque em "Salvar obra".
 3. Na obra, em "Vincular cliente", escolha o cliente. Em "Atribuir colaborador", escolha quem trabalha nela.
-4. Em "Documentos", use "Enviar PDF". Só vai ao cliente o que for publicado ("Publicar versão"). "Despublicar documento" tira do portal.
+4. Em "Documentos", use "Enviar PDF". Só vai ao cliente o que for publicado ("Publicar versão"). "Despublicar documento" tira do portal. Se o app disser "O arquivo mudou depois do primeiro envio", o primeiro envio já tinha sido gravado. O app já mostra o documento gravado: em "Documento" escolha "Nova versão de …" e envie o arquivo certo, que entra como outra versão. Se mandar de novo com "Criar documento", nasce um segundo documento com o mesmo título.
 5. Veja os avisos de ART/RRT/TRT e alvará no topo da obra e confirme com o RT.
 
 ### 6. Montar a EAP
@@ -57,7 +58,7 @@ Combine com o RT o que pode ser publicado. O app não confere o conteúdo.
 1. Antes de publicar, marque "Visível ao cliente" só nos itens que podem aparecer: a visibilidade de um item da EAP só entra na **próxima** fotografia publicada. Numa foto de câmera já salva, use "Mostrar ao cliente" na própria foto.
 2. Na EAP, em "Fotografias do progresso", toque em "Registrar fotografia agora". Essa é uma "fotografia" do percentual de avanço da obra, não uma foto de câmera. O app também registra uma por semana (domingo, 23h).
 3. Toque em "Publicar ao cliente". O cliente só vê a última fotografia publicada.
-4. Avisos por escrito: na obra, toque em "Avisos ao cliente" (administrador e engenheiro). Preencha "Tipo", "Título" e "Texto ao cliente" e, em "Quando publicar", escolha "Guardar como rascunho", "Publicar agora" ou "Agendar" (informe "Publicar em") e toque no botão de baixo ("Salvar rascunho", "Publicar agora" ou "Agendar publicação"). Com "Publicar agora" ou "Agendar", o app abre uma confirmação: confirme ou toque em "Voltar e revisar". Rascunho e aviso agendado podem ser editados com "Editar". Depois de publicado, o aviso não se edita: use "Arquivar", confirme em "Arquivar aviso" e publique um aviso de correção. O app alerta se o texto parece ter CPF, CNPJ, e-mail ou telefone: revise antes de publicar. Use linguagem simples e não prometa conformidade; o aviso não substitui laudo, ART/RRT/TRT nem aceite formal.
+4. Avisos por escrito: na obra, toque em "Avisos ao cliente" (administrador e engenheiro). Preencha "Tipo", "Título" e "Texto ao cliente" e, em "Quando publicar", escolha "Guardar como rascunho", "Publicar agora" ou "Agendar" (informe "Publicar em") e toque no botão de baixo ("Salvar rascunho", "Publicar agora" ou "Agendar publicação"). Com "Publicar agora" ou "Agendar", o app abre uma confirmação: confirme ou toque em "Voltar e revisar". Para agendar, escolha um horário com pelo menos 6 minutos de antecedência; senão o app recusa e manda usar "Publicar agora". Mantenha a hora do celular em automático: com o relógio atrasado 6 minutos ou mais, o aviso pode sair na hora e o app diz "O relógio deste aparelho parece atrasado: o servidor publicou o aviso agora, no portal." Rascunho e aviso agendado podem ser editados com "Editar". Depois de publicado, o aviso não se edita: use "Arquivar", confirme em "Arquivar aviso" e publique um aviso de correção. O app alerta se o texto parece ter CPF, CNPJ, e-mail ou telefone: revise antes de publicar. Use linguagem simples e não prometa conformidade; o aviso não substitui laudo, ART/RRT/TRT nem aceite formal.
 
 ### 8. Exportar e consultar
 - "Exportar dados" no painel, só administrador: "Solicitar exportação". Você recebe um arquivo ZIP (uma pasta compactada, que se abre no computador), disponível por 24 horas em "Histórico de exportações". Para baixar, toque em "Gerar links" e baixe cada parte (pode vir em mais de um arquivo ZIP). Cada link vale 2 minutos; se vencer, use "Gerar novos links". O app não envia e-mail. Dá para pedir até 3 exportações a cada 24 horas, uma por vez. O arquivo contém dados pessoais e os originais de serviço oculto (etapa que depois fica coberta) com localização, e não tem senha. Guarde em local com acesso restrito, não envie por WhatsApp nem por e-mail comum, não repasse a terceiros e apague a cópia quando não precisar mais.
@@ -65,7 +66,7 @@ Combine com o RT o que pode ser publicado. O app não confere o conteúdo.
 - "Exportar RDOs em PDF" (só administrador e engenheiro): na tela do "Diário de obra (RDO)", escolha "Data inicial" e "Data final" (até 31 dias; só entram RDOs fechados), toque em "Gerar PDF" e depois em "Baixar PDF". Precisa de internet. O link de download vale poucos minutos; se vencer, o primeiro toque só renova o link: toque em "Baixar PDF" de novo. O app mostra o código de integridade (SHA-256) do arquivo: uma "impressão digital" para conferir depois: se alguém questionar o PDF, o código do arquivo tem de ser igual a este. Você não precisa fazer nada com ele no dia a dia.
 
 ### 9. Relatórios PDF e ciência do cliente
-1. Na obra, toque em "Relatórios PDF". Em "Gerar relatório PDF", escolha "Tipo", "Início" e "Fim": até 7 dias no semanal e até 31 no mensal e no fotográfico, com no máximo 60 fotos.
+1. Na obra, toque em "Relatórios PDF". Em "Gerar relatório PDF", escolha "Tipo", "Início" e "Fim": até 7 dias no semanal e até 31 no mensal e no fotográfico, com no máximo 60 fotos. A data final não pode ser depois de hoje. Em obra arquivada não dá para gerar relatório nem criar link; dá para abrir, revogar links e retirar do portal.
 2. **Para conferir antes**, gere **sem** marcar "Publicar no portal e permitir compartilhamento": o PDF fica só para a equipe.
 3. Toque em "Gerar PDF" e depois em "Abrir PDF". Confira o conteúdo. Precisa de internet.
    Se estiver certo e o cliente puder ver, gere de novo **com** a opção marcada: marcada, o relatório chega ao cliente assim que é gerado. Se alguém liberar uma foto depois da prévia, ela entra no PDF publicado: gere uma prévia nova antes de publicar. O publicado não se edita: se achar erro, toque em "Retirar do portal" e gere um novo.
@@ -99,7 +100,7 @@ Instalar no celular, abrir sem internet, modo só para leitura e atualização d
 - **"Tentar novamente":** busca de novo os dados da tela. Não reenvia o que está no aparelho (isso é "Enviar agora", ou "Tentar de novo" na lista de itens com erro).
 - **"Nova versão disponível":** salve o que estiver digitando e só depois toque em "Atualizar". Texto não salvo se perde se você confirmar; itens já salvos no aparelho continuam guardados. Se aparecer "Copie antes o link gerado nesta tela", copie o link antes de atualizar.
 - **Link de acesso não chegou:** olhe a pasta de spam (lixo eletrônico), confira se o e-mail está certo e peça um novo link.
-- **Link de acesso ou convite não abre:** ele vale pouco tempo e só uma vez, e precisa abrir no mesmo aparelho. Peça outro. Para convite, gere um novo em "Equipe e clientes".
+- **Link de acesso ou convite não abre:** ele vale pouco tempo e só uma vez, e precisa abrir no mesmo aparelho. Peça outro. Para convite, gere um novo em "Equipe e clientes". Se aparecer "A conta … continua aberta neste aparelho", toque em "Sair desta conta e pedir outro link": o convite continua valendo.
 - **Enviou convite para o e-mail errado:** use "Cancelar convite" e gere outro.
 - **"Fechar RDO" não aparece ou não funciona:** precisa de internet e de rascunho salvo. Fechado, o RDO não se edita; use "Registrar adendo".
 - **Itens com erro:** "Tentar de novo". Se repetir, anote o texto do erro e o horário e avise quem conduz o piloto.

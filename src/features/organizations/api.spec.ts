@@ -38,6 +38,8 @@ describe('setCanValidate', () => {
   it('RLS que filtra a linha (nenhuma linha muda) vira erro, não sucesso', async () => {
     update.mockResolvedValueOnce({ data: null, error: { code: 'PGRST116', message: 'JSON object requested' } })
     await expect(setCanValidate('m', true)).rejects.toThrow('não tem mais permissão')
+    update.mockResolvedValueOnce({ data: null, error: { code: 'PGRST116', message: 'JSON object requested' } })
+    await expect(setCanValidate('m', true)).rejects.toMatchObject({ code: 'PGRST116' })
     update.mockResolvedValueOnce({ data: { id: 'm' }, error: null })
     await expect(setCanValidate('m', true)).resolves.toBeUndefined()
   })

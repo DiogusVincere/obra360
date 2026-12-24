@@ -23,6 +23,16 @@ const newRequest = () => { requestId.value = crypto.randomUUID() }
 watch([category, title, notes, visible, documentId, () => props.orgId, () => props.projectId], newRequest)
 trackUnsavedEdits(() => !!(title.value.trim() || notes.value.trim()))
 const fileInput = ref<HTMLInputElement>()
+// Escolher de novo o mesmo arquivo (a resposta do envio se perdeu) repete o pedido: id novo criaria outro documento.
+let pickedFile = ''
+function pickFile() {
+  const file = fileInput.value?.files?.[0]
+  // Seleção cancelada esvazia o campo: não conta como troca, para o mesmo arquivo escolhido depois repetir o pedido.
+  if (!file) return
+  const key = `${file.name}|${file.size}|${file.lastModified}`
+  if (key !== pickedFile) newRequest()
+  pickedFile = key
+}
 const busy = ref(false)
 const error = ref('')
 const displayed = computed(() => documents.value.filter((doc) => !!doc.archived_at === archive.value))
@@ -52,10 +62,21 @@ function upload() {
       await documentStorage.put({ ...target, file, orgId: props.orgId, projectId: props.projectId, notes: notes.value, requestId: requestId.value })
     } catch (err) {
       // O servidor recusou o mesmo pedido com outro arquivo: a próxima tentativa é um pedido novo e grava o arquivo atual.
-      if (err instanceof Error && err.message.startsWith('O arquivo mudou depois do primeiro envio')) newRequest()
+      if (err instanceof Error && err.message.startsWith('O arquivo mudou depois do primeiro envio')) {
+        newRequest()
+        const sentAsNew = !documentId.value
+        const typedTitle = title.value.trim()
+        // O primeiro envio foi gravado: a lista é relida para o documento aparecer. Se a leitura falhar, vale a mensagem original.
+        const reloaded = await load().then(() => true, () => false)
+        // Quem enviou como "Criar documento" e manda de novo cria um segundo documento com o mesmo título; a escolha é dela.
+        if (reloaded && sentAsNew) {
+          throw new Error(`O arquivo mudou depois do primeiro envio. O primeiro envio foi gravado. Para trocar o arquivo, escolha "Nova versão de ${typedTitle}" em "Documento" e envie de novo.`, { cause: err })
+        }
+      }
       throw err
     }
     newRequest()
+    pickedFile = ''
     if (fileInput.value) fileInput.value.value = ''
     title.value = ''
     notes.value = ''
@@ -220,7 +241,7 @@ watch([() => props.orgId, () => props.projectId], () => action(load), { immediat
         type="file"
         accept="application/pdf,.pdf"
         required
-        @change="newRequest"
+        @change="pickFile"
       ></label>
       <button :disabled="busy">
         Enviar PDF

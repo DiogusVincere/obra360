@@ -1,11 +1,106 @@
 # Roteiro de implantação (Supabase + frontend)
 
-Data: 18/12/2026 · Base: `origin/main` em `dedeaf0`.
-- RDO em PDF (#12), relatórios, ciência e links (#21), exportação dos dados (#22), cabeçalhos com CSP (#45), capas do portal (#34)
-  e PWA (#39) já estão na main.
+Data: 20/12/2026 · Base: `origin/main` em `ee6376f` (6 Edge Functions, 2 buckets; as migrações são as de `supabase/migrations`).
 
 Preços, limites e planos de fornecedor (Supabase, Cloudflare): **conferir na data**. Este roteiro lista só nomes de
 variáveis e segredos, nunca valores; os valores ficam no cofre do ambiente.
+
+## Deploy em um comando
+
+**Antes de começar, tenha à mão** (nomes de tela e prazos mudam: conferir na data; este roteiro foi conferido em
+23/12/2026). O que costuma demorar vem primeiro:
+1. **Domínio próprio** (ex.: `suaempresa.com.br`), se for mandar e-mail de login: o provedor de e-mail só envia de um
+   domínio que você prove ser seu, copiando registros no DNS. Registro e propagação do DNS levam um tempo que varia:
+   comece por aqui. Sem domínio, o site funciona em `*.workers.dev`, mas o login por e-mail (passo 7) fica sem remetente.
+2. **Conta na Supabase** (banco e login). 3. **Conta na Cloudflare** (site e PDFs).
+4. **Provedor de e-mail com SMTP** (ex.: o Resend, que também serve para o SMTP do login): cadastre o domínio nele e
+   espere ele mostrar "verificado". Preços e limites: conferir na data.
+
+O script `scripts/deploy.mjs` primeiro só confere: o destino, o backup, a montagem do site, o acesso à Cloudflare, a
+segurança do login, o domínio e a chave no Vault. Se algo falhar aí, nada mudou. Só depois grava: prepara o banco de
+dados, aponta o login para o site, grava as chaves dos serviços, publica os serviços e o site e, no fim, confere se tudo
+respondeu. Para no primeiro erro, dizendo o passo, o que fazer e o que já tinha gravado; corrigido o problema, é só rodar
+de novo. Detalhes técnicos: seções 1 a 6.
+
+**Onde digitar.** No Windows, abra o **Git Bash** (menu Iniciar, procurar "Git Bash") dentro da pasta do projeto, como no
+resto deste roteiro. Se o script disser que não conseguiu ler a confirmação digitada, ou se nada acontecer depois de teclar
+Enter na confirmação, feche com Ctrl+C e rode o mesmo comando no PowerShell.
+
+**Precisa ter instalado:** Git, **Node 22.19 ou mais novo** (<https://nodejs.org>, versão LTS) e **Docker Desktop**
+aberto (para o ensaio e para o backup de um banco que já tem dados). Baixe o código com `git clone https://github.com/DiogusVincere/obra360.git` e `cd obra360`: a pasta já
+fica na `main`; confira com `git log -1 --oneline` que o commit é o último com ✓ verde no GitHub (Commits da `main`).
+**Não use `git checkout` de um commit para este caminho:** o script só roda da `main` (esse `checkout` é só para o deploy
+à mão, em "Pré-requisitos"). O script roda `npm ci` sozinho na primeira vez.
+
+**Ensaio no computador** (sem conta, sem domínio, nada sai da máquina):
+```bash
+node scripts/deploy.mjs --ensaio
+```
+- Sobe o Supabase local, aplica as migrações e executa uma vez cada rotina agendada.
+- Monta o site e confere se ele responde. No fim, abre o app em `http://localhost:5173`.
+- O e-mail de login chega na caixa de teste local (Mailpit), cujo endereço o script mostra no fim.
+- Ctrl+C para o app; `npx supabase stop` para o banco.
+- Se o Supabase local já estiver no ar, o ensaio para sem gravar nada: pode ser de outra pasta ou pessoa. Para repetir o
+  seu próprio ensaio com ele, rode com `--usar-supabase-no-ar`.
+- O nome do projeto (`project_id`) e as portas do Supabase local ficam em `supabase/config.jsonc`, e o app usa a porta
+  5173; dois ensaios ao mesmo tempo no mesmo computador exigem trocar esses valores numa das cópias.
+- O Supabase local é só para ensaio: não serve de produção nem deve ser exposto na internet.
+
+**Deploy de verdade** (projeto Supabase na nuvem + Cloudflare). Antes, uma vez, à mão:
+1. Seção 0: revisão aprovada e LGPD. Criar as contas na Supabase e na Cloudflare.
+2. **Projeto que já tem dados:** fazer primeiro o backup do banco (seção 5, com o Docker aberto). **Projeto novo:** criar
+   o projeto Supabase (no painel, "New project": procure por nome, senha do banco e região; use `sa-east-1`, sem
+   "Automatically expose new tables") e **anotar a senha do banco** dessa tela. Plano: ver "Conferir na data" (precisa
+   permitir `pg_cron` e `pg_net`).
+3. No painel da Supabase, em Database > Extensions, ligar `pg_cron`, `pg_net` e `supabase_vault`. Depois, no Vault, criar o
+   segredo `obra360_service_key` com a chave secreta do projeto (Settings > API Keys, a que começa com `sb_secret_`;
+   seção 4). O caminho exato do Vault muda no painel: procure por "Vault" (conferido na documentação em 23/12/2026, que
+   só diz que o painel tem uma tela para ele). Deu certo se `obra360_service_key` aparece na lista de segredos. Isto
+   vai à mão porque o script confere esse segredo antes de gravar qualquer coisa. O script não grava nem lê essa chave: confere que ela existe e roda uma vez a limpeza de PDFs vencidos pelo
+   agendador, para provar que as funções a aceitam.
+4. Em Authentication > Sign In / Providers > Email, deixar "Confirm email" e "Allow new users to sign up" ligadas, e a
+   senha com no mínimo 8 caracteres, exigindo letras e números (seção 0, "Autenticação").
+5. Na Cloudflare: em conta nova, abrir Workers & Pages uma vez e escolher o subdomínio `*.workers.dev` da conta ("Your
+   subdomain" > Change; conferido em 23/12/2026; o nome do site é `obra360-web`, fixo; o
+   deploy roda sem perguntas e pararia nessa escolha). Depois, uma vez neste computador: `npx wrangler@4.176.0 login`
+   (abre o navegador). Não é preciso token de deploy. Anote o subdomínio escolhido: ele entra em `SITE_URL` (item 6).
+6. Copiar o modelo e preencher (`cp .env.deploy.example .env.deploy`; abra com `notepad .env.deploy` e, ao salvar,
+   em "Tipo" escolha "Todos os arquivos" para o nome não virar `.env.deploy.txt`). Os nomes das variáveis estão na tabela
+   da seção 0, na ordem do modelo. O modelo diz o que é segredo e onde achar cada valor. O token dos PDFs é
+   `PDF_CLOUDFLARE_API_TOKEN` no `.env.deploy` e vira `CLOUDFLARE_API_TOKEN` nas funções; não é o token de deploy. O `.env.deploy` fica só neste computador, e o git o ignora. Nunca o envie por e-mail, WhatsApp nem pasta
+   compartilhada. Ele é a exceção ao "valores no cofre": vale para o deploy feito deste computador.
+7. **E-mail de login.** O Supabase só manda o código de 6 dígitos por um SMTP seu, de um endereço de um domínio seu
+   (ex.: `avisos@suaempresa.com.br`). (a) Sem domínio, registre um (registro.br ou a Cloudflare) e deixe o DNS na
+   Cloudflare. (b) No provedor de e-mail, cadastre o domínio e copie na Cloudflare, em DNS, os registros que ele mostrar;
+   espere "verificado". (c) Copie servidor, porta, usuário e senha do provedor. Em Authentication > Emails: SMTP próprio configurado e `supabase/templates/acesso.html` colado nos modelos **Magic
+   link or OTP** e **Confirm sign up** (seção 0, "Autenticação"). O script para se faltar o SMTP próprio ou se um dos
+   dois modelos não tiver o código de 6 dígitos; nunca mostra servidor, usuário, senha nem remetente do SMTP.
+8. Rodar da **main**, atualizada (`git switch main` e `git pull`), sem arquivo alterado: o script para em outra branch,
+   com a main atrás ou à frente da `origin/main`, ou com mudança não commitada.
+```bash
+node scripts/deploy.mjs            # pede o código do projeto para confirmar o destino
+```
+- **Projeto que já tem dados:** o script pede para digitar `BACKUP` antes de gravar qualquer coisa. Digite só com o
+  backup do item 2 feito. Projeto novo e vazio não pede.
+- **Sem domínio próprio**, ponha em `SITE_URL` `https://obra360-web.SEUSUBDOMINIO.workers.dev`, em que `SEUSUBDOMINIO` é o
+  que você escolheu no item 5 (Workers & Pages, "Your subdomain"); `obra360-web` é fixo. O Worker só aparece no painel
+  depois do primeiro deploy, então não espere vê-lo lá antes. Com ele, o script calcula os endereços que os serviços e o login aceitam.
+- **Para trocar pelo domínio**, ligue-o antes ao site no painel da Cloudflare (Workers & Pages > obra360-web > Domains &
+  Routes); o script não faz essa ligação. Depois troque `SITE_URL` e rode de novo. Por fim, tire o endereço antigo em
+  Supabase > Authentication > URL Configuration > Redirect URLs.
+- **Tirar o Resend do `.env.deploy` não desliga o e-mail** já configurado: o script avisa, e o desligamento é o da seção 4b,
+  "Desligar e religar".
+
+**Depois, à mão** (o script repete esta lista no fim):
+- conferir o histórico de migrações: `npx supabase migration list --remote=CODIGO_DO_PROJETO` mostra cada versão nas duas colunas;
+- o DNS do e-mail e o SMTP já foram feitos no item 7 (o script conferiu SMTP e modelos);
+- backup externo das fotos (seção 0) e, toda semana, a consulta de limpeza dos ZIPs (seção 4);
+- ligar o e-mail "nova atualização" (seção 4b, passo 8), se for usar;
+- cadastrar o administrador da plataforma (seção 0, "Depois do primeiro acesso") e ativar o segundo fator (seção 6b);
+- publicar em `/dev` os textos revisados de Termos, Privacidade e DPA antes de liberar para clientes reais;
+- fazer os testes básicos no site publicado (seção 6).
+
+As seções abaixo explicam cada passo e servem para fazer à mão ou investigar um erro.
 
 ## 0. Antes de começar
 
@@ -15,22 +110,26 @@ Supabase (menu **SQL Editor** do projeto): colar e clicar em **Run**.
 
 **De onde copiar cada valor** (nomes de tela conferidos na documentação em 18/12/2026; podem mudar):
 
-| Valor | Onde copiar | Segredo? | Onde se usa |
-|---|---|---|---|
-| Commit aprovado (`a1b2c3d`) | GitHub > repositório > **Commits** da `main`: o mais recente com o ✓ verde | não | baixar o código |
-| Id do projeto (`SEUPROJETO`) e URL | Supabase > **Connect** (a URL é `https://SEUPROJETO.supabase.co`) | não | comandos, SQL e build |
-| Chave pública (`sb_publishable_...`) | Supabase > **Connect**, ou Settings > API Keys | não | build do site |
-| Chave de servidor (`sb_secret_...`) | Supabase > Settings > API Keys | **sim** | só no Vault (seção 4) |
-| Id da conta Cloudflare | Cloudflare > **Workers & Pages** > Account Details > Account ID | não | segredos do PDF |
-| Token da Cloudflare | Cloudflare > My Profile > API Tokens > Create Token > personalizado, só **Account > Browser Rendering > Edit** (pode aparecer como "Browser Run") | **sim** | segredos do PDF |
-| Chave do Resend (só se ligar avisos) | resend.com > API Keys, permissão **Sending access** | **sim** | segredos do e-mail |
+| Valor | Nome no `.env.deploy` | Onde copiar | Segredo? | Onde se usa |
+|---|---|---|---|---|
+| Commit aprovado (`a1b2c3d`) | - | GitHub > repositório > **Commits** da `main`: o mais recente com o ✓ verde | não | baixar o código |
+| Id do projeto (`SEUPROJETO`) e URL | `SUPABASE_PROJECT_REF` | Supabase > **Connect** (a URL é `https://SEUPROJETO.supabase.co`) | não | comandos, SQL e build |
+| Token da conta Supabase (só para o script de deploy) | `SUPABASE_ACCESS_TOKEN` | ícone da conta (fora do projeto) > Account > **Access Tokens** > Generate new token | **sim** | `.env.deploy` |
+| Senha do banco | `SUPABASE_DB_PASSWORD` | definida ao criar o projeto; para trocar, Settings > **Database** | **sim** | `.env.deploy` e backup |
+| Chave pública (`sb_publishable_...`) | `VITE_SUPABASE_ANON_KEY` | Supabase > **Connect**, ou Settings > API Keys | não | build do site |
+| Chave de servidor (`sb_secret_...`) | - (fica só no Vault, nunca no `.env.deploy`) | Supabase > Settings > API Keys | **sim** | só no Vault (seção 4) |
+| Id da conta Cloudflare | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare > **Workers & Pages** > Account Details > Account ID | não | segredos do PDF |
+| Token da Cloudflare | `PDF_CLOUDFLARE_API_TOKEN` | Cloudflare > My Profile > API Tokens > Create Token > personalizado, só **Account > Browser Rendering > Edit** (pode aparecer como "Browser Run") | **sim** | segredos do PDF |
+| Chave do Resend (só se ligar avisos) | `RESEND_API_KEY` | resend.com > API Keys, permissão **Sending access** | **sim** | segredos do e-mail |
 
 Segredo não vai em conversa, e-mail, print nem no repositório.
 
 ### Ordem de execução
 As seções abaixo são referência por assunto. Para implantar, siga esta ordem, porque buckets, tabelas, funções de
 banco e agendamentos dependem das migrações:
-1. Pré-requisitos e LGPD (esta seção).
+1. Pré-requisitos e LGPD (esta seção). Antes de gravar qualquer coisa, conferir, só lendo, o que o script confere
+   primeiro: o backup (seção 5), que o site monta (seção 5b), a autenticação (esta seção) e a chave no Vault (seção 4).
+   Assim um erro achado aí não deixa o banco mudado com o site antigo no ar.
 2. Extensões do banco (seção 4, primeiro passo).
 3. Migrações (seção 5).
 4. Conferência dos buckets (seção 3).
@@ -46,26 +145,29 @@ A **primeira publicação** do app tem de incluir a US-22 (serviços da EAP e fo
 anterior não envia nem mostra essas listas e pode fechar o RDO sem que a pessoa as veja.
 
 ### Pré-requisitos
+- **Terminal:** o Git Bash (seção 0). Depois do `cd obra360` abaixo, todo comando deste roteiro roda dentro dessa pasta.
 - Git e **Node 22.19 ou mais novo** (exigência do `wrangler@4.176.0`) instalados; conta na Supabase e na Cloudflare. A Supabase CLI é a do projeto: chamar sempre com
   `npx supabase`, depois do `npm ci` abaixo (não usar outra versão instalada na máquina). Conferir com `git --version` e
   `node --version` (`v22.19` ou maior).
-- **Docker** em execução, se for preciso fazer dump do banco (`npx supabase db dump`, seção 5).
+- **Docker** em execução, se for preciso fazer dump do banco (`npx supabase db dump --remote`, seção 5).
 - **Obter a revisão aprovada** (a que foi revisada e passou no CI), não a ponta de um branch qualquer. `a1b2c3d` abaixo é
-  um exemplo: usar o identificador do commit aprovado.
+  só um exemplo: usar o identificador do commit aprovado. Ele fica no GitHub: repositório > **Commits** da `main`, o
+  mais recente com o ✓ verde (ou o que quem revisou indicar). Copiar os 7 primeiros caracteres.
   ```bash
   git clone https://github.com/DiogusVincere/obra360.git
   cd obra360
   git checkout a1b2c3d
-  ls supabase/migrations/20261231000100*   # a revisão tem de trazer este arquivo
+  ls supabase/migrations | tail -3   # a revisão tem de trazer as migrações mais novas já aprovadas
   npm ci
   ```
 - `npx supabase login` e `npx supabase link --project-ref SEUPROJETO` (trocar `SEUPROJETO` pelo id do projeto, aqui e nos demais
-  exemplos).
+  exemplos). Quem usa o script de deploy pula estes dois: ele liga e confirma o projeto sozinho.
 - `npx wrangler@4.176.0 login` (abre o navegador). Publicando deste computador, usar só o login: token digitado no
   terminal fica no histórico, e token em arquivo pode ir parar no repositório. O token de deploy é só para o CI (seção 5b).
-- **Antes de todo comando que altera o ambiente** (`npx supabase db push`, `npx supabase functions deploy`, `npx supabase
+- **Antes de todo comando que altera o ambiente** (`npx supabase db push --remote`, `npx supabase functions deploy`, `npx supabase
   functions delete`, `npx supabase secrets set` e `npx supabase secrets unset`):
   - conferir o projeto ligado com `npx supabase projects list`; o ligado aparece marcado;
+  - se o marcado for o errado, trocar com `npx supabase link --project-ref CODIGO_CERTO` e conferir de novo;
   - confirmar se é homologação ou produção.
 
 ### Depois do primeiro acesso: administrador da plataforma e textos legais
@@ -124,7 +226,8 @@ anterior não envia nem mostra essas listas e pode fechar o RDO sem que a pessoa
   domínio, **DKIM** assina a mensagem, **DMARC** diz o que fazer quando a conferência falha. Configurar em Authentication > Emails. O envio padrão da Supabase tem limite baixo e não serve para
   produção (limite: conferir na data).
 - **Emails com link e código (#116):** no iPhone o link abre no Safari, e não no app instalado; por isso o e-mail leva
-  também um código. Depois do SMTP próprio, em Authentication > Emails, colar o conteúdo de
+  também um código. Depois do SMTP próprio, em Authentication > Emails, primeiro copiar o texto atual dos dois
+  modelos para um arquivo fora da pasta do projeto (é o que permite voltar atrás). Depois, colar o conteúdo de
   `supabase/templates/acesso.html` (da revisão aprovada) nos modelos **Magic link or OTP** e **Confirm sign up**, os dois
   com o assunto **Seu acesso**. Sem isso, o campo do código aparece na tela, mas o e-mail não traz o código. Colar **antes de avisar os usuários** sobre o código.
   - No plano gratuito, projeto criado a partir de 03/06/2026 **não edita os modelos** enquanto usar o envio embutido:
@@ -132,11 +235,18 @@ anterior não envia nem mostra essas listas e pode fechar o RDO sem que a pessoa
     <https://supabase.com/docs/guides/auth/auth-email-templates>, consultada em 18/12/2026; conferir na data).
   - Conferir também que o provedor de e-mail está com o **rastreamento de links desligado**: ele reescreve o link e o
     quebra (mesma fonte).
-  - Voltar atrás: restaurar o texto anterior dos dois modelos (copiar antes de colar o novo).
+  - Voltar atrás: colar de volta nos dois modelos o texto copiado antes.
 - Usando primeiro a origem temporária (`*.workers.dev`), cadastrar a origem temporária e trocá-la quando o domínio
   próprio entrar.
 
 ### Termos usados
+- **Commit:** uma versão salva do código, com um identificador (ex.: `a1b2c3d`).
+- **main:** a linha principal do código no GitHub; só ela é publicada.
+- **CI:** os testes automáticos do GitHub. O ✓ verde no commit diz que passaram.
+- **CORS:** a regra que diz de qual site o navegador pode chamar as funções.
+- **403:** resposta "acesso recusado". Às vezes é o resultado esperado (o roteiro diz quando).
+- **503:** resposta "serviço indisponível". Nas funções, quase sempre falta a origem do site (seção 2).
+- **service_role:** a chave de servidor do projeto. Dá acesso total: nunca vai no site nem em conversa.
 - **JWT:** token assinado que identifica a sessão.
 - **Gateway:** a porta de entrada das Edge Functions.
 - **CSP:** lista de origens que o navegador aceita carregar.
@@ -180,7 +290,8 @@ npx supabase functions deploy email-dispatch --no-verify-jwt   # US-18: pode ser
 ```
 
 Conferir: `npx supabase functions list` mostra as seis. Sem chave nenhuma,
-`curl -i -X POST https://SEUPROJETO.supabase.co/functions/v1/email-dispatch` responde 403.
+`curl -i -X POST https://SEUPROJETO.supabase.co/functions/v1/email-dispatch` responde 403. Aqui o 403 é o resultado certo:
+a função recusa quem não tem a chave.
 
 **PERF-03 (#34): publicar a Edge Function `project-photo` junto com o front.** O portal passa a pedir as
 capas pelo modo `{ covers: true }` da função. Front novo com a função antiga não quebra a tela: o pedido de capas falha,
@@ -198,7 +309,7 @@ e cada miniatura cai no pedido normal. Mas aí o ganho de LCP some. Publicar a f
 | `project-photo` | `PROJECT_PHOTO_ALLOWED_ORIGIN` |
 | `rdo-pdf` | `APP_NAME` (nome do produto no PDF), `PROJECT_PDF_ALLOWED_ORIGIN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` |
 | `report-pdf` | `PROJECT_PDF_ALLOWED_ORIGIN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` |
-| `data-export` | `DATA_EXPORT_ALLOWED_ORIGIN` |
+| `data-export` | `DATA_EXPORT_ALLOWED_ORIGIN`; opcional `DATA_EXPORT_MAX_PART_MB` (inteiro de 1 a 90; sem ele, 90). Com limite global de upload abaixo de 100 MB (plano gratuito: 50 MB, conferir na data), gravar `DATA_EXPORT_MAX_PART_MB` abaixo desse limite, por exemplo 45. Preenchido no `.env.deploy`, o script de deploy valida e grava; vazio, avisa que o plano precisa aceitar 100 MB |
 | `email-dispatch` | `RESEND_API_KEY`, `EMAIL_FROM_ADDRESS`, `EMAIL_APP_URL`, `EMAIL_APP_NAME` (seção 4b). Local: `EMAIL_PROVIDER=smtp` e `EMAIL_SMTP_URL` no lugar da chave |
 
 Exemplo (valores fictícios; cada comando grava no projeto ligado):
@@ -258,9 +369,10 @@ passa pelas funções (service role), depois da checagem de permissão no banco,
 | `org-files` | main | `application/pdf`, `image/jpeg`, `image/webp` | 15 MB | Documentos, fotos (display, miniatura, original) e PDFs de RDO/relatório. Trigger `protect_photo_objects` impede apagar ou trocar objeto de foto registrada (evidência, ADR-0004). |
 | `org-exports` | main | `application/zip` | 100 MB | Partes do ZIP da exportação; links de 120 s; arquivos removidos depois de 24 h pela limpeza agendada (seção 4). |
 
-Conferir depois das migrações: `select id, public, file_size_limit, allowed_mime_types from storage.buckets;` (todos
-com `public = false`). O limite global de upload do projeto precisa ser de pelo menos 100 MB para o `org-exports`
-(conferir na data no painel e no plano).
+Conferir depois das migrações, no SQL Editor: `select id, public, file_size_limit, allowed_mime_types from storage.buckets;`.
+Resultado esperado: as linhas `org-files` e `org-exports`, todas com `public = false`. O limite global de upload do projeto precisa ser de pelo menos 100 MB para o `org-exports`
+(conferir na data no painel e no plano). Se o plano não permitir, preencha `DATA_EXPORT_MAX_PART_MB` no `.env.deploy`
+abaixo do limite global (tabela da seção 2) e rode o deploy; sem ele, uma exportação grande falha ao enviar a parte.
 
 ## 4. Agendamentos
 
@@ -410,9 +522,9 @@ Resolver com o advogado o DPA do provedor e a transferência internacional (ADR-
 
 ### Passo 3. Aplicar a migração
 ```bash
-npx supabase migration list      # 20261227000100 tem de aparecer também na coluna do projeto remoto
+npx supabase migration list --remote      # 20261227000100 tem de aparecer também na coluna do projeto remoto
 ```
-Seguindo a ordem da seção 0, ela já entrou. Se não entrou: `npx supabase db push --dry-run` e depois `npx supabase db push`.
+Seguindo a ordem da seção 0, ela já entrou. Se não entrou: `npx supabase db push --remote --dry-run` e depois `npx supabase db push --remote`.
 
 ### Passo 4. Segredos da função
 Como na seção 2: `notepad ../segredos-email.env` (fora da pasta do projeto), com estas linhas, trocando os valores de exemplo (a chave do Resend é só de envio e restrita ao domínio):
@@ -516,7 +628,7 @@ Mailpit (porta `local_smtp.port`).
 
 ## 5. Ordem de aplicação das migrações
 
-Aplicar em ordem de nome (é a ordem do `npx supabase db push`). Cada uma tem a reversão no próprio cabeçalho ou no doc
+Aplicar em ordem de nome (é a ordem do `npx supabase db push --remote`). Cada uma tem a reversão no próprio cabeçalho ou no doc
 de delegação do módulo.
 
 1. `20261201000100_m01_helpers` → `20261201000200_m01_identidade` → `20261201000300_m01_rpcs` →
@@ -538,6 +650,9 @@ de delegação do módulo.
 12. `20261228000100_mfa_admin_plataforma` (seção 6b) → `20261229000100_acesso_suspenso_removido_arquivada` →
     `20261230000100_senha_nao_usada` (conferir o gatilho, abaixo)
 13. `20261231000100_grants_data_api` (#118; conferir os acessos, abaixo)
+14. `20261231000200_exportacao_paginacao_por_chave` → `20261231000300_c01_cliente_criacao_idempotente` →
+    `20261231000400_grants_reenvio_pdf` (#151; conferir os acessos, abaixo) → `20270101000100_portal_endereco_resumido`
+    (#161: o portal mostra só bairro e cidade/UF, nunca o texto livre do endereço) → `20270102000100_art_cadastro_id` (#174); as seguintes seguem a ordem do nome do arquivo
 
 **Acessos da Data API.** Projeto novo da Supabase não concede acesso automático ao schema `public` (changelog 45329,
 <https://supabase.com/changelog/45329-breaking-change-tables-not-exposed-to-data-and-graphql-api-automatically>, consultado
@@ -549,9 +664,10 @@ select has_column_privilege('authenticated', 'public.organizations', 'name', 'SE
        has_column_privilege('authenticated', 'public.profiles', 'full_name', 'SELECT') as perfis,
        has_column_privilege('service_role', 'public.attachments', 'storage_key', 'SELECT') as anexos,
        has_column_privilege('service_role', 'public.data_exports', 'parts', 'SELECT') as exportacoes,
-       has_column_privilege('service_role', 'public.document_versions', 'attachment_id', 'SELECT') as documentos;
+       has_column_privilege('service_role', 'public.document_versions', 'attachment_id', 'SELECT') as documentos,
+       has_column_privilege('service_role', 'public.documents', 'published_version_id', 'SELECT') as reenvio_pdf;
 ```
-As seis colunas vêm `true`. Depois, **entrar com um usuário comum** (engenheiro convidado, não administrador da plataforma): deu
+As sete colunas vêm `true` (sem a última, todo reenvio de PDF de projeto grava uma versão a mais). Depois, **entrar com um usuário comum** (engenheiro convidado, não administrador da plataforma): deu
 certo se a tela inicial mostra o nome da empresa. Se o app mostrar "permission denied for table", faltou GRANT: parar e chamar quem mantém o código.
 
 **Gatilho `drop_unused_password`** (remove a senha não usada quando o e-mail é confirmado). Conferir na primeira publicação e
@@ -566,28 +682,28 @@ Antes de aplicar em produção:
 1. **Homologação primeiro:**
    - aplicar as mesmas migrações num projeto de homologação e rodar o checklist da seção 6;
    - os testes do banco (pgTAP) já rodam no CI da revisão aprovada; `npx supabase test db` sem flag usa só o banco local.
-2. **Conferir o projeto ligado** (seção 0) e rodar `npx supabase db push --dry-run`. Ele lista as migrações que vão entrar; em projeto novo, a
-   última é `20261231000100_grants_data_api`.
+2. **Conferir o projeto ligado** (seção 0) e rodar `npx supabase db push --remote --dry-run`. Ele lista as migrações que vão entrar; em projeto novo, a
+   última é a de nome mais novo em `supabase/migrations` (`ls supabase/migrations | tail -1`).
 3. **Backup:**
    - Com PITR ou backups diários do plano: anotar o horário antes do push (plano e retenção: conferir na data).
    - Sem eles, três arquivos (documentação da Supabase, "Backup and Restore using the CLI",
      <https://supabase.com/docs/guides/platform/migrating-within-supabase/backup-restore>, consultada em 18/12/2026):
-     `npx supabase db dump -f ../papeis.sql --role-only`, `npx supabase db dump -f ../estrutura.sql` e
-     `npx supabase db dump -f ../dados.sql --use-copy --data-only`. O de dados tem de trazer as contas (`auth.users`):
+     `npx supabase db dump --remote -f ../papeis.sql --role-only`, `npx supabase db dump --remote -f ../estrutura.sql` e
+     `npx supabase db dump --remote -f ../dados.sql --use-copy --data-only`. O de dados tem de trazer as contas (`auth.users`):
      conferir que o arquivo menciona `"auth"."users"`.
    - O dump tem dado pessoal: tratar como descrito na seção 0.
    - **O dump não inclui os arquivos do Storage** (fotos, PDFs, ZIPs): só o registro deles no banco. Copiar os arquivos à
      parte e testar a restauração em homologação.
-4. **Aplicar:** `npx supabase db push`.
-5. **Conferir:** `npx supabase migration list` mostra todas as versões nas duas colunas (local e remoto), e
-   `20261231000100` aparece na remota.
+4. **Aplicar:** `npx supabase db push --remote`.
+5. **Conferir:** `npx supabase migration list --remote` mostra todas as versões nas duas colunas (local e remoto), e
+   a de nome mais novo em `supabase/migrations` aparece na remota.
 
 Se o `db push` falhar no meio:
 - cada migração roda na própria transação, então as que já entraram ficam e a que falhou não fica;
 - uma migração corretiva **posterior não resolve**: o `db push` segue a ordem e para de novo na que falhou, antes de chegar
   à nova;
 - **em projeto novo e vazio: parar e chamar quem mantém o código**, com a mensagem de erro e o resultado de
-  `npx supabase migration list`. Não editar migração já mergeada por conta própria; a correção passa por revisão e CI;
+  `npx supabase migration list --remote`. Não editar migração já mergeada por conta própria; a correção passa por revisão e CI;
 - em projeto com dados, também parar: a saída depende do erro e é decidida com o backup em mãos.
 
 Restauração:
@@ -716,8 +832,7 @@ Usar uma empresa e uma obra **DEMONSTRATIVO**, nunca dados de cliente real.
 - [ ] **Offline**: modo avião, registrar progresso e foto, voltar a conexão; o indicador de pendentes zera.
 - [ ] **RDO**: abrir, preencher, fechar; o fechado não aceita edição, só adendo.
 - [ ] **PDF de documento**: enviar PDF, abrir pela tela (link curto).
-- [ ] **PDF real de RDO**: exportar um período; o PDF abre, tem o aviso do ADR-0006 e o rodapé com a
-      exportação; o segundo pedido idêntico reaproveita o arquivo.
+- [ ] **PDF real de RDO e de relatório**: siga "PDF com a Cloudflare de verdade", logo abaixo desta lista.
 - [ ] **Relatório e ciência**: gerar relatório, compartilhar link, abrir no celular sem login, registrar
       ciência; revogar o link e conferir que ele deixa de abrir. Um PDF aberto logo antes da revogação ainda baixa por até 30 s.
 - [ ] **Portal**: entrar como cliente; vê só a própria obra, avisos publicados e fotos marcadas como visíveis.
@@ -731,6 +846,33 @@ Usar uma empresa e uma obra **DEMONSTRATIVO**, nunca dados de cliente real.
   - Os logs de cada função ficam no painel, em Edge Functions > (a função) > Logs.
 - [ ] **E-mail "nova atualização"** (só depois da seção 4b): a atualização DEMONSTRATIVO publicada gera um e-mail só com o nome da obra e o link; a mesma atualização não gera um segundo.
 - [ ] **Isolamento**: com um usuário da empresa B, nenhuma obra, foto ou exportação da empresa A aparece.
+
+### PDF com a Cloudflare de verdade
+
+Os testes automáticos usam um renderizador falso: gravação, links e download são testados, mas a página do PDF de
+verdade (layout, acentos, rodapé, token e tempo da Cloudflare) só aparece aqui. Faça com dados **DEMONSTRATIVO**, logo
+depois do primeiro deploy e sempre que o token da Cloudflare mudar.
+
+1. No site publicado, entre como administrador, abra uma obra DEMONSTRATIVO e o RDO de hoje. Preencha o clima e a
+   condição de trabalho dos dois turnos e clique em **Fechar RDO**.
+2. Clique em **Gerar PDF**. Deu certo se aparecer "PDF pronto." com o código SHA-256 do arquivo.
+3. Clique em **Baixar PDF** e abra o arquivo. Confira:
+   - o cabeçalho tem o nome da obra e o dia da semana;
+   - os acentos estão certos;
+   - o rodapé tem o identificador da exportação e "página x de y";
+   - o aviso do ADR-0006 aparece.
+4. No PowerShell, na pasta do download, rode `Get-FileHash .\rdo-*.pdf -Algorithm SHA256`. O código tem de ser igual
+   ao da tela.
+5. Clique em **Gerar PDF** de novo, no mesmo período. O código tem de ser o mesmo, porque o arquivo é reaproveitado, não
+   refeito.
+6. Em **Relatórios**, gere um relatório semanal com **Publicar no portal** marcado e uma foto visível ao cliente no
+   período. Clique em **Abrir PDF**: a foto aparece e o período está certo.
+7. Clique em **Criar link** e abra esse link num celular sem login. Clique em **Acessar relatório**: abre o mesmo PDF.
+
+Deu errado se aparecer "Não foi possível gerar o PDF" ou "Não foi possível gerar o relatório" (erro na Cloudflare).
+Também deu errado se aparecer "ainda não foi configurada" (faltam `CLOUDFLARE_ACCOUNT_ID` ou o token nos segredos).
+Nesses casos, veja os logs de `rdo-pdf` e `report-pdf` no painel da Supabase (Edge Functions > a função > Logs) e o uso
+do Browser Rendering no painel da Cloudflare.
 
 ## 6b. Segundo fator do administrador da plataforma
 

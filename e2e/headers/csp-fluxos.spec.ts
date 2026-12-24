@@ -94,9 +94,9 @@ test('exportação completa: admin solicita, gera os links assinados e baixa o Z
   const alert = page.getByRole('alert').filter({ hasText: NOT_CONFIGURED })
   await expect(ready.or(alert)).toBeVisible({ timeout: 120_000 })
 
-  // Com a origem configurada (o CI define DATA_EXPORT_ALLOWED_ORIGIN), o download do ZIP é obrigatório:
+  // No CI ou com a origem configurada (DATA_EXPORT_ALLOWED_ORIGIN), o download do ZIP é obrigatório:
   // cair na mensagem 503 aqui é falha. Sem a variável (máquina local sem a função), o teste termina como pulado.
-  if (process.env.DATA_EXPORT_ALLOWED_ORIGIN) await expect(alert, 'exportação configurada não pode responder 503').toBeHidden()
+  if (process.env.CI || process.env.DATA_EXPORT_ALLOWED_ORIGIN) await expect(alert, 'exportação configurada não pode responder 503').toBeHidden()
   const notConfigured = await alert.isVisible()
   if (notConfigured) await csp.check('exportação sem origem configurada')
   test.skip(notConfigured, 'data-export sem origem configurada: só a mensagem 503 foi validada, não o download.')

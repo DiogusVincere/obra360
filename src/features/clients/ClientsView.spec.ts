@@ -113,7 +113,7 @@ it('com texto aberto, editar outro cliente pergunta, e arquivar outro não fecha
   view.unmount()
 })
 
-it('arquivar pelo teclado: a linha some e o foco vai para a busca, não para o body', async () => {
+it('arquivar pelo teclado: a linha some e o foco vai para o título da lista (não para a busca, que abre o teclado)', async () => {
   const client = { id: 'um', name: 'Cliente um DEMONSTRATIVO', person_type: 'PF', email: null, phone: null, notes: null, archived_at: null, profile_id: null, document_number_masked: null }
   search.rows = [client]
   const view = mount(ClientsView, { props: { orgId: 'org' }, attachTo: document.body, global: { stubs: { RouterLink: true } } })
@@ -124,6 +124,19 @@ it('arquivar pelo teclado: a linha some e o foco vai para a busca, não para o b
   search.rows = []
   await botao.trigger('click')
   await flushPromises()
-  expect(view.find('input[type="search"]').element).toBe(document.activeElement)
+  const head = view.findAll('h2').find((h) => h.text() === 'Lista de clientes')!
+  expect(head.element).toBe(document.activeElement)
+  expect(head.attributes('tabindex')).toBe('-1')
+  view.unmount()
+})
+
+it('com "Mostrar arquivados" ligado, o título da lista diz que são os arquivados', async () => {
+  const view = mount(ClientsView, { props: { orgId: 'org' }, global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  const head = () => view.findAll('h2').map((h) => h.text())
+  expect(head()).toContain('Lista de clientes')
+  await view.get('input[type="checkbox"]').setValue(true)
+  await flushPromises()
+  expect(head()).toContain('Clientes arquivados')
   view.unmount()
 })
