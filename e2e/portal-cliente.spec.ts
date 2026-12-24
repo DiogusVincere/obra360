@@ -92,6 +92,10 @@ test('itens não publicados não aparecem em resumo, etapas, galeria, linha do t
   await expect(page.getByText('Armadura das estacas DEMONSTRATIVO')).toBeVisible()
   await expect(page.getByText('Paredes externas DEMONSTRATIVO')).toBeVisible()
   await expect(page.getByText('Foto Interna Secreta DEMONSTRATIVO')).toHaveCount(0)
+  // As duas fotos exibidas carregam de verdade: sem isso, as recusas acima passariam com a galeria sem imagem.
+  await expect.poll(() => page.locator('img.portal-photo-thumb').evaluateAll((imgs) =>
+    imgs.filter((img) => (img as HTMLImageElement).complete && (img as HTMLImageElement).naturalWidth > 0).length)).toBe(2)
+  expect(variantsRequested.filter((v) => v === 'thumb').length).toBeGreaterThanOrEqual(2)
   expect(variantsRequested).not.toContain('display')
   expect(variantsRequested).not.toContain('original')
 
