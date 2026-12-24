@@ -23,6 +23,18 @@ describe('emailProblems', () => {
       mailer_templates_confirmation_content: commented }, commented)
     expect(errors).toHaveLength(2)
   })
+  it('comentário HTML sem fechamento esconde o resto: {{ .Token }} depois dele não conta', () => {
+    const open = '<p>Entre</p><!-- rascunho <p>{{ .Token }}</p>'
+    const { errors } = emailProblems({ smtp_host: 'smtp', mailer_templates_magic_link_content: open,
+      mailer_templates_confirmation_content: open }, open)
+    expect(errors).toHaveLength(2)
+  })
+  it('{{ .Token }} depois de um comentário fechado conta', () => {
+    const ok = '<!-- nota --><p>{{ .Token }}</p><!-- fim -->'
+    const { errors } = emailProblems({ smtp_host: 'smtp', mailer_templates_magic_link_content: ok,
+      mailer_templates_confirmation_content: ok }, ok)
+    expect(errors).toHaveLength(0)
+  })
   const repo = '<p>Código: {{ .Token }}</p>\n'
   const bom = { smtp_host: 'smtp.exemplo.invalid', smtp_user: 'usuario-secreto', smtp_pass: 'senha-secreta', smtp_admin_email: 'remetente@exemplo.invalid',
     mailer_templates_magic_link_content: repo, mailer_templates_confirmation_content: repo }

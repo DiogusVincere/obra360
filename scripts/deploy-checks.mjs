@@ -66,8 +66,9 @@ export function emailProblems(auth, repoTemplate) {
     errors.push('sem SMTP próprio: o envio embutido da Supabase não serve para uso real (roteiro seção 0, "Autenticação").')
   }
   for (const [field, name] of Object.entries(TEMPLATES)) {
-    // Comentário HTML não chega ao e-mail: um {{ .Token }} só dentro dele não conta.
-    const content = String(auth[field] ?? '').replace(/<!--[\s\S]*?-->/g, '')
+    // Comentário HTML não chega ao e-mail: um {{ .Token }} só dentro dele não conta. Sem '-->', o resto é comentário.
+    const [head, ...rest] = String(auth[field] ?? '').split('<!--')
+    const content = head + rest.map((part) => (part.includes('-->') ? part.slice(part.indexOf('-->') + 3) : '')).join('')
     if (!TOKEN.test(content)) errors.push(`o modelo "${name}" não tem o código de 6 dígitos ({{ .Token }}): cole supabase/templates/acesso.html nele.`)
     else if (String(auth[field]).trim() !== repoTemplate.trim()) warnings.push(`o modelo "${name}" difere de supabase/templates/acesso.html.`)
   }
