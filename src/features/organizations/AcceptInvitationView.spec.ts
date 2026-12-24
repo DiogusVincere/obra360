@@ -5,9 +5,11 @@ import AcceptInvitationView from './AcceptInvitationView.vue'
 
 const replace = vi.hoisted(() => vi.fn())
 const accept = vi.hoisted(() => vi.fn())
+const profile = vi.hoisted(() => vi.fn())
+const invitation = vi.hoisted(() => vi.fn())
 vi.mock('./api', () => ({
-  getInvitation: async () => ({ status: 'valid', organization_name: 'Construtora DEMONSTRATIVO', role: 'engineer', email_hint: 'p***@example.com' }),
-  getMyProfile: async () => ({ full_name: 'Pessoa DEMONSTRATIVA' }),
+  getInvitation: invitation,
+  getMyProfile: profile,
   acceptInvitation: accept,
 }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ replace }) }))
@@ -16,12 +18,19 @@ vi.mock('./LegalAcceptance.vue', () => ({
   default: { emits: ['change'], mounted(this: { $emit: (e: string, ids: string[]) => void }) { this.$emit('change', ['termo']) }, render: () => null },
 }))
 
-beforeEach(() => { accept.mockReset(); accept.mockResolvedValue('org') })
+beforeEach(() => {
+  accept.mockReset()
+  accept.mockResolvedValue('org')
+  invitation.mockReset()
+  invitation.mockResolvedValue({ status: 'valid', organization_name: 'Construtora DEMONSTRATIVO', role: 'engineer', email_hint: 'p***@example.com' })
+  profile.mockReset()
+  profile.mockResolvedValue({ full_name: 'Pessoa DEMONSTRATIVA' })
+})
 
 it('nome do perfil não conta como edição; nome digitado conta até o convite ser aceito', async () => {
+  profile.mockResolvedValue({ full_name: '' })
   const view = mount(AcceptInvitationView, { props: { token: 'DEMONSTRATIVO' } })
   await flushPromises()
-  expect(view.get('input').element.value).toBe('Pessoa DEMONSTRATIVA')
   expect(hasUnsavedEdits()).toBe(false)
   await view.get('input').setValue('Outro Nome DEMONSTRATIVO')
   expect(hasUnsavedEdits()).toBe(true)
@@ -48,3 +57,52 @@ it('nome e aceite dos termos ficam inertes enquanto o convite é aceito', async 
   expect(replace).toHaveBeenCalled()
   view.unmount()
 })
+
+it('nome que já está no perfil não se corrige aqui: o campo fica travado e o aceite leva o nome do perfil', async () => {
+  const view = mount(AcceptInvitationView, { props: { token: 'DEMONSTRATIVO' } })
+  await flushPromises()
+  const field = view.get('#accept-full-name')
+  expect((field.element as HTMLInputElement).value).toBe('Pessoa DEMONSTRATIVA')
+  expect((field.element as HTMLInputElement).readOnly).toBe(true)
+  expect(view.text()).toContain('não muda ao aceitar o convite')
+  await view.get('button').trigger('click')
+  await flushPromises()
+  expect(accept).toHaveBeenCalledWith('DEMONSTRATIVO', ['termo'], 'Pessoa DEMONSTRATIVA')
+  view.unmount()
+})
+
+it('"Abrindo convite…" e o aviso de convite que não abre entram em regiões vivas que já existiam vazias', async () => {
+  invitation.mockResolvedValue({ status: 'used', organization_name: 'Construtora DEMONSTRATIVO', role: 'engineer', email_hint: 'p***@example.com' })
+  const view = mount(AcceptInvitationView, { props: { token: 'DEMONSTRATIVO' }, attachTo: document.body })
+  const status = view.get('div[role="status"]')
+  const alert = view.get('div[role="alert"]')
+  expect(status.text()).toContain('Abrindo convite')
+  expect(alert.text()).toBe('')
+  await flushPromises()
+  expect(view.get('div[role="status"]').element).toBe(status.element)
+  expect(status.text()).toBe('')
+  expect(alert.text()).toContain('já foi utilizado')
+  expect(document.activeElement).toBe(alert.get('p').element)
+  view.unmount()
+})
+
+it('falha ao abrir o convite mostra o erro e "Tentar de novo"; "não encontrado" só para a resposta vazia', async () => {
+  invitation.mockRejectedValueOnce(new Error('sem rede'))
+  const view = mount(AcceptInvitationView, { props: { token: 'DEMONSTRATIVO' } })
+  await flushPromises()
+  expect(view.text()).toContain('Não foi possível abrir o convite')
+  expect(view.text()).not.toContain('Convite não encontrado')
+  await view.findAll('button').find((b) => b.text() === 'Tentar de novo')!.trigger('click')
+  await flushPromises()
+  expect(view.text()).not.toContain('Não foi possível abrir o convite')
+  expect(view.find('#accept-full-name').exists()).toBe(true)
+  view.unmount()
+
+  invitation.mockResolvedValueOnce(null)
+  const empty = mount(AcceptInvitationView, { props: { token: 'DEMONSTRATIVO' } })
+  await flushPromises()
+  expect(empty.text()).toContain('Convite não encontrado')
+  expect(empty.text()).not.toContain('Não foi possível abrir o convite')
+  empty.unmount()
+})
+
