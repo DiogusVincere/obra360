@@ -7,7 +7,7 @@ const api = vi.hoisted(() => ({
   qualityAccess: vi.fn(async () => ({ userId: 'eng', manager: true, field: false, canValidate: true })),
   listServices: vi.fn(), listInspections: vi.fn(), listTemplates: vi.fn(),
   listNonconformities: vi.fn(async (): Promise<unknown[]> => []), listNcPhotos: vi.fn(async () => []), listInspectionPhotos: vi.fn(async () => []),
-  listResponsibles: vi.fn(async () => []), saveAnswers: vi.fn(), concludeInspection: vi.fn(), inspectionStatus: vi.fn(), getInspectionDetail: vi.fn(), changeQualityStatus: vi.fn(), updateNonconformity: vi.fn(), changeNcStatus: vi.fn(), discardInspection: vi.fn(),
+  listResponsibles: vi.fn(async () => []), createNonconformity: vi.fn(), saveAnswers: vi.fn(), concludeInspection: vi.fn(), inspectionStatus: vi.fn(), getInspectionDetail: vi.fn(), changeQualityStatus: vi.fn(), updateNonconformity: vi.fn(), changeNcStatus: vi.fn(), discardInspection: vi.fn(),
 }))
 vi.mock('./api', async (original) => ({ ...await original<typeof import('./api')>(), ...api }))
 vi.mock('./EvidencePhotos.vue', () => ({ default: { render: () => null } }))
@@ -660,5 +660,48 @@ it('motivo da NC de FVS deixa 101 caracteres para a linha que o banco acrescenta
   const limite = (titulo: string) => view.get(`input[aria-label="Motivo: ${titulo}"]`).attributes('maxlength')
   expect(limite('NC fvs DEMONSTRATIVA')).toBe('899')
   expect(limite('NC visita DEMONSTRATIVA')).toBe('1000')
+  api.listNonconformities.mockResolvedValue([])
+})
+
+const ncRow = (id: string, title: string) => ({ id, title, description: null, severity: 'medium', probable_cause: null, corrective_action: null,
+  responsible_id: null, due_on: null, visible_to_client: false, status: 'open', wbs_node_id: null, inspection_id: null,
+  origin: 'inspection_visit', created_by: 'eng', created_at: '2026-12-01T10:00:00Z' })
+
+async function lostThenResend(titleBack: string, titleNow: string) {
+  let sentId = ''
+  api.createNonconformity.mockReset()
+  api.createNonconformity.mockImplementationOnce(async (_p: string, _f: unknown, id: string) => { sentId = id; throw new Error('Failed to fetch') })
+    .mockImplementationOnce(async (_p: string, _f: unknown, id: string) => id)
+  await button('Registrar NC').trigger('click')
+  const titleField = () => view.findAll('label').find((l) => l.text().startsWith('Título'))!.get<HTMLInputElement>('input')
+  await titleField().setValue(titleBack)
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(sentId).not.toBe('')
+  // O servidor gravou a primeira: a releitura traz a NC com o título do primeiro envio.
+  api.listNonconformities.mockResolvedValue([ncRow(sentId, titleBack)])
+  await titleField().setValue(titleNow)
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  return { sentId, titleField }
+}
+
+it('NC: resposta perdida e título corrigido antes de reenviar: mantém o formulário e avisa que a NC ficou com os dados do primeiro envio', async () => {
+  const { sentId, titleField } = await lostThenResend('Título do primeiro envio DEMONSTRATIVO', 'Título corrigido DEMONSTRATIVO')
+  expect(api.createNonconformity).toHaveBeenCalledTimes(2)
+  expect(view.find('form').exists()).toBe(true)
+  expect(titleField().element.value).toBe('Título corrigido DEMONSTRATIVO')
+  const aviso = view.text()
+  expect(aviso).toContain('já tinha sido registrada')
+  expect(aviso).toContain('primeiro envio')
+  expect(aviso).not.toContain('NC registrada.')
+  expect(sentId).not.toBe('')
+  api.listNonconformities.mockResolvedValue([])
+})
+
+it('NC: resposta perdida e reenvio igual: "NC registrada." e o formulário fecha, como antes', async () => {
+  await lostThenResend('Mesmo título DEMONSTRATIVO', 'Mesmo título DEMONSTRATIVO')
+  expect(view.text()).toContain('NC registrada.')
+  expect(view.find('form').exists()).toBe(false)
   api.listNonconformities.mockResolvedValue([])
 })

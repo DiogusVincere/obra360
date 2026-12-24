@@ -191,8 +191,13 @@ async function save() {
       }
     }
     showForm.value = false
-    await loadRows()
-    notice.value = 'Registro salvo.'
+    // Já gravou: falha ao reler a lista não pode parecer falha do registro (e convidar a repetir).
+    try {
+      await loadRows()
+      notice.value = 'Registro salvo.'
+    } catch {
+      notice.value = 'Registro salvo. A lista não foi atualizada; recarregue a página.'
+    }
   } catch (err) { error.value = errorMessage(err) }
   finally {
     busy.value = false
