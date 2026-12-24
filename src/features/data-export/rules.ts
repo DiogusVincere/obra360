@@ -26,7 +26,7 @@ export function formatBytes(bytes: number): string {
 export const LINK_TTL_MS = 120_000
 
 export function formatClock(ms: number): string {
-  return new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+  return new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' })
 }
 
 /** Texto leigo e com próximo passo para o motivo gravado da falha: o texto técnico do servidor nunca vai cru à tela. */

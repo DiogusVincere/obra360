@@ -7,7 +7,8 @@ import {
   setProjectMemberCanUpdate,
 } from './api'
 
-const props = defineProps<{ orgId: string; projectId: string; canEdit: boolean }>()
+// archived: obra arquivada. Vincular e mudar permissão ficam bloqueados; desvincular continua (revogar acesso é permitido pelo banco, LGPD).
+const props = defineProps<{ orgId: string; projectId: string; canEdit: boolean; archived?: boolean }>()
 const links = ref<Awaited<ReturnType<typeof listProjectLinks>>>({ clients: [], members: [] })
 const clients = ref<{ id: string; name: string }[]>([])
 const members = ref<{ id: string; name: string }[]>([])
@@ -45,8 +46,11 @@ async function setMember(id: string, archive: boolean) {
 }
 
 async function toggleProgress(linkId: string, event: Event) {
-  const value = (event.target as HTMLInputElement).checked
+  const box = event.target as HTMLInputElement
+  const value = box.checked
   await change(() => setProjectMemberCanUpdate(props.orgId, props.projectId, linkId, value))
+  // Recusado: a caixa volta ao que está gravado (o :checked não muda e o Vue não a corrige sozinho).
+  box.checked = links.value.members.find((item) => item.id === linkId)?.can_update_services ?? !value
 }
 
 async function change(run: () => Promise<void>) {
@@ -96,7 +100,7 @@ watch([() => props.orgId, () => props.projectId, () => props.canEdit], load, { i
       </li>
     </ul>
     <form
-      v-if="canEdit"
+      v-if="canEdit && !archived"
       :inert="busy || undefined"
       @submit.prevent="setClient(clientId, false)"
     >
@@ -131,7 +135,7 @@ watch([() => props.orgId, () => props.projectId, () => props.canEdit], load, { i
       >
         <strong class="row-main">{{ members.find((member) => member.id === link.profile_id)?.name ?? 'Colaborador' }}</strong>
         <label
-          v-if="canEdit"
+          v-if="canEdit && !archived"
           class="check"
         >
           <input
@@ -159,7 +163,7 @@ watch([() => props.orgId, () => props.projectId, () => props.canEdit], load, { i
       </li>
     </ul>
     <form
-      v-if="canEdit"
+      v-if="canEdit && !archived"
       :inert="busy || undefined"
       @submit.prevent="setMember(memberId, false)"
     >
