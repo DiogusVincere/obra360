@@ -35,9 +35,9 @@ select is((select count(*)::int from public.portal_list_project_documents(tests.
 select ok(public.can_download_project_pdf(tests.t35(4)), '2. Cliente baixa o PDF publicado');
 
 select tests.login('admin_a');
-select is((with changed as (update public.documents set archived_at = now()
+with changed as (update public.documents set archived_at = now()
   where organization_id = tests.org('A') and project_id = tests.t35(1) and id = tests.t35(3) returning id)
-  select count(*)::int from changed), 1, '3. Admin arquiva o documento publicado');
+select is(count(*)::int, 1, '3. Admin arquiva o documento publicado') from changed;
 
 select tests.login('cli_a');
 select is((select count(*)::int from public.portal_list_project_documents(tests.t35(1))), 0,
@@ -45,9 +45,9 @@ select is((select count(*)::int from public.portal_list_project_documents(tests.
 select ok(not public.can_download_project_pdf(tests.t35(4)), '5. Cliente não baixa o PDF do documento arquivado');
 
 select tests.login('admin_a');
-select is((with changed as (update public.documents set archived_at = null
+with changed as (update public.documents set archived_at = null
   where organization_id = tests.org('A') and project_id = tests.t35(1) and id = tests.t35(3) returning id)
-  select count(*)::int from changed), 1, '6. Admin restaura o documento');
+select is(count(*)::int, 1, '6. Admin restaura o documento') from changed;
 
 select tests.login('cli_a');
 select is((select count(*)::int from public.portal_list_project_documents(tests.t35(1))), 1,
