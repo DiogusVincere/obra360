@@ -146,3 +146,24 @@ it('troca de conta ou saída da página com o diálogo aberto: cancela, sem conf
   expect(w.emitted('cancel')).toHaveLength(2)
   leaving.value = false
 })
+
+it('aberto com o foco no body (Safari): ao fechar, o foco vai ao alvo de returnFocus, não ao body', async () => {
+  ;(document.activeElement as HTMLElement | null)?.blur()
+  expect(document.activeElement).toBe(document.body)
+  const w = mountDialog({ open: false, returnFocus: '#alvo' })
+  await w.setProps({ open: true })
+  await nextTick(); await nextTick()
+  await w.setProps({ open: false })
+  expect(document.activeElement?.id).toBe('alvo')
+})
+
+it('confirmar bloqueado: o motivo, que mora fora do diálogo, aparece dentro dele e é o que o botão descreve', async () => {
+  document.body.insertAdjacentHTML('beforeend', '<p id="faixa">Somente leitura: sem conexão e com o login vencido.</p>')
+  mountDialog({ confirmDisabled: true, confirmDescribedby: 'faixa' })
+  await flushPromises()
+  const caixa = dialogs()[0]!
+  expect(caixa.textContent).toContain('Somente leitura: sem conexão e com o login vencido.')
+  const confirmar = buttons()[1]!
+  expect(confirmar.disabled).toBe(true)
+  expect(caixa.contains(document.getElementById(confirmar.getAttribute('aria-describedby')!))).toBe(true)
+})
