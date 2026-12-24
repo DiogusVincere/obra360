@@ -1,8 +1,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { autoConfirmed, confirmationCode, emailProblems, jobOutcome, mainProblem, orderProblem, partMb, runningStackProblem,
-  untrackedProblem }
+import { autoConfirmed, confirmationCode, emailProblems, forbiddenSecretsProblem, jobOutcome, mainProblem, orderProblem, partMb,
+  runningStackProblem, untrackedProblem }
   from './deploy-checks.mjs'
 
 describe('mainProblem', () => {
@@ -95,6 +95,15 @@ describe('jobOutcome', () => {
   it('502 sem esses campos e 500 são falha', () => {
     expect(jobOutcome('obra360-cleanup-project-pdf', 502, '{"error":"Falha ao listar envios expirados"}')).toBe('fail')
     expect(jobOutcome('obra360-cleanup-project-pdf', 500, '')).toBe('fail')
+  })
+})
+
+describe('forbiddenSecretsProblem', () => {
+  it('para com o endereço do renderizador falso nos segredos', () => {
+    expect(forbiddenSecretsProblem(['PROJECT_PDF_ALLOWED_ORIGIN', 'CLOUDFLARE_PDF_API_BASE'])).toContain('CLOUDFLARE_PDF_API_BASE')
+  })
+  it('segue sem ele', () => {
+    expect(forbiddenSecretsProblem(['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ACCOUNT_ID'])).toBeNull()
   })
 })
 
