@@ -24,6 +24,7 @@ Se você recebeu um convite para uma empresa que já existe, **não use a seçã
 2. Preencha "Seu nome" e "Nome da empresa". "Razão social" e "CNPJ" são opcionais.
 3. Leia e aceite os documentos legais exibidos e toque em "Criar empresa". O botão só libera depois do aceite.
 4. Se a internet cair e você tocar de novo, o app confere antes se a empresa já foi criada. Se achar uma com o mesmo nome, abre essa. Se achar com outro nome (você corrigiu o nome), mostra "A empresa … já foi criada na tentativa anterior" com "Abrir …" e "Criar outra mesmo assim"; toque no segundo só se quiser mesmo uma empresa nova.
+5. Para corrigir depois a razão social ou o CNPJ, abra no painel da empresa "Dados da empresa" (só o administrador vê), ajuste e toque em "Salvar dados". O CNPJ pode ir com ou sem pontuação; se faltar número, o campo avisa antes de salvar. Apagar o campo deixa o dado em branco. O nome da empresa não muda por aqui.
 
 ### 3. Convidar a equipe (RT e colaboradores)
 1. No painel da empresa, abra "Equipe e clientes".

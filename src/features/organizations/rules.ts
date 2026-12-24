@@ -64,3 +64,13 @@ export function inviteExpiryLabel(inv: { revoked_at: string | null; used_at: str
   if (new Date(inv.expires_at) <= now) return 'Expirado'
   return `Válido até ${format(inv.expires_at)}`
 }
+
+/** Razão social e CNPJ da empresa: vazio grava nulo; CNPJ aceita pontuação e é guardado só com os 14 dígitos. */
+export function validateCompanyData(input: { legalName: string; cnpj: string }):
+  { ok: true; value: { legal_name: string | null; cnpj: string | null } } | { ok: false; field: 'cnpj'; message: string } {
+  const digits = input.cnpj.replace(/\D/g, '')
+  if (digits && digits.length !== 14) {
+    return { ok: false, field: 'cnpj', message: `O CNPJ tem 14 números; você digitou ${digits.length}.` }
+  }
+  return { ok: true, value: { legal_name: input.legalName.trim() || null, cnpj: digits || null } }
+}
