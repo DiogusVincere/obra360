@@ -16,14 +16,15 @@
 ## Tarefas comuns
 
 ### Primeiro acesso
-Abra o link de convite que o administrador mandou, no mesmo aparelho que você vai usar (é o "link do convite": vale 72 horas e até você aceitar; não é o "link de acesso" que chega por e-mail a cada entrada, que vale pouco tempo e só uma vez), toque em "Entrar para aceitar" e siga até "Aceitar convite" (informe o "Nome completo" e marque "Li e aceito" nos termos de uso e na política de privacidade). Se, depois do link de acesso, o app abrir na tela inicial em vez do convite, abra o link do convite de novo. Depois, para entrar: "Entrar", o seu e-mail e o link que chegar nele.
+Abra o link de convite que o administrador mandou, no mesmo aparelho que você vai usar (é o "link do convite": vale 72 horas e até você aceitar; não é o "link de acesso" que chega por e-mail a cada entrada, que vale pouco tempo e só uma vez), toque em "Entrar para aceitar" e siga até "Aceitar convite" (informe o "Nome completo" e marque "Li e aceito" nos termos de uso e na política de privacidade). Se, depois do link de acesso, o app abrir na tela inicial em vez do convite, abra o link do convite de novo. Se o link abrir em outro navegador e não entrar, volte ao app, digite o "Código do e-mail" (vem no mesmo e-mail) e toque em "Entrar com o código". Depois, para entrar: "Entrar", o seu e-mail e o link que chegar nele.
 
 ### 1. Acompanhar a EAP e o progresso
 1. Na obra, abra "EAP e progresso".
-2. Toque no serviço. Informe "Percentual executado (%)" (ou quantidade) e toque em "Salvar progresso".
-3. Ao reduzir o valor, a "Justificativa da redução" é obrigatória.
-4. Mudar status (pedem justificativa, exceto "Iniciar", "Concluir" e "Retomar"): "Suspender" pausa o serviço; "Não se aplica" e "Cancelar" tiram o serviço do cálculo do avanço; "Reabrir" volta um serviço concluído; "Retomar" continua um suspenso; "Desfazer" volta de "Não se aplica" ou "Cancelar".
-5. Avanço físico = o que foi executado. Avanço validado = só serviços concluídos e, quando a inspeção é exigida, com FVS aprovada.
+2. Toque no serviço. Informe "Percentual executado (%)" (ou quantidade).
+3. Se o valor for menor que o anterior, escreva a "Justificativa da redução".
+4. Toque em "Salvar progresso".
+5. Mudar status (pedem justificativa, exceto "Iniciar", "Concluir" e "Retomar"): "Suspender" pausa o serviço; "Não se aplica" e "Cancelar" tiram o serviço do cálculo do avanço; "Reabrir" volta um serviço concluído; "Retomar" continua um suspenso; "Desfazer" volta de "Não se aplica" ou "Cancelar".
+6. Avanço físico = o que foi executado. Avanço validado = só serviços concluídos e, quando a inspeção é exigida, com FVS aprovada.
 
 ### 2. Montar ou ajustar modelos de FVS
 1. Na obra, abra "Qualidade (FVS e NC)" e, nela, "Modelos de FVS da empresa".
@@ -43,8 +44,8 @@ Abra o link de convite que o administrador mandou, no mesmo aparelho que você v
 1. Reprovar uma FVS abre uma NC. Também dá para "Registrar NC" manualmente.
 2. "Editar NC": causa provável, ação corretiva, responsável, prazo e "Visível ao cliente".
    - Se outra pessoa mudou o mesmo campo enquanto você editava, o app avisa e mostra o que está gravado; o seu texto continua na tela. Salvar de novo grava o seu por cima; cancelar mantém o da outra pessoa.
-3. Quando a correção em campo estiver feita, avance a NC pelos botões "Passar para …" (Em análise, Em correção, Aguardando reinspeção). "Marcar resolvida" só aparece quando a NC está "Aguardando reinspeção". Use "Voltar para correção" se não estiver boa e "Encerrar" só ao final.
-4. Para conferir o serviço de novo, no serviço reprovado, toque em "Iniciar correção" e depois em "Pedir reinspeção": o ciclo da FVS recomeça.
+3. Quando a correção em campo estiver feita, avance a NC pelos botões "Passar para …" (Em análise, Em correção, Aguardando reinspeção). "Marcar resolvida" só aparece quando a NC está "Aguardando reinspeção". Use "Voltar para correção" se não estiver boa e "Encerrar" só ao final. Para pedir reinspeção, a NC precisa estar "Em correção" e com a "Ação corretiva" preenchida; sem isso o app recusa. O pedido já passa a NC para "Aguardando reinspeção", e a aprovação da nova FVS a marca como resolvida sozinha.
+4. Para conferir o serviço de novo, no serviço reprovado, toque em "Iniciar correção" e depois em "Pedir reinspeção": o ciclo da FVS recomeça. Se houver NC desse serviço, preencha antes a "Ação corretiva" dela (veja "4. Tratar não conformidades (NC)").
 
 ### 5. Fechar o RDO
 1. Na obra, abra "Diário de obra (RDO)" e escolha a data ("Abrir dia").
@@ -62,8 +63,8 @@ Abra o link de convite que o administrador mandou, no mesmo aparelho que você v
 ### 7. Publicar ao cliente
 1. Na obra, abra "EAP e progresso" e vá até "Fotografias do progresso". "Registrar fotografia agora" guarda o percentual de avanço da obra naquele momento (não é foto de câmera). Depois, na lista dessa mesma parte, "Publicar ao cliente".
 2. Documentos: "Publicar versão". Fotos: "Mostrar ao cliente".
-3. Avisos por escrito: na obra, toque em "Avisos ao cliente" (administrador e engenheiro). Preencha "Tipo", "Título" e "Texto ao cliente" e, em "Quando publicar", escolha "Guardar como rascunho", "Publicar agora" ou "Agendar" (informe "Publicar em") e toque no botão de baixo ("Salvar rascunho", "Publicar agora" ou "Agendar publicação"). Rascunho e aviso agendado podem ser editados com "Editar". Depois de publicado, o aviso não se edita: use "Arquivar", confirme em "Arquivar aviso" e publique um aviso de correção. O app alerta se o texto parece ter CPF, CNPJ, e-mail ou telefone: revise antes de publicar. Use linguagem simples e não prometa conformidade; o aviso não substitui laudo, ART/RRT/TRT nem aceite formal.
-4. Relatórios: na obra, toque em "Relatórios PDF". Escolha "Tipo", "Início" e "Fim". Para conferir antes, gere sem marcar "Publicar no portal e permitir compartilhamento" e abra o PDF; só se estiver certo e o cliente puder ver, gere de novo com a opção marcada (marcada, o relatório chega ao cliente assim que é gerado). Depois de publicado, o relatório não se edita. Em "Criar link", preencha antes "Validade em dias": prefira o menor prazo e envie direto à pessoa. "Revogar" cancela o link, e "Retirar do portal" tira o relatório do cliente e dos links.
+3. Avisos por escrito: na obra, toque em "Avisos ao cliente" (administrador e engenheiro). Preencha "Tipo", "Título" e "Texto ao cliente" e, em "Quando publicar", escolha "Guardar como rascunho", "Publicar agora" ou "Agendar" (informe "Publicar em") e toque no botão de baixo ("Salvar rascunho", "Publicar agora" ou "Agendar publicação"). Com "Publicar agora" ou "Agendar", o app abre uma confirmação: confirme ou toque em "Voltar e revisar". Rascunho e aviso agendado podem ser editados com "Editar". Depois de publicado, o aviso não se edita: use "Arquivar", confirme em "Arquivar aviso" e publique um aviso de correção. O app alerta se o texto parece ter CPF, CNPJ, e-mail ou telefone: revise antes de publicar. Use linguagem simples e não prometa conformidade; o aviso não substitui laudo, ART/RRT/TRT nem aceite formal.
+4. Relatórios: na obra, toque em "Relatórios PDF". Escolha "Tipo", "Início" e "Fim". Para conferir antes, gere sem marcar "Publicar no portal e permitir compartilhamento" e abra o PDF; só se estiver certo e o cliente puder ver, gere de novo com a opção marcada (marcada, o relatório chega ao cliente assim que é gerado). Se alguém liberar uma foto depois da prévia, ela entra no PDF publicado: gere uma prévia nova antes de publicar. Depois de publicado, o relatório não se edita. Em "Criar link", preencha antes "Validade em dias": prefira o menor prazo e envie direto à pessoa. "Revogar" cancela o link, e "Retirar do portal" tira o relatório do cliente e dos links.
 5. "Ciência do cliente", na tela da obra, mostra quem deu ciência de cada aviso ou relatório, e quando. Só administrador e engenheiro veem. Confirma só a leitura. Não é aprovação técnica nem aceite da obra, e não substitui laudo ou ART/RRT/TRT.
 
 ### 8. Histórico interno

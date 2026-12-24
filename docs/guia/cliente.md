@@ -17,7 +17,7 @@ Este portal mostra o andamento da sua obra. Você só vê o que a empresa **publ
 ### 1. Entrar
 1. Abra o link de convite que a empresa enviou e toque em "Entrar para aceitar".
 2. Digite o seu e-mail e toque em "Enviar link de acesso".
-3. Abra o e-mail no mesmo aparelho e toque no **link de acesso** (de preferência no navegador do celular, como Chrome ou Safari). Ele vale pouco tempo e só uma vez. Se o app abrir na tela inicial em vez do convite, abra o link do convite de novo (ele continua valendo até você aceitar).
+3. Abra o e-mail no mesmo aparelho e toque no **link de acesso** (de preferência no navegador do celular, como Chrome ou Safari). Ele vale pouco tempo e só uma vez. Se o app abrir na tela inicial em vez do convite, abra o link do convite de novo (ele continua valendo até você aceitar). Se o link abrir em outro navegador e não entrar, volte ao app, digite o "Código do e-mail" (vem no mesmo e-mail) e toque em "Entrar com o código".
 4. Na primeira vez, informe o "Nome completo", marque "Li e aceito" nos termos de uso e na política de privacidade e toque em "Aceitar convite".
 5. Nas próximas vezes, abra o endereço do portal (guarde nos favoritos) e use só o "Entrar" com o mesmo e-mail.
 
