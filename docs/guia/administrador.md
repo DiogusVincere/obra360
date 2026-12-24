@@ -43,7 +43,7 @@ Ordem: cadastre o cliente (itens 1 a 3), depois cadastre a obra e vincule o clie
 1. No painel, toque em "Nova obra" e preencha Identificação, Classificação, Imóvel e legal, e Datas. Em "Imóvel e legal", o "Endereço" é só da equipe; "Bairro" e "Cidade" (com a "UF") o cliente vê no portal; sem bairro nem cidade, nada aparece.
 2. Toque em "Salvar obra".
 3. Na obra, em "Vincular cliente", escolha o cliente. Em "Atribuir colaborador", escolha quem trabalha nela.
-4. Em "Documentos", use "Enviar PDF". Só vai ao cliente o que for publicado ("Publicar versão"). "Despublicar documento" tira do portal. Se o app disser "O arquivo mudou depois do primeiro envio", o primeiro envio já tinha sido gravado. Atualize a página, em "Documento" escolha "Nova versão de …" (o documento que acabou de criar) e envie o arquivo certo, que entra como outra versão. Se mandar de novo com "Criar documento", nasce um segundo documento com o mesmo título.
+4. Em "Documentos", use "Enviar PDF". Só vai ao cliente o que for publicado ("Publicar versão"). "Despublicar documento" tira do portal. Se o app disser "O arquivo mudou depois do primeiro envio", o primeiro envio já tinha sido gravado. O app já mostra o documento gravado: em "Documento" escolha "Nova versão de …" e envie o arquivo certo, que entra como outra versão. Se mandar de novo com "Criar documento", nasce um segundo documento com o mesmo título.
 5. Veja os avisos de ART/RRT/TRT e alvará no topo da obra e confirme com o RT.
 
 ### 6. Montar a EAP
