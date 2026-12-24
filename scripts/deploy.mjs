@@ -229,8 +229,9 @@ function isServerKey(key) {
 /** Endereço gratuito do Worker: https://<nome no wrangler.jsonc>.<subdomínio da conta>.workers.dev */
 async function workersDevUrl() {
   const token = E.DEPLOY_CLOUDFLARE_API_TOKEN
-  if (!token) fail('SITE_URL vazio: preencha DEPLOY_CLOUDFLARE_API_TOKEN para o script descobrir o endereço *.workers.dev,'
-    + '\n      ou preencha SITE_URL com esse endereço (painel da Cloudflare, Workers & Pages).')
+  if (!token) fail('SITE_URL vazio. Sem domínio, preencha SITE_URL com https://obra360-web.SEUSUBDOMINIO.workers.dev, em que'
+    + ' SEUSUBDOMINIO é o escolhido em Cloudflare > Workers & Pages > Your subdomain (obra360-web é fixo; o Worker só'
+    + ' aparece no painel depois do primeiro deploy).\n      Ou preencha DEPLOY_CLOUDFLARE_API_TOKEN para o script descobrir o subdomínio.')
   // https://developers.cloudflare.com/api/resources/workers/subresources/subdomains/methods/get/
   const res = await http(`https://api.cloudflare.com/client/v4/accounts/${E.CLOUDFLARE_ACCOUNT_ID}/workers/subdomain`,
     { headers: { Authorization: `Bearer ${token}` } })
@@ -796,8 +797,8 @@ step('depois', 'Checar a saúde', async () => {
 
 const MANUAL = [
   `Histórico de migrações: npx supabase migration list --remote=${E.SUPABASE_PROJECT_REF ?? '<código>'} mostra cada versão nas duas colunas.`,
-  'Autenticação: conferir "Confirm email" e "Allow new users to sign up" ligadas e senha mínima 8 com letras e números (roteiro seção 0).',
-  'DNS do domínio do e-mail (seção 0). SMTP próprio e o código nos modelos de e-mail já foram conferidos.',
+  'O DNS do e-mail e o SMTP já foram feitos no item 7 do roteiro (o script conferiu SMTP e modelos).',
+  'Backup externo das fotos (roteiro seção 0) e, toda semana, a consulta de limpeza dos ZIPs (seção 4).',
   'E-mail "nova atualização": ligar só pelo passo 8 da seção 4b, depois do domínio verificado.',
   'Administrador da plataforma (seção 0, "Depois do primeiro acesso") e segundo fator (seção 6b).',
   'Publicar em /dev os textos revisados de Termos, Privacidade e DPA antes de liberar para clientes reais.',
