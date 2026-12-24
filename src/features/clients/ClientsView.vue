@@ -338,7 +338,7 @@ watch([() => props.orgId, page, query, archived], load, { immediate: true })
       ref="listHeadEl"
       tabindex="-1"
     >
-      Lista de clientes
+      {{ archived ? 'Clientes arquivados' : 'Lista de clientes' }}
     </h2>
     <div role="status">
       <p v-if="loading">

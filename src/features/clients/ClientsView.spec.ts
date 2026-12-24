@@ -129,3 +129,14 @@ it('arquivar pelo teclado: a linha some e o foco vai para o título da lista (n�
   expect(head.attributes('tabindex')).toBe('-1')
   view.unmount()
 })
+
+it('com "Mostrar arquivados" ligado, o título da lista diz que são os arquivados', async () => {
+  const view = mount(ClientsView, { props: { orgId: 'org' }, global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  const head = () => view.findAll('h2').map((h) => h.text())
+  expect(head()).toContain('Lista de clientes')
+  await view.get('input[type="checkbox"]').setValue(true)
+  await flushPromises()
+  expect(head()).toContain('Clientes arquivados')
+  view.unmount()
+})

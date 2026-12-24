@@ -327,7 +327,7 @@ async function showLinks(row: DataExport) {
                     :href="link.url"
                     target="_blank"
                     rel="noopener noreferrer"
-                    :aria-label="`Baixar parte ${link.n} de ${links[row.id]!.items.length} (ZIP), exportação de ${formatDateTime(row.created_at)}`"
+                    :aria-label="`Baixar parte ${link.n} de ${links[row.id]!.items.length} (ZIP, ${formatBytes(link.bytes)}), exportação de ${formatDateTime(row.created_at)}`"
                   >Baixar parte {{ link.n }} de {{ links[row.id]!.items.length }} (ZIP, {{ formatBytes(link.bytes) }})</a>
                   <span
                     v-else
