@@ -231,6 +231,28 @@ it('Galeria: etapa que some do seletor volta para todas e avisa', async () => {
   view.unmount()
 })
 
+it('Galeria: aviso da etapa que sumiu fica até trocar de obra', async () => {
+  const ETAPA = '00000000-0000-4000-8000-0000000000e3'
+  const photo = { attachment_id: 'f1', wbs_node_id: null, service_name: 'Serviço DEMONSTRATIVO', group_id: ETAPA,
+    group_name: 'Etapa DEMONSTRATIVA', captured_at: null, uploaded_at: '2026-12-01T12:00:00Z', description: null,
+    location_text: null, is_hidden_work: false, width: 10, height: 10 }
+  api.listPortalPhotos.mockResolvedValueOnce({ items: [photo], totalCount: 1, hiddenCount: 0 })
+    .mockResolvedValue({ items: [], totalCount: 0, hiddenCount: 0 })
+  const { current, options } = reloadable(project(10))
+  const view = mount(PortalGalleryView, options)
+  await flushPromises()
+  await view.get('select').setValue(ETAPA)
+  await flushPromises()
+  expect(view.text()).toContain('A etapa escolhida não tem mais fotos publicadas')
+  current.value = project(40)
+  await flushPromises()
+  expect(view.text()).toContain('A etapa escolhida não tem mais fotos publicadas')
+  current.value = { ...project(10), project_id: '00000000-0000-4000-8000-000000000002' } as PortalProjectDetail
+  await flushPromises()
+  expect(view.text()).not.toContain('A etapa escolhida não tem mais fotos publicadas')
+  view.unmount()
+})
+
 it('Documentos: a lista lida depois da falha não substitui uma consulta mais nova que deu certo', async () => {
   let local!: (list: PortalDocumentItem[]) => void
   let newer!: (list: PortalDocumentItem[]) => void

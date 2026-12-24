@@ -108,6 +108,8 @@ watch(
   ([current, etapa, servico], previous) => {
     const projectId = current?.project_id
     if (!projectId) return
+    // Só outra obra apaga o aviso: o router.replace que o próprio aviso faz muda só a etapa.
+    if (previous?.[0]?.project_id !== projectId) filterNotice.value = ''
     const sameList = !!previous && previous[0]?.project_id === projectId && previous[1] === etapa && previous[2] === servico
     if (!sameList) {
       selectedGroupId.value = typeof etapa === 'string' && isUuid(etapa) ? etapa : 'all'
@@ -119,6 +121,7 @@ watch(
 )
 
 function toggleHiddenOnly() {
+  filterNotice.value = ''
   hiddenOnly.value = !hiddenOnly.value
   ctx?.announce(hiddenOnly.value ? 'Filtro Serviços ocultos ativado.' : 'Filtro Serviços ocultos desativado.')
   void fetchPhotos(false)
@@ -132,6 +135,7 @@ function onGroupChange(event: Event) {
 }
 
 function clearServiceFilter() {
+  filterNotice.value = ''
   selectedNodeId.value = null
   if (route.query.servico) {
     void router.replace({ query: { ...route.query, servico: undefined } })
