@@ -6,7 +6,7 @@ import {
 } from './api'
 import { useSessionStore } from '@/features/auth/session'
 import { canOfferValidate, defaultCanValidate, inviteExpiryLabel } from './rules'
-import { errorMessage } from '@/shared/lib/errors'
+import { errorMessage, isLostResponse } from '@/shared/lib/errors'
 import { NEW_LINK_HINT, trackOpenLink, trackUnsavedEdits } from '@/shared/lib/unsavedEdits'
 import { rememberFocus } from '@/shared/lib/focus'
 import { formatDateTime, ROLE_LABELS } from '@/shared/lib/format'
@@ -19,7 +19,9 @@ const email = ref('')
 trackUnsavedEdits(() => !!email.value.trim())
 const role = ref<MemberRole>('collaborator')
 const inviteCanValidate = ref(false)
-watch(role, (value) => (inviteCanValidate.value = canGrantValidate.value && defaultCanValidate(value)))
+// Escolha feita na caixa vale até trocar o papel; sem ela, o padrão acompanha o papel e a permissão (que chega com a lista).
+let validateTouched = false
+watch(role, (value) => { validateTouched = false; inviteCanValidate.value = canGrantValidate.value && defaultCanValidate(value) })
 const lastLink = ref('')
 trackOpenLink(() => !!lastLink.value && NEW_LINK_HINT)
 const lastExpiry = ref('')
@@ -56,6 +58,7 @@ const canManage = computed(() => me.value?.canManageUsers === true)
 const isAdmin = computed(() => me.value?.role === 'admin')
 // Conceder "pode validar": só administrador ou quem já valida (o banco recusa o resto; aqui a opção nem aparece).
 const canGrantValidate = computed(() => isAdmin.value || members.value.find((m) => m.id === me.value?.memberId)?.can_validate === true)
+watch(canGrantValidate, (ok) => { if (!validateTouched) inviteCanValidate.value = ok && defaultCanValidate(role.value) })
 
 async function load() {
   const uid = session.user?.id
@@ -146,13 +149,21 @@ async function toggleValidate(id: string, event: Event) {
   const box = event.target as HTMLInputElement
   const value = box.checked
   error.value = ''
+  // Resposta perdida: o banco pode ter gravado; a recarga logo abaixo é que mostra o valor real.
+  let lost = false
   try {
     await setCanValidate(id, value)
   } catch (e) {
     box.checked = !value
-    await fail(errorMessage(e))
+    lost = isLostResponse(e)
+    if (!lost) await fail(errorMessage(e))
   }
-  await load()
+  try {
+    await load()
+    if (lost) await fail('A resposta não chegou. A lista mostra o que está gravado.')
+  } catch {
+    if (!error.value) await fail('A mudança pode ter sido gravada, mas a lista não foi atualizada. Recarregue a página para conferir.')
+  }
 }
 
 function inviteStatus(i: (typeof invitations.value)[number]): string {
@@ -342,6 +353,7 @@ async function copyLink() {
             id="inv-validate"
             v-model="inviteCanValidate"
             type="checkbox"
+            @change="validateTouched = true"
           >
           Pode validar serviços
         </label>

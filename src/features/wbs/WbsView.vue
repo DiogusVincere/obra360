@@ -102,6 +102,8 @@ const groups = computed(() => nodes.value.filter((n) => n.kind === 'group'))
 // Item inativo ou dentro de grupo inativo: fora do cálculo e sem lançamentos (o banco recusa).
 const inactive = computed(() => inactiveChain(nodes.value))
 const selectedInactive = computed(() => !!selected.value && inactive.value.has(selected.value.id))
+// Cancelado ou N/A: o banco recusa mudar o planejado e a exigência de inspeção ("Desfaça o status antes").
+const selectedSetAside = computed(() => selected.value?.op_status === 'cancelled' || selected.value?.op_status === 'not_applicable')
 const moveTargets = computed(() => {
   const n = selected.value
   if (!n) return []
@@ -586,6 +588,8 @@ async function addNode() {
     return
   }
   const siblings = nodes.value.filter((n) => (n.parent_id ?? '') === f.parentId)
+  // O formulário segue editável durante a gravação: só limpa o campo que ainda tem o valor enviado (como run faz com o motivo).
+  const sent = { name: f.name, plannedQty: f.plannedQty, weight: f.weight, unit: f.unit }
   const ok = await runOnline(() => createNode({
     organization_id: props.orgId,
     project_id: props.projectId,
@@ -605,8 +609,12 @@ async function addNode() {
       : {}),
   }), 'Item incluído na EAP.')
   if (!ok) return
-  newNode.value = { ...newNode.value, name: '', plannedQty: '' }
-  newNodeSaved()
+  const now = newNode.value
+  const name = now.name === sent.name ? '' : now.name
+  const plannedQty = now.plannedQty === sent.plannedQty ? '' : now.plannedQty
+  newNode.value = { ...now, name, plannedQty }
+  // Digitado durante a gravação continua contando para a pergunta de "não salvo".
+  if (!name && !plannedQty && now.weight === sent.weight && now.unit === sent.unit) newNodeSaved()
 }
 
 const formatNumber = (v: number | string | null) =>
@@ -1052,8 +1060,14 @@ onScopeDispose(() => {
                   Salvar peso
                 </button>
               </form>
+              <p
+                v-if="selected.kind === 'service' && !selectedInactive && selectedSetAside"
+                class="hint"
+              >
+                Serviço cancelado ou não se aplica: desfaça o status para mudar o planejado ou a exigência de inspeção.
+              </p>
               <form
-                v-if="selected.kind === 'service' && !selectedInactive"
+                v-else-if="selected.kind === 'service' && !selectedInactive"
                 class="inline-form"
                 @submit.prevent="savePlan"
               >
@@ -1113,6 +1127,7 @@ onScopeDispose(() => {
                   :disabled="readOnlyOffline || busy || offline"
                   :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                   :title="offline ? NEEDS_NETWORK : undefined"
+                  :aria-label="`${selected.visible_to_client ? 'Ocultar do cliente' : 'Mostrar ao cliente'}: serviço ${selected.name}`"
                   @click="toggleVisibility"
                 >
                   {{ selected.visible_to_client ? 'Ocultar do cliente' : 'Mostrar ao cliente' }}

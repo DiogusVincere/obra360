@@ -8,9 +8,10 @@ import { listSnapshots } from './api'
 import { hasOpenEdits, hasUnsavedEdits } from '@/shared/lib/unsavedEdits'
 import WbsView from './WbsView.vue'
 
-const START = vi.hoisted(() => ({ name: 'Alvenaria DEMONSTRATIVO', weight: 1, percent: 10 }))
+const START = vi.hoisted(() => ({ name: 'Alvenaria DEMONSTRATIVO', weight: 1, percent: 10, opStatus: 'in_progress' }))
 const answers = vi.hoisted(() => ({ link: null as unknown, wait: null as Promise<void> | null, edit: false, second: false, ...START }))
 const setWeight = vi.hoisted(() => vi.fn(async () => undefined))
+const createNode = vi.hoisted(() => vi.fn(async () => undefined))
 const submit = vi.hoisted(() => vi.fn(async (): Promise<string> => 'sent'))
 vi.mock('@/services/supabase', () => {
   const query = (answer: () => unknown) => {
@@ -43,7 +44,7 @@ vi.mock('./api', async (original) => ({
   listWbs: async () => {
     await answers.wait
     const first = { id: 'servico', parent_id: null, kind: 'service', name: answers.name, position: 1,
-      weight: answers.weight, percent: answers.percent, measurement_method: 'percent', op_status: 'in_progress', active: true, quality_status: 'not_applicable', visible_to_client: true }
+      weight: answers.weight, percent: answers.percent, measurement_method: 'percent', op_status: answers.opStatus, active: true, quality_status: 'not_applicable', visible_to_client: true }
     return answers.second ? [first, { ...first, id: 'outro', name: 'Reboco DEMONSTRATIVO', position: 2, percent: 20 }] : [first]
   },
   getProgress: async () => ({ project: { physical: null, validated: null, weightsDefaulted: false }, byNode: new Map() }),
@@ -51,6 +52,7 @@ vi.mock('./api', async (original) => ({
   listTemplates: async () => [{ id: 'modelo', name: 'Modelo DEMONSTRATIVO', description: null, is_demo: false }],
   updateNode: async () => undefined,
   setWeight,
+  createNode,
 }))
 
 const ALLOWED = { data: { can_update_services: true, can_publish: false }, error: null }
@@ -427,6 +429,17 @@ it('progresso recusado depois de fechar a tela fica na fila como erro; com a tel
   view = undefined as never
 })
 
+it.each(['cancelled', 'not_applicable'])('serviço %s: não oferece salvar planejado nem exigir inspeção, e diz como desfazer', async (opStatus) => {
+  Object.assign(answers, { edit: true, opStatus })
+  await open(ALLOWED)
+  await vi.waitFor(() => expect(view.find('#wbs-item-servico').exists()).toBe(true))
+  await item('servico').trigger('click')
+  const botoes = view.findAll('button').map((b) => b.text())
+  expect(botoes).not.toContain('Salvar planejado')
+  expect(botoes).not.toContain('Exigir inspeção')
+  expect(view.text()).toContain('desfaça o status')
+})
+
 it('envio guardado com erro num serviço é anunciado numa região viva que já existia', async () => {
   Object.assign(answers, { edit: true, second: true })
   await open(ALLOWED)
@@ -484,6 +497,15 @@ it('colaborador sem rede e com o login vencido, com o diálogo aberto: confirmar
   expect(submit).not.toHaveBeenCalled()
 })
 
+it('o botão de mostrar ou ocultar o serviço ao cliente diz de qual serviço se trata, começando pelo texto visível', async () => {
+  Object.assign(answers, { edit: true, second: true })
+  await open(ALLOWED)
+  await vi.waitFor(() => expect(view.find('#wbs-item-servico').exists()).toBe(true))
+  await item('servico').trigger('click')
+  const botao = view.findAll('button').find((b) => /^(Mostrar|Ocultar) (ao|do) cliente$/.test(b.text()))!
+  expect(botao.attributes('aria-label')).toBe(`${botao.text()}: serviço ${answers.name}`)
+})
+
 it('confirmar concluir com um envio com erro no serviço fecha o diálogo, mostra o motivo e não grava', async () => {
   await openCompletionDialog(true)
   const { enqueueAs } = await import('@/features/offline/sync')
@@ -500,4 +522,29 @@ it('confirmar concluir com um envio com erro no serviço fecha o diálogo, mostr
   expect(submit).not.toHaveBeenCalled()
   view.unmount()
   view = undefined as never
+})
+
+/** Campo do formulário "Incluir item na EAP". */
+const newField = (label: string) => view.get('form[aria-label="Incluir item na EAP"]').findAll('label')
+  .filter((l) => l.text().startsWith(label)).map((l) => l.find('input')).find((i) => i.exists())!
+
+it('incluir item: nome digitado para o próximo durante a gravação não é apagado; o enviado é limpo', async () => {
+  answers.edit = true
+  await open(ALLOWED)
+  await vi.waitFor(() => expect(view.find('form[aria-label="Incluir item na EAP"]').exists()).toBe(true))
+  let saved!: () => void
+  createNode.mockImplementationOnce(() => new Promise((resolve) => { saved = () => resolve(undefined) }))
+  await newField('Nome').setValue('Fundação DEMONSTRATIVA')
+  await view.get('form[aria-label="Incluir item na EAP"]').trigger('submit')
+  await newField('Nome').setValue('Sapatas DEMONSTRATIVO')
+  saved()
+  await vi.waitFor(() => expect(view.text()).toContain('Item incluído na EAP.'))
+  expect(createNode).toHaveBeenCalledWith(expect.objectContaining({ name: 'Fundação DEMONSTRATIVA' }))
+  expect((newField('Nome').element as HTMLInputElement).value).toBe('Sapatas DEMONSTRATIVO')
+  expect(hasUnsavedEdits()).toBe(true)
+
+  await view.get('form[aria-label="Incluir item na EAP"]').trigger('submit')
+  await vi.waitFor(() => expect(createNode).toHaveBeenCalledTimes(2))
+  await vi.waitFor(() => expect((newField('Nome').element as HTMLInputElement).value).toBe(''))
+  expect(hasUnsavedEdits()).toBe(false)
 })

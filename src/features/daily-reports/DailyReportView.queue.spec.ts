@@ -326,3 +326,13 @@ it('texto guardado por uma versão anterior, só o texto, volta e é enviado com
   await register()
   expect(server.addenda.map((a) => a.text)).toEqual(['Texto antigo'])
 })
+
+it('troca de conta com uma linha do efetivo acima de 100.000: a linha continua no rascunho guardado', async () => {
+  await open()
+  await setOnline(false)
+  await view.findAll('button').find((b) => b.text() === 'Adicionar função')!.trigger('click')
+  await view.get('input[type="number"]').setValue(150000)
+  await view.findAll('label').find((l) => l.text().startsWith('Função'))!.get('input').setValue('Equipe DEMONSTRATIVA')
+  await runTransitionHooks('user')
+  expect(await db.outbox.toArray()).toMatchObject([{ payload: { workforce: [{ role_name: 'Equipe DEMONSTRATIVA', quantity: 150000 }] } }])
+})

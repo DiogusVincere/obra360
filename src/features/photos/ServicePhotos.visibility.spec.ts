@@ -91,3 +91,18 @@ it('erro no envio: a tela não muda e o botão volta a ficar habilitado', async 
   expect(button().attributes('disabled')).toBeUndefined()
   view.unmount()
 })
+
+it('botões repetidos por foto dizem de qual foto se trata, começando pelo texto visível', async () => {
+  api.list.mockResolvedValue([{ ...photo(false), has_original: true }, { ...photo(true), id: 'f2', description: null, has_original: true, captured_at: '2026-12-02T15:30:00Z' }])
+  const view = mount(ServicePhotos, { props })
+  await flushPromises()
+  const botoes = view.findAll('button').filter((item) => /cliente$|^Original$/.test(item.text()))
+  const nomes = botoes.map((item) => item.attributes('aria-label'))
+  expect(new Set(nomes).size).toBe(nomes.length)
+  expect(nomes).toContain('Mostrar ao cliente: foto Foto DEMONSTRATIVA')
+  expect(nomes).toContain('Original: foto Foto DEMONSTRATIVA')
+  // Sem descrição: pela data e hora.
+  expect(nomes.find((nome) => nome?.startsWith('Ocultar do cliente: foto '))).toMatch(/2026|02\/12/)
+  for (const botao of botoes) expect(botao.attributes('aria-label')!.startsWith(botao.text())).toBe(true)
+  view.unmount()
+})
