@@ -99,17 +99,24 @@ function publicationCutoff(row: Update) {
 }
 
 async function loadRows(request = loadRequest) {
-  const [{ data, error: e }, published] = await Promise.all([
-    supabase.from('project_updates').select('*').eq('organization_id', props.orgId).eq('project_id', props.projectId)
-      .order('published_at', { ascending: false, nullsFirst: true }).order('created_at', { ascending: false }),
-    publishedRows().order('published_at', { ascending: false }).order('created_at', { ascending: false }),
-  ])
-  if (e) throw e
-  if (published.error) throw published.error
-  if (request !== loadRequest) return
-  publishedDates.value = new Map(published.data.map((row) => [row.id, row.published_at]))
-  rows.value = data
-  await checkPhotos(data, request)
+  try {
+    const [{ data, error: e }, published] = await Promise.all([
+      supabase.from('project_updates').select('*').eq('organization_id', props.orgId).eq('project_id', props.projectId)
+        .order('published_at', { ascending: false, nullsFirst: true }).order('created_at', { ascending: false }),
+      publishedRows().order('published_at', { ascending: false }).order('created_at', { ascending: false }),
+    ])
+    if (e) throw e
+    if (published.error) throw published.error
+    if (request !== loadRequest) return
+    publishedDates.value = new Map(published.data.map((row) => [row.id, row.published_at]))
+    rows.value = data
+    loadFailed.value = false
+  } catch (err) {
+    // Sem a lista nova, "Nenhum aviso ainda" não vale (mesmo que a lista na tela esteja vazia).
+    if (request === loadRequest) loadFailed.value = true
+    throw err
+  }
+  await checkPhotos(rows.value, request)
 }
 
 async function checkPhotos(list: Update[], request: number) {

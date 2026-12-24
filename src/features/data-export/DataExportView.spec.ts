@@ -84,7 +84,7 @@ it('exportação pronta gera links das partes com tamanho e SHA-256', async () =
   const links = view.findAll('a')
   expect(links.map((a) => a.text())).toEqual(['Baixar parte 1 de 2 (ZIP, 2 KB)', 'Baixar parte 2 de 2 (ZIP, 40 MB)'])
   expect(links[1]!.attributes('href')).toContain('/org-exports/p2')
-  expect(links[0]!.attributes('aria-label')).toMatch(/^Baixar parte 1 de 2 \(ZIP\), exportação de /)
+  expect(links[0]!.attributes('aria-label')).toMatch(/^Baixar parte 1 de 2 \(ZIP, 2 KB\), exportação de /)
   expect(links[0]!.attributes('target')).toBe('_blank')
   expect(links[0]!.attributes('rel')).toContain('noopener')
   expect(view.find('details').text()).toContain('Detalhes técnicos')
