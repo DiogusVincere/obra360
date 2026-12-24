@@ -24,6 +24,7 @@ const busy = ref(false)
 const loading = ref(true)
 const error = ref('')
 const loadFailed = ref(false)
+const notice = ref('')
 const listHeading = ref<HTMLElement>()
 const opened = ref<{ id: string; url: string } | null>(null)
 // O link do PDF vale 60 s (report-pdf): perto de vencer, "Abrir PDF" some e a pessoa carrega de novo.
@@ -83,6 +84,7 @@ async function start() {
   shared.value = null
   error.value = ''
   loadFailed.value = false
+  notice.value = ''
   busy.value = false
   loading.value = true
   try {
@@ -105,11 +107,22 @@ function retry() {
   return start()
 }
 
+// A operação já valeu: falha ao reler a lista não pode parecer falha dela (e convidar a repetir).
+async function reread(current: number, done: string) {
+  try {
+    await load(current)
+    if (current === scope) notice.value = done
+  } catch {
+    if (current === scope) notice.value = `${done} A lista não foi atualizada; recarregue a página.`
+  }
+}
+
 async function perform(action: (current: number) => Promise<void>) {
   if (busy.value) return
   const current = scope
   busy.value = true
   error.value = ''
+  notice.value = ''
   try {
     await action(current)
   } catch (failure) {
@@ -169,7 +182,7 @@ function share(id: string) {
     const url = await createReportLink(id, days.value)
     if (current !== scope) return
     shared.value = { id, url }
-    await load(current)
+    await reread(current, 'Link criado.')
   })
 }
 
@@ -179,7 +192,7 @@ function withdraw(id: string) {
     await withdrawReport(id)
     if (current !== scope) return
     shared.value = null
-    await load(current)
+    await reread(current, 'Relatório retirado do portal.')
   })
 }
 
@@ -188,7 +201,7 @@ function revoke(id: string) {
     await revokeReportLink(id)
     if (current !== scope) return
     shared.value = null
-    await load(current)
+    await reread(current, 'Link revogado.')
   })
 }
 </script>
@@ -204,6 +217,12 @@ function revoke(id: string) {
       role="alert"
     >
       {{ error }}
+    </p>
+    <p
+      v-if="notice"
+      role="status"
+    >
+      {{ notice }}
     </p>
     <button
       v-if="loadFailed"

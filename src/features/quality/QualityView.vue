@@ -561,9 +561,28 @@ async function saveAction(nc: NcRow) {
   else actionBase[nc.id] = base.corrective_action
 }
 
+// O reenvio com o mesmo pedido devolve a NC que já estava gravada, sem olhar o que foi digitado agora.
+function differsFromSaved(saved: NcRow, f: NcInput) {
+  const text = (value: string | null | undefined) => (value ?? '').trim()
+  return text(saved.title) !== text(f.title) || text(saved.description) !== text(f.description) || saved.severity !== f.severity
+    || (saved.wbs_node_id ?? '') !== f.nodeId || (saved.responsible_id ?? '') !== f.responsibleId
+    || (saved.due_on ?? '') !== f.dueOn || saved.visible_to_client !== f.visibleToClient || saved.origin !== f.origin
+}
+
 async function createNc() {
   if (!ncForm.value.title.trim()) { error.value = 'Informe o título da NC.'; return }
-  if (await run(() => createNonconformity(props.projectId, ncForm.value, ncRequestId.value), 'NC registrada.')) {
+  const requestId = ncRequestId.value
+  const typed = { ...ncForm.value }
+  if (await run(() => createNonconformity(props.projectId, typed, requestId), 'NC registrada.')) {
+    const saved = ncs.value.find((nc) => nc.id === requestId)
+    if (saved && differsFromSaved(saved, typed)) {
+      // Resposta perdida e dados corrigidos antes de reenviar: a NC já existia com os dados do primeiro envio. O que está na tela
+      // fica (nada some); um novo envio é outra NC, de propósito.
+      notice.value = `A NC «${saved.title}» já tinha sido registrada, com os dados do primeiro envio: o que está na tela não foi gravado. `
+        + 'Para corrigi-la, use "Editar NC" na lista; para registrar outra, toque em "Registrar" de novo.'
+      ncRequestId.value = uuidv7()
+      return
+    }
     ncForm.value = emptyNc()
     markNcFormSaved()
     ncRequestId.value = uuidv7()

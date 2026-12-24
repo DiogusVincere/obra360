@@ -10,11 +10,11 @@ export type ServicePhoto = {
 }
 
 /** Erro HTTP da função, no formato que a fila sabe classificar (status + mensagem do servidor). */
-export async function functionError(error: unknown): Promise<unknown> {
+export async function functionError(error: unknown, failure = 'Falha no envio'): Promise<unknown> {
   const context = (error as { context?: unknown })?.context
   if (context instanceof Response) {
     const body = await context.json().catch(() => null) as { message?: string } | null
-    return { status: context.status, message: body?.message ?? `Falha no envio (${context.status}).` }
+    return { status: context.status, message: body?.message ?? `${failure} (${context.status}).` }
   }
   return error
 }
@@ -38,7 +38,7 @@ export const photoStorage: PhotoStorageProvider = {
     const { data, error } = await supabase.functions.invoke<{ path: string }>('project-photo', {
       body: { attachmentId, variant, download },
     })
-    if (error) throw await functionError(error)
+    if (error) throw await functionError(error, 'Não foi possível abrir a foto')
     const prefix = '/storage/v1/object/sign/org-files/'
     const url = new URL(data?.path ?? '', config.supabaseUrl)
     if (!data?.path?.startsWith(prefix) || !url.pathname.startsWith(prefix)) throw new Error('Link da foto inválido.')

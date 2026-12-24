@@ -17,6 +17,11 @@ describe('classifyFailure', () => {
     expect(classifyFailure({ code: '', message: 'TypeError: Failed to fetch' }, true)).toBe('network')
     expect(classifyFailure({ name: 'AuthRetryableFetchError', status: 0, message: 'x' }, true)).toBe('network')
   })
+  it.each(['The network connection was lost.', 'The Internet connection appears to be offline.',
+    'A server with the specified hostname could not be found.', 'The request timed out.', 'signal is aborted without reason'])(
+    'texto de rede do iPhone e do navegador é rede: %s', (message) => {
+      expect(classifyFailure({ code: '', message }, true)).toBe('network')
+    })
   it('JWT expirado pede novo login', () => {
     expect(classifyFailure({ code: 'PGRST303', message: 'JWT expired' }, true)).toBe('session')
     expect(classifyFailure({ name: 'AuthSessionMissingError', message: 'Auth session missing!' }, true)).toBe('session')

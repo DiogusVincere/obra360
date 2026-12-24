@@ -130,7 +130,8 @@ export function registerRdoHandlers() {
           if (text !== undefined) value[key] = text.trim()
         }
         await db.cache.put({ key, user_id: op.user_id, value, saved_at: new Date().toISOString() })
-      })
+      // O servidor já gravou: sem a cópia (aparelho sem espaço), o envio sai da fila e a próxima gravação usa a revisão da tela.
+      }).catch(() => {})
     } catch (error) {
       // A revisão obsoleta é um conflito de edição. Repetir a mesma base não resolve.
       if (error && typeof error === 'object' && 'code' in error && error.code === '40001') {

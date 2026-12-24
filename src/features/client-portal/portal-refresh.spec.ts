@@ -123,6 +123,23 @@ const reloadable = (first: PortalProjectDetail) => {
   return { current, options }
 }
 
+
+it('Documentos: categoria filtrada que some da lista relida volta para "Todos"', async () => {
+  const of = (attachment: string, category: string, title: string) => ({ ...doc(attachment, 1), title,
+    category: category as PortalDocumentItem['category'] })
+  const memorial = of('anexo-a', 'design', 'Memorial DEMONSTRATIVO')
+  api.listPortalDocuments.mockResolvedValueOnce([memorial, of('anexo-b', 'legal', 'Alvará DEMONSTRATIVO')])
+    .mockResolvedValueOnce([memorial])
+  const { current, options } = reloadable(project(10))
+  const view = mount(PortalDocumentsView, options)
+  await flushPromises()
+  await view.findAll('button.portal-chip').find((b) => b.text() === 'Licenças e alvará')!.trigger('click')
+  expect(view.text()).not.toContain('Memorial DEMONSTRATIVO')
+  current.value = project(40)
+  await flushPromises()
+  expect(view.text()).toContain('Memorial DEMONSTRATIVO')
+  view.unmount()
+})
 it('Linha do tempo: obra recarregada pelo layout busca as atualizações de novo', async () => {
   api.listPortalUpdates.mockResolvedValue({ items: [], totalCount: 0 })
   const { current, options } = reloadable(project(10))
