@@ -22,10 +22,12 @@ async function uploadPdf(context: BrowserContext, s: FieldScenario, title: strin
   await page.close()
 }
 
-/** Sem a origem configurada (máquina local sem a função), só a mensagem 503 vale; no CI ela é falha. */
+/** Sem a origem configurada, só a máquina local pula; no CI (ou com a origem definida) o 503 é falha. */
 function skipIfNotConfigured(notConfigured: boolean) {
-  if (process.env.DATA_EXPORT_ALLOWED_ORIGIN) expect(notConfigured, 'exportação configurada não pode responder 503').toBe(false)
-  test.skip(notConfigured, 'data-export sem origem configurada neste ambiente.')
+  if (process.env.CI || process.env.DATA_EXPORT_ALLOWED_ORIGIN) {
+    expect(notConfigured, 'exportação sem origem configurada no CI: confira DATA_EXPORT_ALLOWED_ORIGIN').toBe(false)
+  }
+  test.skip(notConfigured, 'data-export sem origem configurada nesta máquina.')
 }
 
 test('admin pede pela tela e o ZIP traz os dados e o PDF da empresa, sem nada de outra empresa', async ({ browser }) => {
@@ -56,6 +58,10 @@ test('admin pede pela tela e o ZIP traz os dados e o PDF da empresa, sem nada de
   await page.getByRole('button', { name: /^Gerar links da exportação/ }).click()
   const links = page.getByRole('link', { name: /^Baixar parte \d+ de \d+/ })
   await expect(links.first()).toBeVisible()
+  const { data: row, error: rowError } = await admin().from('data_exports').select('parts').eq('organization_id', boss.orgId)
+    .eq('status', 'ready').single()
+  if (rowError) throw rowError
+  await expect(links).toHaveCount((row.parts as unknown[]).length)
   const files = new Map<string, Uint8Array>()
   // Parte 1: dados (JSON/CSV e manifest); partes 2+: arquivos guardados. O nome de cada entrada é único no conjunto.
   for (let i = 0; i < await links.count(); i++) {
@@ -133,11 +139,18 @@ test('quem não é administrador não pede nem baixa a exportação', async ({ c
     return data.status
   }, { timeout: 120_000 }).toBe('ready')
   expect(parts.length).toBeGreaterThan(0)
+  const path = parts[0]!.path
+  // Controle positivo: o caminho existe e tem conteúdo; as recusas abaixo não podem vir de um caminho errado.
+  const real = await admin().storage.from('org-exports').download(path)
+  if (real.error) throw real.error
+  expect(real.data.size).toBeGreaterThan(0)
 
-  expect(await status(asEngineer, { action: 'links', exportId })).toBe(404)
-  const storage = asEngineer.storage.from('org-exports')
-  const download = await storage.download(parts[0]!.path)
-  expect(download.data, 'engenheiro baixou a parte direto do Storage').toBeNull()
-  const signed = await storage.createSignedUrl(parts[0]!.path, 60)
-  expect(signed.data, 'engenheiro gerou link da parte').toBeNull()
+  // Engenheiro da empresa e administrador de outra empresa: sem links e sem a parte direto do Storage.
+  const outsider = await userClient(await addAdmin(await fieldScenario()))
+  for (const [who, client] of [['engenheiro', asEngineer], ['admin de outra empresa', outsider]] as const) {
+    expect(await status(client, { action: 'links', exportId }), `${who}: links`).toBe(404)
+    const storage = client.storage.from('org-exports')
+    expect((await storage.download(path)).data, `${who} baixou a parte direto do Storage`).toBeNull()
+    expect((await storage.createSignedUrl(path, 60)).data, `${who} gerou link da parte`).toBeNull()
+  }
 })
