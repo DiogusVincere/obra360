@@ -11,7 +11,8 @@ variáveis e segredos, nunca valores; os valores ficam no cofre do ambiente.
 23/12/2026). O que costuma demorar vem primeiro:
 1. **Domínio próprio** (ex.: `suaempresa.com.br`), se for mandar e-mail de login: o provedor de e-mail só envia de um
    domínio que você prove ser seu, copiando registros no DNS. Registro e propagação do DNS levam um tempo que varia:
-   comece por aqui. Sem domínio, o site funciona em `*.workers.dev`, mas o login por e-mail (passo 7) fica sem remetente.
+   comece por aqui. O endereço `*.workers.dev` substitui **só o domínio do site**: o e-mail de login continua exigindo
+   SMTP próprio (passo 7), e o script não segue sem ele; sem domínio, o login por e-mail fica sem remetente verificado.
 2. **Conta na Supabase** (banco e login). 3. **Conta na Cloudflare** (site e PDFs).
 4. **Provedor de e-mail com SMTP** (ex.: o Resend, que também serve para o SMTP do login): cadastre o domínio nele e
    espere ele mostrar "verificado". Preços e limites: conferir na data.
@@ -21,6 +22,12 @@ segurança do login, o domínio e a chave no Vault. Se algo falhar aí, nada mud
 dados, aponta o login para o site, grava as chaves dos serviços, publica os serviços e o site e, no fim, confere se tudo
 respondeu. Para no primeiro erro, dizendo o passo, o que fazer e o que já tinha gravado; corrigido o problema, é só rodar
 de novo. Detalhes técnicos: seções 1 a 6.
+
+**Um site, um banco.** O site é sempre o Worker `obra360-web` (nome fixo em `wrangler.jsonc`) e o build leva a chave pública do
+Supabase de destino. Homologação e produção na **mesma conta Cloudflare** publicam no mesmo Worker: o último deploy troca o
+banco do outro. Por isso, cada ambiente em **uma conta Cloudflare própria** (a gratuita basta; conferir na data) ou, para
+homologar o app, o ensaio local abaixo. O script mostra o Worker e o site de destino antes de confirmar e, se o site já
+publicado usa **outro** projeto Supabase, só segue se você digitar `TROCAR`.
 
 **Onde digitar.** No Windows, abra o **Git Bash** (menu Iniciar, procurar "Git Bash") dentro da pasta do projeto, como no
 resto deste roteiro. Se o script disser que não conseguiu ler a confirmação digitada, ou se nada acontecer depois de teclar
@@ -32,7 +39,8 @@ fica na `main`; confira com `git log -1 --oneline` que o commit é o último com
 **Não use `git checkout` de um commit para este caminho:** o script só roda da `main` (esse `checkout` é só para o deploy
 à mão, em "Pré-requisitos"). O script roda `npm ci` sozinho na primeira vez.
 
-**Ensaio no computador** (sem conta, sem domínio, nada sai da máquina):
+**Ensaio no computador** (sem conta, sem domínio, nada sai da máquina; a **primeira vez precisa de internet**, para baixar os
+pacotes do `npm ci` e as imagens do Docker, e pode levar vários minutos; depois, o ensaio repete sem baixar de novo):
 ```bash
 node scripts/deploy.mjs --ensaio
 ```
@@ -81,10 +89,16 @@ node scripts/deploy.mjs --ensaio
 node scripts/deploy.mjs            # pede o código do projeto para confirmar o destino
 ```
 - **Projeto que já tem dados:** o script pede para digitar `BACKUP` antes de gravar qualquer coisa. Digite só com o
-  backup do item 2 feito. Projeto novo e vazio não pede.
+  backup do item 2 feito. Projeto novo e vazio não pede. **Retomada:** se um deploy parou depois das migrações, o projeto
+  já tem migrações e o script pede `BACKUP` de novo, a cada vez que roda; digite de novo (o backup do começo vale se nada
+  foi gravado por fora desde então; senão, refaça). `DEPLOY_BACKUP_FEITO` (modelo) só serve a terminal que não lê o que se digita.
 - **Sem domínio próprio**, ponha em `SITE_URL` `https://obra360-web.SEUSUBDOMINIO.workers.dev`, em que `SEUSUBDOMINIO` é o
   que você escolheu no item 5 (Workers & Pages, "Your subdomain"); `obra360-web` é fixo. O Worker só aparece no painel
   depois do primeiro deploy, então não espere vê-lo lá antes. Com ele, o script calcula os endereços que os serviços e o login aceitam.
+- **Com domínio próprio desde o começo, o primeiro deploy ainda é em `*.workers.dev`.** O domínio só se liga a um Worker que
+  já existe, e o script para antes de gravar se o domínio ainda não responde pela Cloudflare. Ordem: (1) `SITE_URL` com o
+  endereço `*.workers.dev`, rodar; (2) associar o domínio ao Worker no painel; (3) trocar `SITE_URL` pelo domínio e
+  rodar de novo.
 - **Para trocar pelo domínio**, ligue-o antes ao site no painel da Cloudflare (Workers & Pages > obra360-web > Domains &
   Routes); o script não faz essa ligação. Depois troque `SITE_URL` e rode de novo. Por fim, tire o endereço antigo em
   Supabase > Authentication > URL Configuration > Redirect URLs.
@@ -379,7 +393,9 @@ abaixo do limite global (tabela da seção 2) e rode o deploy; sem ele, uma expo
 A migração `m03_eap_progresso` tenta criar o snapshot semanal com `pg_cron` e segue com aviso se a extensão não
 existir. **Conferir na data se o plano do projeto tem `pg_cron` e `pg_net`.** Faltando **qualquer um dos dois**:
 - todas as chamadas HTTP agendadas (limpeza de PDFs, de fotos e dos ZIPs de exportação, e o envio de e-mail) precisam de
-  um agendador externo, com a mesma URL, o mesmo cabeçalho e o mesmo corpo dos blocos abaixo;
+  um agendador externo, com a mesma URL, o mesmo cabeçalho e o mesmo corpo dos blocos abaixo. **Esse caminho não passa
+  pelo script de deploy**, que exige `pg_cron`, `pg_net` e Vault e para sem eles: com um plano sem as extensões, siga as
+  seções à mão (1 a 6) e o agendador externo;
 - o **snapshot semanal de progresso** (base do relatório semanal) **não tem alternativa HTTP**: exige `pg_cron` ou um SQL
   agendado fora do banco, com conexão direta, que rode `select app.take_weekly_progress_snapshots();` toda semana.
 
@@ -466,7 +482,10 @@ Os blocos usam a chave nova (cabeçalho `apikey`). Com a chave antiga, trocar, e
 - **Como funciona:** o job acima não apaga nada sozinho; ele chama a função `data-export`, que apaga pela API do Storage até
   20 exportações por chamada. A chave vem do Vault; não há segredo novo nem nada no repositório.
 - **Repetição:** não é preciso reagir à resposta. Um item que falhou só volta a ser tentado depois de 10 minutos, e as
-  execuções de 15 em 15 minutos o pegam. 200 = nada pendente naquele lote; 502 = sobrou item para a próxima.
+  execuções de 15 em 15 minutos o pegam. 200 = nada pendente naquele lote; 502 tem dois sentidos, e a resposta (`content`
+  em `net._http_response`) diz qual: `{"cleared":N,"pending":M}` com `pending` maior que 0 = sobrou item para a próxima
+  execução (esperado); `{"message":"Falha na limpeza"}` (ou "Falha ao listar envios expirados") = falha de verdade: veja
+  os logs da função. Um 502 sem JSON (página de erro) é do gateway; repita em instantes.
 - **Tempo limite:** o padrão do `net.http_post` é 2.000 ms, curto para apagar arquivos; por isso
   `timeout_milliseconds := 60000` (assinatura e padrão: documentação da Supabase, "pg_net: Async Networking",
   <https://supabase.com/docs/guides/database/extensions/pg_net>, consultada em 18/12/2026; conferir na data).
@@ -552,6 +571,9 @@ Guardar no Vault a chave de servidor como descrito na seção 4 (tela Vault, seg
 (`sb_secret_*`) vai no cabeçalho `apikey`; a `service_role` antiga, no `Authorization: Bearer`.
 
 ### Passo 7. Agendamento (a cada 5 minutos)
+**Agende só depois do passo 9** se for testar à mão: com o agendador ligado, ele pode enviar o e-mail antes de você e a
+chamada manual devolve `"sent":0`. Nesse caso o e-mail já está na caixa e a mesma atualização não gera outro, o que também
+é um resultado certo; confira em `app.email_outbox`. Para ligar o agendamento depois, volte a este passo.
 No SQL Editor, trocar `SEUPROJETO` pelo id do projeto e rodar:
 ```sql
 select cron.schedule('obra360-email-dispatch', '*/5 * * * *', $$
@@ -680,7 +702,9 @@ e-mail") com a versão do Auth da CLI do projeto, que pode ser diferente da do p
 
 Antes de aplicar em produção:
 1. **Homologação primeiro:**
-   - aplicar as mesmas migrações num projeto de homologação e rodar o checklist da seção 6;
+   - aplicar as mesmas migrações num projeto de homologação e rodar o checklist da seção 6. O checklist precisa de um site:
+     use uma **conta Cloudflare própria da homologação** (o Worker `obra360-web` serve um ambiente só; na mesma conta, o
+     deploy de um troca o banco do outro);
    - os testes do banco (pgTAP) já rodam no CI da revisão aprovada; `npx supabase test db` sem flag usa só o banco local.
 2. **Conferir o projeto ligado** (seção 0) e rodar `npx supabase db push --remote --dry-run`. Ele lista as migrações que vão entrar; em projeto novo, a
    última é a de nome mais novo em `supabase/migrations` (`ls supabase/migrations | tail -1`).
@@ -748,7 +772,8 @@ próprio, e `not_found_handling = "404-page"` (página própria em `public/404.h
    - Build feito para um projeto e publicado em outro quebra a API e as fotos por CSP. Refazer o build por ambiente.
 2. Conferir `dist/_headers` antes de publicar: nenhum `{{SUPABASE_ORIGIN}}` sobrando, e a origem é a do projeto certo.
 3. Publicar: `npx wrangler@4.176.0 deploy`, ou a action no CI quando existir.
-   - A publicação usa `CLOUDFLARE_API_TOKEN` e `CLOUDFLARE_ACCOUNT_ID` como segredos do GitHub, nunca no repositório.
+   - **[PENDENTE]** Ainda não existe publicação pelo GitHub Actions (só `ci.yml` e `codeql.yml`); hoje o deploy é o script ou o
+     `wrangler deploy` à mão. Quando a action existir, ela usará `CLOUDFLARE_API_TOKEN` e `CLOUDFLARE_ACCOUNT_ID` como segredos do GitHub, nunca no repositório.
    - Esse é o **token de deploy**, só com permissão de editar Workers. Não é o token de Browser Rendering da seção 2.
    - A hospedagem é **Workers Static Assets**, não Cloudflare Pages. Não criar um projeto Pages no painel: o
      `wrangler deploy` cria e atualiza o Worker sozinho.
@@ -815,7 +840,6 @@ Usar uma empresa e uma obra **DEMONSTRATIVO**, nunca dados de cliente real.
     A primeira resposta **não** pode trazer `access_token`; a segunda é recusada por e-mail não confirmado. Se vier
     `access_token`, a confirmação está desligada: ligar antes de qualquer convite. Depois, apagar o usuário em
     Authentication > Users.
-- [ ] **Qualidade**: preencher uma FVS com item reprovado; a NC abre vinculada; aprovar depois da correção.
 - [ ] **Storage fechado** (depois do item **Foto**, abaixo): no SQL Editor, pegar o caminho de uma foto **DEMONSTRATIVO** já
   enviada pelo app: `select storage_key from public.attachments where kind::text = 'photo' and upload_status = 'complete' order by created_at desc limit 1;`
   e conferir `select public from storage.buckets where id = 'org-files';` (tem de vir `false`). No Git Bash, trocando o
@@ -826,6 +850,8 @@ Usar uma empresa e uma obra **DEMONSTRATIVO**, nunca dados de cliente real.
   ```
 - [ ] **HTTPS**: `http://app.exemplo.com.br/` redireciona para `https://`.
 - [ ] **Obra e EAP**: criar obra, aplicar modelo de EAP, lançar progresso; o percentual da obra muda.
+- [ ] **Qualidade** (depois de **Obra e EAP**): precisa de um serviço com "Exige inspeção" e a execução finalizada, e de um
+      modelo de FVS com versão publicada. Preencher uma FVS com item reprovado; a NC abre vinculada; aprovar depois da correção.
 - [ ] **Foto**: no celular (modo campo), foto do serviço em até 3 toques; aparece na obra; a variante do cliente não
       tem EXIF. Para conferir, baixar a foto pelo portal e abrir as propriedades do arquivo (Windows: Propriedades >
       Detalhes). Não pode haver GPS nem modelo do aparelho.
@@ -841,8 +867,11 @@ Usar uma empresa e uma obra **DEMONSTRATIVO**, nunca dados de cliente real.
 - [ ] **Agendamentos**:
   - `select * from cron.job_run_details order by start_time desc limit 10;` sem erro depois da primeira execução. Essa
     consulta só mostra se o SQL do job rodou.
-  - A resposta HTTP das limpezas fica em
-    `select id, status_code, content from net._http_response order by created desc limit 10;`, que deve vir com 200.
+  - A resposta HTTP dos jobs fica em `select id, status_code, content from net._http_response order by created desc limit 10;`.
+    **Essa lista mistura todos os jobs** (limpezas e e-mail): um 200 ali pode ser de outro job. Para conferir cada limpeza,
+    rode à mão o `select net.http_post(...)` dela (sem o `cron.schedule`), anote o número devolvido e leia só **essa**
+    resposta: `select status_code, content from net._http_response where id = 123;` (trocar 123). Esperado: PDFs
+    `{"cleared":0}`, fotos `{"cleared":0}`, ZIPs `{"cleared":0,"pending":0}`, todos com 200.
   - Os logs de cada função ficam no painel, em Edge Functions > (a função) > Logs.
 - [ ] **E-mail "nova atualização"** (só depois da seção 4b): a atualização DEMONSTRATIVO publicada gera um e-mail só com o nome da obra e o link; a mesma atualização não gera um segundo.
 - [ ] **Isolamento**: com um usuário da empresa B, nenhuma obra, foto ou exportação da empresa A aparece.

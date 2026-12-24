@@ -49,7 +49,7 @@
 - [ ] Montar a EAP (modelo DEMONSTRATIVO, em "Modelos", ou "Incluir item"). Marcar "Exige inspeção" onde você decidir.
 - [ ] Revisar o modelo de FVS (modelo de exemplo = DEMONSTRATIVO) e "Publicar versão".
 - [ ] Registrar a ART/RRT/TRT em "ART, RRT e TRT" (na obra real). Conferir o número no conselho.
-- [ ] Na obra DEMONSTRATIVO, fazer uma FVS de teste em um serviço com execução finalizada ("Aguardando inspeção") e concluir.
+- [ ] Na obra DEMONSTRATIVO, fazer uma FVS de teste em um serviço com "Exige inspeção" e execução finalizada ("Aguardando inspeção"): finalize a execução você mesmo em "EAP e progresso" (ou espere o colaborador do dia 1) e só então abra a FVS; o modelo de FVS já tem de ter a versão publicada (item acima).
 - [ ] Na "EAP e progresso", em "Fotografias do progresso": "Registrar fotografia agora" (guarda o percentual de avanço, não é foto de câmera) e "Publicar ao cliente" (só na obra DEMONSTRATIVO).
 
 ## Dia 1: colaborador
