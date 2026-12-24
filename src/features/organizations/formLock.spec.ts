@@ -6,7 +6,7 @@ import ProfileView from './ProfileView.vue'
 
 const api = vi.hoisted(() => ({
   getMyProfile: vi.fn(async () => ({ full_name: 'Pessoa DEMONSTRATIVA', professional_council: null, council_number: null, council_uf: null })),
-  updateMyProfile: vi.fn(), createOrganization: vi.fn(), findJustCreatedOrganization: vi.fn(),
+  updateMyProfile: vi.fn(), createOrganization: vi.fn(), findJustCreatedOrganization: vi.fn(), listMyAdminOrganizationIds: vi.fn(async (): Promise<string[]> => []),
 }))
 vi.mock('./api', () => api)
 const replace = vi.hoisted(() => vi.fn())
@@ -55,7 +55,7 @@ it('criar empresa: resposta perdida e repetição vão para a empresa que já fo
   api.findJustCreatedOrganization.mockResolvedValueOnce({ id: 'org-ja-criada', name: 'Construtora DEMONSTRATIVO' })
   await view.get('form').trigger('submit')
   await flushPromises()
-  expect(api.findJustCreatedOrganization).toHaveBeenCalledWith('user', ['Construtora DEMONSTRATIVO', 'Construtora DEMONSTRATIVO'], expect.any(String))
+  expect(api.findJustCreatedOrganization).toHaveBeenCalledWith('user', ['Construtora DEMONSTRATIVO', 'Construtora DEMONSTRATIVO'], expect.any(String), [])
   expect(api.createOrganization).toHaveBeenCalledTimes(1)
   expect(replace).toHaveBeenCalledWith('/org/org-ja-criada/membros')
   view.unmount()
@@ -118,7 +118,7 @@ it('criar empresa: nome corrigido depois da resposta perdida ainda acha a empres
   api.findJustCreatedOrganization.mockResolvedValueOnce({ id: 'org-alfa', name: 'Alfa' })
   await view.get('form').trigger('submit')
   await flushPromises()
-  expect(api.findJustCreatedOrganization).toHaveBeenCalledWith('user', expect.arrayContaining(['Alfa', 'Alfa Ltda']), expect.any(String))
+  expect(api.findJustCreatedOrganization).toHaveBeenCalledWith('user', expect.arrayContaining(['Alfa', 'Alfa Ltda']), expect.any(String), [])
   expect(api.createOrganization).toHaveBeenCalledTimes(1)
   expect(replace).not.toHaveBeenCalled()
   expect(view.get('div[role="status"]').text()).toContain('«Alfa» já foi criada')
@@ -246,4 +246,30 @@ it('criar empresa: resposta perdida e nada mudado (só espaços e pontuação do
   await flushPromises()
   expect(replace).toHaveBeenCalledWith('/org/org-alfa/membros')
   view.unmount()
+})
+
+it('criar empresa: as empresas que a pessoa já tinha seguem para a conferência, para não confundir uma delas com a nova; se a lista falhar, cria mesmo assim', async () => {
+  api.createOrganization.mockReset()
+  api.findJustCreatedOrganization.mockReset()
+  api.listMyAdminOrganizationIds.mockReset()
+  api.createOrganization.mockRejectedValueOnce(new Error('Failed to fetch'))
+  api.listMyAdminOrganizationIds.mockResolvedValueOnce(['org-anterior'])
+  const view = mount(CreateOrganizationView, { global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  await criar(view)
+  api.findJustCreatedOrganization.mockResolvedValueOnce(null)
+  api.createOrganization.mockResolvedValueOnce('org-nova')
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(api.findJustCreatedOrganization).toHaveBeenCalledWith('user', expect.any(Array), expect.any(String), ['org-anterior'])
+  view.unmount()
+  // A lista não carrega: a criação não é impedida.
+  api.createOrganization.mockReset()
+  api.listMyAdminOrganizationIds.mockRejectedValueOnce(new Error('sem rede'))
+  api.createOrganization.mockResolvedValueOnce('org-nova')
+  const again = mount(CreateOrganizationView, { global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  await criar(again)
+  expect(api.createOrganization).toHaveBeenCalledTimes(1)
+  again.unmount()
 })
