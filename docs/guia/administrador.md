@@ -14,10 +14,10 @@
 ## Tarefas comuns
 
 ### 1. Entrar
-Se você recebeu um convite para uma empresa que já existe, **não use o passo 2** (Criar a empresa): entre com o e-mail que recebeu o convite, abra o link do convite e toque em "Aceitar convite".
+Se você recebeu um convite para uma empresa que já existe, **não use a seção 2** (Criar a empresa): abra o link do convite, toque em "Entrar para aceitar" e siga até "Aceitar convite" (informe o "Nome completo" e marque "Li e aceito").
 1. Abra o app e vá em "Entrar".
 2. Digite o e-mail e toque em "Enviar link de acesso".
-3. Abra o e-mail **neste aparelho** e toque no **link de acesso** (o do e-mail). Ele vale pouco tempo e só uma vez.
+3. Abra o e-mail **neste aparelho** e toque no **link de acesso** (o do e-mail). Ele vale pouco tempo e só uma vez. Se o link abrir em outro navegador e não entrar, volte ao app, digite o "Código do e-mail" (vem no mesmo e-mail) e toque em "Entrar com o código".
 
 ### 2. Criar a empresa
 1. Na página inicial do app, toque em "Criar empresa".
@@ -36,7 +36,7 @@ Ordem: cadastre o cliente (itens 1 a 3), depois cadastre a obra e vincule o clie
 1. No painel, em "Obras", toque em "Clientes" e depois em "Novo cliente".
 2. Preencha só o necessário: nome, tipo de pessoa, e-mail e telefone. CPF/CNPJ é opcional: só preencha se precisar.
 3. Toque em "Salvar cliente".
-4. Na linha do cliente, toque em "Conceder acesso ao portal". Aparece o "Link do convite": toque em "Copiar link" e envie direto ao cliente (vale até o cliente aceitar e só fica na tela enquanto você não sair dela; se perder, conceda de novo). "Revogar acesso e convites" tira o acesso.
+4. Na linha do cliente, toque em "Conceder acesso ao portal". Aparece o "Link do convite": toque em "Copiar link" e envie direto ao cliente (vale até o cliente aceitar e só fica na tela enquanto você não sair dela; se perder, conceda de novo). Se a pessoa já tem conta, aparece "Conta existente vinculada ao cliente" e não há link para copiar: avise o cliente para entrar normalmente. "Revogar acesso e convites" tira o acesso.
 
 ### 5. Cadastrar a obra
 1. No painel, toque em "Nova obra" e preencha Identificação, Classificação, Imóvel e legal, e Datas.
@@ -57,7 +57,7 @@ Combine com o RT o que pode ser publicado. O app não confere o conteúdo.
 1. Antes de publicar, marque "Visível ao cliente" só nos itens que podem aparecer: a visibilidade de um item da EAP só entra na **próxima** fotografia publicada. Numa foto de câmera já salva, use "Mostrar ao cliente" na própria foto.
 2. Na EAP, em "Fotografias do progresso", toque em "Registrar fotografia agora". Essa é uma "fotografia" do percentual de avanço da obra, não uma foto de câmera. O app também registra uma por semana (domingo, 23h).
 3. Toque em "Publicar ao cliente". O cliente só vê a última fotografia publicada.
-4. Avisos por escrito: na obra, toque em "Avisos ao cliente" (administrador e engenheiro). Preencha "Tipo", "Título" e "Texto ao cliente" e, em "Quando publicar", escolha "Guardar como rascunho", "Publicar agora" ou "Agendar" (informe "Publicar em") e toque no botão de baixo ("Salvar rascunho", "Publicar agora" ou "Agendar publicação"). Rascunho e aviso agendado podem ser editados com "Editar". Depois de publicado, o aviso não se edita: use "Arquivar", confirme em "Arquivar aviso" e publique um aviso de correção. O app alerta se o texto parece ter CPF, CNPJ, e-mail ou telefone: revise antes de publicar. Use linguagem simples e não prometa conformidade; o aviso não substitui laudo, ART/RRT/TRT nem aceite formal.
+4. Avisos por escrito: na obra, toque em "Avisos ao cliente" (administrador e engenheiro). Preencha "Tipo", "Título" e "Texto ao cliente" e, em "Quando publicar", escolha "Guardar como rascunho", "Publicar agora" ou "Agendar" (informe "Publicar em") e toque no botão de baixo ("Salvar rascunho", "Publicar agora" ou "Agendar publicação"). Com "Publicar agora" ou "Agendar", o app abre uma confirmação: confirme ou toque em "Voltar e revisar". Rascunho e aviso agendado podem ser editados com "Editar". Depois de publicado, o aviso não se edita: use "Arquivar", confirme em "Arquivar aviso" e publique um aviso de correção. O app alerta se o texto parece ter CPF, CNPJ, e-mail ou telefone: revise antes de publicar. Use linguagem simples e não prometa conformidade; o aviso não substitui laudo, ART/RRT/TRT nem aceite formal.
 
 ### 8. Exportar e consultar
 - "Exportar dados" no painel, só administrador: "Solicitar exportação". Você recebe um arquivo ZIP (uma pasta compactada, que se abre no computador), disponível por 24 horas em "Histórico de exportações". Para baixar, toque em "Gerar links" e baixe cada parte (pode vir em mais de um arquivo ZIP). Cada link vale 2 minutos; se vencer, use "Gerar novos links". O app não envia e-mail. Dá para pedir até 3 exportações a cada 24 horas, uma por vez. O arquivo contém dados pessoais e os originais de serviço oculto (etapa que depois fica coberta) com localização, e não tem senha. Guarde em local com acesso restrito, não envie por WhatsApp nem por e-mail comum, não repasse a terceiros e apague a cópia quando não precisar mais.
@@ -68,7 +68,7 @@ Combine com o RT o que pode ser publicado. O app não confere o conteúdo.
 1. Na obra, toque em "Relatórios PDF". Em "Gerar relatório PDF", escolha "Tipo", "Início" e "Fim": até 7 dias no semanal e até 31 no mensal e no fotográfico, com no máximo 60 fotos.
 2. **Para conferir antes**, gere **sem** marcar "Publicar no portal e permitir compartilhamento": o PDF fica só para a equipe.
 3. Toque em "Gerar PDF" e depois em "Abrir PDF". Confira o conteúdo. Precisa de internet.
-   Se estiver certo e o cliente puder ver, gere de novo **com** a opção marcada: marcada, o relatório chega ao cliente assim que é gerado. O publicado não se edita: se achar erro, toque em "Retirar do portal" e gere um novo.
+   Se estiver certo e o cliente puder ver, gere de novo **com** a opção marcada: marcada, o relatório chega ao cliente assim que é gerado. Se alguém liberar uma foto depois da prévia, ela entra no PDF publicado: gere uma prévia nova antes de publicar. O publicado não se edita: se achar erro, toque em "Retirar do portal" e gere um novo.
 4. Em "Criar link", preencha antes "Validade em dias" (de 1 a 30; começa em 7) e depois toque no botão. **Prefira o menor prazo possível e envie direto à pessoa.** O link não exige login: qualquer pessoa com ele abre o relatório até vencer ou ser revogado com "Revogar". Quem abriu o relatório logo antes ainda pode baixá-lo por alguns segundos, e a cópia já baixada não é recolhida.
 5. "Retirar do portal" tira o relatório do cliente e dos links. Não dá para desfazer.
 6. "Ciência do cliente", na tela da obra, mostra quem deu ciência de cada aviso ou relatório, e quando. Só administrador e engenheiro veem. Confirma só a leitura. Não é aprovação técnica nem aceite da obra, e não substitui laudo ou ART/RRT/TRT.

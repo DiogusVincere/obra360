@@ -39,6 +39,12 @@ export function sameUpload(versions: Version[] | null, request: UploadRequest) {
   }) ?? null
 }
 
+/** Pedido do envio como sameUpload o compara, a partir do formulário recebido (os campos chegam como texto). */
+export function uploadRequest(form: { get(name: string): unknown } | null,
+  fields: { documentId: string; title: string; category: string; notes: string }): UploadRequest {
+  return { ...fields, visible: form?.get('visible') === 'true', requireInternal: form?.get('requireInternal') === 'true' }
+}
+
 const requestPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 /**

@@ -106,3 +106,12 @@ it('falha ao abrir o convite mostra o erro e "Tentar de novo"; "não encontrado"
   empty.unmount()
 })
 
+it('nome travado vindo do perfil não passa pela validação: um nome antigo e curto não trava o aceite', async () => {
+  profile.mockResolvedValue({ full_name: '12' })
+  const view = mount(AcceptInvitationView, { props: { token: 'DEMONSTRATIVO' } })
+  await flushPromises()
+  await view.get('button').trigger('click')
+  await flushPromises()
+  expect(accept).toHaveBeenCalledWith('DEMONSTRATIVO', ['termo'], '12')
+  view.unmount()
+})

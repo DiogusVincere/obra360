@@ -24,6 +24,13 @@ const error = ref('')
 const loadFailed = ref(false)
 const listHeading = ref<HTMLElement>()
 const opened = ref<{ id: string; url: string } | null>(null)
+// O link do PDF vale 60 s (report-pdf): perto de vencer, "Abrir PDF" some e a pessoa carrega de novo.
+const OPEN_LINK_MS = 50_000
+watch(opened, (value, _old, onCleanup) => {
+  if (!value) return
+  const timer = setTimeout(() => { if (opened.value === value) opened.value = null }, OPEN_LINK_MS)
+  onCleanup(() => clearTimeout(timer))
+})
 const shared = ref<{ id: string; url: string } | null>(null)
 trackOpenLink(() => !!shared.value && NEW_LINK_HINT)
 const whatsapp = computed(() => shared.value ? `https://wa.me/?text=${encodeURIComponent(shared.value.url)}` : '')

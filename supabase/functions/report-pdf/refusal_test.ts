@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest'
-import { discardRefused, lowerIds } from './refusal.ts'
+import { discardRefused, lowerIds, sourceForAudience } from './refusal.ts'
 
 const photo = { code: '23514', message: 'Uma foto deixou de ser visível ao cliente. Gere o relatório de novo.' }
 
@@ -31,4 +31,11 @@ describe('relatório recusado', () => {
     expect(await discardRefused(new Error('rede'), remove)).toEqual({ refused: false, message: null })
     expect(remove).toHaveBeenCalledOnce()
   })
+})
+
+it('PDF ao cliente sai sem o código interno da obra; o interno mantém', () => {
+  const source = { code: 'OBRA-07', name: 'Obra DEMONSTRATIVA' }
+  expect(sourceForAudience(source, true)).toEqual({ code: '', name: 'Obra DEMONSTRATIVA' })
+  expect(sourceForAudience(source, false)).toBe(source)
+  expect(source.code).toBe('OBRA-07')
 })

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { pdfLooksComplete, requestIdOf, sameUpload, type UploadRequest } from './checks.ts'
+import { pdfLooksComplete, requestIdOf, sameUpload, uploadRequest, type UploadRequest } from './checks.ts'
 
 const bytes = (text: string) => new TextEncoder().encode(text).buffer
 
@@ -45,6 +45,20 @@ describe('envio de PDF', () => {
     const archived = [{ ...versions[0]!, documents: { ...versions[0]!.documents, archived_at: '2026-12-20T00:00:00Z' } }]
     expect(sameUpload(archived, ask({ documentId: 'doc-a' }))).toBeNull()
   })
+})
+
+it('formulário do envio → pedido comparado no reenvio: publicação e PDF interno vêm do texto "true"', () => {
+  const form = (values: Record<string, string>) => ({ get: (name: string) => values[name] ?? null })
+  const fields = { documentId: '', title: 'ART 111', category: 'technical_responsibility', notes: '' }
+  expect(uploadRequest(form({ visible: 'true', requireInternal: 'true' }), fields))
+    .toEqual({ ...fields, visible: true, requireInternal: true })
+  expect(uploadRequest(form({ visible: 'false' }), fields)).toMatchObject({ visible: false, requireInternal: false })
+  expect(uploadRequest(null, fields)).toMatchObject({ visible: false, requireInternal: false })
+  // Pedido interno não reaproveita documento publicado: a ligação com sameUpload passa a flag adiante.
+  const published = [{ id: 'v1', document_id: 'd1', notes: '', documents: { title: 'ART 111', category: 'technical_responsibility',
+    visible_to_client: true, published_version_id: 'v1', archived_at: null } }]
+  expect(sameUpload(published, uploadRequest(form({ visible: 'true', requireInternal: 'true' }), fields))).toBeNull()
+  expect(sameUpload(published, uploadRequest(form({ visible: 'true' }), fields))?.id).toBe('v1')
 })
 
 it('id do pedido: vazio é cliente antigo, inválido é recusado, uuid passa em minúsculas', () => {
