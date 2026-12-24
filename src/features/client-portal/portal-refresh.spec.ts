@@ -230,6 +230,34 @@ it('Galeria: voltar à aba mantém as fotos já carregadas', async () => {
   view.unmount()
 })
 
+it('Galeria: "Carregar mais" que falha mantém as fotos e repete do mesmo ponto', async () => {
+  const all = Array.from({ length: 30 }, (_, i) => ({ attachment_id: `f${i}`, wbs_node_id: null, service_name: 'Serviço DEMONSTRATIVO',
+    group_id: null, group_name: null, captured_at: null, uploaded_at: '2026-12-01T12:00:00Z', description: null,
+    location_text: null, is_hidden_work: false, width: 10, height: 10 }))
+  const read = pages(all, { hiddenCount: 0 })
+  let failNext = false
+  api.listPortalPhotos.mockImplementation(async (input: { offset: number }) => {
+    if (failNext) { failNext = false; throw new TypeError('Failed to fetch') }
+    return read(input)
+  })
+  const view = mount(PortalGalleryView, withProject(project(10)))
+  await flushPromises()
+  const shown = () => view.findAll('.portal-photo-grid > button').length
+  const before = shown()
+  failNext = true
+  await view.findAll('button').find((b) => b.text().startsWith('Carregar mais'))!.trigger('click')
+  await flushPromises()
+  expect(view.get('[role="alert"]').text()).toContain('Não foi possível carregar mais fotos')
+  expect(shown()).toBe(before)
+  api.listPortalPhotos.mockClear()
+  await view.findAll('button').find((b) => b.text().startsWith('Carregar mais'))!.trigger('click')
+  await flushPromises()
+  expect(api.listPortalPhotos.mock.calls.map(([input]) => input.offset)).toEqual([before])
+  expect(shown()).toBe(30)
+  expect(view.find('[role="alert"]').exists()).toBe(false)
+  view.unmount()
+})
+
 it('Galeria: etapa que some do seletor volta para todas e avisa', async () => {
   const ETAPA = '00000000-0000-4000-8000-0000000000e2'
   const photo = { attachment_id: 'f1', wbs_node_id: null, service_name: 'Serviço DEMONSTRATIVO', group_id: ETAPA,

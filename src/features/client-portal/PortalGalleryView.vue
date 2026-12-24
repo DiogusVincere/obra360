@@ -31,6 +31,8 @@ const hiddenCount = ref(0)
 const loading = ref(true)
 const loadingMore = ref(false)
 const error = ref('')
+// Falha só do "Carregar mais": as fotos já na tela ficam, e a nova tentativa continua do mesmo ponto.
+const moreError = ref('')
 const filterNotice = ref('')
 const lightboxOpen = ref(false)
 const lightboxIndex = ref(0)
@@ -60,6 +62,7 @@ async function fetchPhotos(append = false, keep = false) {
   const projectId = project.value?.project_id
   if (!projectId) return
   const req = ++loadSeq
+  moreError.value = ''
   if (append) loadingMore.value = true
   else {
     loading.value = true
@@ -95,7 +98,8 @@ async function fetchPhotos(append = false, keep = false) {
     }
   } catch {
     if (req !== loadSeq) return
-    error.value = 'Não foi possível carregar as fotos agora. Verifique sua internet e tente novamente.'
+    if (append) moreError.value = 'Não foi possível carregar mais fotos agora. Verifique sua internet e tente novamente.'
+    else error.value = 'Não foi possível carregar as fotos agora. Verifique sua internet e tente novamente.'
   } finally {
     if (req === loadSeq) {
       loading.value = false
@@ -362,6 +366,13 @@ function openPhoto(index: number) {
         v-if="hasMore"
         class="portal-pagination"
       >
+        <p
+          v-if="moreError"
+          class="portal-alert portal-alert--error"
+          role="alert"
+        >
+          {{ moreError }}
+        </p>
         <button
           type="button"
           class="portal-btn-secondary"

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 vi.mock('@/features/auth/session', () => ({ useSessionStore: () => ({ user: { id: 'u1' }, ready: true }) }))
 
 import { db } from './db'
-import { enqueueAs, syncState } from './sync'
+import { enqueueAs, registerHandler, syncState } from './sync'
 import SyncIndicator from './SyncIndicator.vue'
 
 let view: ReturnType<typeof mount>
@@ -28,6 +28,24 @@ it.each([[false, 1], [true, 0]])('descartar foto com erro pergunta antes (respos
   expect(confirm.mock.calls[0]![0]).toContain('desvincule-a')
   await vi.waitFor(async () => expect(await db.files.count()).toBe(left))
   expect(await db.outbox.count()).toBe(left)
+})
+
+it('"Tentar de novo": o botão some com o item e o foco vai para o botão da fila', async () => {
+  registerHandler('foco-ok', async () => {})
+  registerHandler('foco-sem-rede', async () => { throw { code: '', message: 'TypeError: Failed to fetch' } })
+  const first = await enqueueAs({ type: 'foco-ok', payload: {}, org_id: 'o', label: 'Progresso DEMONSTRATIVO' }, 'u1')
+  await db.outbox.update(first.op_id, { status: 'error', last_error: 'Recusado.' })
+  // Outro item segue pendente: o botão da fila continua na tela.
+  await enqueueAs({ type: 'foco-sem-rede', payload: {}, org_id: 'o', label: 'Outro DEMONSTRATIVO' }, 'u1')
+  view = mount(SyncIndicator, { attachTo: document.body, global: { stubs: { RouterLink: true } } })
+  await vi.waitFor(() => expect(view.text()).toContain('1 envio com erro'))
+  const toggle = view.findAll('button').find((b) => b.text() === 'Ver')!
+  await toggle.trigger('click')
+  const again = view.findAll('button').find((item) => item.text() === 'Tentar de novo')!
+  ;(again.element as HTMLButtonElement).focus()
+  await again.trigger('click')
+  await vi.waitFor(() => expect(view.findAll('button').some((b) => b.text() === 'Tentar de novo')).toBe(false))
+  await vi.waitFor(() => expect(document.activeElement).toBe(toggle.element))
 })
 
 it('falha ao ler o aparelho: avisa em vez de mostrar a lista vazia ou "Tudo enviado"', async () => {

@@ -56,6 +56,26 @@ it.each([
   expect(onCallbackPage()).toBe(false)
 })
 
+it('código vencido: oferece pedir outro para o mesmo e-mail, pelo envio da tela de entrada', async () => {
+  h.verifyOtp.mockResolvedValue({ data: { session: null }, error: { code: 'otp_expired', status: 403, message: 'Token has expired or is invalid' } })
+  h.sendMagicLink.mockResolvedValue(undefined)
+  const view = await submit('000000')
+  const again = view.findAll('button').find((b) => b.text().startsWith('Pedir novo código'))!
+  expect(again.text()).toContain(email)
+  await again.trigger('click')
+  await flushPromises()
+  expect(h.sendMagicLink).toHaveBeenCalledExactlyOnceWith(' Pessoa@Example.com ')
+  expect(view.get('[role="status"]').text()).toContain('Enviamos um novo código')
+  expect(view.findAll('button').some((b) => b.text().startsWith('Pedir novo código'))).toBe(false)
+  // Pedido cedo demais: o limite do servidor vira a mesma mensagem de espera.
+  await submit('000000').then(async (second) => {
+    h.sendMagicLink.mockRejectedValueOnce({ status: 429, message: 'rate limit' })
+    await second.findAll('button').find((b) => b.text().startsWith('Pedir novo código'))!.trigger('click')
+    await flushPromises()
+    expect(second.get('[role="alert"]').text()).toContain('Muitas tentativas')
+  })
+})
+
 it('sem nenhum número, não chama o servidor', async () => {
   const view = await submit('abc')
   expect(view.get('[role="alert"]').text()).toContain('só os números')

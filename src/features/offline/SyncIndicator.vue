@@ -6,6 +6,7 @@ import { useSessionStore } from '@/features/auth/session'
 import { isRdoOp } from '@/features/daily-reports/offline'
 import type { DraftInput } from '@/features/daily-reports/api'
 import { formatDateTime } from '@/shared/lib/format'
+import { rememberFocus } from '@/shared/lib/focus'
 import { foreignPendingCount } from './cache'
 import { db, type OutboxOp } from './db'
 import { offlineDbExists } from './rawDb'
@@ -18,6 +19,22 @@ const session = useSessionStore()
 const { pending, failed, stale, readFailed } = useOutbox(computed(() => session.user?.id))
 const online = ref(typeof navigator === 'undefined' ? true : navigator.onLine)
 const open = ref(false)
+const queueButton = ref<HTMLButtonElement>()
+// O item reenviado sai da lista com o botão focado: o foco vai para o botão da fila.
+async function retryKeepingFocus(opId: string) {
+  const back = rememberFocus(() => queueButton.value)
+  try { await retry(opId) } finally {
+    // A lista vem do aparelho (liveQuery) e se atualiza depois: espera o item sair dela (até 2 s) antes de devolver o foco.
+    if (failed.value.some((op) => op.op_id === opId)) {
+      await new Promise<void>((resolve) => {
+        const done = () => { stop(); clearTimeout(limit); resolve() }
+        const stop = watch(failed, done)
+        const limit = setTimeout(done, 2000)
+      })
+    }
+    await back()
+  }
+}
 function askDiscard(op: OutboxOp) {
   const question = isRdoOp(op) ? 'Descartar os dados locais deste envio do RDO?'
     : `Descartar “${op.label}”? O item será apagado deste aparelho e não poderá ser recuperado.${
@@ -111,6 +128,7 @@ const visible = computed(() => !online.value || !!status.value || syncState.sess
     <span v-if="stale">Há itens esperando envio há mais de 24 horas. Abra o app com internet.</span>
     <button
       v-if="pending.length || failed.length"
+      ref="queueButton"
       type="button"
       class="link"
       :aria-expanded="open"
@@ -160,7 +178,7 @@ const visible = computed(() => !online.value || !!status.value || syncState.sess
               type="button"
               class="link"
               :disabled="writesBlocked"
-              @click="retry(op.op_id)"
+              @click="retryKeepingFocus(op.op_id)"
             >
               Tentar de novo
             </button>
