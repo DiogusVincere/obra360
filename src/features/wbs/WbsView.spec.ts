@@ -58,13 +58,15 @@ beforeEach(async () => {
   submit.mockReset().mockResolvedValue('sent')
   Object.assign(answers, START)
   await db.cache.clear()
+  await db.outbox.clear()
 })
 afterEach(() => { view?.unmount(); leaveReadOnly(); vi.restoreAllMocks() })
 
-async function open(link: unknown) {
+async function open(link: unknown, attach = false) {
   view?.unmount()
   answers.link = link
-  view = mount(WbsView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true, WbsTemplates: true } } })
+  view = mount(WbsView, { props: { orgId: 'org', projectId: 'obra' }, attachTo: attach ? document.body : undefined,
+    global: { stubs: { RouterLink: true, WbsTemplates: true } } })
 }
 const photo = () => view.find('[data-testid="foto-rapida-servico"]').exists()
 const savedAccess = async () => (await db.cache.get('user:wbs-access:org:obra'))?.value
@@ -144,6 +146,7 @@ it.each([
 
   Object.assign(answers, START)
   await db.cache.clear()
+  await db.outbox.clear()
   answers.wait = null
   field = await change(label, value, () => Promise.reject(new TypeError('Failed to fetch')))
   await vi.waitFor(() => expect(view.text()).toContain(done))
@@ -363,4 +366,88 @@ it.each(['cancelled', 'not_applicable'])('serviço %s: não oferece salvar plane
   expect(botoes).not.toContain('Salvar planejado')
   expect(botoes).not.toContain('Exigir inspeção')
   expect(view.text()).toContain('desfaça o status')
+})
+
+it('envio guardado com erro num serviço é anunciado numa região viva que já existia', async () => {
+  Object.assign(answers, { edit: true, second: true })
+  await open(ALLOWED)
+  await vi.waitFor(() => expect(view.find('#wbs-item-outro').exists()).toBe(true))
+  const region = view.get('[data-testid="envio-com-erro"]')
+  expect(region.attributes('role')).toBe('status')
+  expect(region.text()).toBe('')
+  const { enqueueAs } = await import('@/features/offline/sync')
+  const op = await enqueueAs({ type: 'teste.erro', payload: {}, org_id: 'org', project_id: 'obra', target_id: 'servico', label: 'Progresso' }, 'user')
+  await db.outbox.update(op.op_id, { status: 'error', last_error: 'recusado' })
+  await vi.waitFor(() => expect(region.text()).toContain('Envio guardado neste aparelho com erro'))
+  expect(region.text()).toContain(answers.name)
+  // Nova falha no mesmo serviço: o texto muda (tentativas), então a região anuncia de novo.
+  // Uma tentativa: singular.
+  await db.outbox.update(op.op_id, { attempts: 1 })
+  await vi.waitFor(() => expect(region.text()).toContain('(1 tentativa)'))
+  expect(region.text()).not.toContain('1 tentativas')
+  // Lido só depois do singular: o texto precisa mudar de novo para a região anunciar a nova falha.
+  const before = region.text()
+  await db.outbox.update(op.op_id, { attempts: 4 })
+  await vi.waitFor(() => expect(region.text()).toContain('4 tentativas'))
+  expect(region.text()).not.toBe(before)
+})
+
+// Quem só atualiza serviços (colaborador) não reabre o que concluiu: a tela pergunta antes de concluir.
+const dialog = () => document.body.querySelector<HTMLElement>('[role="alertdialog"]')
+const dialogButton = (label: string) => [...(dialog()?.querySelectorAll('button') ?? [])].find((b) => b.textContent?.trim() === label)
+async function openCompletionDialog(attach = false) {
+  await open(ALLOWED, attach)
+  await vi.waitFor(() => expect(view.find('#wbs-item-servico').exists()).toBe(true))
+  await item('servico').trigger('click')
+  await view.findAll('button').find((b) => b.text() === 'Concluir')!.trigger('click')
+  await vi.waitFor(() => expect(dialog()).not.toBeNull())
+}
+
+it('colaborador: confirmar no diálogo muda a situação uma vez; cancelar não muda nada', async () => {
+  await openCompletionDialog()
+  dialogButton('Cancelar')!.click()
+  await vi.waitFor(() => expect(dialog()).toBeNull())
+  expect(submit).not.toHaveBeenCalled()
+  await view.findAll('button').find((b) => b.text() === 'Concluir')!.trigger('click')
+  await vi.waitFor(() => expect(dialog()).not.toBeNull())
+  dialogButton('Concluir')!.click()
+  await vi.waitFor(() => expect(submit).toHaveBeenCalledTimes(1))
+  expect((submit.mock.calls[0] as unknown[])[0]).toMatchObject({ type: 'service.status_change', payload: { nodeId: 'servico', to: 'finished' } })
+})
+
+it('colaborador sem rede e com o login vencido, com o diálogo aberto: confirmar fica bloqueado e não grava', async () => {
+  await openCompletionDialog()
+  enterReadOnly({ uid: 'user', email: null, expiresAtMs: Date.now() - 1, iatMs: null })
+  await vi.waitFor(() => expect((dialogButton('Concluir') as HTMLButtonElement).disabled).toBe(true))
+  expect(dialogButton('Concluir')!.getAttribute('aria-describedby')).toBe('faixa-somente-leitura')
+  dialogButton('Concluir')!.click()
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  expect(submit).not.toHaveBeenCalled()
+})
+
+it('o botão de mostrar ou ocultar o serviço ao cliente diz de qual serviço se trata, começando pelo texto visível', async () => {
+  Object.assign(answers, { edit: true, second: true })
+  await open(ALLOWED)
+  await vi.waitFor(() => expect(view.find('#wbs-item-servico').exists()).toBe(true))
+  await item('servico').trigger('click')
+  const botao = view.findAll('button').find((b) => /^(Mostrar|Ocultar) (ao|do) cliente$/.test(b.text()))!
+  expect(botao.attributes('aria-label')).toBe(`${botao.text()}: serviço ${answers.name}`)
+})
+
+it('confirmar concluir com um envio com erro no serviço fecha o diálogo, mostra o motivo e não grava', async () => {
+  await openCompletionDialog(true)
+  const { enqueueAs } = await import('@/features/offline/sync')
+  // Payload completo: a tela mostra o estado pendente do serviço a partir dele (sem `to`, o status do serviço ficaria indefinido).
+  const op = await enqueueAs({ type: 'service.status_change', payload: { nodeId: 'servico', to: 'in_progress', reason: null }, org_id: 'org', project_id: 'obra', target_id: 'servico', label: 'Status' }, 'user')
+  await db.outbox.update(op.op_id, { status: 'error', last_error: 'recusado' })
+  await vi.waitFor(() => expect(view.text()).toContain('Envio guardado neste aparelho com erro'))
+  dialogButton('Concluir')!.click()
+  await vi.waitFor(() => expect(dialog()).toBeNull())
+  // O alerta do erro geral (a tela pode ter outros alertas): é ele que recebe o foco quando o diálogo fecha.
+  const alerta = view.findAll('p.error[role="alert"]').find((p) => p.text().includes('envio com erro'))!
+  expect(alerta).toBeDefined()
+  expect(document.activeElement).toBe(alerta.element)
+  expect(submit).not.toHaveBeenCalled()
+  view.unmount()
+  view = undefined as never
 })

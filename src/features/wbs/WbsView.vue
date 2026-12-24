@@ -7,6 +7,7 @@ import { errorMessage } from '@/shared/lib/errors'
 import { trackUnsavedEdits, trackUnsavedForm } from '@/shared/lib/unsavedEdits'
 import { formatDate, formatDateTime } from '@/shared/lib/format'
 import { workspaceAccess } from '@/features/projects/access'
+import ConfirmDialog from '@/shared/ui/ConfirmDialog.vue'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 import WbsTemplates from './WbsTemplates.vue'
 import { useSessionStore } from '@/features/auth/session'
@@ -59,6 +60,13 @@ const projectClosed = ref(false)
 // Progresso e status vão pela fila do aparelho (ADR-0003): o op_id da fila é o identificador idempotente do envio.
 const session = useSessionStore()
 const { byTarget } = useOutbox(computed(() => session.user?.id))
+// Serviços com envio guardado em erro: anunciados numa região viva (o selo da linha muda sem aviso para leitor de tela).
+// O número de tentativas entra no texto: uma nova falha no mesmo serviço muda o aviso e é anunciada de novo.
+const sendFailures = computed(() => nodes.value.flatMap((n) => {
+  const failed = (byTarget.value.get(n.id) ?? []).filter((o) => o.status === 'error')
+  const attempts = failed.reduce((sum, o) => sum + o.attempts, 0)
+  return failed.length ? [`${n.name} (${attempts} ${attempts === 1 ? 'tentativa' : 'tentativas'})`] : []
+}))
 // Sem rede: a tela mostra a última versão salva no aparelho, com a data. Origem de cada leitura (permissões e árvore):
 // basta uma ter vindo do aparelho para o aviso aparecer, com a data mais antiga das duas.
 const accessCachedAt = ref<string | null>(null)
@@ -460,24 +468,31 @@ const transitions = computed<Transition[]>(() => {
 
 // Finalizar não pode ser desfeito por quem toca (só o engenheiro reabre): pede confirmação antes.
 const confirming = ref<Transition | null>(null)
-const cancelButton = ref<HTMLButtonElement | null>(null)
 const noticeEl = ref<HTMLElement | null>(null)
+const errorEl = ref<HTMLElement | null>(null)
 
-async function askFinish(t: Transition) {
+// O ConfirmDialog prende o foco, trata o Esc e devolve o foco ao botão que abriu.
+function askFinish(t: Transition) {
   confirming.value = t
-  await nextTick()
-  cancelButton.value?.focus()
 }
 
-async function cancelFinish() {
+function cancelFinish() {
   confirming.value = null
-  await nextTick()
-  document.querySelector<HTMLElement>('[data-transition="finished"]')?.focus()
+}
+
+function confirmFinish() {
+  if (!confirming.value || readOnlyOffline.value || busy.value) return
+  void applyStatus(confirming.value, true)
 }
 
 async function applyStatus(t: Transition, confirmed = false) {
   const n = selected.value
-  if (!n || blockedByError(n)) return
+  // Confirmado: o diálogo fecha antes de qualquer saída, senão um erro ficaria escrito no fundo inerte, com o diálogo aberto.
+  if (confirmed) confirming.value = null
+  if (!n || blockedByError(n)) {
+    if (confirmed) { await nextTick(); errorEl.value?.focus() }
+    return
+  }
   if (t.to === 'finished' && !manage.value && !confirmed) { await askFinish(t); return }
   confirming.value = null
   if (t.reason && !statusReason.value.trim()) { error.value = 'Escreva a justificativa desta mudança de status.'; return }
@@ -670,11 +685,25 @@ onScopeDispose(() => {
     </p>
     <p
       v-if="error"
+      ref="errorEl"
       class="error"
       role="alert"
+      tabindex="-1"
     >
       {{ error }}
     </p>
+    <div
+      role="status"
+      aria-atomic="true"
+      data-testid="envio-com-erro"
+    >
+      <p
+        v-if="sendFailures.length"
+        class="warning"
+      >
+        Envio guardado neste aparelho com erro: {{ sendFailures.join(', ') }}.
+      </p>
+    </div>
     <p
       v-if="cachedAt"
       class="warning"
@@ -753,7 +782,7 @@ onScopeDispose(() => {
         <li
           v-for="item in rows"
           :key="item.node.id"
-          :style="{ paddingLeft: `${item.depth * 1.25}rem` }"
+          :style="{ paddingLeft: `min(${item.depth * 1.25}rem, 6rem)` }"
         >
           <div class="row-main">
             <button
@@ -923,36 +952,17 @@ onScopeDispose(() => {
                 {{ t.label }}
               </button>
             </div>
-            <div
-              v-if="confirming"
-              role="alertdialog"
-              aria-labelledby="finish-question"
-              class="actions"
-              @keydown.esc.stop="cancelFinish"
-            >
-              <p
-                id="finish-question"
-                class="warning"
-              >
-                {{ finishConfirmation(selected.name, selected.requires_inspection).question }}
-              </p>
-              <button
-                type="button"
-                :disabled="readOnlyOffline || busy"
-                :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
-                @click="applyStatus(confirming, true)"
-              >
-                {{ finishConfirmation(selected.name, selected.requires_inspection).confirm }}
-              </button>
-              <button
-                ref="cancelButton"
-                type="button"
-                class="button-secondary"
-                @click="cancelFinish"
-              >
-                {{ finishConfirmation(selected.name, selected.requires_inspection).cancel }}
-              </button>
-            </div>
+            <ConfirmDialog
+              return-focus="[data-transition='finished']"
+              :open="!!confirming"
+              :title="finishConfirmation(selected.name, selected.requires_inspection).question"
+              :confirm-label="finishConfirmation(selected.name, selected.requires_inspection).confirm"
+              :cancel-label="finishConfirmation(selected.name, selected.requires_inspection).cancel"
+              :confirm-disabled="readOnlyOffline || busy"
+              :confirm-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
+              @confirm="confirmFinish"
+              @cancel="cancelFinish"
+            />
 
             <fieldset
               v-if="manage"
@@ -1098,6 +1108,7 @@ onScopeDispose(() => {
                   :disabled="readOnlyOffline || busy || offline"
                   :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                   :title="offline ? NEEDS_NETWORK : undefined"
+                  :aria-label="`${selected.visible_to_client ? 'Ocultar do cliente' : 'Mostrar ao cliente'}: serviço ${selected.name}`"
                   @click="toggleVisibility"
                 >
                   {{ selected.visible_to_client ? 'Ocultar do cliente' : 'Mostrar ao cliente' }}
@@ -1345,4 +1356,6 @@ onScopeDispose(() => {
   white-space: normal;
   overflow-wrap: anywhere;
 }
+/* Em 360 px, selos longos quebram em vez de empurrar a lista para o lado. */
+@media (max-width: 40rem) { .list .tag { white-space: normal; overflow-wrap: anywhere; } }
 </style>

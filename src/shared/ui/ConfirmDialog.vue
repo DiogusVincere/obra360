@@ -36,11 +36,15 @@ const isTop = (id: symbol) => stack.value[stack.value.length - 1]?.id === id
 // Confirmação acessível (role="alertdialog"): foco inicial em "cancelar", Tab preso dentro, Esc cancela
 // (com o foco em qualquer lugar), clique fora não fecha nem tira o foco e, ao fechar, o foco volta a quem abriu.
 import { nextTick, onBeforeUnmount, onUpdated, ref, useId, watch } from 'vue'
+import { leaving, switching } from '@/features/auth/transition'
 
 const props = defineProps<{
   open: boolean; title: string; confirmLabel: string; cancelLabel: string
   /** Alvo estável (elemento ou seletor) para o foco quando quem abriu saiu da tela. */
   returnFocus?: HTMLElement | string | null
+  /** Confirmar bloqueado (ex.: sem rede), com o id do texto que explica o motivo. */
+  confirmDisabled?: boolean
+  confirmDescribedby?: string
 }>()
 const emit = defineEmits<{ confirm: []; cancel: [] }>()
 const uid = useId()
@@ -79,7 +83,9 @@ onUpdated(syncDescription)
 async function activate() {
   if (active) return
   active = true
-  opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  // No Safari clicar num botão não lhe dá foco: o ativo é o body, sempre conectado, e o alvo de returnFocus nunca seria usado.
+  const focused = document.activeElement
+  opener = focused instanceof HTMLElement && focused !== document.body ? focused : null
   pushDialog({ id: entryId, el: () => box.value?.closest<HTMLElement>('.dialog-backdrop') ?? null })
   document.addEventListener('keydown', onKeydown, true)
   await nextTick()
@@ -109,6 +115,15 @@ function deactivate() {
 }
 
 watch(() => props.open, (open) => { if (open) void activate(); else deactivate() }, { immediate: true })
+// Confirmar bloqueado: o motivo mora fora do diálogo (ex.: a faixa de somente leitura), que fica inerte. O texto vem para dentro.
+const blockedReason = ref('')
+watch(() => [props.open, props.confirmDisabled, props.confirmDescribedby], () => {
+  blockedReason.value = props.open && props.confirmDisabled && props.confirmDescribedby
+    ? document.getElementById(props.confirmDescribedby)?.textContent?.trim() ?? '' : ''
+}, { immediate: true, flush: 'post' })
+// Troca de conta ou saída da página: a tela fica inerte, e o diálogo (que mora no body) não pode seguir segurando o teclado.
+// Fecha sem confirmar.
+watch(() => switching.value || leaving.value, (going) => { if (going && props.open) emit('cancel') })
 onBeforeUnmount(deactivate)
 </script>
 
@@ -138,6 +153,13 @@ onBeforeUnmount(deactivate)
         >
           <slot />
         </div>
+        <p
+          v-if="blockedReason"
+          :id="`${uid}-bloqueio`"
+          class="dialog-block"
+        >
+          {{ blockedReason }}
+        </p>
         <div class="dialog-actions">
           <button
             ref="cancelButton"
@@ -149,6 +171,8 @@ onBeforeUnmount(deactivate)
           </button>
           <button
             type="button"
+            :disabled="confirmDisabled"
+            :aria-describedby="blockedReason ? `${uid}-bloqueio` : confirmDescribedby"
             @click="emit('confirm')"
           >
             {{ confirmLabel }}
