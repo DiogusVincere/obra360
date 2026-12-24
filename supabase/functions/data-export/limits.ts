@@ -23,3 +23,77 @@ export function uploadSizeFailure(error: { message?: string; statusCode?: string
   }
   return null
 }
+
+/** Início do processamento em milissegundos; sem ele não há corte, e a exportação para. */
+export function cutInstant(startedAt: unknown) {
+  const at = typeof startedAt === 'string' ? Date.parse(startedAt) : NaN
+  if (!Number.isFinite(at)) throw new Error('Exportação sem início de processamento')
+  return at
+}
+
+type PlanRow = { attachment_id: string; variant: string; object_key: string | null; total: number }
+
+/**
+ * Lê o plano fixo de data_export_files inteiro, página a página pela chave (attachment_id, variant), até vir página vazia.
+ * A API corta cada resposta em max_rows: se a soma não bater com o total que o banco diz, a exportação falha em vez de
+ * sair incompleta.
+ */
+export async function readPlan<T extends PlanRow>(page: (after: { id: string; variant: string } | null) => Promise<T[]>) {
+  const rows: T[] = []
+  let total = 0
+  for (;;) {
+    const last = rows[rows.length - 1]
+    const next = await page(last ? { id: last.attachment_id, variant: last.variant } : null)
+    if (!next.length) break
+    total = next[0]!.total
+    rows.push(...next)
+  }
+  if (rows.length !== total) throw new Error(`Lista de arquivos incompleta: ${rows.length} de ${total}`)
+  return rows
+}
+
+/**
+ * Separa o plano: os arquivos a empacotar e o que fica nos dados. Anexo concluído só fica se estiver no plano (linha
+ * 'record'); relatório com PDF só fica se estiver no plano ('report', ou 'report_missing' quando o PDF não está no
+ * Storage, que o manifest lista). Assim registro e arquivo saem juntos, e o que entrou depois vai na próxima exportação.
+ */
+export function planCut<T extends PlanRow>(plan: T[]) {
+  const ids = (variants: string[]) => new Set(plan.filter((row) => variants.includes(row.variant)).map((row) => row.attachment_id))
+  return {
+    packed: plan.filter((row) => row.object_key !== null && row.variant !== 'record' && row.variant !== 'report_missing'),
+    attachmentIds: ids(['record']),
+    reportIds: ids(['report', 'report_missing']),
+    missingPdf: [...ids(['report_missing'])],
+  }
+}
+type Cut = Pick<ReturnType<typeof planCut>, 'attachmentIds' | 'reportIds'>
+
+/** Uma página da parte de dados sem as linhas fora do plano, e quantas saíram. */
+export function cutPage(table: string, page: Record<string, unknown>[], cut: Cut) {
+  const out = (row: Record<string, unknown>) =>
+    (table === 'attachments' && row.upload_status === 'complete' && !cut.attachmentIds.has(String(row.id)))
+    || (table === 'report_snapshots' && row.pdf_sha256 != null && !cut.reportIds.has(String(row.id)))
+  const kept = page.filter((row) => !out(row))
+  return { kept, late: page.length - kept.length }
+}
+
+/**
+ * Referências a anexo que o ZIP não tem: linha gravada depois do plano (PDF, vínculo de foto) que aponta para um anexo
+ * cortado. A linha fica (cortá-la abriria outra referência órfã em cadeia, como documents.published_version_id) e o
+ * manifest lista os anexos citados, que entram na próxima exportação. Chame com cada página já cortada, em qualquer ordem.
+ */
+export function citations() {
+  const cited = new Set<string>()
+  const present = new Set<string>()
+  return {
+    add(table: string, rows: Record<string, unknown>[]) {
+      for (const row of rows) {
+        if (table === 'attachments') { present.add(String(row.id)); continue }
+        for (const [key, value] of Object.entries(row)) {
+          if (/(^|_)attachment_id$/.test(key) && typeof value === 'string') cited.add(value)
+        }
+      }
+    },
+    missing: () => [...cited].filter((id) => !present.has(id)).sort(),
+  }
+}
