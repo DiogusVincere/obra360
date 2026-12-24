@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { pdfLooksComplete, sameUpload, uploadRequest, type UploadRequest } from './checks.ts'
+import { pdfLooksComplete, requestIdOf, sameUpload, uploadRequest, type UploadRequest } from './checks.ts'
 
 const bytes = (text: string) => new TextEncoder().encode(text).buffer
 
@@ -59,4 +59,12 @@ it('formulário do envio → pedido comparado no reenvio: publicação e PDF int
     visible_to_client: true, published_version_id: 'v1', archived_at: null } }]
   expect(sameUpload(published, uploadRequest(form({ visible: 'true', requireInternal: 'true' }), fields))).toBeNull()
   expect(sameUpload(published, uploadRequest(form({ visible: 'true' }), fields))?.id).toBe('v1')
+})
+
+it('id do pedido: vazio é cliente antigo, inválido é recusado, uuid passa em minúsculas', () => {
+  const form = (value?: string) => ({ get: () => value ?? null })
+  expect(requestIdOf(null)).toBe('')
+  expect(requestIdOf(form())).toBe('')
+  expect(requestIdOf(form('nao-e-uuid'))).toBeNull()
+  expect(requestIdOf(form('0190A1B2-C3D4-7E5F-8A9B-0C1D2E3F4A5B'))).toBe('0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b')
 })

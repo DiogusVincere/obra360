@@ -17,6 +17,10 @@ const notes = ref('')
 const visible = ref(false)
 const archive = ref(false)
 const documentId = ref('')
+// Um id por pedido: mudou qualquer campo ou o arquivo, é outro pedido; o reenvio do mesmo formulário repete o id.
+const requestId = ref(crypto.randomUUID())
+const newRequest = () => { requestId.value = crypto.randomUUID() }
+watch([category, title, notes, visible, documentId, () => props.orgId, () => props.projectId], newRequest)
 trackUnsavedEdits(() => !!(title.value.trim() || notes.value.trim()))
 const fileInput = ref<HTMLInputElement>()
 const busy = ref(false)
@@ -44,7 +48,14 @@ function upload() {
     const file = fileInput.value?.files?.[0]
     if (!file) throw new Error('Selecione um PDF.')
     const target = documentId.value ? { documentId: documentId.value } : { title: title.value, category: category.value, visible: visible.value }
-    await documentStorage.put({ ...target, file, orgId: props.orgId, projectId: props.projectId, notes: notes.value })
+    try {
+      await documentStorage.put({ ...target, file, orgId: props.orgId, projectId: props.projectId, notes: notes.value, requestId: requestId.value })
+    } catch (err) {
+      // O servidor recusou o mesmo pedido com outro arquivo: a próxima tentativa é um pedido novo e grava o arquivo atual.
+      if (err instanceof Error && err.message.startsWith('O arquivo mudou depois do primeiro envio')) newRequest()
+      throw err
+    }
+    newRequest()
     if (fileInput.value) fileInput.value.value = ''
     title.value = ''
     notes.value = ''
@@ -209,6 +220,7 @@ watch([() => props.orgId, () => props.projectId], () => action(load), { immediat
         type="file"
         accept="application/pdf,.pdf"
         required
+        @change="newRequest"
       ></label>
       <button :disabled="busy">
         Enviar PDF

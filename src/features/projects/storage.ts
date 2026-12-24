@@ -10,6 +10,8 @@ type Upload = {
   file: File
   notes: string
   requireInternal?: boolean
+  /** Id do pedido: o mesmo enquanto o formulário não muda, para o reenvio devolver a versão já gravada. */
+  requestId?: string
 } & ({ documentId: string } | { title: string; category: Category; visible: boolean })
 
 export interface StorageProvider {

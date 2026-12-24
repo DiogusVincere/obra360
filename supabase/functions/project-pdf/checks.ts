@@ -44,3 +44,15 @@ export function uploadRequest(form: { get(name: string): unknown } | null,
   fields: { documentId: string; title: string; category: string; notes: string }): UploadRequest {
   return { ...fields, visible: form?.get('visible') === 'true', requireInternal: form?.get('requireInternal') === 'true' }
 }
+
+const requestPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
+/**
+ * Id do pedido gerado na tela (o mesmo enquanto o formulário não muda). Vazio: cliente antigo, que segue pela
+ * comparação de conteúdo (sameUpload). Inválido: o envio é recusado.
+ */
+export function requestIdOf(form: { get(name: string): unknown } | null): string | null {
+  const value = String(form?.get('requestId') ?? '').toLowerCase()
+  if (!value) return ''
+  return requestPattern.test(value) ? value : null
+}
