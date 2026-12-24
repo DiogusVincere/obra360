@@ -37,7 +37,12 @@ vi.mock('vue-router', async () => {
 vi.mock('@/features/offline/sync', async (original) => ({
   ...await original<typeof import('@/features/offline/sync')>(), submit,
 }))
-vi.mock('@/features/auth/session', () => ({ useSessionStore: () => ({ user: { id: 'user' } }) }))
+const session = vi.hoisted(() => ({ value: null as unknown as { user: { id: string } | null } }))
+vi.mock('@/features/auth/session', async () => {
+  const { reactive } = await import('vue')
+  session.value = reactive({ user: { id: 'user' } })
+  return { useSessionStore: () => session.value }
+})
 vi.mock('@/features/projects/access', () => ({ workspaceAccess: async () => ({ staff: true, edit: answers.edit, manageUsers: false }) }))
 vi.mock('./api', async (original) => ({
   ...await original<typeof import('./api')>(),
@@ -63,6 +68,7 @@ beforeEach(async () => {
   answers.edit = false
   answers.second = false
   route.value.query = {}
+  session.value.user = { id: 'user' }
   submit.mockReset().mockResolvedValue('sent')
   Object.assign(answers, START)
   await db.cache.clear()
@@ -217,6 +223,39 @@ it('link ?servico=: o item que ainda não tinha chegado abre no "Tentar de novo"
   await vi.waitFor(() => expect(panelOpen('outro')).toBe(true))
   arrive()
 })
+
+it('link ?servico=: troca de conta com a mesma URL abre de novo o item do link', async () => {
+  Object.assign(answers, { edit: true, second: true })
+  route.value.query = { servico: 'outro' }
+  await open(ALLOWED)
+  await vi.waitFor(() => expect(panelOpen('outro')).toBe(true))
+  // A troca de conta limpa a tela (clearState) e relê: sem zerar o link seguido, o item não abriria de novo.
+  session.value.user = { id: 'outra-conta' }
+  // A leitura da conta nova chegou (a cópia dela é gravada no aparelho com o id dela).
+  await vi.waitFor(async () => expect(await db.cache.get('outra-conta:wbs-tree:org:obra')).toBeDefined())
+  await flushPromises()
+  expect(panelOpen('outro')).toBe(true)
+})
+
+it('link ?servico=: depois de uma recusa tardia, a próxima leitura abre de novo o item do link', async () => {
+  Object.assign(answers, { edit: true, second: true })
+  await open(ALLOWED)
+  await vi.waitFor(async () => expect(await db.cache.count()).toBe(2))
+  route.value.query = { servico: 'outro' }
+  let refuse!: (err: unknown) => void
+  let grant!: (link: unknown) => void
+  answers.wait = new Promise((_resolve, reject) => { refuse = reject })
+  await open(new Promise((resolve) => { grant = resolve }))
+  // A cópia do aparelho já abre o item do link; a recusa do servidor chega depois e limpa a tela.
+  await vi.waitFor(() => expect(panelOpen('outro')).toBe(true), { timeout: 5_000 })
+  refuse(Object.assign(new Error('permission denied'), { code: '42501', status: 403 }))
+  await vi.waitFor(() => expect(panelOpen('outro')).toBe(false))
+  grant(ALLOWED)
+  answers.wait = null
+  // A permissão voltou: a fila enviada relê (como a volta da rede) e o link abre de novo.
+  syncState.lastSentAt++
+  await vi.waitFor(() => expect(panelOpen('outro')).toBe(true))
+}, 15_000)
 
 it('link ?servico=: outro link na mesma obra abre o item novo', async () => {
   await openFromLink('servico')

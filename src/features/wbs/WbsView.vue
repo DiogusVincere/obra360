@@ -124,6 +124,8 @@ const editForm = ref({ name: '', parentId: '' })
 
 /** Tira da tela tudo o que veio do servidor ou do aparelho (permissão recusada, outra conta). */
 function clearState() {
+  // Tela limpa (obra nova, outra conta, recusa): o link volta a abrir o item na próxima leitura que o achar.
+  followedLink = ''
   projectName.value = ''
   nodes.value = []
   snapshots.value = []
@@ -620,7 +622,7 @@ async function addNode() {
 const formatNumber = (v: number | string | null) =>
   v === null ? '—' : new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 }).format(Number(v))
 
-watch([() => props.orgId, () => props.projectId], () => { followedLink = ''; void load() }, { immediate: true })
+watch([() => props.orgId, () => props.projectId], () => load(), { immediate: true })
 // Outro ?servico= na mesma obra: abre o novo (com a árvore já na tela) ou na próxima leitura que o achar.
 watch(() => route.query.servico, () => { followedLink = ''; followLink() })
 // Troca de conta ou saída em outra aba (o guarda do roteador só roda na navegação): nada da conta anterior fica na
