@@ -4,6 +4,7 @@ import View from './TechnicalResponsibilitiesView.vue'
 
 type Put = { title?: string; documentId?: string }
 const s = vi.hoisted(() => ({ failSave: 1, saved: [] as unknown[], puts: [] as Put[], rows: [] as unknown[], errors: [] as object[], tried: [] as unknown[], updatedIds: [] as unknown[], docs: [] as unknown[] }))
+const flags = vi.hoisted(() => ({ failRead: false }))
 vi.mock('@/features/projects/access', () => ({ workspaceAccess: async () => ({ edit: true }) }))
 // Cada envio devolve uma versão diferente: o teste confere qual delas foi vinculada.
 vi.mock('@/features/projects/storage', () => ({ documentStorage: { put: async (p: Put) => { s.puts.push(p); return `versao-${s.puts.length}` } } }))
@@ -19,7 +20,7 @@ vi.mock('@/services/supabase', () => {
   })
   const read = (table: string) => {
     if (table === 'projects') return { data: { name: 'Obra DEMONSTRATIVA', status: 'in_progress', archived_at: null }, error: null }
-    if (table === 'technical_responsibilities') return { data: s.rows, error: null }
+    if (table === 'technical_responsibilities') return flags.failRead ? { data: null, error: { message: 'Falha DEMONSTRATIVA' } } : { data: s.rows, error: null }
     if (table === 'documents') return { data: s.docs, error: null }
     if (table === 'document_versions') return { data: { document_id: 'doc-1', documents: { archived_at: null, visible_to_client: false } }, error: null }
     return { data: [], error: null }
@@ -32,7 +33,7 @@ vi.mock('@/services/supabase', () => {
   return { supabase: { from: (table: string) => ({ select: () => chain(() => read(table)), insert: save, update }) } }
 })
 
-beforeEach(() => { s.failSave = 1; s.saved = []; s.puts = []; s.rows = []; s.errors = []; s.tried = []; s.updatedIds = []; s.docs = [] })
+beforeEach(() => { flags.failRead = false; s.failSave = 1; s.saved = []; s.puts = []; s.rows = []; s.errors = []; s.tried = []; s.updatedIds = []; s.docs = [] })
 
 const row = {
   id: 'r1', type: 'ART', council: 'CREA', number: '111', professional_name: 'Profissional DEMONSTRATIVO', uf: 'SP',
@@ -227,4 +228,23 @@ it('PDF escolhido no aparelho e não enviado: trocar de registro pergunta antes 
   await view.findAll('button').filter((b) => /editar registro/i.test(b.text()))[1]!.trigger('click')
   expect(confirm).toHaveBeenCalledTimes(1)
   confirm.mockRestore()
+})
+
+it('gravou e a releitura da lista falha: confirma "Registro salvo." e avisa que a lista não atualizou, sem erro nem formulário aberto', async () => {
+  s.failSave = 0
+  const view = await openForm(/novo registro/i)
+  const f = view.get('form')
+  const inputs = f.findAll('input[type="text"], input:not([type])')
+  await inputs[0]!.setValue('555')
+  await inputs[1]!.setValue('Profissional DEMONSTRATIVO')
+  for (const sel of f.findAll('select')) if (sel.findAll('option').some((o) => o.element.value === 'SP')) await sel.setValue('SP')
+  await f.findAll('input[type="checkbox"]')[0]!.setValue(true)
+  await f.get('input[type="date"]').setValue('2026-12-01')
+  flags.failRead = true
+  await f.trigger('submit'); await flushPromises()
+  expect(view.find('[role="alert"]').text()).toBe('')
+  expect(s.saved).toHaveLength(1)
+  expect(view.find('form').exists()).toBe(false)
+  expect(view.get('#tr-notice').text()).toContain('Registro salvo.')
+  expect(view.get('#tr-notice').text()).toContain('A lista não foi atualizada')
 })
