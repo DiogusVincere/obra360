@@ -143,7 +143,7 @@ async function save() {
     // Escolher na lista o próprio PDF antigo não vale: ele continua sendo do outro registro.
     const oldPdf = renamedRecord ? editing.value?.document_version_id : undefined
     if (oldPdf && !file && !uploaded.value && (!existingVersion.value || existingVersion.value === oldPdf)) {
-      fail('pdf', `O PDF anexado é do registro ${editing.value.type} ${editing.value.number}. Anexe o PDF de ${f.type} ${f.number.trim()} ou escolha um PDF já enviado.`)
+      fail('pdf', `O PDF anexado é do registro ${editing.value?.type} ${editing.value?.number}. Anexe o PDF de ${f.type} ${f.number.trim()} ou escolha um PDF já enviado.`)
     }
     if (file && !uploaded.value) {
       let documentId = ''
