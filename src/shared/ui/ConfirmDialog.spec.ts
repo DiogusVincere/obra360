@@ -167,3 +167,15 @@ it('confirmar bloqueado: o motivo, que mora fora do diálogo, aparece dentro del
   expect(confirmar.disabled).toBe(true)
   expect(caixa.contains(document.getElementById(confirmar.getAttribute('aria-describedby')!))).toBe(true)
 })
+
+it('confirmar bloqueado: o texto copiado acompanha a faixa quando ela muda com o diálogo aberto', async () => {
+  document.body.insertAdjacentHTML('beforeend', '<p id="faixa">Verificando conexão…</p>')
+  mountDialog({ confirmDisabled: true, confirmDescribedby: 'faixa' })
+  await flushPromises()
+  expect(dialogs()[0]!.textContent).toContain('Verificando conexão…')
+  document.getElementById('faixa')!.textContent = 'Sem conexão e com o login vencido.'
+  await flushPromises()
+  await nextTick()
+  expect(dialogs()[0]!.textContent).toContain('Sem conexão e com o login vencido.')
+  expect(dialogs()[0]!.textContent).not.toContain('Verificando conexão…')
+})

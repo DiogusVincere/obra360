@@ -632,3 +632,33 @@ it('o título da ficha aponta para o aviso da NC que impede aprovar, quando ele 
   expect(view.find('#ficha-aviso').exists()).toBe(false)
 })
 
+
+it('campos de texto da FVS e da NC têm o limite que o banco aceita', async () => {
+  await button('Continuar FVS').trigger('click')
+  await flushPromises()
+  expect(view.get('textarea').attributes('maxlength')).toBe('2000')
+  const motivo = view.findAll('label').find((l) => l.text().startsWith('Motivo (obrigatório'))!
+  expect(motivo.get('input').attributes('maxlength')).toBe('1000')
+  // Todo campo de texto da ficha tem limite (o teste falha se um campo novo ou esquecido ficar sem maxlength).
+  await view.get('input[value="non_conforming"]').setValue(true)
+  const texto = 'input:not([type="radio"]):not([type="checkbox"]):not([type="date"]):not([type="file"]):not([type="hidden"]), textarea'
+  const semLimite = view.findAll(texto).filter((campo) => !campo.attributes('maxlength')).map((campo) => campo.attributes('aria-label') ?? campo.element.parentElement?.textContent?.trim().slice(0, 40))
+  expect(semLimite).toEqual([])
+  expect(view.findAll(texto).length).toBeGreaterThan(2)
+})
+
+it('motivo da NC de FVS deixa 101 caracteres para a linha que o banco acrescenta ao resolver; o das outras NC usa os 1000', async () => {
+  view.unmount()
+  const nc = (id: string, origin: string) => ({
+    id, title: `NC ${id} DEMONSTRATIVA`, description: null, severity: 'medium', probable_cause: null, corrective_action: null,
+    responsible_id: null, due_on: null, visible_to_client: false, status: 'open', wbs_node_id: null, inspection_id: null,
+    origin, created_by: 'eng', created_at: '2026-12-01T10:00:00Z',
+  })
+  api.listNonconformities.mockResolvedValue([nc('fvs', 'fvs'), nc('visita', 'inspection_visit')])
+  view = mount(QualityView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  const limite = (titulo: string) => view.get(`input[aria-label="Motivo: ${titulo}"]`).attributes('maxlength')
+  expect(limite('NC fvs DEMONSTRATIVA')).toBe('899')
+  expect(limite('NC visita DEMONSTRATIVA')).toBe('1000')
+  api.listNonconformities.mockResolvedValue([])
+})

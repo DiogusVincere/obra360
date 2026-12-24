@@ -102,6 +102,8 @@ const groups = computed(() => nodes.value.filter((n) => n.kind === 'group'))
 // Item inativo ou dentro de grupo inativo: fora do cálculo e sem lançamentos (o banco recusa).
 const inactive = computed(() => inactiveChain(nodes.value))
 const selectedInactive = computed(() => !!selected.value && inactive.value.has(selected.value.id))
+// Cancelado ou N/A: o banco recusa mudar o planejado e a exigência de inspeção ("Desfaça o status antes").
+const selectedSetAside = computed(() => selected.value?.op_status === 'cancelled' || selected.value?.op_status === 'not_applicable')
 const moveTargets = computed(() => {
   const n = selected.value
   if (!n) return []
@@ -1045,8 +1047,14 @@ onScopeDispose(() => {
                   Salvar peso
                 </button>
               </form>
+              <p
+                v-if="selected.kind === 'service' && !selectedInactive && selectedSetAside"
+                class="hint"
+              >
+                Serviço cancelado ou não se aplica: desfaça o status para mudar o planejado ou a exigência de inspeção.
+              </p>
               <form
-                v-if="selected.kind === 'service' && !selectedInactive"
+                v-else-if="selected.kind === 'service' && !selectedInactive"
                 class="inline-form"
                 @submit.prevent="savePlan"
               >
