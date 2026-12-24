@@ -336,7 +336,8 @@ async function showLinks(row: DataExport) {
                 </li>
               </ol>
               <details>
-                <summary>Detalhes técnicos</summary>
+                <!-- Um por exportação: o leitor de tela distingue pela data, o texto visível não muda. -->
+                <summary>Detalhes técnicos<span class="sr-only"> da exportação de {{ formatDateTime(row.created_at) }}</span></summary>
                 <small
                   v-for="link in links[row.id]!.items"
                   :key="link.n"
