@@ -431,6 +431,8 @@ const lowering = computed(() => {
 async function saveProgress() {
   const n = selected.value
   if (!n || blockedByError(n)) return
+  // Ação nova: o aviso da anterior sai, para não ficar por cima do erro desta.
+  notice.value = ''
   const value = parseDecimal(progressForm.value.value)
   if (value === null) { error.value = 'Informe um número (use vírgula ou ponto para decimais).'; return }
   if (n.measurement_method !== 'quantity') {

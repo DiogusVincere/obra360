@@ -103,6 +103,8 @@ strong { font-weight: 600; }
   z-index: 5;
   background: var(--papel);
 }
+/* Erro e aviso grudam no mesmo ponto: o erro, mais novo e mais grave, fica por cima de um aviso que ainda esteja na tela. */
+.action-result[role="alert"] { z-index: 6; }
 /* Campo focado não fica escondido atrás do cabeçalho e da faixa do resultado. */
 html:has(.action-result) { scroll-padding-top: calc(var(--action-result-top, calc(3.5rem + 2px)) + 6rem); }
 
