@@ -36,6 +36,10 @@ const RAW: [RegExp, string][] = [
   // Armazenamento do aparelho (fila offline, IndexedDB): o nome do erro vem na mensagem do Dexie.
   [/quotaexceeded|quota has been exceeded/i, 'O aparelho está sem espaço para guardar este registro. Apague fotos ou apps que não usa e tente de novo.'
     + ' Nada foi guardado neste aparelho. O texto digitado continua na tela; fotos têm de ser tiradas de novo.'],
+  // Disco cheio costuma abortar a transação sem dizer "quota" (Dexie: "Transaction aborted"; Chrome: "The transaction was
+  // aborted…"): a causa não é certa, então o texto só a sugere.
+  [/transaction aborted|transaction was aborted/i, 'Não foi possível guardar este registro no aparelho (pode ser falta de espaço).'
+    + ' Libere espaço e tente de novo. O texto digitado continua na tela; fotos têm de ser tiradas de novo.'],
   [/backing store|databaseclosed|openfailed|indexed ?database|indexeddb/i, 'Este navegador não deixa o app guardar dados no aparelho (aba privada ou'
     + ' armazenamento bloqueado). Abra o app numa janela normal e tente de novo. Nada foi guardado. O texto digitado continua na tela.'],
   [/value too long for type/i, 'Um texto passou do tamanho permitido. Encurte e tente de novo.'],

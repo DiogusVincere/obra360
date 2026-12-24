@@ -47,6 +47,8 @@ const ENGLISH = /\b(the|failed|error|exceeded|quota|violates|constraint|database
 it.each([
   'QuotaExceededError: The quota has been exceeded.',
   'QuotaExceededError Transaction (outbox, files) ran out of space',
+  'Transaction aborted',
+  'AbortError The transaction was aborted, so the request cannot be fulfilled.',
   'UnknownError: Internal error opening backing store for indexedDB.open.',
   'DatabaseClosedError: Database has been closed',
   'OpenFailedError: Connection to Indexed Database server lost. Refresh the page to try again',
