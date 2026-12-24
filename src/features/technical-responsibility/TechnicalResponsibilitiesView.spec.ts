@@ -246,5 +246,5 @@ it('gravou e a releitura da lista falha: confirma "Registro salvo." e avisa que 
   expect(s.saved).toHaveLength(1)
   expect(view.find('form').exists()).toBe(false)
   expect(view.get('#tr-notice').text()).toContain('Registro salvo.')
-  expect(view.get('#tr-notice').text()).toContain('A lista não foi atualizada')
+  expect(view.get('#tr-notice').text()).toContain('A lista não foi atualizada; recarregue a página antes de repetir.')
 })

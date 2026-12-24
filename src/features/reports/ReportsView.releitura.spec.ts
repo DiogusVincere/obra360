@@ -38,7 +38,7 @@ async function run(label: string, done: string, call: string) {
   expect(flags.calls).toEqual([call])
   expect(view.find('p[role="alert"]').exists()).toBe(false)
   expect(view.get('p[role="status"]').text()).toContain(done)
-  expect(view.get('p[role="status"]').text()).toContain('A lista não foi atualizada')
+  expect(view.get('p[role="status"]').text()).toContain('A lista não foi atualizada; recarregue a página antes de repetir.')
   view.unmount()
 }
 

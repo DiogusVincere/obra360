@@ -26,10 +26,11 @@ vi.mock('@/services/supabase', () => {
     : prop === 'then' ? undefined : () => project })
   return { supabase: { from: (table: string) => (table === 'projects' ? project : member) } }
 })
+const createLink = vi.hoisted(() => vi.fn<(report: string, days: number) => Promise<string>>(async () => 'http://127.0.0.1/r#token-demonstrativo'))
 vi.mock('./api', async (original) => ({
   ...await original<typeof import('./api')>(),
   listReports: async () => [report('r2', '2026-12-09T12:00:00Z'), report('r1', '2026-12-08T12:00:00Z')],
-  createReportLink: async () => 'http://127.0.0.1/r#token-demonstrativo',
+  createReportLink: createLink,
   listReportLinks: async () => [link('l1', 'r1', '2026-12-20T12:00:00Z'), link('l2', 'r1', '2026-12-21T12:00:00Z'),
     link('l3', 'r2', '2026-12-20T12:00:00Z')],
 }))
@@ -215,5 +216,19 @@ it('a leitura da obra falha: a lista de relatórios continua e a obra vale como 
   expect(view.find('p[role="alert"]').exists()).toBe(false)
   expect(view.findAll('article')).toHaveLength(2)
   expect(view.findAll('button').map((b) => b.text())).toContain('Gerar PDF')
+  view.unmount()
+})
+
+it('criar link envia o id do relatório do cartão e a validade escolhida (2 dias)', async () => {
+  createLink.mockClear()
+  const view = mount(ReportsView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  // O segundo cartão é o relatório r1; o primeiro (r2) fica com a validade padrão.
+  const cards = view.findAll('article')
+  await cards[1]!.get('input[type="number"]').setValue(2)
+  await cards[1]!.get('form').trigger('submit')
+  await flushPromises()
+  expect(createLink).toHaveBeenCalledTimes(1)
+  expect(createLink).toHaveBeenCalledWith('r1', 2)
   view.unmount()
 })
