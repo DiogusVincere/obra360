@@ -50,17 +50,18 @@ async function setMember(id: string, archive: boolean) {
 async function toggleProgress(linkId: string, event: Event) {
   const box = event.target as HTMLInputElement
   const value = box.checked
-  await change(() => setProjectMemberCanUpdate(props.orgId, props.projectId, linkId, value))
-  // Recusado: a caixa volta ao que está gravado (o :checked não muda e o Vue não a corrige sozinho).
-  box.checked = links.value.members.find((item) => item.id === linkId)?.can_update_services ?? !value
+  // Recusado: a caixa volta ao que estava (o :checked não muda e o Vue não a corrige sozinho). Gravado, ela fica como a
+  // pessoa pôs, mesmo que a releitura da lista tenha falhado e `links` ainda tenha o valor velho.
+  if (!await change(() => setProjectMemberCanUpdate(props.orgId, props.projectId, linkId, value))) box.checked = !value
 }
 
-async function change(run: () => Promise<void>) {
+/** `true` quando a gravação foi aceita (mesmo que a releitura da lista tenha falhado). */
+async function change(run: () => Promise<void>): Promise<boolean> {
   const back = rememberFocus()
   busy.value = true
   error.value = ''
-  try { await run(); if (!await load()) error.value = savedButNotReloaded('Vínculo gravado.') }
-  catch (err) { error.value = errorMessage(err) }
+  try { await run(); if (!await load()) error.value = savedButNotReloaded('Vínculo gravado.'); return true }
+  catch (err) { error.value = errorMessage(err); return false }
   finally { busy.value = false; await back() }
 }
 

@@ -53,3 +53,18 @@ it('foto recusada depois de guardada: a mensagem diz que ela continua no aparelh
   const status = await useCapture().capture(file, input)
   expect(status).toMatchObject({ kind: 'error', photoId: expect.any(String), text: expect.stringContaining('continua neste aparelho') })
 })
+
+it('foto já guardada no aparelho: o motivo não manda tirar a foto de novo nem diz que nada foi guardado', async () => {
+  prepare.mockResolvedValue({})
+  submitPhoto.mockImplementation(async (_: unknown, onSaved: () => void) => {
+    onSaved()
+    throw new Error('QuotaExceededError: The quota has been exceeded.')
+  })
+  const status = await useCapture().capture(file, input)
+  expect(status).toMatchObject({ kind: 'error' })
+  const text = (status as { text: string }).text
+  expect(text).toContain('continua neste aparelho')
+  expect(text).toContain('sem espaço')
+  expect(text).not.toContain('tiradas de novo')
+  expect(text).not.toContain('Nada foi guardado')
+})

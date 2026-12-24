@@ -47,3 +47,21 @@ it('revogar link: a releitura falha e a tela diz que o link foi revogado', () =>
 it('criar link: a releitura falha e a tela diz que o link foi criado, e o endereço continua visível', async () => {
   await run('Criar link', 'Link criado.', 'share')
 })
+
+it('período recusado limpa o aviso anterior: "Link criado." não fica ao lado do erro', async () => {
+  const view = mount(ReportsView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  const share = view.findAll('button').find((b) => b.text() === 'Criar link')!
+  share.element.closest('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
+  await flushPromises()
+  expect(view.get('p[role="status"]').text()).toBe('Link criado.')
+  const form = view.findAll('form').find((f) => f.text().includes('Gerar PDF'))!
+  const [inicio, fim] = form.findAll('input[type="date"]')
+  await inicio!.setValue('2025-01-09')
+  await fim!.setValue('2025-01-01')
+  await form.trigger('submit')
+  await flushPromises()
+  expect(view.get('p[role="alert"]').text()).toContain('antes da inicial')
+  expect(view.find('p[role="status"]').exists()).toBe(false)
+  view.unmount()
+})

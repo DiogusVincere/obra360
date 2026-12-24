@@ -69,3 +69,18 @@ it('os formulários de vínculo ficam inertes enquanto o vínculo é gravado', a
   await flushPromises()
   expect(forms.map((form) => form.attributes('inert') !== undefined)).toEqual([false, false])
 })
+
+it('progresso gravado e releitura que falha: a caixa fica como a pessoa pôs', async () => {
+  linked()
+  api.setProjectMemberCanUpdate.mockResolvedValueOnce(undefined)
+  const view = mount(ProjectPeople, { props: { orgId: 'org', projectId: 'p', canEdit: true } })
+  await flushPromises()
+  const box = view.get('input[type="checkbox"]')
+  api.listProjectLinks.mockRejectedValueOnce(new Error('Failed to fetch'))
+  await box.setValue(true)
+  await flushPromises()
+  expect(view.get('[role="alert"]').text()).toMatch(/Vínculo gravado.*recarregue a página antes de repetir/)
+  expect((box.element as HTMLInputElement).checked).toBe(true)
+  view.unmount()
+  api.listProjectLinks.mockResolvedValue({ clients: [], members: [] })
+})

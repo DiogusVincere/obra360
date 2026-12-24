@@ -148,7 +148,7 @@ function periodProblem(reportKind: ReportKind, start: string, end: string, today
 
 function generate() {
   const problem = periodProblem(kind.value, from.value, to.value)
-  if (problem) { error.value = problem; return }
+  if (problem) { notice.value = ''; error.value = problem; return }
   return perform(async (current) => {
     const fields = { orgId: props.orgId, projectId: props.projectId, kind: kind.value, from: from.value, to: to.value, publish: publish.value }
     const fingerprint = JSON.stringify(fields)
