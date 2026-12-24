@@ -45,6 +45,20 @@ export async function getOrganization(orgId: string, retry = true) {
   return data
 }
 
+export type CompanyData = { name: string; legal_name: string | null; cnpj: string | null }
+
+export async function getCompanyData(orgId: string): Promise<CompanyData | null> {
+  const { data, error } = await supabase.from('organizations').select('name, legal_name, cnpj').eq('id', orgId).maybeSingle()
+  if (error) throw error
+  return data
+}
+
+/** Só o administrador grava (política organizations_update); `.single()` faz a RLS que não alterou nada virar erro. */
+export async function updateCompanyData(orgId: string, input: { legal_name: string | null; cnpj: string | null }) {
+  const { error } = await supabase.from('organizations').update(input).eq('id', orgId).select('id').single()
+  if (error) throw error
+}
+
 export async function createOrganization(input: { name: string; legalName?: string; cnpj?: string; fullName?: string; documentIds: string[] }) {
   const { data, error } = await supabase.rpc('create_organization', {
     p_name: input.name,

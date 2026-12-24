@@ -227,6 +227,27 @@ it('criar empresa: resposta perdida e outro campo corrigido antes de reenviar co
   view.unmount()
 })
 
+it('criar empresa: resposta perdida e só uma letra do CNPJ corrigida: avisa que a empresa ficou com o CNPJ do primeiro envio', async () => {
+  api.createOrganization.mockReset()
+  api.findJustCreatedOrganization.mockReset()
+  replace.mockReset()
+  api.createOrganization.mockRejectedValueOnce(new Error('Failed to fetch'))
+  const view = mount(CreateOrganizationView, { global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  await view.get('#fullName').setValue('Pessoa DEMONSTRATIVA')
+  await view.get('#name').setValue('Alfa')
+  await view.get('#cnpj').setValue('12.abc.345/01de-35')
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  await view.get('#cnpj').setValue('12.ABD.345/01DE-35')
+  api.findJustCreatedOrganization.mockResolvedValueOnce({ id: 'org-alfa', name: 'Alfa' })
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(replace).not.toHaveBeenCalled()
+  expect(view.get('div[role="status"]').text()).toContain('CNPJ')
+  view.unmount()
+})
+
 it('criar empresa: resposta perdida e nada mudado (só espaços e pontuação do CNPJ): abre a empresa direto, como antes', async () => {
   api.createOrganization.mockReset()
   api.findJustCreatedOrganization.mockReset()

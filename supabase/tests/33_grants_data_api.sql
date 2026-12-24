@@ -13,7 +13,7 @@ select 'authenticated', t, 'SELECT' from unnest(array['attachment_links', 'attac
   'technical_responsibilities', 'wbs_nodes', 'wbs_templates']) t
 union all select 'authenticated', t, 'INSERT' from unnest(array['project_clients', 'project_members', 'project_updates',
   'projects', 'technical_responsibilities', 'wbs_nodes']) t
-union all select 'authenticated', t, 'UPDATE' from unnest(array['clients', 'documents', 'organization_members', 'profiles',
+union all select 'authenticated', t, 'UPDATE' from unnest(array['clients', 'documents', 'organization_members', 'organizations', 'profiles',
   'project_clients', 'project_members', 'project_updates', 'projects', 'technical_responsibilities', 'wbs_nodes',
   'wbs_templates']) t
 union all select 'service_role', t, 'SELECT' from unnest(array['attachments', 'data_exports', 'document_versions', 'documents']) t
@@ -30,7 +30,7 @@ select is(
   (select coalesce(string_agg(format('%s %s.%s', papel, tabela, coluna), ', ' order by 1), '')
    from (values
   ('authenticated', 'organization_members', 'id, organization_id, profile_id, role, status, can_validate, can_publish, can_manage_users, created_at'),
-  ('authenticated', 'organizations', 'id, name, legal_name, archived_at'),
+  ('authenticated', 'organizations', 'id, name, legal_name, cnpj, archived_at'),
   ('authenticated', 'profiles', 'id, full_name, professional_council, council_number, council_uf'),
   ('service_role', 'attachments', 'id, organization_id, project_id, created_by, storage_key, sha256_original, created_at'),
   ('service_role', 'document_versions', 'id, attachment_id, organization_id, project_id, document_id, notes'),
@@ -93,7 +93,7 @@ select set_eq(
     ('authenticated nonconformity_photos SELECT'),
     ('authenticated organization_members SELECT(can_manage_users,can_publish,can_validate,created_at,id,organization_id,profile_id,role,status)'),
     ('authenticated organization_members UPDATE(can_manage_users,can_publish,can_validate,role,status)'),
-    ('authenticated organizations SELECT(archived_at,id,legal_name,name)'),
+    ('authenticated organizations SELECT(archived_at,cnpj,id,legal_name,name)'),
     ('authenticated organizations UPDATE(archived_at,brand_color,cnpj,legal_name,logo_path,name,settings)'),
     ('authenticated platform_announcements SELECT'),
     ('authenticated profiles SELECT(council_number,council_uf,full_name,id,professional_council)'),
