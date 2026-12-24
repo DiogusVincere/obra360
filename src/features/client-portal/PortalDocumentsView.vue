@@ -22,6 +22,11 @@ const availableCategories = computed(() => {
   return Array.from(unique)
 })
 
+// Lista relida sem a categoria escolhida: os filtros podem sumir (uma categoria só) e a tela ficaria vazia sem saída.
+watch(availableCategories, (categories) => {
+  if (selectedCategory.value !== 'all' && !categories.includes(selectedCategory.value)) selectedCategory.value = 'all'
+})
+
 const visibleDocuments = computed(() =>
   selectedCategory.value === 'all'
     ? documents.value
