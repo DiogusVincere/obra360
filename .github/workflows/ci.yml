@@ -77,6 +77,8 @@ jobs:
         parte: [principal-1, principal-2, build]
     env:
       E2E_PORT: 5183
+      # Serviços que nenhum E2E usa (painel, metadados do painel e coleta de logs): não baixar nem subir.
+      SUPABASE_FORA_DO_E2E: studio,postgres-meta,logflare,vector
     steps:
       - name: Reservar as portas do Supabase local
         # Sem a reserva, uma conexão de saída do runner pode ocupar uma delas, e o contêiner não sobe
@@ -108,7 +110,7 @@ jobs:
           # O E2E de CSP exige o download do ZIP quando esta variável existe no ambiente dele.
           echo "DATA_EXPORT_ALLOWED_ORIGIN=http://localhost:$E2E_PORT" >> "$GITHUB_ENV"
       - name: Subir Supabase local com edge runtime
-        run: npx supabase start
+        run: npx supabase start -x "$SUPABASE_FORA_DO_E2E"
       - name: Aquecer Edge Functions (primeira chamada após subir é lenta)
         run: |
           for fn in project-photo project-pdf; do
@@ -164,7 +166,7 @@ jobs:
           sed -i '0,/"enable_confirmations": false/s//"enable_confirmations": true/' supabase/config.jsonc
           grep -q '"enable_confirmations": true' supabase/config.jsonc
           npx supabase stop --no-backup
-          npx supabase start
+          npx supabase start -x "$SUPABASE_FORA_DO_E2E"
           npx playwright test e2e/confirmacao-email.spec.ts
       - name: Guardar resultados dos E2E
         if: failure()
