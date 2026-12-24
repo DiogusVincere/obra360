@@ -130,3 +130,27 @@ it('modelo com 100 itens: não deixa adicionar o 101º e diz o limite', async ()
   expect(view.findAll('input[maxlength="500"]')).toHaveLength(100)
   expect(view.text()).toContain('no máximo 100 itens')
 })
+
+it('falha ao carregar: mostra o erro e não diz que não há modelos', async () => {
+  view.unmount()
+  api.listTemplates.mockRejectedValue(new TypeError('Failed to fetch'))
+  view = mount(InspectionTemplatesView, { props: { orgId: 'org' }, global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  expect(view.get('[role="alert"]').text()).not.toBe('')
+  expect(view.text()).not.toContain('Nenhum modelo cadastrado')
+})
+
+it('modelo criado e a lista não recarregou: diz que a lista não foi atualizada e não afirma que não há modelos', async () => {
+  view.unmount()
+  api.listTemplates.mockResolvedValueOnce([])
+  view = mount(InspectionTemplatesView, { props: { orgId: 'org' }, global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  expect(view.text()).toContain('Nenhum modelo cadastrado')
+  api.listTemplates.mockRejectedValue(new TypeError('Failed to fetch'))
+  const form = view.findAll('form').find((f) => f.text().includes('Criar modelo'))!
+  await form.get('input').setValue('Modelo novo DEMONSTRATIVO')
+  await form.trigger('submit')
+  await flushPromises()
+  expect(view.text()).toContain('A lista não foi atualizada')
+  expect(view.text()).not.toContain('Nenhum modelo cadastrado')
+})

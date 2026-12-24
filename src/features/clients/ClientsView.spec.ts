@@ -112,3 +112,18 @@ it('com texto aberto, editar outro cliente pergunta, e arquivar outro não fecha
   search.rows = []
   view.unmount()
 })
+
+it('arquivar pelo teclado: a linha some e o foco vai para a busca, não para o body', async () => {
+  const client = { id: 'um', name: 'Cliente um DEMONSTRATIVO', person_type: 'PF', email: null, phone: null, notes: null, archived_at: null, profile_id: null, document_number_masked: null }
+  search.rows = [client]
+  const view = mount(ClientsView, { props: { orgId: 'org' }, attachTo: document.body, global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  const botao = view.findAll('button').find((b) => b.text() === 'Arquivar')!
+  ;(botao.element as HTMLButtonElement).focus()
+  // Depois de arquivar, a lista recarregada não traz mais o cliente.
+  search.rows = []
+  await botao.trigger('click')
+  await flushPromises()
+  expect(view.find('input[type="search"]').element).toBe(document.activeElement)
+  view.unmount()
+})

@@ -30,12 +30,15 @@ trackUnsavedEdits(() => !!(newName.value.trim() || newCategory.value.trim()))
 // O banco recusa modelo com mais de 100 itens (save_inspection_template_draft: "de 1 a 100 itens").
 const MAX_ITEMS = 100
 let generation = 0
+// A leitura falhou: a lista vazia não quer dizer que não há modelos.
+const loadFailed = ref(false)
 
 watch(() => props.orgId, async () => {
   const gen = ++generation
   templates.value = []
   editingId.value = null
   loading.value = true
+  loadFailed.value = false
   error.value = ''
   try {
     const who = await qualityAccess(props.orgId)
@@ -43,7 +46,7 @@ watch(() => props.orgId, async () => {
     if (gen !== generation) return
     manager.value = who.manager
     templates.value = list
-  } catch (err) { if (gen === generation) error.value = errorMessage(err) }
+  } catch (err) { if (gen === generation) { error.value = errorMessage(err); loadFailed.value = true } }
   finally { if (gen === generation) loading.value = false }
 }, { immediate: true })
 
@@ -62,10 +65,12 @@ async function run(action: () => Promise<unknown>, done: string) {
   const gen = generation
   try {
     const list = await listTemplates(props.orgId)
-    if (gen === generation) templates.value = list
+    if (gen === generation) { templates.value = list; loadFailed.value = false }
     notice.value = done
   } catch {
     notice.value = `${done} A lista não foi atualizada; recarregue a página.`
+    // Sem a lista nova, "nenhum modelo" não vale.
+    if (gen === generation) loadFailed.value = true
   } finally { busy.value = false }
   return true
 }
@@ -158,31 +163,28 @@ async function archive(t: TemplateWithVersions) {
       use como ponto de partida e valide com o RT.
     </p>
     <p>Publicar cria uma versão nova. FVS já feitas não mudam.</p>
-    <p
-      v-if="error"
-      class="error"
-      role="alert"
-    >
-      {{ error }}
-    </p>
-    <p
-      v-if="notice"
-      role="status"
-    >
-      {{ notice }}
-    </p>
-    <p
-      v-if="loading"
-      role="status"
-    >
-      Carregando modelos…
-    </p>
-    <template v-else>
-      <p v-if="!templates.length">
+    <div role="alert">
+      <p
+        v-if="error"
+        class="error"
+      >
+        {{ error }}
+      </p>
+    </div>
+    <div role="status">
+      <p v-if="notice">
+        {{ notice }}
+      </p>
+      <p v-if="loading">
+        Carregando modelos…
+      </p>
+    </div>
+    <template v-if="!loading">
+      <p v-if="!templates.length && !loadFailed">
         Nenhum modelo cadastrado.
       </p>
       <ul
-        v-else
+        v-else-if="templates.length"
         class="list list-spaced"
       >
         <li
@@ -237,11 +239,11 @@ async function archive(t: TemplateWithVersions) {
                   v-model="row.text"
                   maxlength="500"
                 ></label>
-                <label><input
+                <label class="check"><input
                   v-model="row.required"
                   type="checkbox"
                 > Obrigatório</label>
-                <label><input
+                <label class="check"><input
                   v-model="row.requires_photo"
                   type="checkbox"
                 > Exige foto</label>
