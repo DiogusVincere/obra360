@@ -43,8 +43,8 @@ select lives_ok($$ select tests.g02c_insert(11, now() - interval '4 minutes') $$
 select is(tests.g02c_at(11, 'published_at'), now(), 'Relógio 4 min atrasado: grava a hora do servidor');
 select lives_ok($$ select tests.g02c_insert(12, 'now') $$, '"Publicar agora" como a tela envia: publica');
 select is(tests.g02c_at(12, 'published_at'), now(), '"Publicar agora" grava a hora do servidor (aparece já no portal)');
-select lives_ok($$ select tests.g02c_insert(18, now() + interval '4 minutes') $$, 'Agendado com o relógio do aparelho atrasado: aceito');
-select is(tests.g02c_at(18, 'published_at'), now() + interval '4 minutes', 'Data futura próxima fica agendada, não sai na hora');
+select lives_ok($$ select tests.g02c_insert(40, now() + interval '4 minutes') $$, 'Agendado com o relógio do aparelho atrasado: aceito');
+select is(tests.g02c_at(40, 'published_at'), now() + interval '4 minutes', 'Data futura próxima fica agendada, não sai na hora');
 select lives_ok($$ select tests.g02c_insert(13, now() + interval '2 days') $$, 'Data futura distante: agenda');
 select is(tests.g02c_at(13, 'published_at'), now() + interval '2 days', 'Data futura distante continua agendada');
 select throws_ok($$ select tests.g02c_insert(14, now() - interval '10 minutes') $$, '23514', null,
