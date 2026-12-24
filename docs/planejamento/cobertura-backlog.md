@@ -15,7 +15,7 @@ Marcações: **[FATO]** conferido em arquivo; **[HIPÓTESE]** inferido por busca
 Testes: pgTAP em `supabase/tests/NN_*.sql`; Vitest `*.spec.ts`; Deno/Vitest de função `*_test.ts`; E2E em `e2e/*.spec.ts`. Onde só consta o arquivo pgTAP, não há E2E da história.
 PRs abertos estão na tabela própria; o que só existe neles **não** conta como pronto.
 
-Resumo (33 histórias): **29 feitas e testadas** (todos os critérios com teste desde o #188) e **4 parciais** (US-14, US-18, US-28 e US-33). Nenhuma história sem código; **nenhum critério de aceite não atendido** foi achado nesta conferência (o texto do alerta da US-07 difere do literal do backlog, mas cumpre o critério: ver a linha).
+Resumo (33 histórias): **29 feitas** (os critérios sem teste estão nas linhas, com o PR do teste, ainda fora da main) e **4 parciais** (US-14, US-18, US-28 e US-33). Nenhuma história sem código; **nenhum critério sem código; os atendidos em parte e os sem teste estão nas tabelas** (o texto do alerta da US-07 difere do literal do backlog, mas cumpre o critério: ver a linha).
 
 ## O que falta para ir ao ar
 
@@ -44,23 +44,23 @@ Entraram na main desde a versão anterior (`cc2a8b8`): #135 a #137, #139, #142 a
 
 | US | Status | Critérios parciais, sem teste ou fora do MVP | Teste |
 |---|---|---|---|
-| US-01 | feito e testado | — (aceite grava versão, hash, IP e user-agent [FATO]) | pgTAP 02, 03 |
-| US-02 | feito e testado | — (limite de 10 convites/h; versão atual em `20261221000100_membros_permissoes`) | pgTAP 03, 04, 05, 08, 32 |
-| US-03 | feito e testado | — (alerta em `MembersView`, não bloqueia) | `organizations/api.spec.ts`, pgTAP 02 |
+| US-01 | feito e testado | — (aceite grava versão, hash, IP e user-agent [FATO]). IP e user-agent do aceite: teste do critério sendo escrito pela sessão do PDF, ainda fora da main | pgTAP 02, 03 |
+| US-02 | feito e testado | — (limite de 10 convites/h; versão atual em `20261221000100_membros_permissoes`). Limite de convites: teste no #191, ainda fora da main | pgTAP 03, 04, 05, 08, 32 |
+| US-03 | feito e testado | — (alerta em `MembersView`, não bloqueia). Aviso na tela: teste do critério sendo escrito pela sessão do PDF, ainda fora da main | `organizations/api.spec.ts`, pgTAP 05, 26 |
 
 ## E2. Clientes
 
 | US | Status | Critérios parciais, sem teste ou fora do MVP | Teste |
 |---|---|---|---|
 | US-04 | feito e testado | — | pgTAP 07, 08 (sem Vitest da máscara) |
-| US-05 | feito e testado | — | pgTAP 07, 16; E2E `portal-cliente` |
+| US-05 | feito e testado | Teste no #191, ainda fora da main | pgTAP 07, 16; E2E `portal-cliente` |
 
 ## E3. Obras e responsabilidade técnica
 
 | US | Status | Critérios parciais, sem teste ou fora do MVP | Teste |
 |---|---|---|---|
 | US-06 | feito e testado | — (custos ocultos por padrão em empreitada global, `c01`) | pgTAP 07, 08 |
-| US-07 | feito e testado | — O alerta existe e diz "Nenhuma ART/RRT/TRT de execução ativa registrada. Confirme com o responsável técnico…" (não o literal "Sem ART/RRT de execução" do backlog) e o lembrete de baixa diz "solicitar a baixa… no conselho" [FATO, `projects/rules.ts`]; o critério é cumprido, o texto é deliberado (não sugere obrigação legal). A tela informa que a emissão e a baixa são feitas no conselho | pgTAP 07; `projects/rules.spec.ts` e `ProjectAlerts.spec.ts` |
+| US-07 | feito e testado | — O alerta existe e diz "Nenhuma ART/RRT/TRT de execução ativa registrada. Confirme com o responsável técnico…" (não o literal "Sem ART/RRT de execução" do backlog) e o lembrete de baixa diz "solicitar a baixa… no conselho" [FATO, `projects/rules.ts`]; o critério é cumprido, o texto é deliberado (não sugere obrigação legal). A tela informa que a emissão e a baixa são feitas no conselho. Texto e alertas: teste do critério sendo escrito pela sessão do PDF, ainda fora da main | pgTAP 07; `projects/rules.spec.ts` e `ProjectAlerts.spec.ts` |
 | US-08 | feito e testado | — | pgTAP 07; `ProjectAlerts.spec.ts` (alertas na tela) |
 
 ## E4. EAP e serviços
@@ -75,7 +75,7 @@ Entraram na main desde a versão anterior (`cc2a8b8`): #135 a #137, #139, #142 a
 
 | US | Status | Critérios parciais, sem teste ou fora do MVP | Teste |
 |---|---|---|---|
-| US-12 | feito e testado | "Em até 3 toques" tem teste que conta os toques: abrir o serviço, digitar e salvar são 3 (#188). Redução sem justificativa é bloqueada no banco, e "salvo no aparelho" e "enviado" estão no E2E | E2E `offline-progresso`; pgTAP 09, 11; `offline/sync.spec.ts`; `wbs/WbsView.spec.ts` (3 toques, #188) |
+| US-12 | feito e testado | "Em até 3 toques" tem teste que conta os toques: abrir o serviço, digitar e salvar são 3 (#188, ainda fora da main). Redução sem justificativa é bloqueada no banco, e "salvo no aparelho" e "enviado" estão no E2E | E2E `offline-progresso`; pgTAP 09, 11; `offline/sync.spec.ts`; `wbs/WbsView.spec.ts` (3 toques, #188) |
 | US-13 | feito e testado | — (44% do §16.3 testado) | pgTAP 09; `wbs/progress.spec.ts` |
 | US-14 | parcial | "Domingo 23h" depende do `pg_cron` existir no projeto (segunda 02:00 UTC = domingo 23:00 BRT); senão é pendência de implantação | pgTAP 25 (pula sem `pg_cron`) |
 
@@ -108,30 +108,30 @@ Entraram na main desde a versão anterior (`cc2a8b8`): #135 a #137, #139, #142 a
 
 | US | Status | Critérios parciais, sem teste ou fora do MVP | Teste |
 |---|---|---|---|
-| US-25 | feito e testado | O selo "Sugestão — validar com o RT" (`InspectionTemplatesView.vue`) aparece só no modelo de exemplo, com teste (#188); versionamento v1/v2 coberto | pgTAP 14 (versionamento); `InspectionTemplatesView.spec.ts` (selo, #188) |
-| US-26 | feito e testado | — (N/A, foto, NC, attempt+1, serviço oculto) | pgTAP 14, 15; E2E `qualidade`; `quality/rules.spec.ts` |
+| US-25 | feito e testado | O selo "Sugestão — validar com o RT" (`InspectionTemplatesView.vue`) aparece só no modelo de exemplo, com teste (#188, ainda fora da main); versionamento v1/v2 coberto. Não há modelo-exemplo cadastrado; o escopo diz "no máximo 3", então cumpre. Incluir ou não é decisão do piloto, com o RT | pgTAP 14 (versionamento); `InspectionTemplatesView.spec.ts` (selo, #188) |
+| US-26 | feito e testado | — (N/A, foto, NC, attempt+1, serviço oculto). Configuração desligada: teste do critério sendo escrito pela sessão do PDF, ainda fora da main | pgTAP 14, 15; E2E `qualidade`; `quality/rules.spec.ts` |
 | US-27 | feito e testado | — ("Finalizar execução e enviar para inspeção") | `wbs/labels.spec.ts`; E2E `us27-enviar-inspecao` |
 
 ## E10. Não conformidades
 
 | US | Status | Critérios parciais, sem teste ou fora do MVP | Teste |
 |---|---|---|---|
-| US-28 | parcial | "Fotos antes/depois" **atendido em parte** (decisão de 18/12/2026): no piloto é um grupo só, e cada foto mostra a data (#122, `EvidencePhotos.vue`); separação explícita só se pedirem no piloto. O aviso de alta/crítica oculta existe e agora tem teste (#188: alta e crítica ocultas avisam; alta visível, média e baixa não); regras abertas ao RT em R22–R27, R29, R30 | pgTAP 14, 27; E2E `qualidade`; `QualityView.spec.ts` (aviso, #188) |
+| US-28 | parcial | "Fotos antes/depois" **atendido em parte** (decisão de 18/12/2026): no piloto é um grupo só, e cada foto mostra a data (#122, `EvidencePhotos.vue`); separação explícita só se pedirem no piloto. O aviso de alta/crítica oculta existe e agora tem teste (#188, ainda fora da main: alta e crítica ocultas avisam; alta visível, média e baixa não); regras abertas ao RT em R22–R27, R29, R30. O aviso é uma etiqueta na lista depois de salvar; decidido que basta | pgTAP 14, 27; E2E `qualidade`; `QualityView.spec.ts` (aviso, #188) |
 
 ## E11. Ciência e relatórios
 
 | US | Status | Critérios parciais, sem teste ou fora do MVP | Teste |
 |---|---|---|---|
-| US-29 | feito e testado | — (`report_snapshots`, hash do PDF e identificador no rodapé). Render real na Cloudflare não testado; aviso legal do PDF sem revisão de advogado ou RT | pgTAP 19, `report-pdf_test.ts`; sem E2E do PDF real |
-| US-30 | feito e testado | "A URL não contém nome, CPF nem e-mail": o link gerado é `origem/relatorio#<64 hexadecimais>` e nada mais [FATO], com teste (#188), mesmo que o servidor devolva nome e e-mail — (1 a 30 dias, revogação, 30 acessos por minuto por link). A URL assinada antes da revogação vale até 30 s; sem limite por IP para token inválido | pgTAP 19; `ReportsView.spec.ts` (formato da URL, #188) |
-| US-31 | feito e testado | O texto "Ciência indica que você viu este conteúdo. Não é aprovação técnica nem aceite da obra." tem teste (#188); o resto do critério (usuário, hora, IP, user-agent, hash e versão, imutável) tem pgTAP — (usuário, hora do servidor, IP, user-agent, hash e versão; administrador e engenheiro leem a trilha em "Ciência do cliente"; colaborador não). Base legal e prazo de IP e user-agent: perguntas A2 a A4 ao advogado | pgTAP 19, 28; `ProjectAcknowledgments.spec.ts`; `PortalAcknowledgment.spec.ts` (texto, #188); E2E `portal-cliente` |
+| US-29 | feito e testado | — (`report_snapshots`, hash do PDF e identificador no rodapé). Render real na Cloudflare não testado; aviso legal do PDF sem revisão de advogado ou RT. Relatórios mensal e fotográfico: teste do critério sendo escrito pela sessão do PDF, ainda fora da main | pgTAP 19, `report-pdf_test.ts`; sem E2E do PDF real |
+| US-30 | feito e testado | "A URL não contém nome, CPF nem e-mail": o link gerado é `origem/relatorio#<64 hexadecimais>` e nada mais [FATO], com teste (#188, ainda fora da main), mesmo que o servidor devolva nome e e-mail — (1 a 30 dias, revogação, 30 acessos por minuto por link). A URL assinada antes da revogação vale até 30 s; sem limite por IP para token inválido | pgTAP 19; `ReportsView.spec.ts` (formato da URL, #188) |
+| US-31 | feito e testado | O texto "Ciência indica que você viu este conteúdo. Não é aprovação técnica nem aceite da obra." tem teste (#188, ainda fora da main); o resto do critério (usuário, hora, IP, user-agent, hash e versão, imutável) tem pgTAP — (usuário, hora do servidor, IP, user-agent, hash e versão; administrador e engenheiro leem a trilha em "Ciência do cliente"; colaborador não). Base legal e prazo de IP e user-agent: perguntas A2 a A4 ao advogado | pgTAP 19, 28; `ProjectAcknowledgments.spec.ts`; `PortalAcknowledgment.spec.ts` (texto, #188); E2E `portal-cliente` |
 
 ## E12. Dados e conformidade
 
 | US | Status | Critérios parciais, sem teste ou fora do MVP | Teste |
 |---|---|---|---|
-| US-32 | feito e testado | Desde o #153 a leitura é por chave (sem linha omitida ou repetida) e o limite de tamanho do armazenamento avisa; desde o #165 os PDFs dos relatórios entram. E-mail ao admin sem provedor (a tela mostra os links); falta medir 2.000 fotos reais; limpeza dos ZIPs depende de agendador externo | pgTAP 21, `data-export/*.spec.ts` |
-| US-33 | parcial | A tela mostra o canal no aceite, no perfil e no portal (`PrivacyContact.vue`, #93), mas o e-mail ainda não foi decidido (R12): sem `VITE_PRIVACY_CONTACT_EMAIL`, aparece só um texto neutro | E2E `canal-titular`; `PrivacyContact.spec.ts`, `contactEmail.spec.ts` |
+| US-32 | feito e testado | Desde o #153 a leitura é por chave (sem linha omitida ou repetida) e o limite de tamanho do armazenamento avisa; desde o #165 os PDFs dos relatórios entram. E-mail ao admin sem provedor (a tela mostra os links); falta medir 2.000 fotos reais; limpeza dos ZIPs depende de agendador externo. Link de 120 s: teste no #191; de ponta a ponta no #192, ambos ainda fora da main | pgTAP 21, `data-export/*.spec.ts` |
+| US-33 | parcial | A tela mostra o canal no aceite, no perfil e no portal (`PrivacyContact.vue`, #93), mas o e-mail ainda não foi decidido (R12): sem `VITE_PRIVACY_CONTACT_EMAIL`, aparece só um texto neutro. Canal no aceite: teste do critério sendo escrito pela sessão do PDF, ainda fora da main | E2E `canal-titular`; `PrivacyContact.spec.ts`, `contactEmail.spec.ts` |
 
 ## Ainda aberto (23/12/2026)
 
