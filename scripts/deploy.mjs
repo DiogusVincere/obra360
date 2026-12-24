@@ -22,8 +22,8 @@ import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
 import readline from 'node:readline/promises'
-import { autoConfirmed, confirmationCode, emailProblems, jobOutcome, mainProblem, orderProblem, partMb, PUBLISHED_PATHS,
-  runningStackProblem, untrackedProblem }
+import { autoConfirmed, confirmationCode, emailProblems, forbiddenSecretsProblem, jobOutcome, mainProblem, orderProblem,
+  partMb, PUBLISHED_PATHS, runningStackProblem, untrackedProblem }
   from './deploy-checks.mjs'
 
 const OPTIONS = ['--ensaio', '--sem-navegador', '--usar-supabase-no-ar']
@@ -481,6 +481,12 @@ if (!ENSAIO) {
     if (!yes(table?.existe)) fail(howTo)
     const [row] = sql(`select count(*)::int as n from vault.secrets where name = '${VAULT_KEY}'`)
     if (!(Number(row?.n ?? 0) > 0)) fail(howTo)
+  })
+
+  // Só lê e só usa os nomes: um segredo de teste no projeto hospedado para o deploy antes de qualquer gravação.
+  step('confere', 'Conferir os segredos das funções', async () => {
+    const problem = forbiddenSecretsProblem((await managementApi('GET', '/secrets')).map((s) => s.name))
+    if (problem) fail(problem)
   })
 }
 
