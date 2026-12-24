@@ -250,3 +250,47 @@ it('engenheiro sem permissão de validar retira, mas não concede: caixa desmarc
   expect(admin.findAll('#inv-role option').map((o) => o.text())).toContain('Administrador')
   admin.unmount()
 })
+
+const engineer = { id: 'e', profile_id: 'p-e', role: 'engineer', status: 'active', can_validate: false, profiles: { full_name: 'Engenheira DEMONSTRATIVO' } }
+
+it('"pode validar": recarga que falha ou resposta perdida avisam que a mudança pode ter sido gravada', async () => {
+  members.mockResolvedValue([engineer])
+  const view = mount(MembersView, { props: { orgId: 'org' }, global: { stubs: { RouterLink: true, PageStamp: true } } })
+  await flushPromises()
+  const box = () => view.get('[aria-label="Pode validar serviços: Engenheira DEMONSTRATIVO"]')
+  // Gravou, mas a lista não volta.
+  members.mockRejectedValueOnce(new Error('Failed to fetch'))
+  await box().setValue(true)
+  await flushPromises()
+  expect(setValidate).toHaveBeenCalledWith('e', true)
+  expect(view.get('[role="alert"]').text()).toContain('A mudança pode ter sido gravada, mas a lista não foi atualizada')
+  // A gravação não teve resposta: a caixa volta e o aviso diz que pode ter gravado.
+  // (a caixa ficou marcada na tela: desmarcar é a próxima mudança)
+  setValidate.mockRejectedValueOnce(new Error('Failed to fetch'))
+  await box().setValue(false)
+  await flushPromises()
+  expect(view.get('[role="alert"]').text()).toContain('pode ter sido gravada: recarregue a página')
+  expect((box().element as HTMLInputElement).checked).toBe(true)
+  view.unmount()
+})
+
+it('convite: "Engenheiro" escolhido antes de a lista chegar recebe a marcação padrão quando ela chega', async () => {
+  perms.mockResolvedValue({ memberId: 'm', role: 'engineer', canManageUsers: true })
+  let arrive: (value: unknown) => void = () => {}
+  members.mockReturnValueOnce(new Promise((resolve) => { arrive = resolve }))
+  const view = mount(MembersView, { props: { orgId: 'org' }, global: { stubs: { RouterLink: true, PageStamp: true } } })
+  await flushPromises()
+  await view.get('#inv-role').setValue('engineer')
+  expect(view.find('#inv-validate').exists()).toBe(false)
+  arrive([{ ...engineer, id: 'm', can_validate: true }])
+  await flushPromises()
+  expect((view.get('#inv-validate').element as HTMLInputElement).checked).toBe(true)
+  // A escolha da pessoa vale: uma nova carga não marca de novo.
+  await view.get('#inv-validate').setValue(false)
+  members.mockResolvedValue([{ ...engineer, id: 'm', can_validate: false }])
+  await view.get('#inv-email').setValue('pessoa@example.com')
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(create).toHaveBeenCalledWith('org', 'pessoa@example.com', 'engineer', false)
+  view.unmount()
+})
