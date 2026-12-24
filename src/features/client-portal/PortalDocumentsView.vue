@@ -28,23 +28,23 @@ const visibleDocuments = computed(() =>
     : documents.value.filter((doc) => doc.category === selectedCategory.value),
 )
 
-/** Devolve a lista lida, mesmo quando outra consulta mais nova já a substituiu na tela. */
-async function fetchDocuments(): Promise<PortalDocumentItem[] | null> {
+/** Devolve a lista lida e o número da consulta, mesmo quando outra mais nova já a substituiu na tela. */
+async function fetchDocuments(): Promise<{ list: PortalDocumentItem[] | null; req: number }> {
   const projectId = project.value?.project_id
-  if (!projectId) return null
+  if (!projectId) return { list: null, req: loadSeq }
   const req = ++loadSeq
   loading.value = true
   error.value = ''
   downloadError.value = ''
   try {
     const list = await listPortalDocuments(projectId)
-    if (req !== loadSeq) return list
+    if (req !== loadSeq) return { list, req }
     documents.value = list
-    return list
+    return { list, req }
   } catch {
-    if (req !== loadSeq) return null
+    if (req !== loadSeq) return { list: null, req }
     error.value = 'Não foi possível carregar os documentos agora. Verifique sua internet e tente novamente.'
-    return null
+    return { list: null, req }
   } finally {
     if (req === loadSeq) loading.value = false
   }
@@ -77,15 +77,16 @@ async function downloadDocument(doc: PortalDocumentItem) {
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Não foi possível baixar o documento agora. Tente novamente.'
     // Versão nova publicada ou documento retirado com a lista aberta: o servidor recusa a versão antiga.
-    const list = await fetchDocuments()
-    // Outra consulta (volta à aba) pode ter tomado a frente e falhado: a lista lida aqui é a que vale na tela.
-    if (list && list !== documents.value) {
+    const { list, req } = await fetchDocuments()
+    // Outra consulta (volta à aba) tomou a frente: a lista dela vale. Só se ela já terminou e falhou, vale a lida aqui.
+    if (list && req !== loadSeq && !loading.value && error.value) {
       ++loadSeq
       documents.value = list
       loading.value = false
       error.value = ''
     }
-    const stillListed = (list ?? documents.value).some((d) => d.attachment_id === doc.attachment_id)
+    // A lista da tela já é a que vale (a lida aqui, a mais nova ou, se as duas falharam, a anterior).
+    const stillListed = documents.value.some((d) => d.attachment_id === doc.attachment_id)
     downloadError.value = stillListed
       ? message
       : `"${doc.title}" mudou desde que a lista foi aberta (nova versão ou retirado pelo responsável técnico). `
