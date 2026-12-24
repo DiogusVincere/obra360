@@ -1,6 +1,7 @@
 // Renderizador de PDF falso para o E2E, no lugar da Cloudflare (CLOUDFLARE_PDF_API_BASE, aceito só na pilha local:
 // supabase/functions/_shared/pdf-renderer.ts). Confere o pedido e devolve um PDF mínimo; não renderiza nada.
-// Escuta em 0.0.0.0: no Linux o edge runtime chega pelo host.docker.internal, e 127.0.0.1 recusaria o contêiner.
+// No CI escuta em 0.0.0.0: no Linux o edge runtime chega pelo host.docker.internal, e 127.0.0.1 recusaria o contêiner.
+// Fora do CI, só 127.0.0.1, para não abrir a porta na rede local.
 // Nunca registra o HTML recebido: guarda só, em memória, as conferências do último pedido de cada marcador.
 // Uso: node e2e/pdf-fake.mjs <porta>
 import http from 'node:http'
@@ -101,4 +102,5 @@ const server = http.createServer(async (req, res) => {
     json(res, 400, { success: false })
   }
 })
-server.listen(port, '0.0.0.0', () => console.log(`renderizador falso de PDF em 0.0.0.0:${port}`))
+const host = process.env.CI ? '0.0.0.0' : '127.0.0.1'
+server.listen(port, host, () => console.log(`renderizador falso de PDF em ${host}:${port}`))

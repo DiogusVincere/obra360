@@ -86,13 +86,19 @@ test('PDF do RDO: erro e resposta que não é PDF aparecem na tela, e gerar de n
   await fake('/__proximo', { contem: name, resposta: 'nao-pdf' })
   await generate.click()
   await expect.poll(async () => (await checked(name)).pedidos, { timeout: 90_000 }).toBe(2)
-  await expect(failure).toBeVisible()
-  const { data: before } = await admin().storage.from('org-files').list(`org/${boss.orgId}/project/${boss.projectId}/rdo`)
+  await expect(failure).toBeVisible({ timeout: 30_000 })
+  const rdoFolder = `org/${boss.orgId}/project/${boss.projectId}/rdo`
+  const { data: before } = await admin().storage.from('org-files').list(rdoFolder)
   expect(before ?? [], 'PDF inválido não pode ficar no Storage').toHaveLength(0)
 
   // 3º pedido: PDF; a tela mostra o código e baixa pelo link assinado os mesmos bytes que foram gravados.
   await generate.click()
   await expect(page.getByText(/^PDF pronto\./)).toBeVisible({ timeout: 90_000 })
+  // A mesma pasta agora tem o PDF: o "nada gravado" acima não vinha de um caminho errado.
+  const { data: after } = await admin().storage.from('org-files').list(rdoFolder)
+  expect(after ?? [], 'uma exportação gravada').toHaveLength(1)
+  const { data: stored } = await admin().storage.from('org-files').list(`${rdoFolder}/${after![0]!.name}`)
+  expect((stored ?? []).map((f) => f.name)).toEqual(['display'])
   await expect(failure).toBeHidden()
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Baixar PDF' }).click()])
   const bytes = readFileSync(await download.path())
