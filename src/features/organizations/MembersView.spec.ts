@@ -18,6 +18,9 @@ vi.mock('./api', () => ({
   createInvitation: create,
 }))
 
+// A api de verdade (e, com ela, o supabase-js) é importada aqui, no carregamento do arquivo, e não dentro do teste: a primeira importação
+// é a parte lenta e, dentro do teste, contava contra o limite de 5 s numa máquina carregada.
+const { validationWarning } = await vi.importActual<typeof import('./api')>('./api')
 const invitation = { invitation_id: 'i', link: 'https://exemplo.test/convite#DEMONSTRATIVO', expires_at: '2026-12-20T12:00:00Z' }
 beforeEach(() => {
   create.mockReset()
@@ -35,7 +38,6 @@ beforeEach(() => {
 })
 
 it('US-03: dar "pode validar" a quem não tem registro profissional grava e só então mostra o aviso, sem bloquear', async () => {
-  const { validationWarning } = await vi.importActual<typeof import('./api')>('./api')
   warning.mockImplementation(validationWarning as (...args: unknown[]) => string | null)
   const people = (validating: boolean) => [
     { id: 'e1', profile_id: 'p1', role: 'engineer', status: 'active', can_validate: validating,
