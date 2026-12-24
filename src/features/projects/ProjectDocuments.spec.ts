@@ -41,4 +41,10 @@ it('reenvio do mesmo formulário repete o id do pedido; outro campo ou outro env
   const changed = await ids()
   expect(changed).not.toBe(first)
   expect(await ids()).not.toBe(changed)
+  // Troca de obra com o formulário igual: outro pedido (a versão da obra anterior não volta como se fosse desta).
+  h.put.mockRejectedValueOnce(new Error('Falha de rede'))
+  const before = await ids()
+  await view.setProps({ projectId: 'outra' })
+  await flushPromises()
+  expect(await ids()).not.toBe(before)
 })

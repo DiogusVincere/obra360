@@ -20,7 +20,7 @@ const documentId = ref('')
 // Um id por pedido: mudou qualquer campo ou o arquivo, é outro pedido; o reenvio do mesmo formulário repete o id.
 const requestId = ref(crypto.randomUUID())
 const newRequest = () => { requestId.value = crypto.randomUUID() }
-watch([category, title, notes, visible, documentId], newRequest)
+watch([category, title, notes, visible, documentId, () => props.orgId, () => props.projectId], newRequest)
 trackUnsavedEdits(() => !!(title.value.trim() || notes.value.trim()))
 const fileInput = ref<HTMLInputElement>()
 const busy = ref(false)

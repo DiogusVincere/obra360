@@ -152,7 +152,7 @@ Deno.serve(async (request) => {
   // Resposta perdida com o id do pedido: a versão gravada para ele volta, sem comparar conteúdo nem publicação.
   if (requestId) {
     const { data: saved, error: savedError } = await server.rpc('project_pdf_request_version', {
-      p_actor: user.id, p_org: orgId, p_request: requestId,
+      p_actor: user.id, p_org: orgId, p_project: projectId, p_request: requestId,
     })
     if (savedError) return fail('Falha ao conferir o envio', 502)
     if (saved) return response({ versionId: saved })

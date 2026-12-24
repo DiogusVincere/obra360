@@ -162,7 +162,7 @@ select lives_ok($$
     (select id from c01b_pdf), 10, repeat('a',64), tests.c01b_id(41), null, null, false, null)
 $$, 'Servidor registra PDF de tamanho conferido');
 
--- Id do pedido gerado na tela (20270101000200): o reenvio é reconhecido pelo id, não pelo conteúdo.
+-- Id do pedido gerado na tela (20270103000100): o reenvio é reconhecido pelo id, não pelo conteúdo.
 create function tests.c01b_pdf_slot() returns uuid language plpgsql as $f$
 declare v uuid := public.reserve_project_pdf(tests.uid('admin_a'), tests.org('A'), tests.c01b_id(1));
 begin
@@ -190,8 +190,10 @@ select ok((select count(*)::text from public.documents where organization_id = t
   and not (select visible_to_client from public.documents d join public.document_versions v on v.document_id = d.id
     where v.id = (select v from c01b_pub)),
   'Reenvio não cria documento nem publica de novo o PDF retirado');
+select is(public.project_pdf_request_version(tests.uid('admin_a'), tests.org('A'), tests.c01b_id(99), tests.c01b_id(53)), null,
+  'Mesmo id de pedido em outra obra não devolve a versão da primeira');
 select ok(not has_function_privilege('authenticated', 'public.record_project_pdf_request(uuid, uuid, uuid, uuid, uuid, bigint, text, uuid, text, public.document_category, boolean, text, boolean)', 'execute')
-  and not has_function_privilege('authenticated', 'public.project_pdf_request_version(uuid, uuid, uuid)', 'execute'),
+  and not has_function_privilege('authenticated', 'public.project_pdf_request_version(uuid, uuid, uuid, uuid)', 'execute'),
   'Gravação por pedido só pelo servidor');
 
 select set_config('request.jwt.claim.sub', '', true);
