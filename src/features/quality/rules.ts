@@ -56,7 +56,8 @@ export function ncSteps(
   if (who.manager && from === 'awaiting_reinspection' && options?.canReturnToCorrection !== false) {
     steps.push({ to: 'correcting', label: 'Voltar para correção', needsReason: true })
   }
-  if (who.manager && !['resolved', 'closed', 'cancelled'].includes(from)) {
+  // Resolvida por engano também se cancela (com motivo): o banco aceita qualquer status que não seja encerrada ou cancelada.
+  if (who.manager && !['closed', 'cancelled'].includes(from)) {
     steps.push({ to: 'cancelled', label: 'Cancelar NC', needsReason: true })
   }
   return steps

@@ -100,6 +100,7 @@ Instalar no celular, abrir sem internet, modo só para leitura e atualização d
 - **Item com erro de envio:** "Tentar de novo". Na EAP, o aviso "Envio guardado neste aparelho com erro" lista o serviço e as tentativas. Se repetir, anote o texto do erro e o horário e avise quem conduz o piloto.
 - **Reprovou por engano:** a FVS não se edita. Com o serviço reprovado, toque em "Iniciar correção" e depois em "Pedir reinspeção" para fazer uma FVS nova, e anote o motivo.
 - **Aprovou por engano:** a tela não tem botão para desfazer nem para refazer uma FVS aprovada. Avise o administrador e, para deixar registrado, use "Registrar NC" e explique o que aconteceu.
+- **NC marcada "Resolvida" por engano:** enquanto estiver "Resolvida", use "Cancelar NC" (só administrador e engenheiro; pede o motivo). Depois de "Encerrar" ou "Cancelar NC", a NC não se edita nem se apaga: use "Registrar NC" e, em "Descrição", cite o título da NC antiga e explique o erro.
 - **RDO fechado com erro:** "Registrar adendo".
 - **Publicou algo que não devia:** "Despublicar documento" no documento, "Retirar do portal" no relatório, "Ocultar do cliente" na foto, ou "Arquivar" no aviso escrito (e publique um aviso de correção). Depois, avise o administrador.
 
