@@ -1,11 +1,12 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import LegalAcceptance from './LegalAcceptance.vue'
 
 const api = vi.hoisted(() => ({ latestLegalDocuments: vi.fn() }))
 vi.mock('./api', () => api)
 const config = vi.hoisted(() => ({ privacyContactEmail: '' }))
 vi.mock('@/shared/config', () => ({ config }))
+afterEach(() => { config.privacyContactEmail = '' })
 
 const docs = [
   { id: 'd1', kind: 'terms', version: '1.0', is_draft: false, content: 'Texto DEMONSTRATIVO' },
@@ -36,7 +37,6 @@ it('US-33: a tela de aceite mostra o canal do titular de dados com o e-mail da i
   await flushPromises()
   const link = view.get('a[href="mailto:privacidade@exemplo.test"]')
   expect(link.element.closest('p')!.textContent).toContain('Solicitações sobre seus dados pessoais (LGPD)')
-  config.privacyContactEmail = ''
   view.unmount()
 })
 

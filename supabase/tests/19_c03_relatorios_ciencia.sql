@@ -89,12 +89,12 @@ $$;
 grant execute on function tests.prepare_kind(integer, text, integer, integer) to service_role;
 set local role service_role;
 select is(tests.prepare_kind(30, 'progress_monthly', 31)->'source'->>'kind', 'progress_monthly', 'Mensal com 31 dias gera');
-select throws_ok($$select tests.prepare_kind(31, 'progress_monthly', 32)$$, '23514', null, 'Mensal com 32 dias é recusado');
+select throws_ok($$select tests.prepare_kind(31, 'progress_monthly', 32)$$, '23514', 'Período ou tipo de relatório inválido', 'Mensal com 32 dias é recusado');
 select is(tests.prepare_kind(32, 'photo', 31)->'source'->>'kind', 'photo', 'Fotográfico com 31 dias gera');
-select throws_ok($$select tests.prepare_kind(33, 'photo', 32)$$, '23514', null, 'Fotográfico com 32 dias é recusado');
+select throws_ok($$select tests.prepare_kind(33, 'photo', 32)$$, '23514', 'Período ou tipo de relatório inválido', 'Fotográfico com 32 dias é recusado');
 select lives_ok($$select tests.prepare_kind(34, 'progress_weekly', 7)$$, 'Semanal com 7 dias gera');
-select throws_ok($$select tests.prepare_kind(35, 'progress_weekly', 8)$$, '23514', null, 'Semanal com 8 dias é recusado');
-select throws_ok($$select tests.prepare_kind(36, 'progress_weekly', 2, 1)$$, '23514', null, 'Período que termina amanhã é recusado');
+select throws_ok($$select tests.prepare_kind(35, 'progress_weekly', 8)$$, '23514', 'Período ou tipo de relatório inválido', 'Semanal com 8 dias é recusado');
+select throws_ok($$select tests.prepare_kind(36, 'progress_weekly', 2, 1)$$, '23514', 'Período ou tipo de relatório inválido', 'Período que termina amanhã é recusado');
 reset role;
 -- Teto de 60 fotos visíveis ao cliente no período: 60 gera, 61 é recusado.
 insert into public.attachments (id, organization_id, project_id, kind, mime, size_bytes, sha256_original, sha256_stored,
