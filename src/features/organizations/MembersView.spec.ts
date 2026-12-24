@@ -6,11 +6,14 @@ import MembersView from './MembersView.vue'
 const create = vi.hoisted(() => vi.fn())
 const invitationsList = vi.hoisted(() => vi.fn())
 const revoke = vi.hoisted(() => vi.fn())
+const members = vi.hoisted(() => vi.fn())
+const perms = vi.hoisted(() => vi.fn())
+const setValidate = vi.hoisted(() => vi.fn())
 vi.mock('@/features/auth/session', () => ({ useSessionStore: () => ({ user: { id: 'admin' } }) }))
 vi.mock('./api', () => ({
   getOrganization: async () => ({ name: 'Construtora DEMONSTRATIVO' }),
-  listInvitations: invitationsList, revokeInvitation: revoke, listMembers: async () => [], validationWarning: () => null,
-  myPermissions: async () => ({ memberId: 'm', canManageUsers: true }),
+  listInvitations: invitationsList, revokeInvitation: revoke, listMembers: members, validationWarning: () => null, setCanValidate: setValidate,
+  myPermissions: perms,
   createInvitation: create,
 }))
 
@@ -18,6 +21,12 @@ const invitation = { invitation_id: 'i', link: 'https://exemplo.test/convite#DEM
 beforeEach(() => {
   create.mockReset()
   create.mockResolvedValue(invitation)
+  members.mockReset()
+  members.mockResolvedValue([])
+  perms.mockReset()
+  perms.mockResolvedValue({ memberId: 'm', role: 'admin', canManageUsers: true })
+  setValidate.mockReset()
+  setValidate.mockResolvedValue(undefined)
   invitationsList.mockReset()
   invitationsList.mockResolvedValue([])
   revoke.mockReset()
@@ -191,4 +200,53 @@ it('cancelar grava e a linha já sai de "Válido até", mesmo que a recarga falh
   expect(view.find('button[aria-label^="Cancelar convite de"]').exists()).toBe(false)
   expect(view.text()).not.toContain('Válido até')
   view.unmount()
+})
+
+const pessoa = (id: string, role: string, can_validate: boolean, name = id) => ({ id, role, status: 'active', can_validate, profiles: { full_name: name } })
+
+it('"pode validar" que a RLS recusa (zero linhas) é desfeito na caixa e avisado', async () => {
+  members.mockResolvedValue([pessoa('m', 'admin', true), pessoa('e1', 'engineer', false, 'Eng DEMONSTRATIVO')])
+  setValidate.mockRejectedValueOnce(new Error('Não foi possível alterar: você não tem mais permissão para esta pessoa. Atualize a página.'))
+  const view = montar()
+  await flushPromises()
+  const caixa = view.get<HTMLInputElement>('input[aria-label^="Pode validar serviços: Eng"]')
+  await caixa.setValue(true)
+  await flushPromises()
+  expect(caixa.element.checked).toBe(false)
+  expect(view.get('#members-error').text()).toContain('não tem mais permissão')
+  view.unmount()
+})
+
+it('quem não é administrador não vê "Administrador" nem "Pode validar" no convite, e a caixa de um administrador some', async () => {
+  perms.mockResolvedValue({ memberId: 'm', role: 'engineer', canManageUsers: true })
+  members.mockResolvedValue([pessoa('m', 'engineer', false), pessoa('a1', 'admin', true, 'Adm DEMONSTRATIVO'), pessoa('e1', 'engineer', true, 'Eng DEMONSTRATIVO')])
+  const view = montar()
+  await flushPromises()
+  expect(view.findAll('#inv-role option').map((o) => o.text())).not.toContain('Administrador')
+  await view.get('#inv-role').setValue('engineer')
+  expect(view.find('#inv-validate').exists()).toBe(false)
+  expect(view.find('input[aria-label^="Pode validar serviços: Adm"]').exists()).toBe(false)
+  expect(view.text()).toContain('Valida serviços')
+  expect(view.get<HTMLInputElement>('input[aria-label^="Pode validar serviços: Eng"]').element.disabled).toBe(false)
+  await view.get('#inv-email').setValue('pessoa@example.com')
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(create).toHaveBeenCalledWith('org', 'pessoa@example.com', 'engineer', false)
+  view.unmount()
+})
+
+it('engenheiro sem permissão de validar retira, mas não concede: caixa desmarcada fica desabilitada; o administrador concede', async () => {
+  perms.mockResolvedValue({ memberId: 'm', role: 'engineer', canManageUsers: true })
+  members.mockResolvedValue([pessoa('m', 'engineer', false), pessoa('e1', 'engineer', false, 'Eng DEMONSTRATIVO')])
+  const view = montar()
+  await flushPromises()
+  expect(view.get<HTMLInputElement>('input[aria-label^="Pode validar serviços: Eng"]').element.disabled).toBe(true)
+  view.unmount()
+  perms.mockResolvedValue({ memberId: 'm', role: 'admin', canManageUsers: true })
+  members.mockResolvedValue([pessoa('m', 'admin', true), pessoa('e1', 'engineer', false, 'Eng DEMONSTRATIVO')])
+  const admin = montar()
+  await flushPromises()
+  expect(admin.get<HTMLInputElement>('input[aria-label^="Pode validar serviços: Eng"]').element.disabled).toBe(false)
+  expect(admin.findAll('#inv-role option').map((o) => o.text())).toContain('Administrador')
+  admin.unmount()
 })

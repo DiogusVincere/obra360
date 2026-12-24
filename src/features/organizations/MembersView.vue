@@ -19,7 +19,7 @@ const email = ref('')
 trackUnsavedEdits(() => !!email.value.trim())
 const role = ref<MemberRole>('collaborator')
 const inviteCanValidate = ref(false)
-watch(role, (value) => (inviteCanValidate.value = defaultCanValidate(value)))
+watch(role, (value) => (inviteCanValidate.value = canGrantValidate.value && defaultCanValidate(value)))
 const lastLink = ref('')
 trackOpenLink(() => !!lastLink.value && NEW_LINK_HINT)
 const lastExpiry = ref('')
@@ -53,6 +53,9 @@ const session = useSessionStore()
 const me = ref<MyPermissions | null>(null)
 // Só controla a interface; quem decide é o banco (RLS + guard_member_change).
 const canManage = computed(() => me.value?.canManageUsers === true)
+const isAdmin = computed(() => me.value?.role === 'admin')
+// Conceder "pode validar": só administrador ou quem já valida (o banco recusa o resto; aqui a opção nem aparece).
+const canGrantValidate = computed(() => isAdmin.value || members.value.find((m) => m.id === me.value?.memberId)?.can_validate === true)
 
 async function load() {
   const uid = session.user?.id
@@ -90,7 +93,7 @@ async function invite() {
   let created = false
   inviting.value = true
   try {
-    const inv = await createInvitation(props.orgId, email.value, role.value, canOfferValidate(role.value) && inviteCanValidate.value)
+    const inv = await createInvitation(props.orgId, email.value, role.value, canOfferValidate(role.value) && canGrantValidate.value && inviteCanValidate.value)
     lastLink.value = inv.link
     lastExpiry.value = formatDateTime(inv.expires_at)
     lastInvitationId.value = inv.invitation_id
@@ -140,12 +143,14 @@ async function revoke(id: string) {
 }
 
 async function toggleValidate(id: string, event: Event) {
-  const value = (event.target as HTMLInputElement).checked
+  const box = event.target as HTMLInputElement
+  const value = box.checked
   error.value = ''
   try {
     await setCanValidate(id, value)
   } catch (e) {
-    error.value = errorMessage(e)
+    box.checked = !value
+    await fail(errorMessage(e))
   }
   await load()
 }
@@ -248,12 +253,13 @@ async function copyLink() {
               class="tag tag-alerta"
             >{{ STATUS_LABELS[m.status] ?? m.status }}</span>
             <label
-              v-if="canManage && m.id !== me?.memberId && (m.role === 'engineer' || m.role === 'admin')"
+              v-if="canManage && m.id !== me?.memberId && (m.role === 'engineer' || (m.role === 'admin' && isAdmin))"
               class="check"
             >
               <input
                 type="checkbox"
                 :checked="m.can_validate"
+                :disabled="!m.can_validate && !canGrantValidate"
                 :aria-label="`Pode validar serviços: ${m.profiles?.full_name || 'pessoa sem nome'}`"
                 @change="toggleValidate(m.id, $event)"
               >
@@ -320,12 +326,15 @@ async function copyLink() {
           <option value="client">
             {{ ROLE_LABELS.client }}
           </option>
-          <option value="admin">
+          <option
+            v-if="isAdmin"
+            value="admin"
+          >
             {{ ROLE_LABELS.admin }}
           </option>
         </select>
         <label
-          v-if="role === 'engineer'"
+          v-if="role === 'engineer' && canGrantValidate"
           class="check"
           for="inv-validate"
         >
