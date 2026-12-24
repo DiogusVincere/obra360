@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import LegalAcceptance from './LegalAcceptance.vue'
 import { createOrganization, findJustCreatedOrganization } from './api'
@@ -20,26 +20,49 @@ const documentIds = ref<string[] | null>(null)
 const error = ref('')
 const loading = ref(false)
 // Resposta perdida (rede caiu depois de enviar): a empresa pode ter sido criada. Antes de repetir, confere; repetir faria outra.
+// Cada tentativa perdida guarda o nome enviado: quem corrige o nome e reenvia ainda acha a empresa gravada com o anterior.
+// shortcut: a conferência é pelo nome nos últimos minutos; duas empresas de propósito com o mesmo nome nesse intervalo
+// seriam confundidas. A correção de raiz é um id de pedido gravado no banco (como no envio de PDF); rara demais para a migração.
 let lostSince = ''
+const lostNames = new Set<string>()
+const found = ref<{ id: string; name: string } | null>(null)
+const noticeEl = ref<HTMLElement | null>(null)
+function createAnyway() {
+  found.value = null
+  lostSince = ''
+  lostNames.clear()
+}
 
 async function submit() {
   if (!documentIds.value) return
   error.value = ''
+  found.value = null
   // O formulário fica inerte enquanto cria: o foco volta ao botão se a criação falhar.
   const back = rememberFocus()
+  // Hora tomada antes de chamar: um pedido lento não deixa a janela começar depois da gravação. Margem de 2 min para a
+  // diferença entre o relógio do aparelho e o do servidor.
+  const attemptAt = new Date(Date.now() - 2 * 60_000).toISOString()
+  const sentName = name.value.trim()
   loading.value = true
   try {
     if (lostSince && session.user) {
-      let existing: string | null
+      let existing: { id: string; name: string } | null
       try {
-        existing = await findJustCreatedOrganization(session.user.id, name.value, lostSince)
+        existing = await findJustCreatedOrganization(session.user.id, [...lostNames, sentName], lostSince)
       } catch {
         error.value = 'Não foi possível conferir se a empresa já foi criada. Confira a internet e tente de novo; assim não criamos duas.'
         return
       }
       if (existing) {
-        markSaved()
-        await router.replace(`/org/${existing}/membros`)
+        if (existing.name.trim().toLowerCase() === sentName.toLowerCase()) {
+          markSaved()
+          await router.replace(`/org/${existing.id}/membros`)
+        } else {
+          // Nome diferente do que está na tela: a pessoa decide entre abrir a que já existe e criar outra.
+          found.value = existing
+          await nextTick()
+          noticeEl.value?.focus()
+        }
         return
       }
     }
@@ -49,8 +72,10 @@ async function submit() {
     markSaved()
     await router.replace(`/org/${orgId}/membros`)
   } catch (e) {
-    // Margem de 2 min para a diferença entre o relógio do aparelho e o do servidor.
-    if (isLostResponse(e) && !lostSince) lostSince = new Date(Date.now() - 2 * 60_000).toISOString()
+    if (isLostResponse(e)) {
+      lostSince ||= attemptAt
+      lostNames.add(sentName)
+    }
     error.value = errorMessage(e)
   } finally {
     loading.value = false
@@ -111,6 +136,29 @@ async function submit() {
           class="error"
         >
           {{ error }}
+        </p>
+      </div>
+      <div role="status">
+        <p
+          v-if="found"
+          ref="noticeEl"
+          tabindex="-1"
+          class="warning"
+        >
+          A empresa «{{ found.name }}» já foi criada na tentativa anterior (a resposta se perdeu).
+          <RouterLink
+            :to="`/org/${found.id}/membros`"
+            class="link"
+          >
+            Abrir «{{ found.name }}»
+          </RouterLink>
+          <button
+            type="button"
+            class="link"
+            @click="createAnyway"
+          >
+            Criar outra mesmo assim
+          </button>
         </p>
       </div>
     </form>

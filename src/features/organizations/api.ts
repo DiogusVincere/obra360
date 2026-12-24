@@ -58,10 +58,10 @@ export async function createOrganization(input: { name: string; legalName?: stri
 }
 
 /**
- * Empresa que esta pessoa acabou de criar como administradora (nome igual, desde `since`). Serve para não repetir uma criação
+ * Empresa que esta pessoa acabou de criar como administradora (com um dos nomes enviados, desde `since`). Serve para não repetir uma criação
  * cuja resposta se perdeu: o RPC já gravou, e criar de novo faria uma segunda empresa. Sem rede, falha na hora.
  */
-export async function findJustCreatedOrganization(profileId: string, name: string, since: string): Promise<string | null> {
+export async function findJustCreatedOrganization(profileId: string, names: string[], since: string): Promise<{ id: string; name: string } | null> {
   const { data, error } = await supabase
     .from('organization_members')
     .select('organization_id, organizations(name)')
@@ -71,8 +71,9 @@ export async function findJustCreatedOrganization(profileId: string, name: strin
     .gte('created_at', since)
     .retry(false)
   if (error) throw error
-  const wanted = name.trim().toLowerCase()
-  return (data ?? []).find((m) => m.organizations?.name.trim().toLowerCase() === wanted)?.organization_id ?? null
+  const wanted = new Set(names.map((n) => n.trim().toLowerCase()))
+  const found = (data ?? []).find((m) => m.organizations && wanted.has(m.organizations.name.trim().toLowerCase()))
+  return found?.organizations ? { id: found.organization_id, name: found.organizations.name } : null
 }
 
 export async function listMembers(orgId: string) {
