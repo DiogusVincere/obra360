@@ -69,9 +69,11 @@ export function inviteExpiryLabel(inv: { revoked_at: string | null; used_at: str
  * Razão social e CNPJ da empresa: vazio grava nulo. CNPJ alfanumérico (IN RFB 2.229/2024): 12 letras ou números e 2 dígitos
  * verificadores; normalizado como no banco (maiúsculas, sem ponto, barra, espaço e hífen). Dígito verificador não é calculado.
  */
+export const normalizeCnpj = (raw: string) => raw.trim().replace(/[./ -]/g, '').toUpperCase()
+
 export function validateCompanyData(input: { legalName: string; cnpj: string }):
   { ok: true; value: { legal_name: string | null; cnpj: string | null } } | { ok: false; field: 'cnpj'; message: string } {
-  const cnpj = input.cnpj.trim().replace(/[./ -]/g, '').toUpperCase()
+  const cnpj = normalizeCnpj(input.cnpj)
   if (cnpj && !/^[A-Z0-9]{12}[0-9]{2}$/.test(cnpj)) {
     return { ok: false, field: 'cnpj', message: 'Confira o CNPJ: 14 posições, as 12 primeiras com letras ou números e as 2 últimas só números.' }
   }

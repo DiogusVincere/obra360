@@ -3,6 +3,7 @@ import { nextTick, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import LegalAcceptance from './LegalAcceptance.vue'
 import { createOrganization, findJustCreatedOrganization, listMyAdminOrganizationIds } from './api'
+import { normalizeCnpj } from './rules'
 import { useSessionStore } from '@/features/auth/session'
 import { errorMessage, isLostResponse } from '@/shared/lib/errors'
 import { rememberFocus } from '@/shared/lib/focus'
@@ -32,10 +33,10 @@ const found = ref<{ id: string; name: string; changed: string[] } | null>(null)
 // tem os dados do primeiro envio, e a correção não pode sumir sem aviso.
 type Sent = { name: string; legalName: string; cnpj: string; fullName: string }
 const lostSent: Sent[] = []
-const digits = (value: string) => value.replace(/\D/g, '')
 function changedFields(first: Sent, now: Sent) {
   const changed: string[] = []
-  if (digits(first.cnpj) !== digits(now.cnpj)) changed.push('CNPJ')
+  // Como o banco grava: o CNPJ alfanumérico muda com uma letra só.
+  if (normalizeCnpj(first.cnpj) !== normalizeCnpj(now.cnpj)) changed.push('CNPJ')
   if (first.legalName !== now.legalName) changed.push('razão social')
   if (first.fullName !== now.fullName) changed.push('seu nome')
   return changed
