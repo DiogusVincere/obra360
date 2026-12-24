@@ -25,13 +25,26 @@ const loading = ref(false)
 // seriam confundidas. A correção de raiz é um id de pedido gravado no banco (como no envio de PDF); rara demais para a migração.
 let lostSince = ''
 const lostNames = new Set<string>()
-const found = ref<{ id: string; name: string } | null>(null)
+const found = ref<{ id: string; name: string; changed: string[] } | null>(null)
+// O que foi enviado em cada tentativa perdida: se a pessoa corrige outro campo e reenvia com o mesmo nome, a empresa já gravada
+// tem os dados do primeiro envio, e a correção não pode sumir sem aviso.
+type Sent = { name: string; legalName: string; cnpj: string; fullName: string }
+const lostSent: Sent[] = []
+const digits = (value: string) => value.replace(/\D/g, '')
+function changedFields(first: Sent, now: Sent) {
+  const changed: string[] = []
+  if (digits(first.cnpj) !== digits(now.cnpj)) changed.push('CNPJ')
+  if (first.legalName !== now.legalName) changed.push('razão social')
+  if (first.fullName !== now.fullName) changed.push('seu nome')
+  return changed
+}
 const noticeEl = ref<HTMLElement | null>(null)
 // Criar outra de propósito: esquece a busca e já envia (o botão tocado some; o foco vai ao botão de criar se falhar).
 function createAnyway() {
   found.value = null
   lostSince = ''
   lostNames.clear()
+  lostSent.length = 0
   return submit()
 }
 const submitEl = ref<HTMLButtonElement | null>(null)
@@ -46,6 +59,7 @@ async function submit() {
   // diferença entre o relógio do aparelho e o do servidor.
   const attemptAt = new Date(Date.now() - 2 * 60_000).toISOString()
   const sentName = name.value.trim()
+  const sent: Sent = { name: sentName, legalName: legalName.value.trim(), cnpj: cnpj.value.trim(), fullName: fullName.value.trim() }
   loading.value = true
   try {
     if (lostSince && session.user) {
@@ -57,12 +71,15 @@ async function submit() {
         return
       }
       if (existing) {
-        if (existing.name.trim().toLowerCase() === sentName.toLowerCase()) {
+        const first = lostSent.find((s) => s.name.toLowerCase() === existing.name.trim().toLowerCase())
+        const changed = first ? changedFields(first, sent) : []
+        if (existing.name.trim().toLowerCase() === sentName.toLowerCase() && !changed.length) {
           markSaved()
           await router.replace(`/org/${existing.id}/membros`)
         } else {
-          // Nome diferente do que está na tela: a pessoa decide entre abrir a que já existe e criar outra.
-          found.value = existing
+          // Nome diferente, ou outro campo corrigido depois do primeiro envio: a pessoa decide entre abrir a que já existe e
+          // criar outra; a empresa ficou com os dados do primeiro envio.
+          found.value = { ...existing, changed }
           await nextTick()
           noticeEl.value?.focus()
         }
@@ -78,6 +95,7 @@ async function submit() {
     if (isLostResponse(e)) {
       lostSince ||= attemptAt
       lostNames.add(sentName)
+      lostSent.push(sent)
     }
     error.value = errorMessage(e)
   } finally {
@@ -150,6 +168,12 @@ async function submit() {
           class="warning"
         >
           A empresa «{{ found.name }}» já foi criada na tentativa anterior (a resposta se perdeu).
+          <template v-if="found.changed.length">
+            Ela ficou com os dados do primeiro envio: o que você mudou depois ({{ found.changed.join(', ') }}) não foi gravado.
+            <template v-if="found.changed.includes('seu nome')">
+              Seu nome você corrige em «Meu perfil».
+            </template>
+          </template>
           <RouterLink
             :to="`/org/${found.id}/membros`"
             class="link"
