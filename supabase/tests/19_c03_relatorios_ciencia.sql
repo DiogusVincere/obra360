@@ -244,6 +244,49 @@ select throws_ok($$select public.portal_acknowledge(tests.report_id(1), 'report_
   repeat('b',64), '1')$$, '42501', null, 'Cliente sem vínculo não registra ciência');
 select tests.logout();
 
+-- Cliente revogado (US-05): a sessão do cliente segue válida, mas relatório, ciência e PDF deixam de abrir na hora.
+insert into auth.users (id, email, aud, role, email_confirmed_at)
+values ('c0300000-0000-7000-8000-0000000000f1', 'cli_rev@teste.local', 'authenticated', 'authenticated', now());
+insert into public.organization_members (organization_id, profile_id, role, created_by)
+values (tests.org('A'), 'c0300000-0000-7000-8000-0000000000f1', 'client', tests.uid('admin_a'));
+insert into public.clients (id, organization_id, name, person_type, profile_id, created_by)
+values (tests.report_id(7), tests.org('A'), 'Cliente revogado DEMONSTRATIVO', 'PF', 'c0300000-0000-7000-8000-0000000000f1', tests.uid('admin_a'));
+insert into public.project_clients (organization_id, project_id, client_id, can_acknowledge, created_by)
+values (tests.org('A'), tests.report_id(1), tests.report_id(7), true, tests.uid('admin_a'));
+select set_config('request.jwt.claims', '{"sub":"c0300000-0000-7000-8000-0000000000f1","role":"authenticated"}', true);
+set local role authenticated;
+select is((select count(*) from public.portal_list_reports(tests.report_id(1))), 1::bigint,
+  'Antes da revogação: o cliente vê o relatório publicado');
+select is((select count(*) from public.portal_list_project_updates(tests.report_id(1))), 1::bigint,
+  'Antes da revogação: o cliente vê a atualização publicada');
+reset role;
+set local role service_role;
+select ok(public.get_report_pdf('c0300000-0000-7000-8000-0000000000f1', tests.report_id(10)) like '%/display',
+  'Antes da revogação: o cliente abre o PDF publicado');
+reset role;
+-- get_report_pdf grava o ator também em request.jwt.claim.sub (c03_set_actor), que auth.uid() lê antes dos claims: sem limpar,
+-- o login seguinte do admin_a ainda seria visto como o cliente e revoke_client_access recusaria.
+select tests.logout();
+select set_config('request.jwt.claim.sub', '', true);
+select tests.login('admin_a');
+select lives_ok($$ select public.revoke_client_access(tests.org('A'), tests.report_id(7)) $$, 'Admin revoga o acesso do cliente');
+select tests.logout();
+select set_config('request.jwt.claims', '{"sub":"c0300000-0000-7000-8000-0000000000f1","role":"authenticated"}', true);
+set local role authenticated;
+select is((select count(*) from public.portal_list_reports(tests.report_id(1))), 0::bigint,
+  'Depois da revogação: o cliente não vê relatórios');
+select is((select count(*) from public.portal_list_project_updates(tests.report_id(1))), 0::bigint,
+  'Depois da revogação: o cliente não vê atualizações');
+select throws_ok($$select public.portal_acknowledge(tests.report_id(1), 'report_snapshot', tests.report_id(10),
+  repeat('b',64), '1')$$, '42501', null, 'Depois da revogação: o cliente não registra ciência de relatório');
+reset role;
+set local role service_role;
+select throws_ok($$select public.get_report_pdf('c0300000-0000-7000-8000-0000000000f1', tests.report_id(10))$$, '42501', null,
+  'Depois da revogação: o cliente não abre o PDF');
+reset role;
+select tests.logout();
+select set_config('request.jwt.claim.sub', '', true);
+
 -- Retirada do portal: cliente e links deixam de ver; equipe interna mantém o registro
 select tests.login('admin_a');
 select is(public.withdraw_report(tests.report_id(10)), true, 'Admin retira relatório do portal');
