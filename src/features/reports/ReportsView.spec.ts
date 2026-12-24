@@ -81,6 +81,30 @@ it('o link recém-criado fica quando a sessão é relida para a mesma pessoa e s
   view.unmount()
 })
 
+it('"Abrir PDF" some antes de o link de 60 s vencer; carregar de novo traz outro link', async () => {
+  vi.useFakeTimers()
+  const api = await import('./api')
+  const signed = vi.spyOn(api.reportStorage, 'signedUrl')
+    .mockResolvedValueOnce('http://127.0.0.1/pdf-demonstrativo-1').mockResolvedValueOnce('http://127.0.0.1/pdf-demonstrativo-2')
+  const view = mount(ReportsView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  const openLink = () => view.findAll('a').find((a) => a.text() === 'Abrir PDF')
+  const load = async () => {
+    await view.findAll('button').find((b) => b.text() === 'Carregar PDF')!.trigger('click')
+    await flushPromises()
+  }
+  await load()
+  expect(openLink()!.attributes('href')).toBe('http://127.0.0.1/pdf-demonstrativo-1')
+  await vi.advanceTimersByTimeAsync(50_000)
+  expect(openLink()).toBeUndefined()
+  await load()
+  expect(openLink()!.attributes('href')).toBe('http://127.0.0.1/pdf-demonstrativo-2')
+  expect(signed).toHaveBeenCalledTimes(2)
+  view.unmount()
+  signed.mockRestore()
+  vi.useRealTimers()
+})
+
 it('foto ocultada durante a geração: a próxima tentativa usa outro id; falha de rede repete o mesmo', async () => {
   const api = await import('./api')
   const generate = vi.spyOn(api.reportStorage, 'generate')

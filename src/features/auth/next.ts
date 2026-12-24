@@ -28,7 +28,7 @@ export function safeNext(value: unknown): string {
   }
 }
 
-type Stored = { path?: unknown; email?: unknown; hint?: unknown; exp?: unknown; at?: unknown }
+type Stored = { path?: unknown; email?: unknown; hint?: unknown; exp?: unknown; at?: unknown; via?: unknown }
 
 export const normalizeEmail = (email: string | null | undefined) => (email ?? '').trim().toLowerCase()
 
@@ -72,8 +72,21 @@ function bindStored(stored: Stored, bound: string, storage: Storage, now: number
     if (typeof stored.hint === 'string' && !matchesHint(bound, stored.hint)) { storage.removeItem(KEY); return }
     // Destino sem dono que ficou parado: descarta em vez de ligar a quem pediu o link agora.
     if (typeof stored.at !== 'number' || now - stored.at > BIND_WINDOW_MS) { storage.removeItem(KEY); return }
-    storage.setItem(KEY, JSON.stringify({ ...stored, email: bound }))
+    storage.setItem(KEY, JSON.stringify({ ...stored, email: bound, via: 'request' }))
   }
+}
+
+/**
+ * "Usar outro e-mail" depois de pedir o link: solta o e-mail ligado pelo pedido, para o convite poder seguir o destinatário certo.
+ * Só vale para destino de convite (com dica) que o próprio pedido ligou a este e-mail; a dica continua barrando quem não é o
+ * destinatário. Destino sem dica (rota comum) ou ligado de saída a um e-mail nunca é solto. Renova a janela de 2 min.
+ */
+export function releaseNextEmail(email: string, storage: Storage = sessionStorage, now = Date.now()): void {
+  const stored = read(storage)
+  if (!stored || stored.via !== 'request' || typeof stored.hint !== 'string' || stored.email !== normalizeEmail(email)) return
+  try {
+    storage.setItem(KEY, JSON.stringify({ path: stored.path, hint: stored.hint, exp: stored.exp, at: now }))
+  } catch { /* armazenamento bloqueado */ }
 }
 
 /** Cópia do destino guardado, para devolvê-lo se a entrada falhar (ver `restoreNext`). */
