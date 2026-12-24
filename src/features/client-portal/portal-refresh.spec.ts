@@ -172,3 +172,106 @@ it('Documentos: aviso de versão nova com outra consulta ao mesmo tempo que falh
   expect(view.text()).not.toContain('Versão v1')
   view.unmount()
 })
+
+// Servidor por offset para as listas paginadas (mais recente primeiro).
+const pages = <T>(all: T[], extra: object = {}) => ({ offset = 0, limit = 15 }: { offset?: number; limit?: number }) =>
+  Promise.resolve({ items: all.slice(offset, offset + limit), totalCount: all.length, ...extra })
+
+it('Linha do tempo: voltar à aba mantém as atualizações já carregadas', async () => {
+  const all = Array.from({ length: 40 }, (_, i) => ({ id: `u${i}`, type: 'progress', title: `Atualização ${i} DEMONSTRATIVA`, body: '',
+    published_at: '2026-12-01T12:00:00Z', author_name: null, wbs_node_id: null, wbs_node_name: null }))
+  api.listPortalUpdates.mockImplementation(pages(all))
+  const { current, options } = reloadable(project(10))
+  const view = mount(PortalTimelineView, options)
+  await flushPromises()
+  await view.findAll('button').find((b) => b.text().startsWith('Carregar mais'))!.trigger('click')
+  await flushPromises()
+  expect(view.findAll('article')).toHaveLength(30)
+  api.listPortalUpdates.mockClear()
+  current.value = project(40)
+  await flushPromises()
+  expect(api.listPortalUpdates.mock.calls.map(([input]) => input.offset)).toEqual([0, 15])
+  expect(view.findAll('article')).toHaveLength(30)
+  view.unmount()
+})
+
+it('Galeria: voltar à aba mantém as fotos já carregadas', async () => {
+  const all = Array.from({ length: 60 }, (_, i) => ({ attachment_id: `f${i}`, wbs_node_id: null, service_name: 'Serviço DEMONSTRATIVO',
+    group_id: null, group_name: null, captured_at: null, uploaded_at: '2026-12-01T12:00:00Z', description: null,
+    location_text: null, is_hidden_work: false, width: 10, height: 10 }))
+  api.listPortalPhotos.mockImplementation(pages(all, { hiddenCount: 0 }))
+  const { current, options } = reloadable(project(10))
+  const view = mount(PortalGalleryView, options)
+  await flushPromises()
+  await view.findAll('button').find((b) => b.text().startsWith('Carregar mais'))!.trigger('click')
+  await flushPromises()
+  api.listPortalPhotos.mockClear()
+  current.value = project(40)
+  await flushPromises()
+  expect(api.listPortalPhotos.mock.calls.map(([input]) => input.offset)).toEqual([0, 24])
+  expect(view.findAll('button').find((b) => b.text().startsWith('Carregar mais'))).toBeTruthy()
+  view.unmount()
+})
+
+it('Galeria: etapa que some do seletor volta para todas e avisa', async () => {
+  const ETAPA = '00000000-0000-4000-8000-0000000000e2'
+  const photo = { attachment_id: 'f1', wbs_node_id: null, service_name: 'Serviço DEMONSTRATIVO', group_id: ETAPA,
+    group_name: 'Etapa DEMONSTRATIVA', captured_at: null, uploaded_at: '2026-12-01T12:00:00Z', description: null,
+    location_text: null, is_hidden_work: false, width: 10, height: 10 }
+  // Primeiro a foto da etapa aparece (a etapa entra no seletor); depois, filtrada, a etapa não tem mais foto.
+  api.listPortalPhotos.mockResolvedValueOnce({ items: [photo], totalCount: 1, hiddenCount: 0 })
+    .mockResolvedValue({ items: [], totalCount: 0, hiddenCount: 0 })
+  const view = mount(PortalGalleryView, withProject(project(10)))
+  await flushPromises()
+  await view.get('select').setValue(ETAPA)
+  await flushPromises()
+  expect(api.listPortalPhotos.mock.calls.at(-1)![0]).toMatchObject({ groupId: null })
+  expect((view.get('select').element as HTMLSelectElement).value).toBe('all')
+  expect(view.text()).toContain('A etapa escolhida não tem mais fotos publicadas')
+  view.unmount()
+})
+
+it('Galeria: aviso da etapa que sumiu fica até trocar de obra', async () => {
+  const ETAPA = '00000000-0000-4000-8000-0000000000e3'
+  const photo = { attachment_id: 'f1', wbs_node_id: null, service_name: 'Serviço DEMONSTRATIVO', group_id: ETAPA,
+    group_name: 'Etapa DEMONSTRATIVA', captured_at: null, uploaded_at: '2026-12-01T12:00:00Z', description: null,
+    location_text: null, is_hidden_work: false, width: 10, height: 10 }
+  api.listPortalPhotos.mockResolvedValueOnce({ items: [photo], totalCount: 1, hiddenCount: 0 })
+    .mockResolvedValue({ items: [], totalCount: 0, hiddenCount: 0 })
+  const { current, options } = reloadable(project(10))
+  const view = mount(PortalGalleryView, options)
+  await flushPromises()
+  await view.get('select').setValue(ETAPA)
+  await flushPromises()
+  expect(view.text()).toContain('A etapa escolhida não tem mais fotos publicadas')
+  current.value = project(40)
+  await flushPromises()
+  expect(view.text()).toContain('A etapa escolhida não tem mais fotos publicadas')
+  current.value = { ...project(10), project_id: '00000000-0000-4000-8000-000000000002' } as PortalProjectDetail
+  await flushPromises()
+  expect(view.text()).not.toContain('A etapa escolhida não tem mais fotos publicadas')
+  view.unmount()
+})
+
+it('Documentos: a lista lida depois da falha não substitui uma consulta mais nova que deu certo', async () => {
+  let local!: (list: PortalDocumentItem[]) => void
+  let newer!: (list: PortalDocumentItem[]) => void
+  api.listPortalDocuments.mockResolvedValueOnce([doc('anexo-v1', 1)])
+    .mockImplementationOnce(() => new Promise((resolve) => { local = resolve }))
+    .mockImplementationOnce(() => new Promise((resolve) => { newer = resolve }))
+  vi.spyOn(portalStorage, 'downloadDocumentPdf').mockRejectedValueOnce(new Error('Anexo indisponível'))
+  const { current, options } = reloadable(project(10))
+  const view = mount(PortalDocumentsView, options)
+  await flushPromises()
+  await view.get('button.portal-btn-secondary').trigger('click')
+  await flushPromises()
+  current.value = project(40)
+  await flushPromises()
+  newer([doc('anexo-v3', 3)])
+  await flushPromises()
+  local([doc('anexo-v2', 2)])
+  await flushPromises()
+  expect(view.text()).toContain('v3')
+  expect(view.text()).not.toContain('v2')
+  view.unmount()
+})

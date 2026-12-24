@@ -38,3 +38,9 @@ export function sameUpload(versions: Version[] | null, request: UploadRequest) {
     return target && (v.notes ?? '') === request.notes && request.visible === (doc.published_version_id === v.id)
   }) ?? null
 }
+
+/** Pedido do envio como sameUpload o compara, a partir do formulário recebido (os campos chegam como texto). */
+export function uploadRequest(form: { get(name: string): unknown } | null,
+  fields: { documentId: string; title: string; category: string; notes: string }): UploadRequest {
+  return { ...fields, visible: form?.get('visible') === 'true', requireInternal: form?.get('requireInternal') === 'true' }
+}

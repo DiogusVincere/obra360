@@ -135,3 +135,19 @@ export async function requestLink(page: Page, email: string) {
   await page.getByRole('button', { name: 'Enviar link de acesso' }).click()
   await expect(page.getByText('Link enviado para')).toBeVisible()
 }
+
+/** Administrador DEMONSTRATIVO na empresa/obra do cenário de campo. */
+export async function addAdmin(s: FieldScenario, name = 'Administrador'): Promise<FieldScenario> {
+  const db = admin()
+  const tag = randomUUID().slice(0, 8)
+  const email = `admin-${tag}@teste.local`
+  const password = `Teste-${randomUUID()}`
+  const { data, error } = await db.auth.admin.createUser({ email, password, email_confirm: true })
+  if (error) throw error
+  const check = (r: { error: unknown }) => { if (r.error) throw r.error }
+  check(await db.from('organization_members').insert({ organization_id: s.orgId, profile_id: data.user.id, role: 'admin',
+    can_validate: true, can_publish: true, can_manage_users: true, created_by: s.userId }))
+  // Sem o tag: nomes com 7+ dígitos seguidos são ocultados como telefone, e o tag hex às vezes tem essa sequência.
+  check(await db.from('profiles').update({ full_name: `${name} DEMONSTRATIVO` }).eq('id', data.user.id))
+  return { ...s, userId: data.user.id, email, password }
+}

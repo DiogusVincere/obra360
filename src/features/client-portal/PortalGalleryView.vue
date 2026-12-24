@@ -7,7 +7,7 @@ import PortalBadge from './components/PortalBadge.vue'
 import PortalPhotoThumb from './components/PortalPhotoThumb.vue'
 import { PORTAL_PROJECT_KEY } from './context'
 import { formatTimestampDateTime, photoAltText } from './labels'
-import { loadMoreStable } from './paging'
+import { loadMoreStable, readFromStart } from './paging'
 import { topLevelGroups } from './snapshot'
 
 const PAGE_SIZE = 24
@@ -29,6 +29,7 @@ const hiddenCount = ref(0)
 const loading = ref(true)
 const loadingMore = ref(false)
 const error = ref('')
+const filterNotice = ref('')
 const lightboxOpen = ref(false)
 const lightboxIndex = ref(0)
 let loadSeq = 0
@@ -52,7 +53,8 @@ const selectedServiceName = computed(() => {
 
 const hasMore = computed(() => photos.value.length < totalCount.value)
 
-async function fetchPhotos(append = false) {
+/** `keep`: atualização da mesma lista (volta à aba): relê do início a quantidade que já estava carregada. */
+async function fetchPhotos(append = false, keep = false) {
   const projectId = project.value?.project_id
   if (!projectId) return
   const req = ++loadSeq
@@ -72,11 +74,22 @@ async function fetchPhotos(append = false) {
     })
     const page = append
       ? await loadMoreStable({ current: photos.value, knownTotal: totalCount.value, pageSize: PAGE_SIZE, key: (ph) => ph.attachment_id, fetchPage })
-      : await fetchPage(0)
+      : await readFromStart({ target: keep ? Math.max(PAGE_SIZE, photos.value.length) : PAGE_SIZE, pageSize: PAGE_SIZE,
+        key: (ph) => ph.attachment_id, fetchPage })
     if (req !== loadSeq) return
     photos.value = page.items
     totalCount.value = page.totalCount
     hiddenCount.value = page.hiddenCount
+    // A etapa filtrada saiu do seletor (a última foto dela foi ocultada): sem ela visível, a galeria ficaria vazia sem saída.
+    if (selectedGroupId.value !== 'all' && !groupOptions.value.some((g) => g.id === selectedGroupId.value)) {
+      filterNotice.value = 'A etapa escolhida não tem mais fotos publicadas. Mostrando todas as etapas.'
+      ctx?.announce(filterNotice.value)
+      selectedGroupId.value = 'all'
+      selectedNodeId.value = null
+      // Com a etapa na URL, o watch da rota relê; sem ela, relê aqui.
+      if (route.query.etapa || route.query.servico) void router.replace({ query: { ...route.query, etapa: undefined, servico: undefined } })
+      else void fetchPhotos(false)
+    }
   } catch {
     if (req !== loadSeq) return
     error.value = 'Não foi possível carregar as fotos agora. Verifique sua internet e tente novamente.'
@@ -95,28 +108,34 @@ watch(
   ([current, etapa, servico], previous) => {
     const projectId = current?.project_id
     if (!projectId) return
-    if (!previous || previous[0]?.project_id !== projectId || previous[1] !== etapa || previous[2] !== servico) {
+    // Só outra obra apaga o aviso: o router.replace que o próprio aviso faz muda só a etapa.
+    if (previous?.[0]?.project_id !== projectId) filterNotice.value = ''
+    const sameList = !!previous && previous[0]?.project_id === projectId && previous[1] === etapa && previous[2] === servico
+    if (!sameList) {
       selectedGroupId.value = typeof etapa === 'string' && isUuid(etapa) ? etapa : 'all'
       selectedNodeId.value = typeof servico === 'string' && isUuid(servico) ? servico : null
     }
-    void fetchPhotos(false)
+    void fetchPhotos(false, sameList)
   },
   { immediate: true },
 )
 
 function toggleHiddenOnly() {
+  filterNotice.value = ''
   hiddenOnly.value = !hiddenOnly.value
   ctx?.announce(hiddenOnly.value ? 'Filtro Serviços ocultos ativado.' : 'Filtro Serviços ocultos desativado.')
   void fetchPhotos(false)
 }
 
 function onGroupChange(event: Event) {
+  filterNotice.value = ''
   selectedGroupId.value = (event.target as HTMLSelectElement).value
   selectedNodeId.value = null
   void fetchPhotos(false)
 }
 
 function clearServiceFilter() {
+  filterNotice.value = ''
   selectedNodeId.value = null
   if (route.query.servico) {
     void router.replace({ query: { ...route.query, servico: undefined } })
@@ -228,6 +247,12 @@ function openPhoto(index: number) {
       e manutenções.
     </div>
 
+    <p
+      v-if="filterNotice"
+      class="portal-card"
+    >
+      {{ filterNotice }}
+    </p>
     <div
       v-if="error"
       class="portal-card"

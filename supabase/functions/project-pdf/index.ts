@@ -1,6 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { isSchedulerCall, publicKey, serverKey } from '../_shared/server-key.ts'
-import { pdfLooksComplete, sameUpload } from './checks.ts'
+import { pdfLooksComplete, sameUpload, uploadRequest } from './checks.ts'
 
 const configuredOrigin = Deno.env.get('PROJECT_PDF_ALLOWED_ORIGIN')?.trim()
 const allowedOrigin = configuredOrigin && URL.canParse(configuredOrigin) &&
@@ -160,9 +160,7 @@ Deno.serve(async (request) => {
       .select('id, document_id, notes, documents!document_versions_document_fk(title, category, visible_to_client, published_version_id, archived_at)')
       .eq('organization_id', orgId).eq('project_id', projectId).in('attachment_id', sameFile.map((a) => a.id))
     if (versionsError) console.error('project-pdf: consulta de reenvio', versionsError.code)
-    const kept = sameUpload(versions, {
-      documentId, title, category, notes, visible: form?.get('visible') === 'true', requireInternal: form?.get('requireInternal') === 'true',
-    })
+    const kept = sameUpload(versions, uploadRequest(form, { documentId, title, category, notes }))
     if (kept) return response({ versionId: kept.id })
   }
 

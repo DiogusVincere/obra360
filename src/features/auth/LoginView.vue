@@ -3,6 +3,7 @@ import { nextTick, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useSessionStore } from './session'
 import CodeSignIn from './CodeSignIn.vue'
+import { releaseNextEmail } from './next'
 import { errorMessage } from '@/shared/lib/errors'
 import { rememberFocus } from '@/shared/lib/focus'
 import { trackUnsavedEdits } from '@/shared/lib/unsavedEdits'
@@ -25,6 +26,8 @@ onMounted(() => { if ('next' in route.query) void router.replace({ path: route.p
 
 // O botão focado some ao voltar para o formulário: o foco vai para o campo de e-mail que reaparece.
 async function useOtherEmail() {
+  // Quem errou o e-mail não perde o convite: o destino volta a valer para o destinatário certo (a dica continua barrando os outros).
+  releaseNextEmail(email.value)
   sent.value = false
   await nextTick()
   document.getElementById('email')?.focus()

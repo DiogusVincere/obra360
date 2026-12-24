@@ -95,6 +95,14 @@ describe('transição de identidade no store de sessão', () => {
     expect(h.goTo).toHaveBeenCalledWith('/entrar')
   })
 
+  it('signOut({ keepNext }): mantém o destino guardado (sair e pedir outro link); o sair normal continua apagando', async () => {
+    sessionStorage.setItem('obra360.postLoginNext', '{"path":"/convite/x"}')
+    const store = await started()
+    await store.signOut({ keepNext: true })
+    expect(sessionStorage.getItem('obra360.postLoginNext')).toBe('{"path":"/convite/x"}')
+    expect(h.goTo).toHaveBeenCalledWith('/entrar')
+  })
+
   it('signOut: guarda o trabalho das telas sob o dono antes de sair e não trava se o signOut local pendurar', async () => {
     vi.useFakeTimers()
     const hook = vi.fn()
