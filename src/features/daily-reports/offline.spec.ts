@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { db } from '@/features/offline/db'
 import { discard, enqueue, flush, freezeSubmissions, resetSyncForTests, setUserProvider } from '@/features/offline/sync'
 import { saveDraft, type DraftInput } from './api'
-import { confirmedDraft, pendingDraft, persistDraftForOwner, queueDraft, RDO_DRAFT_OP, RDO_SIDES_OP, registerRdoHandlers } from './offline'
+import { confirmedDraft, ownRevision, pendingDraft, persistDraftForOwner, queueDraft, RDO_DRAFT_OP, RDO_SIDES_OP, registerRdoHandlers } from './offline'
 
 vi.mock('./api', () => ({ saveDraft: vi.fn() }))
 
@@ -49,6 +49,19 @@ it('coalesce gravações offline sobre a revisão base e guarda a revisão confi
   expect(await stored()).toBeUndefined()
   expect(await confirmed()).toMatchObject({ ...newer, revision: 2 })
   expect(await confirmed('outra-pessoa')).toBeUndefined()
+})
+
+it('servidor gravou e a cópia de confirmação falha (aparelho sem espaço): o envio sai da fila mesmo assim', async () => {
+  expect(await queueDraft(newer, false)).toBe('queued')
+  network.onLine = true
+  vi.mocked(saveDraft).mockResolvedValue(2)
+  const put = vi.spyOn(db.cache, 'put').mockRejectedValueOnce(new DOMException('Sem espaço', 'QuotaExceededError'))
+  await flush({ force: true })
+  put.mockRestore()
+  expect(await db.outbox.count()).toBe(0)
+  expect(await confirmed()).toBeUndefined()
+  // Sem a cópia, a revisão seguinte é a que a tela carregou: o servidor recusa por conflito (40001), sem sobrescrever.
+  expect(await ownRevision('user', newer)).toBe(1)
 })
 
 it('envia equipamentos e anotações novos e guarda a confirmação sem espaços nas pontas', async () => {

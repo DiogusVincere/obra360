@@ -1,4 +1,5 @@
 // PDF de documento da obra pela tela, contra a função project-pdf e o Storage locais (sem simular). Dados DEMONSTRATIVOS.
+import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 import { addAdmin, admin, fieldScenario, signIn } from './support'
 
@@ -16,10 +17,10 @@ test('documento enviado pela tela é gravado e baixado pelo link assinado', asyn
   const { data: versions } = await admin().from('document_versions').select('id').eq('project_id', boss.projectId)
   expect(versions).toHaveLength(1)
 
-  // O app troca a página pelo link assinado do Storage (o navegador pode baixar em vez de abrir): lê o link e baixa por fora.
-  const signed = page.waitForRequest((r) => r.url().includes('/storage/v1/object/sign/org-files/'))
-  await page.getByRole('button', { name: 'Baixar versão 1' }).click()
-  const response = await fetch((await signed).url())
-  expect(response.status).toBe(200)
-  expect(Buffer.from(await response.arrayBuffer()).equals(PDF)).toBe(true)
+  // O app troca a página pelo link assinado do Storage, que vem com download: o navegador baixa o arquivo.
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Baixar versão 1' }).click(),
+  ])
+  expect(readFileSync(await download.path()).equals(PDF)).toBe(true)
 })
