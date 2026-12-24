@@ -23,7 +23,7 @@ import net from 'node:net'
 import path from 'node:path'
 import readline from 'node:readline/promises'
 import { autoConfirmed, confirmationCode, emailProblems, forbiddenSecretsProblem, jobOutcome, mainProblem, orderProblem,
-  partMb, PUBLISHED_PATHS, runningStackProblem, untrackedProblem }
+  otherSupabaseOrigin, partMb, PUBLISHED_PATHS, runningStackProblem, untrackedProblem }
   from './deploy-checks.mjs'
 
 const OPTIONS = ['--ensaio', '--sem-navegador', '--usar-supabase-no-ar']
@@ -359,6 +359,16 @@ step('confere', ENSAIO ? 'Subir o Supabase local' : 'Confirmar o projeto de dest
   console.log(`      Supabase: projeto ${E.SUPABASE_PROJECT_REF}`)
   // Homologação e produção na mesma conta publicam no mesmo Worker: o destino do site também precisa ser conferido.
   console.log(`      Cloudflare: conta ${E.CLOUDFLARE_ACCOUNT_ID}  ·  Worker ${workerName()}  ·  site ${ctx.siteUrl}`)
+  // O Worker é um só por conta: se o site já publicado usa outro Supabase, este deploy o trocaria. Vale mesmo com
+  // DEPLOY_CONFIRMAR; sem site no ar (ainda não publicado, sem resposta), não há o que trocar.
+  const live = await fetch(`${ctx.siteUrl}/`, { redirect: 'manual', signal: AbortSignal.timeout(15_000) }).catch(() => null)
+  const other = otherSupabaseOrigin(live?.headers.get('content-security-policy'), ctx.supabaseUrl)
+  if (other) {
+    console.log(`      ATENÇÃO: ${ctx.siteUrl} já usa o Supabase ${other}; este deploy o trocaria por ${ctx.supabaseUrl}.`
+      + ' Se isso é homologação e produção na mesma conta Cloudflare, pare: use uma conta Cloudflare por ambiente (roteiro, "Um site, um banco").')
+    const typed = await ask('      Para publicar por cima mesmo assim, digite TROCAR e tecle Enter.')
+    if (typed !== 'TROCAR') fail('o site publicado usa outro Supabase e a troca não foi confirmada; nada foi alterado.')
+  }
   // Automática só com os dois destinos: o mesmo projeto numa conta Cloudflare trocada também pergunta.
   if (autoConfirmed(E.DEPLOY_CONFIRMAR, E.SUPABASE_PROJECT_REF, E.CLOUDFLARE_ACCOUNT_ID)) return
   if (E.DEPLOY_CONFIRMAR) console.log('      DEPLOY_CONFIRMAR não confere com os destinos acima: confirme digitando.')
@@ -529,7 +539,8 @@ step('depois', 'Conferir buckets, acessos da Data API e gatilho de senha', () =>
     has_column_privilege('authenticated', 'public.profiles', 'full_name', 'SELECT') as perfis,
     has_column_privilege('service_role', 'public.attachments', 'storage_key', 'SELECT') as anexos,
     has_column_privilege('service_role', 'public.data_exports', 'parts', 'SELECT') as exportacoes,
-    has_column_privilege('service_role', 'public.document_versions', 'attachment_id', 'SELECT') as documentos`)
+    has_column_privilege('service_role', 'public.document_versions', 'attachment_id', 'SELECT') as documentos,
+    has_column_privilege('service_role', 'public.documents', 'published_version_id', 'SELECT') as publicacao`)
   const denied = Object.entries(grants ?? {}).filter(([, v]) => !yes(v)).map(([k]) => k)
   if (!grants || denied.length) fail(`acesso da Data API faltando: ${denied.join(', ') || 'consulta vazia'}. Chame quem mantém o código.`)
   const [trigger] = sql("select tgenabled from pg_trigger where tgname = 'drop_unused_password' and tgrelid = 'auth.users'::regclass")

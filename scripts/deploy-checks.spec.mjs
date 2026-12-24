@@ -1,8 +1,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { autoConfirmed, confirmationCode, emailProblems, forbiddenSecretsProblem, jobOutcome, mainProblem, orderProblem, partMb,
-  runningStackProblem, untrackedProblem }
+import { autoConfirmed, confirmationCode, emailProblems, forbiddenSecretsProblem, jobOutcome, mainProblem, orderProblem,
+  otherSupabaseOrigin, partMb, runningStackProblem, untrackedProblem }
   from './deploy-checks.mjs'
 
 describe('mainProblem', () => {
@@ -156,5 +156,26 @@ describe('orderProblem', () => {
     expect(declared).toHaveLength((source.match(/\bstep\(/g) ?? []).length)
     expect(declared.map((s) => s.name)).toContain('Aplicar as migrações')
     expect(orderProblem(declared)).toBeNull()
+  })
+})
+
+describe('otherSupabaseOrigin', () => {
+  const csp = "default-src 'self'; connect-src 'self' https://abcdefghijklmnopqrst.supabase.co; img-src 'self' https://abcdefghijklmnopqrst.supabase.co"
+  it('o mesmo projeto, sem CSP ou sem Supabase nela: nada a trocar', () => {
+    expect(otherSupabaseOrigin(csp, 'https://abcdefghijklmnopqrst.supabase.co')).toBeNull()
+    expect(otherSupabaseOrigin(null, 'https://abcdefghijklmnopqrst.supabase.co')).toBeNull()
+    expect(otherSupabaseOrigin("default-src 'self'", 'https://abcdefghijklmnopqrst.supabase.co')).toBeNull()
+  })
+  it('outro projeto na CSP do site publicado é acusado', () => {
+    expect(otherSupabaseOrigin(csp, 'https://zzzzzzzzzzzzzzzzzzzz.supabase.co')).toBe('https://abcdefghijklmnopqrst.supabase.co')
+  })
+})
+
+describe('checagem da Data API', () => {
+  it('deploy.mjs confere a coluna documents.published_version_id que o reenvio de PDF usa (migração 20261231000400)', () => {
+    const migration = fs.readFileSync(path.join(process.cwd(), 'supabase', 'migrations', '20261231000400_grants_reenvio_pdf.sql'), 'utf8')
+    expect(migration).toMatch(/grant select \([^)]*published_version_id[^)]*\)\s+on public\.documents to service_role/)
+    const source = fs.readFileSync(path.join(process.cwd(), 'scripts', 'deploy.mjs'), 'utf8')
+    expect(source).toContain("has_column_privilege('service_role', 'public.documents', 'published_version_id', 'SELECT')")
   })
 })

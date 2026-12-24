@@ -105,6 +105,15 @@ export function forbiddenSecretsProblem(names) {
     : null
 }
 
+/**
+ * Outro projeto Supabase na CSP do site que já está publicado (null = nenhum, ou o mesmo). O Worker obra360-web é um só por
+ * conta Cloudflare: publicar por cima do site de outro ambiente troca o banco dele.
+ */
+export function otherSupabaseOrigin(csp, supabaseUrl) {
+  const found = String(csp ?? '').match(/https:\/\/[a-z0-9-]+\.supabase\.co/gi) ?? []
+  return found.find((origin) => origin.toLowerCase() !== String(supabaseUrl).toLowerCase()) ?? null
+}
+
 /** Nenhum passo que grava antes da última conferência que só lê: se a conferência falhar, nada pode ter mudado. */
 export function orderProblem(steps) {
   const lastCheck = steps.findLastIndex((s) => s.kind === 'confere')
