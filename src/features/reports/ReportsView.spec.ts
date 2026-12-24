@@ -153,6 +153,28 @@ it('recusa atrasada da obra anterior não troca o id da geração da obra nova',
   generate.mockRestore()
 })
 
+// US-30: "A URL não contém nome, CPF nem e-mail": o link gerado leva só o token, depois do #, sem caminho com dados.
+it('US-30: o link do relatório é a origem do app + /relatorio# + o token de 64 hexadecimais, e nada mais', async () => {
+  const { createReportLink } = await vi.importActual<typeof import('./api')>('./api')
+  const token = 'a1'.repeat(32)
+  const rpc = vi.fn(async () => ({ data: { token, expires_at: '2026-12-30T12:00:00Z', name: 'Pessoa DEMONSTRATIVA', email: 'pessoa@example.com' }, error: null }))
+  const supabase = (await import('@/services/supabase')).supabase as unknown as { rpc: unknown }
+  const antes = supabase.rpc
+  supabase.rpc = rpc
+  try {
+    const url = new URL(await createReportLink('relatorio-1', 7))
+    expect(url.origin).toBe(window.location.origin)
+    expect(url.pathname).toBe('/relatorio')
+    expect(url.search).toBe('')
+    expect(url.hash).toBe(`#${token}`)
+    expect(url.href).not.toMatch(/Pessoa|DEMONSTRATIVA|@|example\.com|relatorio-1/)
+    expect(rpc).toHaveBeenCalledWith('create_report_link', { p_report: 'relatorio-1', p_days: 7 })
+    // Token fora do formato: nenhum link sai.
+    rpc.mockResolvedValueOnce({ data: { token: 'curto' }, error: null } as never)
+    await expect(createReportLink('relatorio-1', 7)).rejects.toThrow('Link indisponível.')
+  } finally { supabase.rpc = antes }
+})
+
 it('período fora do limite do banco: avisa antes de enviar (semanal até 7 dias, fim não pode ser futuro)', async () => {
   const api = await import('./api')
   const generate = vi.spyOn(api.reportStorage, 'generate')
