@@ -575,6 +575,8 @@ async function addNode() {
     return
   }
   const siblings = nodes.value.filter((n) => (n.parent_id ?? '') === f.parentId)
+  // O formulário segue editável durante a gravação: só limpa o campo que ainda tem o valor enviado (como run faz com o motivo).
+  const sent = { name: f.name, plannedQty: f.plannedQty, weight: f.weight, unit: f.unit }
   const ok = await runOnline(() => createNode({
     organization_id: props.orgId,
     project_id: props.projectId,
@@ -594,8 +596,12 @@ async function addNode() {
       : {}),
   }), 'Item incluído na EAP.')
   if (!ok) return
-  newNode.value = { ...newNode.value, name: '', plannedQty: '' }
-  newNodeSaved()
+  const now = newNode.value
+  const name = now.name === sent.name ? '' : now.name
+  const plannedQty = now.plannedQty === sent.plannedQty ? '' : now.plannedQty
+  newNode.value = { ...now, name, plannedQty }
+  // Digitado durante a gravação continua contando para a pergunta de "não salvo".
+  if (!name && !plannedQty && now.weight === sent.weight && now.unit === sent.unit) newNodeSaved()
 }
 
 const formatNumber = (v: number | string | null) =>

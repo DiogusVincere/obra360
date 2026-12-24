@@ -11,6 +11,7 @@ import WbsView from './WbsView.vue'
 const START = vi.hoisted(() => ({ name: 'Alvenaria DEMONSTRATIVO', weight: 1, percent: 10 }))
 const answers = vi.hoisted(() => ({ link: null as unknown, wait: null as Promise<void> | null, edit: false, second: false, ...START }))
 const setWeight = vi.hoisted(() => vi.fn(async () => undefined))
+const createNode = vi.hoisted(() => vi.fn(async () => undefined))
 const submit = vi.hoisted(() => vi.fn(async (): Promise<string> => 'sent'))
 vi.mock('@/services/supabase', () => {
   const query = (answer: () => unknown) => {
@@ -46,6 +47,7 @@ vi.mock('./api', async (original) => ({
   listTemplates: async () => [{ id: 'modelo', name: 'Modelo DEMONSTRATIVO', description: null, is_demo: false }],
   updateNode: async () => undefined,
   setWeight,
+  createNode,
 }))
 
 const ALLOWED = { data: { can_update_services: true, can_publish: false }, error: null }
@@ -430,4 +432,29 @@ it('confirmar concluir com um envio com erro no serviço fecha o diálogo, mostr
   expect(submit).not.toHaveBeenCalled()
   view.unmount()
   view = undefined as never
+})
+
+/** Campo do formulário "Incluir item na EAP". */
+const newField = (label: string) => view.get('form[aria-label="Incluir item na EAP"]').findAll('label')
+  .filter((l) => l.text().startsWith(label)).map((l) => l.find('input')).find((i) => i.exists())!
+
+it('incluir item: nome digitado para o próximo durante a gravação não é apagado; o enviado é limpo', async () => {
+  answers.edit = true
+  await open(ALLOWED)
+  await vi.waitFor(() => expect(view.find('form[aria-label="Incluir item na EAP"]').exists()).toBe(true))
+  let saved!: () => void
+  createNode.mockImplementationOnce(() => new Promise((resolve) => { saved = () => resolve(undefined) }))
+  await newField('Nome').setValue('Fundação DEMONSTRATIVA')
+  await view.get('form[aria-label="Incluir item na EAP"]').trigger('submit')
+  await newField('Nome').setValue('Sapatas DEMONSTRATIVO')
+  saved()
+  await vi.waitFor(() => expect(view.text()).toContain('Item incluído na EAP.'))
+  expect(createNode).toHaveBeenCalledWith(expect.objectContaining({ name: 'Fundação DEMONSTRATIVA' }))
+  expect((newField('Nome').element as HTMLInputElement).value).toBe('Sapatas DEMONSTRATIVO')
+  expect(hasUnsavedEdits()).toBe(true)
+
+  await view.get('form[aria-label="Incluir item na EAP"]').trigger('submit')
+  await vi.waitFor(() => expect(createNode).toHaveBeenCalledTimes(2))
+  await vi.waitFor(() => expect((newField('Nome').element as HTMLInputElement).value).toBe(''))
+  expect(hasUnsavedEdits()).toBe(false)
 })
