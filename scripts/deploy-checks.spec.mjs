@@ -121,6 +121,17 @@ describe('runningStackProblem', () => {
   })
 })
 
+describe('lista "Falta fazer à mão"', () => {
+  it('o roteiro e o script listam o mesmo número de itens', () => {
+    const script = fs.readFileSync(path.join(process.cwd(), 'scripts', 'deploy.mjs'), 'utf8')
+    const inScript = script.match(/const MANUAL = \[\n([\s\S]*?)\n\]/)[1].split('\n').filter((l) => /^ {2}['`]/.test(l)).length
+    const guide = fs.readFileSync(path.join(process.cwd(), 'docs', 'implantacao', 'roteiro.md'), 'utf8').replace(/\r\n/g, '\n')
+    const inGuide = guide.split('**Depois, à mão**')[1].split('\n\n')[0].split('\n').filter((l) => l.startsWith('- ')).length
+    expect(inScript).toBeGreaterThan(0)
+    expect(inGuide).toBe(inScript)
+  })
+})
+
 describe('orderProblem', () => {
   it('acusa passo que grava antes da última conferência', () => {
     expect(orderProblem([{ kind: 'confere', name: 'A' }, { kind: 'grava', name: 'Migrações' }, { kind: 'confere', name: 'Vault' }]))
