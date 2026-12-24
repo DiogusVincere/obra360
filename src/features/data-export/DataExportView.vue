@@ -25,6 +25,8 @@ const refreshFailed = ref(false)
 const now = ref(Date.now())
 const clock = setInterval(() => { now.value = Date.now() }, 1000)
 let timer: ReturnType<typeof setInterval> | undefined
+// Fora da tela, uma resposta que chega depois não pode criar acompanhamento: ninguém mais o pararia.
+let unmounted = false
 
 // Só ajusta a interface: quem decide é o banco (request_data_export e RLS de data_exports).
 const isAdmin = computed(() => me.value?.role === 'admin')
@@ -50,7 +52,7 @@ async function refresh() {
       live.value = `Exportação de ${formatDateTime(row.created_at)}: ${stateLabels[stateOf(row)]}.`
     }
   }
-  if (inProgress.value && !timer) timer = setInterval(() => void refreshQuietly(), 5000)
+  if (inProgress.value && !timer && !unmounted) timer = setInterval(() => void refreshQuietly(), 5000)
   if (!inProgress.value && timer) stopPolling()
 }
 
@@ -97,6 +99,7 @@ async function load() {
 // Carrega de novo ao trocar de empresa na mesma tela: nada da empresa anterior (linhas, links, consulta) fica.
 watch(() => props.orgId, load, { immediate: true })
 onBeforeUnmount(() => {
+  unmounted = true
   stopPolling()
   clearInterval(clock)
 })
@@ -109,7 +112,10 @@ async function start() {
     await requestExport(props.orgId)
     notice.value = 'Exportação solicitada. Acompanhe o andamento abaixo; esta página atualiza sozinha.'
     focusLater('#export-notice')
-    await refresh()
+    // O pedido já foi aceito: o acompanhamento começa mesmo se a primeira leitura falhar (o aviso discreto mostra a falha).
+    if (unmounted) return
+    if (!timer) timer = setInterval(() => void refreshQuietly(), 5000)
+    await refreshQuietly()
   } catch (e) {
     error.value = errorMessage(e)
     focusLater('#export-error')
@@ -185,13 +191,14 @@ async function showLinks(row: DataExport) {
     >
       {{ live }}
     </div>
-    <p
-      v-if="loaded && !loadFailed && !isAdmin"
-      role="alert"
-      class="warning"
-    >
-      Só o administrador da empresa pode exportar os dados.
-    </p>
+    <div role="alert">
+      <p
+        v-if="loaded && !loadFailed && !isAdmin"
+        class="warning"
+      >
+        Só o administrador da empresa pode exportar os dados.
+      </p>
+    </div>
     <template v-if="isAdmin">
       <section
         class="panel"
@@ -248,13 +255,14 @@ async function showLinks(row: DataExport) {
             Atualizar agora
           </button>
         </p>
-        <p
-          v-if="refreshFailed"
-          role="status"
-          class="hint"
-        >
-          Não foi possível atualizar; tentando de novo.
-        </p>
+        <div role="status">
+          <p
+            v-if="refreshFailed"
+            class="hint"
+          >
+            Não foi possível atualizar; tentando de novo.
+          </p>
+        </div>
         <p v-if="loaded && !rows.length">
           Nenhuma exportação solicitada ainda.
         </p>
@@ -328,7 +336,8 @@ async function showLinks(row: DataExport) {
                 </li>
               </ol>
               <details>
-                <summary>Detalhes técnicos</summary>
+                <!-- Um por exportação: o leitor de tela distingue pela data, o texto visível não muda. -->
+                <summary>Detalhes técnicos<span class="sr-only"> da exportação de {{ formatDateTime(row.created_at) }}</span></summary>
                 <small
                   v-for="link in links[row.id]!.items"
                   :key="link.n"
@@ -349,5 +358,6 @@ async function showLinks(row: DataExport) {
 .touch { min-height: 44px; }
 .download { display: inline-flex; align-items: center; min-height: 44px; }
 .sr-live { min-height: 0; }
+summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; }
 #export-error:focus, #export-notice:focus { outline: 2px solid currentColor; }
 </style>

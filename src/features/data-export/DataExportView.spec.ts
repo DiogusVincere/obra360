@@ -36,7 +36,7 @@ const button = (text: string) => view.findAll('button').find((b) => b.text().inc
 it('só o admin vê a exportação; os demais não chegam a consultar', async () => {
   vi.mocked(myPermissions).mockResolvedValue({ memberId: 'm', role: 'engineer', canManageUsers: true })
   await open()
-  expect(view.get('p.warning[role="alert"]').text()).toContain('Só o administrador da empresa pode exportar os dados.')
+  expect(view.get('[role="alert"] p.warning').text()).toContain('Só o administrador da empresa pode exportar os dados.')
   expect(button('Solicitar exportação')).toBeUndefined()
   expect(listExports).not.toHaveBeenCalled()
 })
@@ -176,4 +176,55 @@ it('vencida e com falha não oferecem links; a falha mostra o motivo', async () 
   expect(view.text()).not.toContain('lease expired')
   expect(view.find('[aria-label^="Gerar links da exportação"]').exists()).toBe(false)
   expect(button('Solicitar exportação')!.attributes('disabled')).toBeUndefined()
+})
+
+it('pedido aceito com a primeira leitura falhando: o acompanhamento começa mesmo assim e mostra o pedido depois', async () => {
+  vi.useFakeTimers()
+  vi.mocked(requestExport).mockResolvedValue('nova')
+  await open()
+  vi.mocked(listExports).mockRejectedValueOnce(new Error('Failed to fetch'))
+  await button('Solicitar exportação')!.trigger('click')
+  await flushPromises()
+  expect(view.get('#export-notice').text()).toContain('Exportação solicitada')
+  expect(view.find('#export-error').text()).toBe('')
+  vi.mocked(listExports).mockResolvedValue([row('nova', 'running')])
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(view.text()).toContain('Em preparo')
+})
+
+it('regiões de aviso e erro existem antes da mensagem, para o leitor de tela anunciar a mudança', async () => {
+  await open()
+  expect(view.find('#export-error[role="alert"]').text()).toBe('')
+  expect(view.find('#export-notice[role="status"]').text()).toBe('')
+  expect(view.findAll('[role="status"]').length).toBeGreaterThanOrEqual(3)
+})
+
+it('sair da tela durante o pedido: a resposta que chega depois não deixa acompanhamento rodando', async () => {
+  vi.useFakeTimers()
+  let accept!: (id: string) => void
+  vi.mocked(requestExport).mockReturnValue(new Promise((resolve) => { accept = resolve }))
+  await open()
+  await button('Solicitar exportação')!.trigger('click')
+  view.unmount()
+  view = undefined!
+  vi.mocked(listExports).mockClear()
+  vi.mocked(listExports).mockResolvedValue([row('nova', 'running')])
+  accept('nova')
+  await flushPromises()
+  await vi.advanceTimersByTimeAsync(20_000)
+  expect(listExports).not.toHaveBeenCalled()
+})
+
+it('cada exportação tem o próprio "Detalhes técnicos", distinto pela data para o leitor de tela', async () => {
+  vi.mocked(listExports).mockResolvedValue([
+    row('a', 'ready', { expires_at: future, created_at: '2026-12-10T12:00:00Z' }),
+    row('b', 'ready', { expires_at: future, created_at: '2026-12-11T12:00:00Z' }),
+  ])
+  vi.mocked(exportLinks).mockResolvedValue([{ n: 1, bytes: 10, sha256: 'a'.repeat(64), url: 'https://exemplo.supabase.co/p1' }])
+  await open()
+  for (const b of view.findAll('[aria-label^="Gerar links da exportação"]')) { await b.trigger('click'); await flushPromises() }
+  const names = view.findAll('li summary').map((s) => s.text())
+  expect(names).toHaveLength(2)
+  expect(new Set(names).size).toBe(2)
+  expect(names.every((n) => n.startsWith('Detalhes técnicos da exportação de '))).toBe(true)
 })

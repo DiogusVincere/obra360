@@ -57,6 +57,25 @@ export async function createOrganization(input: { name: string; legalName?: stri
   return data
 }
 
+/**
+ * Empresa que esta pessoa acabou de criar como administradora (com um dos nomes enviados, desde `since`). Serve para não repetir uma criação
+ * cuja resposta se perdeu: o RPC já gravou, e criar de novo faria uma segunda empresa. Sem rede, falha na hora.
+ */
+export async function findJustCreatedOrganization(profileId: string, names: string[], since: string): Promise<{ id: string; name: string } | null> {
+  const { data, error } = await supabase
+    .from('organization_members')
+    .select('organization_id, organizations(name)')
+    .eq('profile_id', profileId)
+    .eq('role', 'admin')
+    .eq('status', 'active')
+    .gte('created_at', since)
+    .retry(false)
+  if (error) throw error
+  const wanted = new Set(names.map((n) => n.trim().toLowerCase()))
+  const found = (data ?? []).find((m) => m.organizations && wanted.has(m.organizations.name.trim().toLowerCase()))
+  return found?.organizations ? { id: found.organization_id, name: found.organizations.name } : null
+}
+
 export async function listMembers(orgId: string) {
   const { data, error } = await supabase
     .from('organization_members')
@@ -89,7 +108,9 @@ export function canManageUsers(role: MemberRole, flag: boolean): boolean {
 }
 
 export async function setCanValidate(memberId: string, value: boolean) {
-  const { error } = await supabase.from('organization_members').update({ can_validate: value }).eq('id', memberId)
+  // .select().single(): se a RLS filtra a linha (a pessoa perdeu a permissão com a tela aberta), nada muda e isto tem de falhar.
+  const { error } = await supabase.from('organization_members').update({ can_validate: value }).eq('id', memberId).select('id').single()
+  if (error?.code === 'PGRST116') throw new Error('Não foi possível alterar: você não tem mais permissão para esta pessoa. Atualize a página.')
   if (error) throw error
 }
 

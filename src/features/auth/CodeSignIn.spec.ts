@@ -129,3 +129,57 @@ it('"Já tenho um código" abre o campo do código e leva o foco a ele', async (
   expect(document.activeElement).toBe(view.get('#codigo').element)
   view.unmount()
 })
+
+it('errar o e-mail na primeira tentativa não apaga o retorno ao convite', async () => {
+  // Convite aberto sem e-mail conhecido, só com a dica ("pe***@example.com").
+  saveNext('/convite/abc', undefined, undefined, undefined, 'pe***@example.com')
+  h.verifyOtp.mockRejectedValueOnce({ code: 'otp_expired', status: 403, message: 'Token has expired or is invalid' })
+  const wrong = mount(CodeSignIn, { props: { email: 'outra@example.com' } })
+  await wrong.get('input').setValue('123456')
+  await wrong.get('form').trigger('submit')
+  await flushPromises()
+  expect(h.replace).not.toHaveBeenCalled()
+  const right = mount(CodeSignIn, { props: { email } })
+  await right.get('input').setValue('123456')
+  await right.get('form').trigger('submit')
+  await flushPromises()
+  expect(h.replace).toHaveBeenCalledExactlyOnceWith('/convite/abc')
+})
+
+const storedPath = () => (JSON.parse(sessionStorage.getItem('obra360.postLoginNext') ?? 'null') as { path?: string } | null)?.path
+const expired = { code: 'otp_expired', status: 403, message: 'Token has expired or is invalid' }
+
+async function submitCode(address: string) {
+  const view = mount(CodeSignIn, { props: { email: address } })
+  await view.get('input').setValue('123456')
+  await view.get('form').trigger('submit')
+  await flushPromises()
+}
+
+it('e-mail errado que ainda casa com a dica do convite: a tentativa certa seguinte ainda volta ao convite', async () => {
+  saveNext('/convite/abc', undefined, undefined, undefined, 'pe***@example.com')
+  h.verifyOtp.mockRejectedValueOnce(expired)
+  await submitCode('pessoa.errada@example.com')
+  expect(h.replace).not.toHaveBeenCalled()
+  await submitCode(email)
+  expect(h.replace).toHaveBeenCalledExactlyOnceWith('/convite/abc')
+})
+
+it('destino sem dica: o e-mail errado não prende o destino a ele', async () => {
+  saveNext('/convite/abc')
+  h.verifyOtp.mockRejectedValueOnce(expired)
+  await submitCode('outra@example.com')
+  await submitCode(email)
+  expect(h.replace).toHaveBeenCalledExactlyOnceWith('/convite/abc')
+})
+
+it('se o destino mudou durante a espera, a falha não o devolve ao valor antigo', async () => {
+  saveNext('/convite/abc')
+  h.verifyOtp.mockImplementationOnce(async () => {
+    saveNext('/convite/outro', undefined, undefined, email)
+    throw expired
+  })
+  await submitCode(email)
+  expect(storedPath()).toBe('/convite/outro')
+})
+

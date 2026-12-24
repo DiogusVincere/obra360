@@ -19,10 +19,12 @@ const email = ref('')
 trackUnsavedEdits(() => !!email.value.trim())
 const role = ref<MemberRole>('collaborator')
 const inviteCanValidate = ref(false)
-watch(role, (value) => (inviteCanValidate.value = defaultCanValidate(value)))
+watch(role, (value) => (inviteCanValidate.value = canGrantValidate.value && defaultCanValidate(value)))
 const lastLink = ref('')
 trackOpenLink(() => !!lastLink.value && NEW_LINK_HINT)
 const lastExpiry = ref('')
+const lastInvitationId = ref('')
+const invitationsFailed = ref(false)
 // O link só existe no navegador de quem acabou de gerar (o banco guarda apenas o hash).
 const knownLinks = ref<Record<string, string>>({})
 const copiedId = ref('')
@@ -31,6 +33,17 @@ const inviting = ref(false)
 const copyMessage = ref('')
 const errorEl = ref<HTMLElement | null>(null)
 const linkInput = ref<HTMLInputElement | null>(null)
+const noticeEl = ref<HTMLElement | null>(null)
+const listHeadEl = ref<HTMLElement | null>(null)
+const emailEl = ref<HTMLInputElement | null>(null)
+// Falha ao gerar o convite: o erro fica ligado ao campo de e-mail (aria-describedby).
+const inviteFailed = ref(false)
+const EMAIL_ERROR = /endereço de e-mail|e-mail inválido/i
+// Só mexe no foco se ele ainda está onde a pessoa deixou (corpo da página ou o controle que disparou a ação).
+const focusFree = (opener: Element | null) => {
+  const now = document.activeElement
+  return !now || now === document.body || now === opener
+}
 async function fail(message: string) {
   error.value = message
   await nextTick()
@@ -40,51 +53,104 @@ const session = useSessionStore()
 const me = ref<MyPermissions | null>(null)
 // Só controla a interface; quem decide é o banco (RLS + guard_member_change).
 const canManage = computed(() => me.value?.canManageUsers === true)
+const isAdmin = computed(() => me.value?.role === 'admin')
+// Conceder "pode validar": só administrador ou quem já valida (o banco recusa o resto; aqui a opção nem aparece).
+const canGrantValidate = computed(() => isAdmin.value || members.value.find((m) => m.id === me.value?.memberId)?.can_validate === true)
 
 async function load() {
   const uid = session.user?.id
   me.value = uid ? await myPermissions(props.orgId, uid) : null
   members.value = await listMembers(props.orgId)
-  invitations.value = canManage.value ? await listInvitations(props.orgId).catch(() => []) : []
+  if (!canManage.value) {
+    invitations.value = []
+    invitationsFailed.value = false
+  } else {
+    try {
+      invitations.value = await listInvitations(props.orgId)
+      invitationsFailed.value = false
+    } catch {
+      // Mantém a lista que já estava na tela: zero convites aqui seria mentira.
+      invitationsFailed.value = true
+    }
+  }
+  // O convite que acabou de ser gerado foi cancelado ou usado (aqui ou em outro lugar): o link não serve mais.
+  const last = invitations.value.find((i) => i.id === lastInvitationId.value)
+  if (last && (last.revoked_at || last.used_at)) {
+    lastLink.value = ''
+    lastExpiry.value = ''
+    lastInvitationId.value = ''
+  }
 }
+const reloadInvitations = () => load().catch((e) => (error.value = errorMessage(e)))
 onMounted(() => load().catch((e) => (error.value = errorMessage(e))))
 
 async function invite() {
   if (inviting.value) return
   error.value = ''
+  inviteFailed.value = false
   const back = rememberFocus()
+  const opener = document.activeElement
+  let created = false
   inviting.value = true
   try {
-    const inv = await createInvitation(props.orgId, email.value, role.value, canOfferValidate(role.value) && inviteCanValidate.value)
+    const inv = await createInvitation(props.orgId, email.value, role.value, canOfferValidate(role.value) && canGrantValidate.value && inviteCanValidate.value)
     lastLink.value = inv.link
     lastExpiry.value = formatDateTime(inv.expires_at)
+    lastInvitationId.value = inv.invitation_id
     knownLinks.value[inv.invitation_id] = inv.link
     email.value = ''
+    created = true
     await load()
   } catch (e) {
-    await fail(errorMessage(e))
+    const message = errorMessage(e)
+    // Só erro do próprio e-mail liga ao campo; rede, limite e permissão ficam só no alerta.
+    inviteFailed.value = !created && EMAIL_ERROR.test(message)
+    await fail(message)
   } finally {
     inviting.value = false
     await back()
+    // O resultado é o que a pessoa precisa ver e copiar: leva o foco para o aviso "Link criado".
+    if (created && lastLink.value && focusFree(opener)) {
+      await nextTick()
+      noticeEl.value?.focus()
+    }
   }
 }
 
 async function revoke(id: string) {
+  const target = invitations.value.find((i) => i.id === id)?.email
+  const opener = document.activeElement
+  error.value = ''
   try {
     await revokeInvitation(id)
+    // O cancelamento já gravou: a linha sai de "Válido até" mesmo que a recarga falhe.
+    invitations.value = invitations.value.map((i) => (i.id === id ? { ...i, revoked_at: new Date().toISOString() } : i))
+    // O cancelamento já gravou: o link recém-gerado não vale mais, mesmo que a lista falhe ao recarregar.
+    delete knownLinks.value[id]
+    if (id === lastInvitationId.value) {
+      lastLink.value = ''
+      lastExpiry.value = ''
+      lastInvitationId.value = ''
+    }
+    copyMessage.value = target ? `Convite de ${target} cancelado.` : 'Convite cancelado.'
     await load()
+    // O botão que foi tocado saiu da tela: o foco vai para a lista (ou para o campo de e-mail, se ela sumiu).
+    await nextTick()
+    if (focusFree(opener)) (listHeadEl.value ?? emailEl.value)?.focus()
   } catch (e) {
-    error.value = errorMessage(e)
+    await fail(errorMessage(e))
   }
 }
 
 async function toggleValidate(id: string, event: Event) {
-  const value = (event.target as HTMLInputElement).checked
+  const box = event.target as HTMLInputElement
+  const value = box.checked
   error.value = ''
   try {
     await setCanValidate(id, value)
   } catch (e) {
-    error.value = errorMessage(e)
+    box.checked = !value
+    await fail(errorMessage(e))
   }
   await load()
 }
@@ -119,7 +185,7 @@ const activeCount = computed(() => members.value.filter((m) => m.status === 'act
 const openInvites = computed(() => invitations.value.filter((i) => !i.used_at && !i.revoked_at && new Date(i.expires_at) > new Date()).length)
 const stampCells = computed(() => [
   { label: 'Pessoas ativas', value: activeCount.value },
-  ...(canManage.value ? [{ label: 'Convites em aberto', value: openInvites.value }] : []),
+  ...(canManage.value && !invitationsFailed.value ? [{ label: 'Convites em aberto', value: openInvites.value }] : []),
 ])
 const orgName = ref('')
 onMounted(() => getOrganization(props.orgId).then((o) => (orgName.value = o?.name ?? '')).catch(() => undefined))
@@ -156,6 +222,7 @@ async function copyLink() {
       :cells="stampCells"
     />
     <p
+      id="members-error"
       ref="errorEl"
       role="alert"
       class="error"
@@ -186,12 +253,13 @@ async function copyLink() {
               class="tag tag-alerta"
             >{{ STATUS_LABELS[m.status] ?? m.status }}</span>
             <label
-              v-if="canManage && m.id !== me?.memberId && (m.role === 'engineer' || m.role === 'admin')"
+              v-if="canManage && m.id !== me?.memberId && (m.role === 'engineer' || (m.role === 'admin' && isAdmin))"
               class="check"
             >
               <input
                 type="checkbox"
                 :checked="m.can_validate"
+                :disabled="!m.can_validate && !canGrantValidate"
                 :aria-label="`Pode validar serviços: ${m.profiles?.full_name || 'pessoa sem nome'}`"
                 @change="toggleValidate(m.id, $event)"
               >
@@ -235,7 +303,10 @@ async function copyLink() {
         <label for="inv-email">E-mail</label>
         <input
           id="inv-email"
+          ref="emailEl"
           v-model="email"
+          :aria-invalid="inviteFailed || undefined"
+          :aria-describedby="inviteFailed ? 'members-error' : undefined"
           type="email"
           inputmode="email"
           autocomplete="off"
@@ -255,12 +326,15 @@ async function copyLink() {
           <option value="client">
             {{ ROLE_LABELS.client }}
           </option>
-          <option value="admin">
+          <option
+            v-if="isAdmin"
+            value="admin"
+          >
             {{ ROLE_LABELS.admin }}
           </option>
         </select>
         <label
-          v-if="role === 'engineer'"
+          v-if="role === 'engineer' && canGrantValidate"
           class="check"
           for="inv-validate"
         >
@@ -287,7 +361,12 @@ async function copyLink() {
           v-if="lastLink"
           class="notice"
         >
-          <p><strong>Link criado.</strong> Ele aparece só agora, vale 72 horas (até {{ lastExpiry }}) e funciona uma única vez. Envie por WhatsApp ou e-mail.</p>
+          <p
+            ref="noticeEl"
+            tabindex="-1"
+          >
+            <strong>Link criado.</strong> Ele aparece só agora, vale 72 horas (até {{ lastExpiry }}) e funciona uma única vez. Envie por WhatsApp ou e-mail.
+          </p>
           <div class="copy-field">
             <input
               ref="linkInput"
@@ -307,7 +386,26 @@ async function copyLink() {
         </div>
       </div>
 
-      <h2 v-if="invitations.length">
+      <div role="alert">
+        <p
+          v-if="invitationsFailed"
+          class="error"
+        >
+          Não foi possível carregar os convites gerados.
+          <button
+            type="button"
+            class="link"
+            @click="reloadInvitations"
+          >
+            Tentar de novo
+          </button>
+        </p>
+      </div>
+      <h2
+        v-if="invitations.length"
+        ref="listHeadEl"
+        tabindex="-1"
+      >
         Convites gerados
       </h2>
       <ul
@@ -343,6 +441,7 @@ async function copyLink() {
             v-if="!i.used_at && !i.revoked_at"
             type="button"
             class="button-secondary"
+            :aria-label="`Cancelar convite de ${i.email}, ${ROLE_LABELS[i.role]}`"
             @click="revoke(i.id)"
           >
             Cancelar convite

@@ -159,13 +159,14 @@ watch([() => props.orgId, () => props.projectId], () => {
     >
       Inclui as respostas dos itens de FVS (conforme, não conforme, não se aplica). Textos livres, como observações e justificativas, nunca são exibidos.
     </p>
-    <p
-      v-if="error"
-      class="error"
-      role="alert"
-    >
-      {{ error }}
-    </p>
+    <div role="alert">
+      <p
+        v-if="error"
+        class="error"
+      >
+        {{ error }}
+      </p>
+    </div>
     <p
       class="loading"
       role="status"

@@ -21,3 +21,8 @@ export async function discardRefused(error: unknown, remove: () => Promise<{ err
   if (removal.error) console.error('report-pdf: PDF recusado não foi apagado')
   return { refused: true, message: /foto/i.test(failure.message ?? '') ? failure.message! : null }
 }
+
+/** O código da obra é interno: só sai no PDF que não vai ao cliente. */
+export function sourceForAudience<T extends { code?: string }>(source: T, publish: boolean): T {
+  return publish ? { ...source, code: '' } : source
+}
