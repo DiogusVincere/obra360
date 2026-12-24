@@ -226,6 +226,8 @@ watch([() => props.orgId, () => props.projectId], async () => {
   inspections.value = []
   ncs.value = []
   error.value = ''
+  // Ação nova: o aviso da anterior sai, para não ficar por cima do erro desta.
+  notice.value = ''
   loading.value = true
   try {
     // Qualidade (FVS/NC) não guarda cópia no aparelho: no modo só leitura diz isso em vez de ficar carregando.
@@ -316,6 +318,8 @@ async function openHistory(ins: Inspection) {
   const projectGen = generation
   loadingDetail.value = true
   error.value = ''
+  // Ação nova: o aviso da anterior sai, para não ficar por cima do erro desta.
+  notice.value = ''
   let showed = false
   try {
     const loaded = await getInspectionDetail(props.orgId, ins.id)
@@ -617,7 +621,10 @@ async function createNc() {
       A aprovação registrada aqui é uma assinatura eletrônica simples (Lei 14.063/2020): não é assinatura qualificada
       e não substitui ART, RRT, TRT nem laudo. A decisão técnica continua com o profissional habilitado.
     </p>
-    <div role="alert">
+    <div
+      role="alert"
+      :class="{ 'action-result': error }"
+    >
       <p
         v-if="error"
         class="error"
@@ -625,7 +632,10 @@ async function createNc() {
         {{ error }}
       </p>
     </div>
-    <div role="status">
+    <div
+      role="status"
+      :class="{ 'action-result': notice }"
+    >
       <p v-if="notice">
         {{ notice }}
       </p>

@@ -647,7 +647,7 @@ watch([online, () => syncState.sentCount, failedHere], () => {
     />
     <p
       v-if="error"
-      class="error"
+      class="error action-result"
       role="alert"
     >
       {{ error }}
@@ -699,7 +699,10 @@ watch([online, () => syncState.sentCount, failedHere], () => {
     >
       Tentar carregar novamente
     </button>
-    <div role="status">
+    <div
+      role="status"
+      :class="{ 'action-result': notice }"
+    >
       <p v-if="notice">
         {{ notice }}
       </p>
