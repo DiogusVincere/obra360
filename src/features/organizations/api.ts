@@ -89,7 +89,9 @@ export function canManageUsers(role: MemberRole, flag: boolean): boolean {
 }
 
 export async function setCanValidate(memberId: string, value: boolean) {
-  const { error } = await supabase.from('organization_members').update({ can_validate: value }).eq('id', memberId)
+  // .select().single(): se a RLS filtra a linha (a pessoa perdeu a permissão com a tela aberta), nada muda e isto tem de falhar.
+  const { error } = await supabase.from('organization_members').update({ can_validate: value }).eq('id', memberId).select('id').single()
+  if (error?.code === 'PGRST116') throw new Error('Não foi possível alterar: você não tem mais permissão para esta pessoa. Atualize a página.')
   if (error) throw error
 }
 

@@ -6,11 +6,14 @@ import MembersView from './MembersView.vue'
 const create = vi.hoisted(() => vi.fn())
 const invitationsList = vi.hoisted(() => vi.fn())
 const revoke = vi.hoisted(() => vi.fn())
+const members = vi.hoisted(() => vi.fn())
+const perms = vi.hoisted(() => vi.fn())
+const setValidate = vi.hoisted(() => vi.fn())
 vi.mock('@/features/auth/session', () => ({ useSessionStore: () => ({ user: { id: 'admin' } }) }))
 vi.mock('./api', () => ({
   getOrganization: async () => ({ name: 'Construtora DEMONSTRATIVO' }),
-  listInvitations: invitationsList, revokeInvitation: revoke, listMembers: async () => [], validationWarning: () => null,
-  myPermissions: async () => ({ memberId: 'm', canManageUsers: true }),
+  listInvitations: invitationsList, revokeInvitation: revoke, listMembers: members, validationWarning: () => null, setCanValidate: setValidate,
+  myPermissions: perms,
   createInvitation: create,
 }))
 
@@ -18,6 +21,12 @@ const invitation = { invitation_id: 'i', link: 'https://exemplo.test/convite#DEM
 beforeEach(() => {
   create.mockReset()
   create.mockResolvedValue(invitation)
+  members.mockReset()
+  members.mockResolvedValue([])
+  perms.mockReset()
+  perms.mockResolvedValue({ memberId: 'm', role: 'admin', canManageUsers: true })
+  setValidate.mockReset()
+  setValidate.mockResolvedValue(undefined)
   invitationsList.mockReset()
   invitationsList.mockResolvedValue([])
   revoke.mockReset()
@@ -98,3 +107,146 @@ it('o cancelamento já gravou: o link some mesmo que a lista falhe ao recarregar
   view.unmount()
 })
 
+const montar = () => mount(MembersView, { props: { orgId: 'org' }, attachTo: document.body, global: { stubs: { RouterLink: true, PageStamp: true } } })
+
+it('depois de gerar o convite, o foco vai para o aviso "Link criado"', async () => {
+  const view = montar()
+  await flushPromises()
+  await view.get('#inv-email').setValue('pessoa@example.com')
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(document.activeElement?.textContent).toContain('Link criado')
+  view.unmount()
+})
+
+it('falha ao gerar o convite: o erro recebe o foco e fica ligado ao campo de e-mail', async () => {
+  create.mockRejectedValueOnce(new Error('E-mail inválido'))
+  const view = montar()
+  await flushPromises()
+  await view.get('#inv-email').setValue('pessoa')
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  const campo = view.get('#inv-email')
+  expect(campo.attributes('aria-invalid')).toBe('true')
+  expect(campo.attributes('aria-describedby')).toBe('members-error')
+  expect(document.activeElement).toBe(view.get('#members-error').element)
+  expect(view.get('#members-error').text()).toContain('E-mail inválido')
+  view.unmount()
+})
+
+it('cancelar: o botão tem o nome da pessoa, o resultado é avisado e o foco vai para a lista', async () => {
+  invitationsList.mockResolvedValue([row])
+  const view = montar()
+  await flushPromises()
+  const botao = view.get('button[aria-label^="Cancelar convite de pessoa@example.com"]')
+  expect(botao.text()).toBe('Cancelar convite')
+  invitationsList.mockResolvedValue([{ ...row, revoked_at: '2026-12-20T12:00:00Z' }])
+  await botao.trigger('click')
+  await flushPromises()
+  expect(view.get('div[role="status"], p[role="status"]').text()).toContain('Convite de pessoa@example.com cancelado.')
+  expect(document.activeElement?.textContent).toContain('Convites gerados')
+  view.unmount()
+})
+
+it('cancelar com falha leva o foco ao erro', async () => {
+  invitationsList.mockResolvedValue([row])
+  revoke.mockRejectedValueOnce(new Error('sem rede'))
+  const view = montar()
+  await flushPromises()
+  await view.get('button[aria-label^="Cancelar convite de"]').trigger('click')
+  await flushPromises()
+  expect(document.activeElement).toBe(view.get('#members-error').element)
+  view.unmount()
+})
+
+it('falha de rede ao gerar não marca o e-mail como inválido; só o alerta', async () => {
+  create.mockRejectedValueOnce(new Error('Failed to fetch'))
+  const view = montar()
+  await flushPromises()
+  await view.get('#inv-email').setValue('pessoa@example.com')
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(view.get('#inv-email').attributes('aria-invalid')).toBeUndefined()
+  expect(view.get('#inv-email').attributes('aria-describedby')).toBeUndefined()
+  expect(view.get('#members-error').text()).toContain('Sem conexão')
+  view.unmount()
+})
+
+it('o foco não é roubado: quem foi para outro campo durante o envio fica onde está', async () => {
+  const view = montar()
+  await flushPromises()
+  const outro = document.createElement('input')
+  document.body.appendChild(outro)
+  await view.get('#inv-email').setValue('pessoa@example.com')
+  let finish: (value: unknown) => void = () => {}
+  create.mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+  await view.get('form').trigger('submit')
+  outro.focus()
+  finish(invitation)
+  await flushPromises()
+  expect(document.activeElement).toBe(outro)
+  outro.remove()
+  view.unmount()
+})
+
+it('cancelar grava e a linha já sai de "Válido até", mesmo que a recarga falhe', async () => {
+  invitationsList.mockResolvedValue([row])
+  const view = montar()
+  await flushPromises()
+  invitationsList.mockRejectedValue(new Error('sem rede'))
+  await view.get('button[aria-label^="Cancelar convite de"]').trigger('click')
+  await flushPromises()
+  expect(revoke).toHaveBeenCalledWith('i')
+  expect(view.find('button[aria-label^="Cancelar convite de"]').exists()).toBe(false)
+  expect(view.text()).not.toContain('Válido até')
+  view.unmount()
+})
+
+const pessoa = (id: string, role: string, can_validate: boolean, name = id) => ({ id, role, status: 'active', can_validate, profiles: { full_name: name } })
+
+it('"pode validar" que a RLS recusa (zero linhas) é desfeito na caixa e avisado', async () => {
+  members.mockResolvedValue([pessoa('m', 'admin', true), pessoa('e1', 'engineer', false, 'Eng DEMONSTRATIVO')])
+  setValidate.mockRejectedValueOnce(new Error('Não foi possível alterar: você não tem mais permissão para esta pessoa. Atualize a página.'))
+  const view = montar()
+  await flushPromises()
+  const caixa = view.get<HTMLInputElement>('input[aria-label^="Pode validar serviços: Eng"]')
+  await caixa.setValue(true)
+  await flushPromises()
+  expect(caixa.element.checked).toBe(false)
+  expect(view.get('#members-error').text()).toContain('não tem mais permissão')
+  view.unmount()
+})
+
+it('quem não é administrador não vê "Administrador" nem "Pode validar" no convite, e a caixa de um administrador some', async () => {
+  perms.mockResolvedValue({ memberId: 'm', role: 'engineer', canManageUsers: true })
+  members.mockResolvedValue([pessoa('m', 'engineer', false), pessoa('a1', 'admin', true, 'Adm DEMONSTRATIVO'), pessoa('e1', 'engineer', true, 'Eng DEMONSTRATIVO')])
+  const view = montar()
+  await flushPromises()
+  expect(view.findAll('#inv-role option').map((o) => o.text())).not.toContain('Administrador')
+  await view.get('#inv-role').setValue('engineer')
+  expect(view.find('#inv-validate').exists()).toBe(false)
+  expect(view.find('input[aria-label^="Pode validar serviços: Adm"]').exists()).toBe(false)
+  expect(view.text()).toContain('Valida serviços')
+  expect(view.get<HTMLInputElement>('input[aria-label^="Pode validar serviços: Eng"]').element.disabled).toBe(false)
+  await view.get('#inv-email').setValue('pessoa@example.com')
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(create).toHaveBeenCalledWith('org', 'pessoa@example.com', 'engineer', false)
+  view.unmount()
+})
+
+it('engenheiro sem permissão de validar retira, mas não concede: caixa desmarcada fica desabilitada; o administrador concede', async () => {
+  perms.mockResolvedValue({ memberId: 'm', role: 'engineer', canManageUsers: true })
+  members.mockResolvedValue([pessoa('m', 'engineer', false), pessoa('e1', 'engineer', false, 'Eng DEMONSTRATIVO')])
+  const view = montar()
+  await flushPromises()
+  expect(view.get<HTMLInputElement>('input[aria-label^="Pode validar serviços: Eng"]').element.disabled).toBe(true)
+  view.unmount()
+  perms.mockResolvedValue({ memberId: 'm', role: 'admin', canManageUsers: true })
+  members.mockResolvedValue([pessoa('m', 'admin', true), pessoa('e1', 'engineer', false, 'Eng DEMONSTRATIVO')])
+  const admin = montar()
+  await flushPromises()
+  expect(admin.get<HTMLInputElement>('input[aria-label^="Pode validar serviços: Eng"]').element.disabled).toBe(false)
+  expect(admin.findAll('#inv-role option').map((o) => o.text())).toContain('Administrador')
+  admin.unmount()
+})
