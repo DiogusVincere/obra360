@@ -1,6 +1,6 @@
 // Deploy em um comando (docs/implantacao/roteiro.md, seção "Deploy em um comando"). Segue a ordem do roteiro:
-// ligar ao projeto, extensões, migrações, conferências do banco, autenticação (confere; aponta Site URL e Redirect URLs),
-// segredos, Edge Functions, Vault (só confere), agendamentos, build, publicação na Cloudflare e checagem de saúde.
+// conferências (destino, backup, build, wrangler, autenticação, domínio, Vault: só leem), extensões, migrações, conferência
+// do banco, Site URL e Redirect URLs, segredos, Edge Functions, agendamentos, publicação na Cloudflare e checagem de saúde.
 //
 // Uso:
 //   node scripts/deploy.mjs            projeto Supabase hospedado + Cloudflare (valores em .env.deploy ou no ambiente)
@@ -8,8 +8,12 @@
 //                                      no fim, deixa o app no ar em http://localhost:5173
 //   --sem-navegador                    (com --ensaio) só confere e sai, sem deixar o app no ar
 //
-// Sem domínio próprio, SITE_URL fica vazio: o site sai no endereço gratuito *.workers.dev, e as origens das funções e as
-// URLs de retorno da autenticação são calculadas a partir dele. Para trocar pelo domínio, preencher SITE_URL e rodar de novo.
+// Sem domínio próprio, SITE_URL é o endereço gratuito *.workers.dev que o painel da Cloudflare mostra (roteiro, "Deploy em
+// um comando"); vazio, o script só o descobre com DEPLOY_CLOUDFLARE_API_TOKEN. As origens das funções e as URLs de retorno
+// da autenticação saem dele. Para trocar pelo domínio, preencher SITE_URL com ele e rodar de novo.
+//
+// Ordem: toda conferência que só lê (destino, backup, build, wrangler, autenticação, domínio, Vault) vem antes da primeira
+// gravação; se uma falhar, nada mudou no banco, nos serviços nem no site.
 //
 // Regras: nunca imprime nem grava segredo em arquivo; para no primeiro erro dizendo o passo; pode rodar de novo
 // (migração já aplicada não roda outra vez, função e job com o mesmo nome são substituídos, segredo é regravado).
@@ -18,7 +22,8 @@ import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
 import readline from 'node:readline/promises'
-import { autoConfirmed, confirmationCode, emailProblems, jobOutcome, mainProblem, partMb, PUBLISHED_PATHS, untrackedProblem }
+import { autoConfirmed, confirmationCode, emailProblems, jobOutcome, mainProblem, orderProblem, partMb, PUBLISHED_PATHS,
+  untrackedProblem }
   from './deploy-checks.mjs'
 
 const OPTIONS = ['--ensaio', '--sem-navegador']
@@ -191,7 +196,19 @@ const ctx = {
   authNotes: [],
 }
 const steps = []
-const step = (name, fn) => steps.push({ name, fn })
+/** kind: 'confere' só lê e vem antes de toda gravação; 'grava' muda banco, serviço ou site; 'depois' só lê o que foi gravado. */
+const step = (kind, name, fn) => steps.push({ kind, name, fn })
+
+/** Lê uma linha digitada mesmo sem TTY (no Git Bash o Node não vê um terminal, mas recebe o que for digitado). */
+function ask(text) {
+  return new Promise((resolve) => {
+    const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: false })
+    let answered = false
+    rl.on('close', () => { if (!answered) resolve(null) })
+    process.stdout.write(`${text}\n      (Se nada acontecer depois do Enter, feche com Ctrl+C e rode o mesmo comando no PowerShell.)\n      > `)
+    rl.once('line', (line) => { answered = true; rl.close(); resolve(line.trim()) })
+  })
+}
 
 /** Só a chave pública pode ir ao site: sb_publishable_ ou a antiga, um JWT com role anon. */
 function isServerKey(key) {
@@ -227,7 +244,7 @@ function workerName() {
   return name ?? fail('wrangler.jsonc sem "name".')
 }
 
-step('Conferir ferramentas e variáveis', async () => {
+step('confere', 'Conferir ferramentas e variáveis', async () => {
   const [major, minor] = process.versions.node.split('.').map(Number)
   if (major < 22 || (major === 22 && minor < 19)) {
     fail(`Node ${process.versions.node} é antigo: instale a versão LTS (22.19 ou mais nova) em https://nodejs.org, feche e abra o terminal e rode de novo.`)
@@ -292,7 +309,7 @@ step('Conferir ferramentas e variáveis', async () => {
   if (ctx.email) need('EMAIL_FROM_ADDRESS')
 })
 
-step(ENSAIO ? 'Subir o Supabase local' : 'Confirmar o projeto de destino', async () => {
+step('confere', ENSAIO ? 'Subir o Supabase local' : 'Confirmar o projeto de destino', async () => {
   if (ENSAIO) {
     const running = spawnSync(process.execPath, [SUPABASE_CLI, 'status'], { cwd: ROOT, env: childEnv(), stdio: 'ignore' }).status === 0
     // As funções locais leem as origens de supabase/functions/.env (ignorado pelo git) ao subir, como no CI.
@@ -327,19 +344,10 @@ step(ENSAIO ? 'Subir o Supabase local' : 'Confirmar o projeto de destino', async
   console.log(`      Supabase: projeto ${E.SUPABASE_PROJECT_REF}`)
   // Homologação e produção na mesma conta publicam no mesmo Worker: o destino do site também precisa ser conferido.
   console.log(`      Cloudflare: conta ${E.CLOUDFLARE_ACCOUNT_ID}  ·  Worker ${workerName()}  ·  site ${ctx.siteUrl}`)
-  console.log('      Antes de seguir: backup feito (PITR ou dump, roteiro seção 5) ou projeto novo e vazio.')
   // Automática só com os dois destinos: o mesmo projeto numa conta Cloudflare trocada também pergunta.
   if (autoConfirmed(E.DEPLOY_CONFIRMAR, E.SUPABASE_PROJECT_REF, E.CLOUDFLARE_ACCOUNT_ID)) return
   if (E.DEPLOY_CONFIRMAR) console.log('      DEPLOY_CONFIRMAR não confere com os destinos acima: confirme digitando.')
-  // Lê a resposta mesmo sem TTY: no Git Bash o Node não vê um terminal, mas recebe o que for digitado.
-  const typed = await new Promise((resolve) => {
-    const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: false })
-    let answered = false
-    rl.on('close', () => { if (!answered) resolve(null) })
-    process.stdout.write('      Confira os destinos acima. Digite o código do projeto Supabase (20 letras) e tecle Enter.\n'
-      + '      (Se nada acontecer depois do Enter, feche com Ctrl+C e rode o mesmo comando no PowerShell.)\n      > ')
-    rl.once('line', (line) => { answered = true; rl.close(); resolve(line.trim()) })
-  })
+  const typed = await ask('      Confira os destinos acima. Digite o código do projeto Supabase (20 letras) e tecle Enter.')
   if (typed === null) {
     fail('não consegui ler a confirmação digitada. Rode o comando no PowerShell, ou ponha no .env.deploy a linha'
       + `\n      DEPLOY_CONFIRMAR=${confirmationCode(E.SUPABASE_PROJECT_REF, E.CLOUDFLARE_ACCOUNT_ID)} (projeto Supabase e conta Cloudflare) e rode de novo.`)
@@ -347,55 +355,26 @@ step(ENSAIO ? 'Subir o Supabase local' : 'Confirmar o projeto de destino', async
   if (typed !== E.SUPABASE_PROJECT_REF) fail('o código digitado não confere; nada foi alterado.')
 })
 
-if (!ENSAIO) step('Ligar ao projeto Supabase', () => { supabase(['link', '--project-ref', E.SUPABASE_PROJECT_REF]) })
+if (!ENSAIO) step('confere', 'Ligar ao projeto Supabase', () => { supabase(['link', '--project-ref', E.SUPABASE_PROJECT_REF]) })
 
-step('Habilitar extensões (pg_cron, pg_net, Vault)', () => {
-  const have = () => new Set(sql("select extname from pg_extension where extname in ('pg_cron', 'pg_net', 'supabase_vault')")
-    .map((r) => r.extname))
-  if (have().size < 3) {
-    try {
-      sql(`create extension if not exists pg_net with schema extensions;
-           create extension if not exists pg_cron with schema pg_catalog;
-           create extension if not exists supabase_vault with schema vault;`, { write: true })
-    } catch (err) {
-      fail(`${err.message}\n      Habilite pg_cron, pg_net e Vault no painel (Database > Extensions) e rode de novo.`)
-    }
+// Backup é a única volta atrás de uma migração que dá errado: com migrações já aplicadas, ele tem confirmação própria,
+// separada de DEPLOY_CONFIRMAR. Projeto novo e vazio não precisa.
+if (!ENSAIO) step('confere', 'Confirmar o backup do banco', async () => {
+  const [table] = sql("select to_regclass('supabase_migrations.schema_migrations') is not null as existe")
+  const applied = yes(table?.existe)
+    ? Number(sql('select count(*)::int as n from supabase_migrations.schema_migrations')[0]?.n ?? 0) : 0
+  if (!applied) { console.log('      projeto sem migrações aplicadas: backup não exigido.'); return }
+  console.log(`      O projeto já tem ${applied} migrações aplicadas: o backup tem de estar feito (roteiro seção 5).`)
+  if (String(E.DEPLOY_BACKUP_FEITO ?? '').trim() === E.SUPABASE_PROJECT_REF) return
+  const typed = await ask('      Feito o backup, digite BACKUP e tecle Enter.')
+  if (typed === null) {
+    fail('não consegui ler a confirmação do backup. Rode o comando no PowerShell, ou, com o backup feito, ponha no'
+      + ` .env.deploy a linha\n      DEPLOY_BACKUP_FEITO=${E.SUPABASE_PROJECT_REF} e rode de novo.`)
   }
-  const missing = ['pg_cron', 'pg_net', 'supabase_vault'].filter((e) => !have().has(e))
-  if (missing.length) fail(`extensões ausentes: ${missing.join(', ')}. Habilite no painel (Database > Extensions).`)
+  if (typed !== 'BACKUP') fail('backup não confirmado; nada foi alterado.')
 })
 
-step('Aplicar as migrações', () => {
-  if (ENSAIO) { supabase(['migration', 'up'], { show: true }); return }
-  supabase(['db', 'push', REMOTE(), '--dry-run'], { show: true })
-  supabase(['db', 'push', REMOTE(), '--yes'], { show: true })
-})
-
-step('Conferir buckets, acessos da Data API e gatilho de senha', () => {
-  const buckets = sql('select id, public, file_size_limit, allowed_mime_types from storage.buckets order by id')
-  for (const [id, want] of Object.entries(BUCKETS)) {
-    const b = buckets.find((r) => r.id === id)
-    if (!b) fail(`bucket ${id} não existe depois das migrações.`)
-    if (yes(b.public)) fail(`bucket ${id} está público.`)
-    const mime = (Array.isArray(b.allowed_mime_types) ? b.allowed_mime_types
-      : String(b.allowed_mime_types ?? '').replace(/[{}"]/g, '').split(',')).filter(Boolean).sort()
-    if (Number(b.file_size_limit) !== want.limit || mime.join() !== [...want.mime].sort().join()) {
-      fail(`bucket ${id} com limite ${b.file_size_limit} ou tipos ${mime.join(' ')} diferentes das migrações.`)
-    }
-  }
-  const [grants] = sql(`select has_column_privilege('authenticated', 'public.organizations', 'name', 'SELECT') as empresas,
-    has_column_privilege('authenticated', 'public.organization_members', 'role', 'SELECT') as membros,
-    has_column_privilege('authenticated', 'public.profiles', 'full_name', 'SELECT') as perfis,
-    has_column_privilege('service_role', 'public.attachments', 'storage_key', 'SELECT') as anexos,
-    has_column_privilege('service_role', 'public.data_exports', 'parts', 'SELECT') as exportacoes,
-    has_column_privilege('service_role', 'public.document_versions', 'attachment_id', 'SELECT') as documentos`)
-  const denied = Object.entries(grants ?? {}).filter(([, v]) => !yes(v)).map(([k]) => k)
-  if (!grants || denied.length) fail(`acesso da Data API faltando: ${denied.join(', ') || 'consulta vazia'}. Chame quem mantém o código.`)
-  const [trigger] = sql("select tgenabled from pg_trigger where tgname = 'drop_unused_password' and tgrelid = 'auth.users'::regclass")
-  if (trigger?.tgenabled !== 'O') fail('gatilho drop_unused_password ausente ou desligado (roteiro seção 5).')
-})
-
-step('Montar o site', () => {
+step('confere', 'Montar o site', () => {
   const env = childEnv({ VITE_SUPABASE_URL: ctx.supabaseUrl, VITE_SUPABASE_ANON_KEY: ctx.publishableKey,
     VITE_APP_NAME: E.VITE_APP_NAME || 'Obra360 DEMONSTRATIVO', VITE_PRIVACY_CONTACT_EMAIL: E.VITE_PRIVACY_CONTACT_EMAIL ?? '' })
   run(process.execPath, [path.join(ROOT, 'node_modules', 'vue-tsc', 'bin', 'vue-tsc.js'), '-b'], { env })
@@ -407,7 +386,7 @@ step('Montar o site', () => {
 
 if (!ENSAIO) {
   // Antes de trocar autenticação e CORS: se o wrangler não tiver acesso à conta, o site antigo seguiria no ar com eles trocados.
-  step('Conferir o acesso do wrangler à conta da Cloudflare', async () => {
+  step('confere', 'Conferir o acesso do wrangler à conta da Cloudflare', async () => {
     const r = spawnSync(`npx --yes ${WRANGLER} whoami`, { cwd: ROOT, env: wranglerEnv(), shell: true, encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'] })
     if (r.status !== 0) {
@@ -428,7 +407,7 @@ if (!ENSAIO) {
   })
 
   // Não usa `supabase config push`: o config local tem a confirmação de e-mail desligada (roteiro, "Autenticação").
-  step('Conferir a autenticação', async () => {
+  step('confere', 'Conferir a autenticação', async () => {
     const auth = await managementApi('GET', '/config/auth')
     if (auth.mailer_autoconfirm !== false) {
       fail(auth.mailer_autoconfirm === true
@@ -454,7 +433,7 @@ if (!ENSAIO) {
   // Domínio próprio: confere, antes de gravar autenticação e CORS, que ele já responde pela Cloudflare. A ligação ao
   // Worker obra360-web em si só se confirma na checagem de saúde, depois de publicar.
   if (E.SITE_URL && !E.SITE_URL.endsWith('.workers.dev')) {
-    step('Conferir que o domínio responde pela Cloudflare', async () => {
+    step('confere', 'Conferir que o domínio responde pela Cloudflare', async () => {
       const hint = `\n      Ligue ${E.SITE_URL} ao Worker obra360-web (Cloudflare > Workers & Pages > obra360-web > Domains & Routes)`
         + ' e espere o DNS propagar antes de rodar de novo.'
       // Com o token o script descobre o *.workers.dev sozinho; sem ele, a pessoa copia o endereço do painel.
@@ -478,8 +457,76 @@ if (!ENSAIO) {
     })
   }
 
+  // Só lê. Sem o Vault ligado o esquema nem existe: a mesma instrução serve para os dois casos.
+  step('confere', 'Conferir a chave do agendador no Vault', () => {
+    const howTo = `o Vault não tem o segredo ${VAULT_KEY}. No painel, ligue supabase_vault (Database > Extensions); no Vault`
+      + ' (Integrations > Vault), crie-o com a secret key do projeto (Settings > API Keys) e rode de novo. Não cole a chave'
+      + ' no SQL Editor (roteiro seção 4).'
+    const [table] = sql("select to_regclass('vault.secrets') is not null as existe")
+    if (!yes(table?.existe)) fail(howTo)
+    const [row] = sql(`select count(*)::int as n from vault.secrets where name = '${VAULT_KEY}'`)
+    if (!(Number(row?.n ?? 0) > 0)) fail(howTo)
+  })
+}
+
+step('grava', 'Habilitar extensões (pg_cron, pg_net, Vault)', () => {
+  const have = () => new Set(sql("select extname from pg_extension where extname in ('pg_cron', 'pg_net', 'supabase_vault')")
+    .map((r) => r.extname))
+  if (have().size < 3) {
+    try {
+      sql(`create extension if not exists pg_net with schema extensions;
+           create extension if not exists pg_cron with schema pg_catalog;
+           create extension if not exists supabase_vault with schema vault;`, { write: true })
+    } catch (err) {
+      fail(`${err.message}\n      Habilite pg_cron, pg_net e Vault no painel (Database > Extensions) e rode de novo.`)
+    }
+  }
+  const missing = ['pg_cron', 'pg_net', 'supabase_vault'].filter((e) => !have().has(e))
+  if (missing.length) fail(`extensões ausentes: ${missing.join(', ')}. Habilite no painel (Database > Extensions).`)
+})
+
+step('grava', 'Aplicar as migrações', () => {
+  if (ENSAIO) { supabase(['migration', 'up'], { show: true }); return }
+  supabase(['db', 'push', REMOTE(), '--dry-run'], { show: true })
+  supabase(['db', 'push', REMOTE(), '--yes'], { show: true })
+})
+
+step('depois', 'Conferir buckets, acessos da Data API e gatilho de senha', () => {
+  const buckets = sql('select id, public, file_size_limit, allowed_mime_types from storage.buckets order by id')
+  for (const [id, want] of Object.entries(BUCKETS)) {
+    const b = buckets.find((r) => r.id === id)
+    if (!b) fail(`bucket ${id} não existe depois das migrações.`)
+    if (yes(b.public)) fail(`bucket ${id} está público.`)
+    const mime = (Array.isArray(b.allowed_mime_types) ? b.allowed_mime_types
+      : String(b.allowed_mime_types ?? '').replace(/[{}"]/g, '').split(',')).filter(Boolean).sort()
+    if (Number(b.file_size_limit) !== want.limit || mime.join() !== [...want.mime].sort().join()) {
+      fail(`bucket ${id} com limite ${b.file_size_limit} ou tipos ${mime.join(' ')} diferentes das migrações.`)
+    }
+  }
+  const [grants] = sql(`select has_column_privilege('authenticated', 'public.organizations', 'name', 'SELECT') as empresas,
+    has_column_privilege('authenticated', 'public.organization_members', 'role', 'SELECT') as membros,
+    has_column_privilege('authenticated', 'public.profiles', 'full_name', 'SELECT') as perfis,
+    has_column_privilege('service_role', 'public.attachments', 'storage_key', 'SELECT') as anexos,
+    has_column_privilege('service_role', 'public.data_exports', 'parts', 'SELECT') as exportacoes,
+    has_column_privilege('service_role', 'public.document_versions', 'attachment_id', 'SELECT') as documentos`)
+  const denied = Object.entries(grants ?? {}).filter(([, v]) => !yes(v)).map(([k]) => k)
+  if (!grants || denied.length) fail(`acesso da Data API faltando: ${denied.join(', ') || 'consulta vazia'}. Chame quem mantém o código.`)
+  const [trigger] = sql("select tgenabled from pg_trigger where tgname = 'drop_unused_password' and tgrelid = 'auth.users'::regclass")
+  if (trigger?.tgenabled !== 'O') fail('gatilho drop_unused_password ausente ou desligado (roteiro seção 5).')
+})
+
+
+// Só no ensaio, depois das extensões: a chave é a de demonstração do Supabase local, não um segredo.
+if (ENSAIO) step('grava', 'Gravar a chave de demonstração no Vault local', () => {
+  const count = () => Number(sql(`select count(*)::int as n from vault.secrets where name = '${VAULT_KEY}'`)[0]?.n ?? 0)
+  if (count() > 0) return
+  sql(`select vault.create_secret('${ctx.localSecretKey.replace(/'/g, "''")}', '${VAULT_KEY}')`, { write: true })
+  if (count() === 0) fail(`o Vault local não guardou o segredo ${VAULT_KEY}.`)
+})
+
+if (!ENSAIO) {
   // Só Site URL e Redirect URLs, calculados do endereço do site; o resto da autenticação não é tocado.
-  step('Apontar a autenticação para o site', async () => {
+  step('grava', 'Apontar a autenticação para o site', async () => {
     const auth = await managementApi('GET', '/config/auth')
     const callback = `${ctx.siteUrl}/auth/callback`
     const allowed = String(auth.uri_allow_list ?? '').split(',').map((s) => s.trim()).filter(Boolean)
@@ -495,7 +542,7 @@ if (!ENSAIO) {
     await managementApi('PATCH', '/config/auth', patch)
   })
 
-  step('Gravar os segredos das funções', async () => {
+  step('grava', 'Gravar os segredos das funções', async () => {
     const appName = E.APP_NAME || E.VITE_APP_NAME
     const secrets = {
       PROJECT_PDF_ALLOWED_ORIGIN: ctx.siteUrl,
@@ -535,22 +582,19 @@ if (!ENSAIO) {
   })
 
   // --yes: sem terminal, a CLI 3.x recusa mudança no projeto hospedado sem ele (supabase functions deploy --help).
-  step('Publicar as Edge Functions', () => {
-    for (const fn of FUNCTIONS) supabase(['functions', 'deploy', fn, REMOTE(), '--no-verify-jwt', '--use-api', '--yes'])
+  step('grava', 'Publicar as Edge Functions', () => {
+    const done = []
+    for (const fn of FUNCTIONS) {
+      try {
+        supabase(['functions', 'deploy', fn, REMOTE(), '--no-verify-jwt', '--use-api', '--yes'])
+      } catch (err) {
+        fail(`${err.message}\n      Funções já publicadas nesta rodada: ${done.join(', ') || 'nenhuma'}. Faltam: `
+          + `${FUNCTIONS.slice(done.length).join(', ')}.`)
+      }
+      done.push(fn)
+    }
   })
 }
-
-step('Conferir a chave do agendador no Vault', () => {
-  const count = () => Number(sql(`select count(*)::int as n from vault.secrets where name = '${VAULT_KEY}'`)[0]?.n ?? 0)
-  if (count() > 0) return
-  if (ENSAIO) {
-    // Só no ensaio: a chave é a de demonstração do Supabase local, não um segredo.
-    sql(`select vault.create_secret('${ctx.localSecretKey.replace(/'/g, "''")}', '${VAULT_KEY}')`, { write: true })
-    if (count() > 0) return
-  }
-  fail(`o Vault não tem o segredo ${VAULT_KEY}. No painel (Integrations > Vault), crie-o com a secret key do projeto
-      (Settings > API Keys) e rode de novo. Não cole a chave no SQL Editor (roteiro seção 4).`)
-})
 
 /** Cabeçalho decidido na execução do job: chave nova vai em apikey; a antiga (eyJ...), em Authorization. */
 const AUTH_HEADER = `(select case when s like 'eyJ%' then jsonb_build_object('Authorization', 'Bearer ' || s)
@@ -573,7 +617,7 @@ function jobs() {
   return list
 }
 
-step('Criar os agendamentos', () => {
+step('grava', 'Criar os agendamentos', () => {
   const list = jobs()
   const inList = list.map(([n]) => `'${n}'`).join(', ')
   // Antes de gravar: mesmo nome com outro dono vira um segundo job em vez de ser substituído. A RLS de cron.job pode
@@ -639,21 +683,19 @@ async function runJobs(list) {
 }
 
 if (ENSAIO) {
-  step('Executar cada agendamento uma vez (pg_net de verdade)', async () => {
+  step('grava', 'Executar cada agendamento uma vez (pg_net de verdade)', async () => {
     sql('select app.take_weekly_progress_snapshots()', { write: true })
     await runJobs(jobs().slice(1))
   })
 } else {
   // A contagem no Vault não prova que a chave vale: uma limpeza de PDFs vencidos (a mesma da madrugada) prova.
-  step('Conferir que o agendador autentica nas funções', async () => {
+  step('grava', 'Conferir que o agendador autentica nas funções', async () => {
     await runJobs(jobs().filter(([name]) => name === 'obra360-cleanup-project-pdf'))
-      .catch((err) => fail(`${err.message}\n      Autenticação, segredos, funções e agendamentos já foram gravados para ${ctx.siteUrl}; o site ainda`
-        + ' não foi publicado. Corrija o que a mensagem acima indica e rode de novo: o script repete os passos sem estragar nada.'))
   })
 }
 
 if (!ENSAIO) {
-  step('Publicar o site na Cloudflare', () => {
+  step('grava', 'Publicar o site na Cloudflare', () => {
     // Comando fixo, sem valor vindo de fora: o shell só serve para achar o npx no Windows.
     const r = spawnSync(`npx --yes ${WRANGLER} deploy`, { cwd: ROOT, env: wranglerEnv(), shell: true, encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'] })
@@ -664,7 +706,7 @@ if (!ENSAIO) {
   })
 }
 
-step('Checar a saúde', async () => {
+step('depois', 'Checar a saúde', async () => {
   // No ensaio o servidor local escuta só em 127.0.0.1; o navegador usa localhost (o mesmo do site_url local).
   const base = ENSAIO ? ctx.siteUrl.replace('localhost', '127.0.0.1') : ctx.siteUrl
   if (ENSAIO) {
@@ -748,18 +790,24 @@ const MANUAL = [
   'Testes básicos no site publicado (seção 6), com dados DEMONSTRATIVO.',
 ]
 
+const misplaced = orderProblem(steps)
+if (misplaced) { console.error(`ERRO no próprio script: ${misplaced} Nada foi feito. Chame quem mantém o código.`); process.exit(1) }
+
 console.log(ENSAIO ? 'Deploy: ENSAIO local (Supabase local, sem Cloudflare)\n' : 'Deploy: projeto hospedado\n')
+const written = []
 for (const [i, s] of steps.entries()) {
   console.log(`[${i + 1}/${steps.length}] ${s.name}`)
   try {
     await s.fn()
+    if (s.kind === 'grava') written.push(s.name)
   } catch (err) {
     const msg = redact(err instanceof StepError ? err.message : (err?.stack ?? String(err)))
-    // A saúde roda depois de publicar: o site já está no ar e só a conferência falhou.
-    const after = s.name === 'Checar a saúde'
-      ? 'O site já foi publicado; só a conferência falhou. Corrija e rode de novo (o script pode rodar outra vez).'
-      : 'Nada depois deste passo foi feito. Corrija e rode de novo.'
-    console.error(`\nPAROU no passo ${i + 1} (${s.name}):\n      ${msg}\n${after}`)
+    const done = written.length
+      ? `Já gravado antes deste passo: ${written.join('; ')}.`
+      : 'Nada foi gravado no banco, nos serviços nem no site.'
+    const partial = s.kind === 'grava' ? ' Este passo grava e pode ter ficado pela metade; rodar de novo o completa.' : ''
+    console.error(`\nPAROU no passo ${i + 1} (${s.name}):\n      ${msg}\n${done}${partial}`
+      + '\nOs passos seguintes não foram feitos. Corrija e rode de novo (o script pode rodar outra vez sem estragar nada).')
     process.exit(1)
   }
 }

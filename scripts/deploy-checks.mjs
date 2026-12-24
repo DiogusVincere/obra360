@@ -74,3 +74,12 @@ export function emailProblems(auth, repoTemplate) {
   }
   return { errors, warnings }
 }
+
+/** Nenhum passo que grava antes da última conferência que só lê: se a conferência falhar, nada pode ter mudado. */
+export function orderProblem(steps) {
+  const lastCheck = steps.findLastIndex((s) => s.kind === 'confere')
+  const early = steps.slice(0, lastCheck).filter((s) => s.kind === 'grava').map((s) => s.name)
+  if (early.length) return `passo que grava antes de "${steps[lastCheck].name}": ${early.join(', ')}.`
+  const unknown = steps.filter((s) => !['confere', 'grava', 'depois'].includes(s.kind)).map((s) => s.name)
+  return unknown.length ? `passo sem tipo: ${unknown.join(', ')}.` : null
+}

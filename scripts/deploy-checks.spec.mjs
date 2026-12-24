@@ -1,5 +1,7 @@
+import fs from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { autoConfirmed, confirmationCode, emailProblems, jobOutcome, mainProblem, partMb, untrackedProblem } from './deploy-checks.mjs'
+import { autoConfirmed, confirmationCode, emailProblems, jobOutcome, mainProblem, orderProblem, partMb, untrackedProblem }
+  from './deploy-checks.mjs'
 
 describe('mainProblem', () => {
   const ok = { branch: 'main', behind: 0, ahead: 0, dirty: false }
@@ -91,5 +93,23 @@ describe('jobOutcome', () => {
   it('502 sem esses campos e 500 são falha', () => {
     expect(jobOutcome('obra360-cleanup-project-pdf', 502, '{"error":"Falha ao listar envios expirados"}')).toBe('fail')
     expect(jobOutcome('obra360-cleanup-project-pdf', 500, '')).toBe('fail')
+  })
+})
+
+describe('orderProblem', () => {
+  it('acusa passo que grava antes da última conferência', () => {
+    expect(orderProblem([{ kind: 'confere', name: 'A' }, { kind: 'grava', name: 'Migrações' }, { kind: 'confere', name: 'Vault' }]))
+      .toContain('Migrações')
+  })
+  it('acusa passo sem tipo', () => {
+    expect(orderProblem([{ kind: 'confere', name: 'A' }, { kind: 'x', name: 'B' }])).toContain('B')
+  })
+  it('deploy.mjs: nenhum passo que grava antes da última conferência', () => {
+    // Na ordem do arquivo, que é a da execução: os blocos só do ensaio ou só do deploy não trocam a ordem entre si.
+    const source = fs.readFileSync(new URL('./deploy.mjs', import.meta.url), 'utf8')
+    const declared = [...source.matchAll(/step\('(\w+)', (?:ENSAIO \? '[^']+' : )?'([^']+)'/g)].map((m) => ({ kind: m[1], name: m[2] }))
+    expect(declared).toHaveLength((source.match(/\bstep\(/g) ?? []).length)
+    expect(declared.map((s) => s.name)).toContain('Aplicar as migrações')
+    expect(orderProblem(declared)).toBeNull()
   })
 })

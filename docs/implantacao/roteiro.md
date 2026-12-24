@@ -7,9 +7,11 @@ variáveis e segredos, nunca valores; os valores ficam no cofre do ambiente.
 
 ## Deploy em um comando
 
-O script `scripts/deploy.mjs` prepara o banco de dados, confere a segurança do login, grava as chaves dos serviços,
-publica os serviços e o site e, no fim, confere se tudo respondeu. Ele segue a ordem deste roteiro e para no primeiro
-erro, dizendo o passo e o que fazer; corrigido o problema, é só rodar de novo. Detalhes técnicos: seções 1 a 6.
+O script `scripts/deploy.mjs` primeiro só confere: o destino, o backup, a montagem do site, o acesso à Cloudflare, a
+segurança do login, o domínio e a chave no Vault. Se algo falhar aí, nada mudou. Só depois grava: prepara o banco de
+dados, aponta o login para o site, grava as chaves dos serviços, publica os serviços e o site e, no fim, confere se tudo
+respondeu. Para no primeiro erro, dizendo o passo, o que fazer e o que já tinha gravado; corrigido o problema, é só rodar
+de novo. Detalhes técnicos: seções 1 a 6.
 
 **Onde digitar.** No Windows, abra o **Git Bash** (menu Iniciar, procurar "Git Bash") dentro da pasta do projeto, como no
 resto deste roteiro. Se o script disser que não conseguiu ler a confirmação digitada, ou se nada acontecer depois de teclar
@@ -53,6 +55,8 @@ node scripts/deploy.mjs --ensaio
 ```bash
 node scripts/deploy.mjs            # pede o código do projeto para confirmar o destino
 ```
+- **Projeto que já tem dados:** o script pede para digitar `BACKUP` antes de gravar qualquer coisa. Digite só com o
+  backup do item 2 feito. Projeto novo e vazio não pede.
 - **Sem domínio próprio**, ponha em `SITE_URL` o endereço gratuito que o painel da Cloudflare mostra
   (`https://obra360-web.suaconta.workers.dev`). Com ele, o script calcula os endereços que os serviços e o login aceitam.
 - **Para trocar pelo domínio**, ligue-o antes ao site no painel da Cloudflare (Workers & Pages > obra360-web > Domains &
@@ -96,7 +100,9 @@ Segredo não vai em conversa, e-mail, print nem no repositório.
 ### Ordem de execução
 As seções abaixo são referência por assunto. Para implantar, siga esta ordem, porque buckets, tabelas, funções de
 banco e agendamentos dependem das migrações:
-1. Pré-requisitos e LGPD (esta seção).
+1. Pré-requisitos e LGPD (esta seção). Antes de gravar qualquer coisa, conferir, só lendo, o que o script confere
+   primeiro: o backup (seção 5), que o site monta (seção 5b), a autenticação (esta seção) e a chave no Vault (seção 4).
+   Assim um erro achado aí não deixa o banco mudado com o site antigo no ar.
 2. Extensões do banco (seção 4, primeiro passo).
 3. Migrações (seção 5).
 4. Conferência dos buckets (seção 3).
