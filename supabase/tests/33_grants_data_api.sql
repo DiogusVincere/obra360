@@ -119,7 +119,7 @@ select set_eq(
     ('authenticated technical_responsibilities INSERT(activities,closed_on,council,document_version_id,id,number,organization_id,parent_id,professional_name,profile_id,project_id,registered_on,status,type,uf)'),
     ('authenticated technical_responsibilities SELECT'),
     ('authenticated technical_responsibilities UPDATE(activities,closed_on,council,document_version_id,number,parent_id,professional_name,profile_id,registered_on,status,type,uf)'),
-    ('authenticated terms_acceptances SELECT'),
+    ('authenticated terms_acceptances SELECT(accepted_at,chain_hash,content_hash,created_at,created_by,id,legal_document_id,organization_id,profile_id,updated_at)'),
     ('authenticated wbs_nodes INSERT(description,id,is_hidden_work,kind,measurement_method,name,organization_id,parent_id,planned_end,planned_qty,planned_start,position,priority,project_id,requires_inspection,responsible_id,unit,visible_to_client,weight)'),
     ('authenticated wbs_nodes SELECT'),
     ('authenticated wbs_nodes UPDATE(active,actual_end,actual_start,description,is_hidden_work,measurement_method,name,parent_id,planned_end,planned_qty,planned_start,position,priority,requires_inspection,responsible_id,unit,visible_to_client)'),
