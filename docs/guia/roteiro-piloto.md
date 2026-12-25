@@ -4,6 +4,8 @@
 > Exemplos e modelos marcados **DEMONSTRATIVO** são só para treinar.
 > Guias por papel: [administrador](administrador.md), [engenheiro](engenheiro.md), [colaborador](colaborador.md), [cliente](cliente.md).
 > **Algo não funciona no piloto?** Veja o [atendimento do piloto](atendimento-piloto.md).
+>
+> **Rascunho.** Onde está **[DECIDIR]**, a decisão é do dono do produto: preencha antes de levar este roteiro à construtora. Nenhum valor foi inventado aqui.
 
 ## Siglas usadas
 - **RT:** responsável técnico (o engenheiro que responde pela obra).
@@ -13,6 +15,21 @@
 - **NC:** não conformidade (algo que não passou na inspeção).
 - **ART/RRT/TRT:** documentos do profissional no conselho (CREA, CAU, CFT). O app só guarda o registro.
 - **FVM:** verificação de material. Fica fora do piloto.
+
+## Combinado com a construtora (antes do Dia 1)
+Conversar e combinar por escrito, em linguagem simples, antes de qualquer acesso. Cada item abaixo é uma decisão do dono do produto.
+
+- **Duração do piloto:** **[DECIDIR: data de início e de fim]**.
+- **Quantas obras entram:** **[DECIDIR: número de obras]**. Combinar também qual é a obra de treino (DEMONSTRATIVO) e quando se passa para a obra real, com a aprovação do RT (veja "Antes do dia").
+- **Quem usa:** **[DECIDIR: quantas pessoas de cada papel (administrador, RT, colaboradores, cliente)]** e quanto tempo por dia a equipe vai dedicar ao app.
+- **Suporte:** **[DECIDIR: quem atende, por qual canal e em que horário]**. Combinar também quando haverá uma conversa de acompanhamento depois do primeiro dia **[DECIDIR: datas]**.
+- **O app está em teste:** dizer com todas as letras que o piloto testa o uso, que o app pode falhar e que o que for crítico continua também no papel ou no processo atual da construtora. **[DECIDIR: texto do aviso e se vai num termo de piloto, a validar com o advogado]**.
+- **Como os dados saem no fim:** o administrador pode pedir a exportação dos dados em "Exportar dados" (um arquivo ZIP com link de poucos minutos; veja o [guia do administrador](administrador.md)) e baixar os PDFs dos RDOs. **[DECIDIR: o que a construtora recebe, em que formato, e se o Obra360 guarda ou apaga os dados depois, em quanto tempo]**.
+- **Quem responde a pedidos sobre dados pessoais** (o contato que aparece em "Meu perfil" e no rodapé do portal): **[DECIDIR: pessoa e e-mail]**. Sem isso definido, não começar.
+- **Como cada pessoa entra:** o app entra por link ou código enviado ao e-mail da pessoa. **[DECIDIR: confirmar que o envio de e-mail de acesso já funciona para o piloto; se não, como as pessoas vão entrar]**.
+- **Termo mínimo de piloto e os documentos legais:** **[DECIDIR: o texto mínimo aprovado para o piloto e os termos que a pessoa aceita ao entrar]**. Hoje os documentos legais são rascunho.
+- **Frase de assinatura eletrônica nos PDFs:** **[DECIDIR: manter, trocar por "documento em fase de teste" ou retirar durante o piloto]**.
+- **Dado pessoal lançado por engano** (CPF, saúde, nome de trabalhador, foto com pessoa): o app não apaga foto nem registro fechado. **[DECIDIR: quem pede a remoção, quem executa e em quanto tempo]**. Até lá, não publicar ao cliente e avisar o administrador.
 
 ## Antes do dia (preparação)
 - [ ] Definir quem é o administrador, o RT, 1 ou 2 colaboradores e 1 cliente de teste. Use e-mail e nome de teste, nunca de cliente real.
@@ -99,3 +116,25 @@
 - [ ] O que o cliente achou do portal e se entendeu o que é "ciência".
 - [ ] Tempo para preencher o RDO.
 - [ ] Como foi digitar em campo (luvas, sol, mãos sujas, teclado).
+
+## Como saber se deu certo
+Definir **antes** do Dia 1 e conferir no fim do piloto. As metas são decisão do dono do produto; os números ficam em branco até lá.
+
+| O que medir | Como medir | Meta |
+|---|---|---|
+| Uso do RDO | Dias úteis com RDO fechado, sobre o total de dias úteis do piloto | **[DECIDIR]** |
+| Tempo de preencher o RDO | Anotado pelo colaborador, comparado com o jeito de hoje da construtora | **[DECIDIR]** |
+| Perda de dados | Registros salvos no aparelho que não chegaram, ou chegaram errados | **[DECIDIR: aceitável ou zero]** |
+| Travadas | Vezes que alguém perguntou "o que faço agora?" ou pediu ajuda, por papel | **[DECIDIR]** |
+| Vontade de continuar | O RT, o administrador e o cliente dizem, na conversa final, se usariam na próxima obra | **[DECIDIR]** |
+
+Conversa de encerramento (curta, com perguntas abertas, sem sugerir resposta): veja o roteiro de conversa que acompanha as perguntas do piloto (arquivo à parte, fora do repositório).
+
+## Quando parar ou pausar o piloto
+Sugestão, a **confirmar [DECIDIR]**. Pausar e avisar o dono do produto se acontecer qualquer um destes:
+- registro que a pessoa salvou no app (inclusive sem sinal) sumiu ou chegou diferente;
+- o cliente viu algo que não foi publicado, ou viu dado de teste de outra pessoa;
+- dado pessoal que não devia estar lá (CPF, saúde, nome de trabalhador, foto com pessoa) foi publicado ao cliente;
+- o app impediu o trabalho do dia no canteiro e não houve como seguir nem em papel;
+- a equipe parou de usar o app: **[DECIDIR: quantos dias seguidos sem uso]**.
+Retomar só depois de entender a causa e combinar com a construtora.
