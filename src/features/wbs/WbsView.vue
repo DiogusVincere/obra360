@@ -7,6 +7,7 @@ import { errorMessage } from '@/shared/lib/errors'
 import { trackUnsavedEdits, trackUnsavedForm } from '@/shared/lib/unsavedEdits'
 import { formatDate, formatDateTime } from '@/shared/lib/format'
 import { workspaceAccess } from '@/features/projects/access'
+import ConfirmDialog from '@/shared/ui/ConfirmDialog.vue'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 import WbsTemplates from './WbsTemplates.vue'
 import { useSessionStore } from '@/features/auth/session'
@@ -59,6 +60,13 @@ const projectClosed = ref(false)
 // Progresso e status vão pela fila do aparelho (ADR-0003): o op_id da fila é o identificador idempotente do envio.
 const session = useSessionStore()
 const { byTarget } = useOutbox(computed(() => session.user?.id))
+// Serviços com envio guardado em erro: anunciados numa região viva (o selo da linha muda sem aviso para leitor de tela).
+// O número de tentativas entra no texto: uma nova falha no mesmo serviço muda o aviso e é anunciada de novo.
+const sendFailures = computed(() => nodes.value.flatMap((n) => {
+  const failed = (byTarget.value.get(n.id) ?? []).filter((o) => o.status === 'error')
+  const attempts = failed.reduce((sum, o) => sum + o.attempts, 0)
+  return failed.length ? [`${n.name} (${attempts} ${attempts === 1 ? 'tentativa' : 'tentativas'})`] : []
+}))
 // Sem rede: a tela mostra a última versão salva no aparelho, com a data. Origem de cada leitura (permissões e árvore):
 // basta uma ter vindo do aparelho para o aviso aparecer, com a data mais antiga das duas.
 const accessCachedAt = ref<string | null>(null)
@@ -94,6 +102,8 @@ const groups = computed(() => nodes.value.filter((n) => n.kind === 'group'))
 // Item inativo ou dentro de grupo inativo: fora do cálculo e sem lançamentos (o banco recusa).
 const inactive = computed(() => inactiveChain(nodes.value))
 const selectedInactive = computed(() => !!selected.value && inactive.value.has(selected.value.id))
+// Cancelado ou N/A: o banco recusa mudar o planejado e a exigência de inspeção ("Desfaça o status antes").
+const selectedSetAside = computed(() => selected.value?.op_status === 'cancelled' || selected.value?.op_status === 'not_applicable')
 const moveTargets = computed(() => {
   const n = selected.value
   if (!n) return []
@@ -114,6 +124,8 @@ const editForm = ref({ name: '', parentId: '' })
 
 /** Tira da tela tudo o que veio do servidor ou do aparelho (permissão recusada, outra conta). */
 function clearState() {
+  // Tela limpa (obra nova, outra conta, recusa): o link volta a abrir o item na próxima leitura que o achar.
+  followedLink = ''
   projectName.value = ''
   nodes.value = []
   snapshots.value = []
@@ -162,9 +174,7 @@ async function load(force = false, keep = force) {
     applyAccess(access)
     if (projectName.value) await refresh(request, tree)
     else nodes.value = []
-    // Link direto para o serviço (?servico=<id>): abre o item já selecionado, com as fotos dele.
-    const linked = nodes.value.find((n) => n.id === route.query.servico)
-    if (request === loadRequest && linked && selectedId.value !== linked.id) select(linked)
+    if (request === loadRequest) followLink()
   } catch (err) {
     if (request !== loadRequest) return
     // Recusa (401/403, permissão revogada): nada do que estava na tela continua. Falha de rede no "Tentar de novo"
@@ -173,6 +183,18 @@ async function load(force = false, keep = force) {
     error.value = errorMessage(err)
   }
   finally { if (request === loadRequest) loading.value = false }
+}
+// Link direto para o serviço (?servico=<id>): abre o item uma vez por link e por obra, na primeira leitura que o acha.
+// Releitura de fundo (fila enviada, rede de volta) não troca o item aberto nem reabre o que a pessoa fechou.
+let followedLink = ''
+function followLink() {
+  const id = route.query.servico
+  if (typeof id !== 'string' || id === followedLink) return
+  const linked = nodes.value.find((n) => n.id === id)
+  if (!linked) return
+  // Achado conta como seguido mesmo se a pessoa recusar a troca no confirm: a pergunta não volta sozinha.
+  followedLink = id
+  if (selectedId.value !== linked.id) select(linked)
 }
 function applyAccess({ value: a, fromCache, savedAt }: Cached<Awaited<ReturnType<typeof fetchAccess>>>) {
   accessCachedAt.value = fromCache ? savedAt : null
@@ -189,6 +211,7 @@ function showLate(request: number, tree: ReturnType<typeof readTree>) {
   refresh(request, tree).then(() => {
     // Campos que a pessoa não mexeu acompanham o valor novo.
     if (request === loadRequest && selected.value) syncValues(selected.value)
+    if (request === loadRequest) followLink()
   }, (err: unknown) => { if (classifyFailure(err) !== 'network') lateRefusal(request)(err) })
 }
 async function fetchAccess(signal: AbortSignal) {
@@ -328,6 +351,10 @@ function blockedByError(n: WbsRow) {
 // Último valor que a tela pôs em cada campo. Campo diferente disso foi digitado e não é sobrescrito por
 // recarga, fila ou ação em outro campo; só ao trocar de item (force) ou depois de gravar o próprio campo.
 const synced = { progress: '', weight: '', planned: '', name: '', parentId: '' }
+// Recusa que chega com a tela já fechada fica na fila como erro: sem ela, a medição e a justificativa sumiriam sem aviso.
+let screenOpen = true
+onScopeDispose(() => { screenOpen = false })
+const keepIfClosed = { keepRejected: () => !screenOpen }
 const typed = (): typeof synced => ({
   progress: progressForm.value.value, weight: weightForm.value.value, planned: planForm.value.planned,
   name: editForm.value.name, parentId: editForm.value.parentId,
@@ -404,6 +431,8 @@ const lowering = computed(() => {
 async function saveProgress() {
   const n = selected.value
   if (!n || blockedByError(n)) return
+  // Ação nova: o aviso da anterior sai, para não ficar por cima do erro desta.
+  notice.value = ''
   const value = parseDecimal(progressForm.value.value)
   if (value === null) { error.value = 'Informe um número (use vírgula ou ponto para decimais).'; return }
   if (n.measurement_method !== 'quantity') {
@@ -424,7 +453,7 @@ async function saveProgress() {
   await run(() => submit({
     type: PROGRESS_OP, payload, org_id: props.orgId, project_id: props.projectId, target_id: n.id,
     label: `Progresso: ${n.name} → ${formatNumber(value)}${quantity ? ` ${n.unit ?? ''}` : '%'}`,
-  }), 'Progresso salvo.', { progress: progressForm.value.value }, justification)
+  }, undefined, keepIfClosed), 'Progresso salvo.', { progress: progressForm.value.value }, justification)
 }
 
 type Transition = { to: OpStatus; label: string; manager: boolean; reason: boolean }
@@ -454,24 +483,31 @@ const transitions = computed<Transition[]>(() => {
 
 // Finalizar não pode ser desfeito por quem toca (só o engenheiro reabre): pede confirmação antes.
 const confirming = ref<Transition | null>(null)
-const cancelButton = ref<HTMLButtonElement | null>(null)
 const noticeEl = ref<HTMLElement | null>(null)
+const errorEl = ref<HTMLElement | null>(null)
 
-async function askFinish(t: Transition) {
+// O ConfirmDialog prende o foco, trata o Esc e devolve o foco ao botão que abriu.
+function askFinish(t: Transition) {
   confirming.value = t
-  await nextTick()
-  cancelButton.value?.focus()
 }
 
-async function cancelFinish() {
+function cancelFinish() {
   confirming.value = null
-  await nextTick()
-  document.querySelector<HTMLElement>('[data-transition="finished"]')?.focus()
+}
+
+function confirmFinish() {
+  if (!confirming.value || readOnlyOffline.value || busy.value) return
+  void applyStatus(confirming.value, true)
 }
 
 async function applyStatus(t: Transition, confirmed = false) {
   const n = selected.value
-  if (!n || blockedByError(n)) return
+  // Confirmado: o diálogo fecha antes de qualquer saída, senão um erro ficaria escrito no fundo inerte, com o diálogo aberto.
+  if (confirmed) confirming.value = null
+  if (!n || blockedByError(n)) {
+    if (confirmed) { await nextTick(); errorEl.value?.focus() }
+    return
+  }
   if (t.to === 'finished' && !manage.value && !confirmed) { await askFinish(t); return }
   confirming.value = null
   if (t.reason && !statusReason.value.trim()) { error.value = 'Escreva a justificativa desta mudança de status.'; return }
@@ -479,7 +515,7 @@ async function applyStatus(t: Transition, confirmed = false) {
   const sent = () => submit({
     type: STATUS_OP, payload, org_id: props.orgId, project_id: props.projectId, target_id: n.id,
     label: queueLabel(n.name, t.to, n.requires_inspection),
-  })
+  }, undefined, keepIfClosed)
   const confirmation = (result: unknown) => {
     // Estado já relido do servidor (run recarrega antes do aviso); fila offline não afirma o destino.
     const fresh = nodes.value.find((x) => x.id === n.id)
@@ -519,6 +555,10 @@ async function saveEdit() {
 async function toggleVisibility() {
   const n = selected.value
   if (!n) return
+  // O PDF de um relatório já publicado não muda: o item e as fotos dele continuam nele até o relatório ser retirado.
+  if (n.visible_to_client && !window.confirm('Ocultar este item do cliente? Ele deixa de aparecer no portal, mas continua,'
+    + ' com as fotos, nos relatórios já publicados. Para tirá-lo de um relatório, use "Retirar do portal" nesse'
+    + ' relatório, na tela Relatórios.')) return
   await runOnline(() => updateNode(props.orgId, n.id, { visible_to_client: !n.visible_to_client }),
     n.visible_to_client ? 'Item oculto do cliente.' : 'Item visível ao cliente na próxima fotografia publicada.')
 }
@@ -552,6 +592,8 @@ async function addNode() {
     return
   }
   const siblings = nodes.value.filter((n) => (n.parent_id ?? '') === f.parentId)
+  // O formulário segue editável durante a gravação: só limpa o campo que ainda tem o valor enviado (como run faz com o motivo).
+  const sent = { name: f.name, plannedQty: f.plannedQty, weight: f.weight, unit: f.unit }
   const ok = await runOnline(() => createNode({
     organization_id: props.orgId,
     project_id: props.projectId,
@@ -571,14 +613,20 @@ async function addNode() {
       : {}),
   }), 'Item incluído na EAP.')
   if (!ok) return
-  newNode.value = { ...newNode.value, name: '', plannedQty: '' }
-  newNodeSaved()
+  const now = newNode.value
+  const name = now.name === sent.name ? '' : now.name
+  const plannedQty = now.plannedQty === sent.plannedQty ? '' : now.plannedQty
+  newNode.value = { ...now, name, plannedQty }
+  // Digitado durante a gravação continua contando para a pergunta de "não salvo".
+  if (!name && !plannedQty && now.weight === sent.weight && now.unit === sent.unit) newNodeSaved()
 }
 
 const formatNumber = (v: number | string | null) =>
   v === null ? '—' : new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 }).format(Number(v))
 
 watch([() => props.orgId, () => props.projectId], () => load(), { immediate: true })
+// Outro ?servico= na mesma obra: abre o novo (com a árvore já na tela) ou na próxima leitura que o achar.
+watch(() => route.query.servico, () => { followedLink = ''; followLink() })
 // Troca de conta ou saída em outra aba (o guarda do roteador só roda na navegação): nada da conta anterior fica na
 // tela, as leituras dela são canceladas e a EAP é lida de novo com a sessão nova.
 watch(() => session.user?.id ?? null, (now, before) => {
@@ -660,11 +708,25 @@ onScopeDispose(() => {
     </p>
     <p
       v-if="error"
-      class="error"
+      ref="errorEl"
+      class="error action-result"
       role="alert"
+      tabindex="-1"
     >
       {{ error }}
     </p>
+    <div
+      role="status"
+      aria-atomic="true"
+      data-testid="envio-com-erro"
+    >
+      <p
+        v-if="sendFailures.length"
+        class="warning"
+      >
+        Envio guardado neste aparelho com erro: {{ sendFailures.join(', ') }}.
+      </p>
+    </div>
     <p
       v-if="cachedAt"
       class="warning"
@@ -681,7 +743,10 @@ onScopeDispose(() => {
       </button>
     </p>
     <!-- Região viva sempre montada (anuncia o aviso); o botão de fechar fica fora dela. -->
-    <div class="notice-row">
+    <div
+      class="notice-row"
+      :class="{ 'action-result': notice }"
+    >
       <p
         ref="noticeEl"
         role="status"
@@ -743,7 +808,7 @@ onScopeDispose(() => {
         <li
           v-for="item in rows"
           :key="item.node.id"
-          :style="{ paddingLeft: `${item.depth * 1.25}rem` }"
+          :style="{ paddingLeft: `min(${item.depth * 1.25}rem, 6rem)` }"
         >
           <div class="row-main">
             <button
@@ -913,36 +978,17 @@ onScopeDispose(() => {
                 {{ t.label }}
               </button>
             </div>
-            <div
-              v-if="confirming"
-              role="alertdialog"
-              aria-labelledby="finish-question"
-              class="actions"
-              @keydown.esc.stop="cancelFinish"
-            >
-              <p
-                id="finish-question"
-                class="warning"
-              >
-                {{ finishConfirmation(selected.name, selected.requires_inspection).question }}
-              </p>
-              <button
-                type="button"
-                :disabled="readOnlyOffline || busy"
-                :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
-                @click="applyStatus(confirming, true)"
-              >
-                {{ finishConfirmation(selected.name, selected.requires_inspection).confirm }}
-              </button>
-              <button
-                ref="cancelButton"
-                type="button"
-                class="button-secondary"
-                @click="cancelFinish"
-              >
-                {{ finishConfirmation(selected.name, selected.requires_inspection).cancel }}
-              </button>
-            </div>
+            <ConfirmDialog
+              return-focus="[data-transition='finished']"
+              :open="!!confirming"
+              :title="finishConfirmation(selected.name, selected.requires_inspection).question"
+              :confirm-label="finishConfirmation(selected.name, selected.requires_inspection).confirm"
+              :cancel-label="finishConfirmation(selected.name, selected.requires_inspection).cancel"
+              :confirm-disabled="readOnlyOffline || busy"
+              :confirm-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
+              @confirm="confirmFinish"
+              @cancel="cancelFinish"
+            />
 
             <fieldset
               v-if="manage"
@@ -1021,8 +1067,14 @@ onScopeDispose(() => {
                   Salvar peso
                 </button>
               </form>
+              <p
+                v-if="selected.kind === 'service' && !selectedInactive && selectedSetAside"
+                class="hint"
+              >
+                Serviço cancelado ou não se aplica: desfaça o status para mudar o planejado ou a exigência de inspeção.
+              </p>
               <form
-                v-if="selected.kind === 'service' && !selectedInactive"
+                v-else-if="selected.kind === 'service' && !selectedInactive"
                 class="inline-form"
                 @submit.prevent="savePlan"
               >
@@ -1082,6 +1134,7 @@ onScopeDispose(() => {
                   :disabled="readOnlyOffline || busy || offline"
                   :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
                   :title="offline ? NEEDS_NETWORK : undefined"
+                  :aria-label="`${selected.visible_to_client ? 'Ocultar do cliente' : 'Mostrar ao cliente'}: serviço ${selected.name}`"
                   @click="toggleVisibility"
                 >
                   {{ selected.visible_to_client ? 'Ocultar do cliente' : 'Mostrar ao cliente' }}
@@ -1329,4 +1382,6 @@ onScopeDispose(() => {
   white-space: normal;
   overflow-wrap: anywhere;
 }
+/* Em 360 px, selos longos quebram em vez de empurrar a lista para o lado. */
+@media (max-width: 40rem) { .list .tag { white-space: normal; overflow-wrap: anywhere; } }
 </style>

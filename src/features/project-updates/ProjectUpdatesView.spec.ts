@@ -31,11 +31,13 @@ vi.mock('@/features/projects/access', () => ({ workspaceAccess: async () => ({ s
 const has = (query: Query, method: string, ...args: unknown[]) =>
   query.calls.some(([m, a]) => m === method && JSON.stringify(a) === JSON.stringify(args))
 const future = '2030-01-15T12:30:00.000Z'
+const serverNow = Date.parse('2026-12-10T12:00:00Z')
 const row = (id: string, title: string, published_at: string | null, extra: object = {}) => ({
-  id, title, body: `Texto ${title}`, type: 'progress', wbs_node_id: null, published_at, archived_at: null,
+  id, title, body: `Texto ${title}`, type: 'progress', wbs_node_id: null,
+  published_at, archived_at: null as string | null,
   organization_id: 'org', project_id: 'obra', created_at: '2026-12-01T10:00:00Z', ...extra,
 })
-let rows: unknown[]
+let rows: ReturnType<typeof row>[]
 const node = (id: string, name: string, parent_id: string | null, position: number, kind = 'service') => ({
   id, name, parent_id, position, kind, weight: 1, active: true, visible_to_client: id !== 'srv',
 })
@@ -51,7 +53,11 @@ function defaultRespond(query: Query): Result {
     return { data: nodes, error: null }
   }
   if (query.calls.some(([m]) => m === 'update' || m === 'insert')) return saveResult
-  return { data: rows, error: null }
+  const id = query.calls.find(([method, args]) => method === 'eq' && args[0] === 'id')?.[1][1]
+  const publishedOnly = has(query, 'lte', 'published_at', 'now')
+  const matching = rows.filter((r) => (!id || r.id === id) && (!publishedOnly
+    || (r.archived_at === null && r.published_at !== null && Date.parse(r.published_at) <= serverNow)))
+  return { data: has(query, 'maybeSingle') ? matching[0] ?? null : matching, error: null }
 }
 
 beforeEach(() => {
@@ -137,6 +143,161 @@ async function fillPersonal() {
   await view.get('input[maxlength="240"]').setValue('Pagamento DEMONSTRATIVO')
   await view.get('textarea').setValue('Contato do fornecedor: (11) 98765-4321, CPF 123.456.789-00')
 }
+
+type InsertedNotice = Pick<ReturnType<typeof row>, 'id' | 'title' | 'body' | 'published_at'>
+const insertedNotice = (query: Query) => query.calls.find(([method]) => method === 'insert')?.[1][0] as
+  InsertedNotice | undefined
+
+it.each([true, false])('com relógio adiantado, confirma apenas a publicação visível (%s)', async (visible) => {
+  const deviceNow = serverNow + 10 * 60_000
+  vi.spyOn(Date, 'now').mockReturnValue(deviceNow)
+  rows.push(row('futuro', 'Futuro DEMONSTRATIVO', new Date(serverNow + 5 * 60_000).toISOString()))
+  respond = (query) => {
+    const sent = insertedNotice(query)
+    if (!sent) return defaultRespond(query)
+    const timestamp = visible && sent.published_at === 'now' ? serverNow : deviceNow
+    const saved = row(sent.id, sent.title, new Date(timestamp).toISOString())
+    rows.push(saved)
+    return { data: [saved], error: null }
+  }
+  await open()
+  const scheduled = view.findAll('li').find((item) => item.text().includes('Futuro DEMONSTRATIVO'))!
+  expect(scheduled.get('.tag').text()).toBe('Agendado')
+  await view.get('input[maxlength="240"]').setValue('Aviso DEMONSTRATIVO')
+  await view.get('textarea').setValue('Texto DEMONSTRATIVO')
+  await view.get('input[value="now"]').setValue(true)
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  dialogButton('Publicar agora').click()
+  await flushPromises()
+  expect(queries.map(insertedNotice).find(Boolean)?.published_at).toBe('now')
+  if (visible) expect(view.get('.notice').text()).toContain('Aviso publicado no portal.')
+  else {
+    expect(view.find('.notice').exists()).toBe(false)
+    expect(view.get('[role="alert"]').text()).toContain('não pôde ser confirmada')
+  }
+})
+
+it('recusa publicar um rascunho arquivado em outra aba e mantém o texto', async () => {
+  await open()
+  await view.get('[aria-label="Editar aviso Rascunho DEMONSTRATIVO"]').trigger('click')
+  await view.get('textarea').setValue('Texto digitado DEMONSTRATIVO')
+  await view.get('input[value="now"]').setValue(true)
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  rows[0]!.archived_at = new Date(serverNow).toISOString()
+  respond = (query) => query.calls.some(([method]) => method === 'update')
+    ? { data: has(query, 'is', 'archived_at', null) ? [] : [rows[0]], error: null }
+    : defaultRespond(query)
+  dialogButton('Publicar agora').click()
+  await flushPromises()
+  expect(view.get('[role="alert"]').text()).toContain('Este aviso foi arquivado.')
+  expect(view.find('.notice').exists()).toBe(false)
+  expect(view.get('textarea').element.value).toBe('Texto digitado DEMONSTRATIVO')
+})
+
+it('repetir depois de perder a resposta confirma o mesmo aviso', async () => {
+  respond = (query) => {
+    const sent = insertedNotice(query)
+    if (!sent) return defaultRespond(query)
+    if (rows.some((r) => r.id === sent.id)) return { data: null, error: { code: '23505' } }
+    rows.push({ ...row(sent.id, sent.title, sent.published_at), body: sent.body })
+    return { data: null, error: new Error('Failed to fetch') }
+  }
+  await open()
+  await view.get('input[maxlength="240"]').setValue('Aviso DEMONSTRATIVO')
+  await view.get('textarea').setValue('Texto DEMONSTRATIVO')
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(view.get('[role="alert"]').text()).toContain('Sem conexão')
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(rows.filter((r) => r.title === 'Aviso DEMONSTRATIVO')).toHaveLength(1)
+  expect(view.get('.notice').text()).toContain('Rascunho salvo.')
+})
+
+it('texto mudado depois de perder a resposta não é dado como gravado', async () => {
+  respond = (query) => {
+    const sent = insertedNotice(query)
+    if (!sent) return defaultRespond(query)
+    if (rows.some((r) => r.id === sent.id)) return { data: null, error: { code: '23505' } }
+    rows.push({ ...row(sent.id, sent.title, sent.published_at), body: sent.body })
+    return { data: null, error: new Error('Failed to fetch') }
+  }
+  await open()
+  await view.get('input[maxlength="240"]').setValue('Aviso DEMONSTRATIVO')
+  await view.get('textarea').setValue('Texto DEMONSTRATIVO')
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  await view.get('textarea').setValue('Texto mudado DEMONSTRATIVO')
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(view.get('[role="alert"]').text()).toContain('já tinha sido gravado antes')
+  expect(view.find('.notice').exists()).toBe(false)
+  expect(view.get('textarea').element.value).toBe('Texto mudado DEMONSTRATIVO')
+  expect(view.findAll('li').some((item) => item.text().includes('Aviso DEMONSTRATIVO'))).toBe(true)
+  // O envio seguinte troca o aviso gravado, em vez de repetir o mesmo erro.
+  const stored = rows.find((r) => r.title === 'Aviso DEMONSTRATIVO')!
+  saveResult = { data: [{ id: stored.id, published_at: null }], error: null }
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  const update = queries.find((q) => q.calls.some(([method]) => method === 'update'))!
+  expect(has(update, 'eq', 'id', stored.id)).toBe(true)
+  expect(view.get('.notice').text()).toContain('Rascunho salvo.')
+})
+
+it('texto mudado depois de publicar sem resposta avisa que salvar de novo cria outro aviso', async () => {
+  const published = new Date(serverNow - 60_000).toISOString()
+  respond = (query) => {
+    const sent = insertedNotice(query)
+    if (!sent) return defaultRespond(query)
+    if (rows.some((r) => r.id === sent.id)) return { data: null, error: { code: '23505' } }
+    rows.push({ ...row(sent.id, sent.title, published, { created_at: published }), body: sent.body })
+    return { data: null, error: new Error('Failed to fetch') }
+  }
+  await open()
+  await view.get('input[maxlength="240"]').setValue('Aviso DEMONSTRATIVO')
+  await view.get('textarea').setValue('Texto DEMONSTRATIVO')
+  await view.get('input[value="now"]').setValue(true)
+  const publish = async () => {
+    await view.get('form').trigger('submit')
+    await flushPromises()
+    dialogButton('Publicar agora').click()
+    await flushPromises()
+  }
+  await publish()
+  await view.get('textarea').setValue('Texto mudado DEMONSTRATIVO')
+  await publish()
+  expect(view.get('[role="alert"]').text()).toContain('sai um segundo aviso')
+  expect(view.get('textarea').element.value).toBe('Texto mudado DEMONSTRATIVO')
+  await publish()
+  expect(new Set(queries.flatMap((q) => insertedNotice(q)?.id ?? [])).size).toBe(2)
+})
+
+it('arquivar o aviso em edição diz que o texto não salvo será descartado', async () => {
+  await open()
+  await view.get('[aria-label="Editar aviso Rascunho DEMONSTRATIVO"]').trigger('click')
+  await view.get('textarea').setValue('Texto digitado DEMONSTRATIVO')
+  await view.get('[aria-label="Arquivar aviso Rascunho DEMONSTRATIVO"]').trigger('click')
+  await flushPromises()
+  expect(document.body.textContent).toContain('não salvou será descartado')
+})
+
+it('mostra o erro quando o horário vence durante a confirmação', async () => {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(serverNow)
+  const scheduled = serverNow + 8 * 60_000
+  await open()
+  await fillPersonal()
+  await view.get('input[value="schedule"]').setValue(true)
+  await view.get('input[type="datetime-local"]').setValue(toLocalInput(new Date(scheduled).toISOString()))
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  clock.mockReturnValue(scheduled + 60_000)
+  dialogButton('Agendar publicação').click()
+  await flushPromises()
+  expect(view.get('#erro-data').text()).toContain('Agende com pelo menos 6 minutos')
+  expect(queries.some((query) => insertedNotice(query))).toBe(false)
+})
 
 it('alerta dado pessoal e pede uma única confirmação antes de publicar', async () => {
   await open()
@@ -328,4 +489,49 @@ it('com texto aberto, editar outro aviso pergunta antes de substituir', async ()
   expect(document.body.querySelector('[role="alertdialog"]')?.textContent).toContain('Sair desta tela e descartar o que não foi salvo?')
   expect(page.get('textarea').element.value).toBe('digitado e não salvo')
   page.unmount()
+})
+
+it('falha ao carregar os avisos: mostra o erro e não diz que não há avisos', async () => {
+  respond = (query) => (query.table === 'project_updates' ? { data: null, error: new TypeError('Failed to fetch') as never } : defaultRespond(query))
+  await open()
+  expect(view.get('[role="alert"]').text()).not.toBe('')
+  expect(view.text()).not.toContain('Nenhum aviso ainda')
+})
+
+it('releitura que falha não diz "Nenhum aviso ainda"; a releitura boa seguinte volta a dizer', async () => {
+  rows = []
+  await open()
+  expect(view.text()).toContain('Nenhum aviso ainda.')
+  // Gravação aceita, mas a lista não volta: a tela vazia não pode afirmar que não há avisos.
+  const send = async () => {
+    await view.get('input[maxlength="240"]').setValue('Aviso DEMONSTRATIVO')
+    await view.get('textarea[maxlength="8000"]').setValue('Texto DEMONSTRATIVO')
+    await view.get('form').trigger('submit')
+    await flushPromises()
+  }
+  respond = (query) => query.table === 'project_updates' && !query.calls.some(([m]) => m === 'update' || m === 'insert')
+    ? { data: null, error: new Error('Failed to fetch') } : defaultRespond(query)
+  await send()
+  expect(view.text()).toContain('A lista não foi atualizada')
+  expect(view.text()).not.toContain('Nenhum aviso ainda.')
+  // A releitura seguinte dá certo (e ainda vazia): o aviso de lista vazia volta.
+  respond = defaultRespond
+  await send()
+  expect(view.text()).not.toContain('A lista não foi atualizada')
+  expect(view.text()).toContain('Nenhum aviso ainda.')
+})
+
+it('releitura que falha com dois avisos na tela: os dois continuam e "Nenhum aviso ainda" não aparece', async () => {
+  rows = [row('rascunho', 'Rascunho DEMONSTRATIVO', null), row('agendado', 'Agendado DEMONSTRATIVO', future)]
+  await open()
+  respond = (query) => query.table === 'project_updates' && !query.calls.some(([m]) => m === 'update' || m === 'insert')
+    ? { data: null, error: new Error('Failed to fetch') } : defaultRespond(query)
+  await view.get('[aria-label="Editar aviso Rascunho DEMONSTRATIVO"]').trigger('click')
+  await view.get('textarea').setValue('Texto novo DEMONSTRATIVO')
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(view.text()).toContain('A lista não foi atualizada')
+  expect(view.text()).toContain('Rascunho DEMONSTRATIVO')
+  expect(view.text()).toContain('Agendado DEMONSTRATIVO')
+  expect(view.text()).not.toContain('Nenhum aviso ainda.')
 })

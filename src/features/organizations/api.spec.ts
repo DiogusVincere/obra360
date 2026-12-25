@@ -1,8 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 
-vi.mock('@/services/supabase', () => ({ supabase: {} }))
+const update = vi.hoisted(() => vi.fn())
+vi.mock('@/services/supabase', () => ({
+  supabase: { from: () => ({ update: () => ({ eq: () => ({ select: () => ({ single: update }) }) }) }) },
+}))
 
-const { canManageUsers, validationWarning } = await import('./api')
+const { canManageUsers, setCanValidate, setMemberStatus, validationWarning } = await import('./api')
 
 describe('validationWarning (US-03)', () => {
   it('não alerta quem não valida', () => {
@@ -28,5 +31,31 @@ describe('canManageUsers', () => {
   it('colaborador e cliente nunca', () => {
     expect(canManageUsers('collaborator', true)).toBe(false)
     expect(canManageUsers('client', true)).toBe(false)
+  })
+})
+
+describe('setCanValidate', () => {
+  it('RLS que filtra a linha (nenhuma linha muda) vira erro, não sucesso', async () => {
+    update.mockResolvedValueOnce({ data: null, error: { code: 'PGRST116', message: 'JSON object requested' } })
+    await expect(setCanValidate('m', true)).rejects.toThrow('não tem mais permissão')
+    update.mockResolvedValueOnce({ data: null, error: { code: 'PGRST116', message: 'JSON object requested' } })
+    await expect(setCanValidate('m', true)).rejects.toMatchObject({ code: 'PGRST116' })
+    update.mockResolvedValueOnce({ data: { id: 'm' }, error: null })
+    await expect(setCanValidate('m', true)).resolves.toBeUndefined()
+  })
+})
+
+describe('setMemberStatus', () => {
+  it('o último administrador ativo: a recusa do banco vira texto claro, com a orientação', async () => {
+    update.mockResolvedValueOnce({ data: null, error: { code: '23514', message: 'A organização precisa de ao menos um administrador ativo' } })
+    await expect(setMemberStatus('m', 'revoked')).rejects.toThrow('única pessoa administradora ativa')
+  })
+  it('RLS que filtra a linha vira erro, não sucesso', async () => {
+    update.mockResolvedValueOnce({ data: null, error: { code: 'PGRST116', message: 'JSON object requested' } })
+    await expect(setMemberStatus('m', 'suspended')).rejects.toThrow('não tem mais permissão')
+  })
+  it('outra recusa do banco passa como veio', async () => {
+    update.mockResolvedValueOnce({ data: null, error: { code: '42501', message: 'Somente administradores reativam um membro suspenso ou removido' } })
+    await expect(setMemberStatus('m', 'active')).rejects.toMatchObject({ message: 'Somente administradores reativam um membro suspenso ou removido' })
   })
 })

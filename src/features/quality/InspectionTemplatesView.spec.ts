@@ -121,3 +121,50 @@ it('mudança de outra pessoa continua recusada, sem publicar e sem perder o digi
   expect(api.publishTemplate).not.toHaveBeenCalled()
   expect(item().element.value).toBe('Item novo')
 })
+
+it('modelo com 100 itens: não deixa adicionar o 101º e diz o limite', async () => {
+  await all('Editar itens')[0]!.trigger('click')
+  const adicionar = () => all('Adicionar item')[0]!
+  for (let i = 0; i < 100 && !(adicionar().element as HTMLButtonElement).disabled; i++) await adicionar().trigger('click')
+  expect((adicionar().element as HTMLButtonElement).disabled).toBe(true)
+  expect(view.findAll('input[maxlength="500"]')).toHaveLength(100)
+  expect(view.text()).toContain('no máximo 100 itens')
+  // O botão desabilitado aponta para o texto que explica o limite.
+  expect(adicionar().attributes('aria-describedby')).toBe('limite-itens')
+  expect(view.get('#limite-itens').text()).toContain('no máximo 100 itens')
+})
+
+it('falha ao carregar: mostra o erro e não diz que não há modelos', async () => {
+  view.unmount()
+  api.listTemplates.mockRejectedValue(new TypeError('Failed to fetch'))
+  view = mount(InspectionTemplatesView, { props: { orgId: 'org' }, global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  expect(view.get('[role="alert"]').text()).not.toBe('')
+  expect(view.text()).not.toContain('Nenhum modelo cadastrado')
+})
+
+it('modelo criado e a lista não recarregou: diz que a lista não foi atualizada e não afirma que não há modelos', async () => {
+  view.unmount()
+  api.listTemplates.mockResolvedValueOnce([])
+  view = mount(InspectionTemplatesView, { props: { orgId: 'org' }, global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  expect(view.text()).toContain('Nenhum modelo cadastrado')
+  api.listTemplates.mockRejectedValue(new TypeError('Failed to fetch'))
+  const form = view.findAll('form').find((f) => f.text().includes('Criar modelo'))!
+  await form.get('input').setValue('Modelo novo DEMONSTRATIVO')
+  await form.trigger('submit')
+  await flushPromises()
+  expect(view.text()).toContain('A lista não foi atualizada')
+  expect(view.text()).not.toContain('Nenhum modelo cadastrado')
+})
+
+// US-25: modelos-exemplo exibem o selo "Sugestão — validar com o RT"; os da empresa não.
+it('US-25: só o modelo de exemplo traz o selo "Sugestão — validar com o RT"', async () => {
+  view.unmount()
+  api.listTemplates.mockResolvedValue([{ ...template('exemplo'), is_demo: true }, { ...template('proprio'), is_demo: false }])
+  view = mount(InspectionTemplatesView, { props: { orgId: 'org' }, global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  const linha = (nome: string) => view.findAll('li').find((li) => li.text().includes(nome))!
+  expect(linha('Modelo exemplo DEMONSTRATIVO').text()).toContain('Sugestão — validar com o RT')
+  expect(linha('Modelo proprio DEMONSTRATIVO').text()).not.toContain('Sugestão — validar com o RT')
+})

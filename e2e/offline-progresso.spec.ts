@@ -62,6 +62,8 @@ test('progresso offline fica no aparelho e é enviado uma vez ao voltar a rede',
   await expect(reopened.getByText(/Mostrando a EAP salva no aparelho/)).toBeHidden()
   await expect(reopened.getByText('salvo no aparelho', { exact: true })).toBeHidden()
   await expect(reopened.getByTestId('sync-indicator')).toBeHidden({ timeout: 15_000 })
+  // O avanço físico da obra (um serviço só) acompanha o lançamento enviado.
+  await expect(reopened.locator('dt', { hasText: /^Físico$/ }).locator('xpath=following-sibling::dd[1]')).toHaveText('60%')
 
   const { data, error } = await admin().from('progress_entries').select('percent_after, client_entry_id')
     .eq('wbs_node_id', s.nodeId).order('created_at')

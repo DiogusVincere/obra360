@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { rememberFocus } from '@/shared/lib/focus'
 import { errorMessage } from '@/shared/lib/errors'
+import { savedButNotReloaded } from '@/shared/lib/reload'
 import {
   listAvailableProjectClients, listAvailableProjectMembers, listProjectLinks, setProjectClient, setProjectMember,
   setProjectMemberCanUpdate,
 } from './api'
 
-const props = defineProps<{ orgId: string; projectId: string; canEdit: boolean }>()
+// archived: obra arquivada. Vincular e mudar permissão ficam bloqueados; desvincular continua (revogar acesso é permitido pelo banco, LGPD).
+const props = defineProps<{ orgId: string; projectId: string; canEdit: boolean; archived?: boolean }>()
 const links = ref<Awaited<ReturnType<typeof listProjectLinks>>>({ clients: [], members: [] })
 const clients = ref<{ id: string; name: string }[]>([])
 const members = ref<{ id: string; name: string }[]>([])
@@ -24,7 +27,8 @@ async function load() {
       listAvailableProjectMembers(props.orgId),
       props.canEdit ? listAvailableProjectClients(props.orgId) : Promise.resolve([]),
     ])
-  } catch (err) { error.value = errorMessage(err) }
+    return true
+  } catch (err) { error.value = errorMessage(err); return false }
 }
 
 async function setClient(id: string, archive: boolean) {
@@ -44,16 +48,21 @@ async function setMember(id: string, archive: boolean) {
 }
 
 async function toggleProgress(linkId: string, event: Event) {
-  const value = (event.target as HTMLInputElement).checked
-  await change(() => setProjectMemberCanUpdate(props.orgId, props.projectId, linkId, value))
+  const box = event.target as HTMLInputElement
+  const value = box.checked
+  // Recusado: a caixa volta ao que estava (o :checked não muda e o Vue não a corrige sozinho). Gravado, ela fica como a
+  // pessoa pôs, mesmo que a releitura da lista tenha falhado e `links` ainda tenha o valor velho.
+  if (!await change(() => setProjectMemberCanUpdate(props.orgId, props.projectId, linkId, value))) box.checked = !value
 }
 
-async function change(run: () => Promise<void>) {
+/** `true` quando a gravação foi aceita (mesmo que a releitura da lista tenha falhado). */
+async function change(run: () => Promise<void>): Promise<boolean> {
+  const back = rememberFocus()
   busy.value = true
   error.value = ''
-  try { await run(); await load() }
-  catch (err) { error.value = errorMessage(err) }
-  finally { busy.value = false }
+  try { await run(); if (!await load()) error.value = savedButNotReloaded('Vínculo gravado.'); return true }
+  catch (err) { error.value = errorMessage(err); return false }
+  finally { busy.value = false; await back() }
 }
 
 watch([() => props.orgId, () => props.projectId, () => props.canEdit], load, { immediate: true })
@@ -94,7 +103,8 @@ watch([() => props.orgId, () => props.projectId, () => props.canEdit], load, { i
       </li>
     </ul>
     <form
-      v-if="canEdit"
+      v-if="canEdit && !archived"
+      :inert="busy || undefined"
       @submit.prevent="setClient(clientId, false)"
     >
       <label>Cliente a vincular
@@ -128,7 +138,7 @@ watch([() => props.orgId, () => props.projectId, () => props.canEdit], load, { i
       >
         <strong class="row-main">{{ members.find((member) => member.id === link.profile_id)?.name ?? 'Colaborador' }}</strong>
         <label
-          v-if="canEdit"
+          v-if="canEdit && !archived"
           class="check"
         >
           <input
@@ -156,7 +166,8 @@ watch([() => props.orgId, () => props.projectId, () => props.canEdit], load, { i
       </li>
     </ul>
     <form
-      v-if="canEdit"
+      v-if="canEdit && !archived"
+      :inert="busy || undefined"
       @submit.prevent="setMember(memberId, false)"
     >
       <label>Colaborador a atribuir

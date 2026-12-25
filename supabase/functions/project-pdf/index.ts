@@ -1,5 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { isSchedulerCall, publicKey, serverKey } from '../_shared/server-key.ts'
+import { pdfLooksComplete, requestIdOf, sameUpload, uploadRequest } from './checks.ts'
 
 const configuredOrigin = Deno.env.get('PROJECT_PDF_ALLOWED_ORIGIN')?.trim()
 const allowedOrigin = configuredOrigin && URL.canParse(configuredOrigin) &&
@@ -132,6 +133,8 @@ Deno.serve(async (request) => {
   const notes = String(form?.get('notes') ?? '').trim()
   const originalHash = String(form?.get('sha256') ?? '')
   if (documentId && !uuid.test(documentId)) return fail('Documento inválido', 400)
+  const requestId = requestIdOf(form)
+  if (requestId === null) return fail('Pedido inválido', 400)
   if (!(file instanceof File) || file.size < 5 || file.size > maxBytes) return fail('Selecione um PDF de até 15 MB', 400)
   if ((!documentId && (!title || !categories.has(category))) || title.length > 240 || notes.length > 2000) {
     return fail('Confira o título, a categoria e as observações do documento', 400)
@@ -139,9 +142,38 @@ Deno.serve(async (request) => {
 
   const bytes = await file.arrayBuffer()
   if (new TextDecoder().decode(bytes.slice(0, 5)) !== '%PDF-') return fail('O arquivo precisa ser um PDF', 400)
+  if (!pdfLooksComplete(bytes)) {
+    return fail('O PDF parece incompleto. Baixe o arquivo de novo e envie outra vez.', 400)
+  }
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
   const hash = Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('')
   if (hash !== originalHash) return fail('O conteúdo recebido diverge do arquivo selecionado', 400)
+
+  // Resposta perdida com o id do pedido: a versão gravada para ele volta, sem comparar conteúdo nem publicação.
+  if (requestId) {
+    const { data: saved, error: savedError } = await server.rpc('project_pdf_request_version', {
+      p_actor: user.id, p_org: orgId, p_project: projectId, p_request: requestId, p_hash: hash,
+    })
+    if (savedError?.code === '23514') return fail(savedError.message, 409)
+    if (savedError) return fail('Falha ao conferir o envio', 502)
+    if (saved) return response({ versionId: saved })
+  }
+  // Cliente antigo (sem o id): o mesmo arquivo e o mesmo pedido, reenviados há pouco pela mesma pessoa, já estão
+  // gravados. Devolve a versão existente em vez de criar outra.
+  // Falha nesta consulta não impede o envio: no pior caso, grava uma versão a mais (registrado no log).
+  // shortcut: dois pedidos simultâneos (duas abas) passam os dois por aqui; fechar exige chave única no banco.
+  const { data: sameFile, error: sameFileError } = requestId ? { data: null, error: null } : await server.from('attachments').select('id')
+    .eq('organization_id', orgId).eq('project_id', projectId).eq('created_by', user.id).eq('sha256_original', hash)
+    .gte('created_at', new Date(Date.now() - 10 * 60 * 1000).toISOString())
+  if (sameFileError) console.error('project-pdf: consulta de reenvio', sameFileError.code)
+  if (sameFile?.length) {
+    const { data: versions, error: versionsError } = await server.from('document_versions')
+      .select('id, document_id, notes, documents!document_versions_document_fk(title, category, visible_to_client, published_version_id, archived_at)')
+      .eq('organization_id', orgId).eq('project_id', projectId).in('attachment_id', sameFile.map((a) => a.id))
+    if (versionsError) console.error('project-pdf: consulta de reenvio', versionsError.code)
+    const kept = sameUpload(versions, uploadRequest(form, { documentId, title, category, notes }))
+    if (kept) return response({ versionId: kept.id })
+  }
 
   // Consome a cota apenas depois de validar os campos e os bytes.
   const { data: id, error: reservationError } = await server.rpc('reserve_project_pdf', {
@@ -153,7 +185,8 @@ Deno.serve(async (request) => {
   const { error: uploadError } = await bucket.upload(path, bytes, { contentType: 'application/pdf', upsert: false })
   if (uploadError) return fail('Falha ao enviar o PDF', 502)
 
-  const { data: versionId, error } = await server.rpc('record_project_pdf', {
+  const { data: versionId, error } = await server.rpc(requestId ? 'record_project_pdf_request' : 'record_project_pdf', {
+    ...(requestId ? { p_request: requestId } : {}),
     p_actor: user.id,
     p_org: orgId,
     p_project: projectId,

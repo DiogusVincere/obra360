@@ -84,6 +84,7 @@ function setOnline(value: boolean) {
 }
 
 it('mostra o aviso de sucesso só depois que a releitura obrigatória termina', async () => {
+  const focus = vi.spyOn(HTMLElement.prototype, 'focus')
   await open(snapshot(draft))
   vi.spyOn(window, 'confirm').mockReturnValue(true)
   vi.mocked(closeReport).mockResolvedValue()
@@ -97,6 +98,10 @@ it('mostra o aviso de sucesso só depois que a releitura obrigatória termina', 
   finishReread(snapshot(closed))
   await vi.waitFor(() => expect(view.text()).toContain('RDO fechado.'))
   expect(view.text()).toContain('hash-demonstrativo')
+  // O botão que tinha o foco sumiu: o foco vai para o título do RDO fechado.
+  await vi.waitFor(() => expect(focus.mock.contexts.map((el) => (el as HTMLElement).textContent?.trim())).toContain('RDO fechado'))
+  // O aviso de sucesso é uma região viva que já existia vazia, não um parágrafo que nasce com o texto.
+  expect(view.findAll('div[role="status"]').some((region) => region.text() === 'RDO fechado.')).toBe(true)
 })
 
 it('sem internet na releitura, avisa e bloqueia; ao voltar a conexão, relê sozinho e mostra o RDO fechado', async () => {
@@ -595,6 +600,8 @@ it('cópia do app anterior sem as listas: não envia serviços nem fotos (o serv
 it('remover o último serviço envia a lista vazia', async () => {
   vi.mocked(queueDraft).mockResolvedValue('queued')
   await open({ ...snapshot(draft), services: [withService] })
+  // O botão repetido por serviço diz de qual se trata.
+  expect(button('Remover serviço').attributes('aria-label')).toBe('Remover serviço Alvenaria DEMONSTRATIVA')
   await button('Remover serviço').trigger('click')
   await save()
   await vi.waitFor(() => expect(queueDraft).toHaveBeenCalledOnce())
@@ -1031,4 +1038,23 @@ it('somente leitura: dia sem cópia mostra o aviso, sem formulário, e dá para 
   await vi.waitFor(() => expect(view.text()).toContain('Alvenaria DEMONSTRATIVA'))
   expect(view.text()).not.toContain('Este dia não está salvo neste aparelho')
   expect(view.get('fieldset').element.disabled).toBe(true)
+})
+
+it('botões do histórico e de remover serviço dizem a qual dia e serviço se referem', async () => {
+  await open(snapshot(draft))
+  const labels = view.findAll('button').map((item) => item.attributes('aria-label') ?? '')
+  const history = labels.filter((label) => label.startsWith('Abrir RDO de '))
+  expect(history).toHaveLength(2)
+  expect(new Set(history).size).toBe(2)
+})
+
+it('quantidade do efetivo acima de 100.000: avisa na tela e não entra na fila', async () => {
+  vi.mocked(queueDraft).mockClear()
+  await open({ ...snapshot(draft), workforce: [{ id: 'entry', role_name: 'Equipe DEMONSTRATIVA', own_or_third: 'own', quantity: 2 }] })
+  const quantidade = view.get('input[type="number"]')
+  expect(quantidade.attributes('max')).toBe('100000')
+  await quantidade.setValue(100001)
+  await save()
+  expect(view.get('[role="alert"]').text()).toContain('de 0 a 100.000')
+  expect(queueDraft).not.toHaveBeenCalled()
 })

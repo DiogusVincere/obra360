@@ -65,9 +65,9 @@ test('PDF do RDO: fecha o RDO, gera o PDF e baixa pelo link assinado sem violaç
   const alert = page.getByRole('alert').filter({ hasText: NOT_CONFIGURED })
   await expect(ready.or(alert)).toBeVisible({ timeout: 90_000 })
 
-  // Com as credenciais da Cloudflare no ambiente, a mensagem 503 é falha. Sem elas (CI), a chamada à função e a
+  // No CI (renderizador falso, e2e/pdf-fake.mjs) ou com credenciais, a mensagem 503 é falha. Sem elas (máquina local), a chamada à função e a
   // mensagem ainda não podem violar a CSP, e o teste termina como pulado: o PDF não foi gerado.
-  if (process.env.CLOUDFLARE_API_TOKEN) await expect(alert, 'renderização configurada não pode responder 503').toBeHidden()
+  if (process.env.CI || process.env.CLOUDFLARE_API_TOKEN) await expect(alert, 'renderização configurada não pode responder 503').toBeHidden()
   const notConfigured = await alert.isVisible()
   if (notConfigured) await csp.check('PDF do RDO sem credenciais')
   test.skip(notConfigured, 'rdo-pdf sem credenciais de renderização: só a mensagem 503 foi validada, não o PDF.')
@@ -94,9 +94,9 @@ test('exportação completa: admin solicita, gera os links assinados e baixa o Z
   const alert = page.getByRole('alert').filter({ hasText: NOT_CONFIGURED })
   await expect(ready.or(alert)).toBeVisible({ timeout: 120_000 })
 
-  // Com a origem configurada (o CI define DATA_EXPORT_ALLOWED_ORIGIN), o download do ZIP é obrigatório:
+  // No CI ou com a origem configurada (DATA_EXPORT_ALLOWED_ORIGIN), o download do ZIP é obrigatório:
   // cair na mensagem 503 aqui é falha. Sem a variável (máquina local sem a função), o teste termina como pulado.
-  if (process.env.DATA_EXPORT_ALLOWED_ORIGIN) await expect(alert, 'exportação configurada não pode responder 503').toBeHidden()
+  if (process.env.CI || process.env.DATA_EXPORT_ALLOWED_ORIGIN) await expect(alert, 'exportação configurada não pode responder 503').toBeHidden()
   const notConfigured = await alert.isVisible()
   if (notConfigured) await csp.check('exportação sem origem configurada')
   test.skip(notConfigured, 'data-export sem origem configurada: só a mensagem 503 foi validada, não o download.')

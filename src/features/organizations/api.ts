@@ -45,6 +45,20 @@ export async function getOrganization(orgId: string, retry = true) {
   return data
 }
 
+export type CompanyData = { name: string; legal_name: string | null; cnpj: string | null }
+
+export async function getCompanyData(orgId: string): Promise<CompanyData | null> {
+  const { data, error } = await supabase.from('organizations').select('name, legal_name, cnpj').eq('id', orgId).maybeSingle()
+  if (error) throw error
+  return data
+}
+
+/** Só o administrador grava (política organizations_update); `.single()` faz a RLS que não alterou nada virar erro. */
+export async function updateCompanyData(orgId: string, input: { legal_name: string | null; cnpj: string | null }) {
+  const { error } = await supabase.from('organizations').update(input).eq('id', orgId).select('id').single()
+  if (error) throw error
+}
+
 export async function createOrganization(input: { name: string; legalName?: string; cnpj?: string; fullName?: string; documentIds: string[] }) {
   const { data, error } = await supabase.rpc('create_organization', {
     p_name: input.name,
@@ -55,6 +69,36 @@ export async function createOrganization(input: { name: string; legalName?: stri
   })
   if (error) throw error
   return data
+}
+
+/**
+ * Empresa que esta pessoa acabou de criar como administradora (com um dos nomes enviados, desde `since`). Serve para não repetir uma criação
+ * cuja resposta se perdeu: o RPC já gravou, e criar de novo faria uma segunda empresa. Sem rede, falha na hora.
+ */
+/** Empresas que a pessoa já administra: antes de enviar, para nunca aceitar uma delas como "acabou de criar". */
+export async function listMyAdminOrganizationIds(profileId: string): Promise<string[]> {
+  const { data, error } = await supabase.from('organization_members').select('organization_id')
+    .eq('profile_id', profileId).eq('role', 'admin').eq('status', 'active').retry(false)
+  if (error) throw error
+  return (data ?? []).map((m) => m.organization_id)
+}
+
+export async function findJustCreatedOrganization(
+  profileId: string, names: string[], since: string, knownIds: string[] = [],
+): Promise<{ id: string; name: string } | null> {
+  const { data, error } = await supabase
+    .from('organization_members')
+    .select('organization_id, organizations(name)')
+    .eq('profile_id', profileId)
+    .eq('role', 'admin')
+    .eq('status', 'active')
+    .gte('created_at', since)
+    .retry(false)
+  if (error) throw error
+  const wanted = new Set(names.map((n) => n.trim().toLowerCase()))
+  const known = new Set(knownIds)
+  const found = (data ?? []).find((m) => !known.has(m.organization_id) && m.organizations && wanted.has(m.organizations.name.trim().toLowerCase()))
+  return found?.organizations ? { id: found.organization_id, name: found.organizations.name } : null
 }
 
 export async function listMembers(orgId: string) {
@@ -88,8 +132,27 @@ export function canManageUsers(role: MemberRole, flag: boolean): boolean {
   return role === 'admin' || (role === 'engineer' && flag)
 }
 
+export type MemberStatus = 'active' | 'suspended' | 'revoked'
+
+/** Suspende, reativa ou retira (status "revoked") uma pessoa da empresa. As regras ficam no banco (guard_member_change). */
+export async function setMemberStatus(memberId: string, status: MemberStatus) {
+  const { error } = await supabase.from('organization_members').update({ status }).eq('id', memberId).select('id').single()
+  if (error?.code === 'PGRST116') {
+    throw Object.assign(new Error('Não foi possível alterar: você não tem mais permissão para esta pessoa. Atualize a página.'), { code: 'PGRST116' })
+  }
+  if (error && /ao menos um administrador ativo/.test(error.message)) {
+    throw Object.assign(new Error('Esta é a única pessoa administradora ativa da empresa. Convide outra pessoa como administradora antes de suspender ou retirar esta.'), { code: error.code })
+  }
+  if (error) throw error
+}
+
 export async function setCanValidate(memberId: string, value: boolean) {
-  const { error } = await supabase.from('organization_members').update({ can_validate: value }).eq('id', memberId)
+  // .select().single(): se a RLS filtra a linha (a pessoa perdeu a permissão com a tela aberta), nada muda e isto tem de falhar.
+  const { error } = await supabase.from('organization_members').update({ can_validate: value }).eq('id', memberId).select('id').single()
+  if (error?.code === 'PGRST116') {
+    // O code fica: quem chama distingue recusa de resposta perdida.
+    throw Object.assign(new Error('Não foi possível alterar: você não tem mais permissão para esta pessoa. Atualize a página.'), { code: 'PGRST116' })
+  }
   if (error) throw error
 }
 

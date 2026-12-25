@@ -6,6 +6,7 @@ import { useSessionStore } from '@/features/auth/session'
 import { isRdoOp } from '@/features/daily-reports/offline'
 import type { DraftInput } from '@/features/daily-reports/api'
 import { formatDateTime } from '@/shared/lib/format'
+import { rememberFocus } from '@/shared/lib/focus'
 import { foreignPendingCount } from './cache'
 import { db, type OutboxOp } from './db'
 import { offlineDbExists } from './rawDb'
@@ -15,14 +16,41 @@ import { writesBlocked } from './readOnlyMode'
 import { useOutbox } from './useOutbox'
 
 const session = useSessionStore()
-const { pending, failed, stale } = useOutbox(computed(() => session.user?.id))
+const { pending, failed, stale, readFailed } = useOutbox(computed(() => session.user?.id))
 const online = ref(typeof navigator === 'undefined' ? true : navigator.onLine)
 const open = ref(false)
+const queueButton = ref<HTMLButtonElement>()
+const actionError = ref('')
+// "Tentar de novo": deu certo, o item sai da lista com o botão focado e o foco vai para o botão da fila; falhou, o item
+// fica e o foco volta ao próprio botão.
+async function retryOp(opId: string) {
+  actionError.value = ''
+  const back = rememberFocus(() => queueButton.value)
+  try { await retry(opId) } catch {
+    actionError.value = 'Não foi possível tentar de novo agora. O envio continua guardado no aparelho; confira o espaço livre e tente de novo.'
+    await back()
+    return
+  }
+  // A lista vem do aparelho (liveQuery) e se atualiza depois: espera o item sair dela (até 2 s) antes de devolver o foco.
+  if (failed.value.some((op) => op.op_id === opId)) {
+    await new Promise<void>((resolve) => {
+      const done = () => { stop(); clearTimeout(limit); resolve() }
+      const stop = watch(failed, done)
+      const limit = setTimeout(done, 2000)
+    })
+  }
+  await back()
+}
+async function discardOp(opId: string) {
+  actionError.value = ''
+  try { await discard(opId) }
+  catch { actionError.value = 'Não foi possível descartar agora. Nada foi descartado: o envio continua guardado no aparelho.' }
+}
 function askDiscard(op: OutboxOp) {
   const question = isRdoOp(op) ? 'Descartar os dados locais deste envio do RDO?'
     : `Descartar “${op.label}”? O item será apagado deste aparelho e não poderá ser recuperado.${
       op.type === 'attachment.upload' ? ' Se a foto estiver em um RDO, desvincule-a lá também.' : ''}`
-  if (window.confirm(question)) void discard(op.op_id)
+  if (window.confirm(question)) void discardOp(op.op_id)
 }
 // Pendências de outra pessoa neste aparelho: não são enviadas com esta sessão; só avisamos.
 const foreign = ref(0)
@@ -63,6 +91,7 @@ onScopeDispose(() => {
 })
 
 const status = computed(() => {
+  if (readFailed.value) return 'Não foi possível ler os envios guardados neste aparelho. Recarregue a página; nada foi apagado.'
   if (failed.value.length) return `${failed.value.length} ${failed.value.length === 1 ? 'envio com erro' : 'envios com erro'}`
   if (syncState.sending) return `Enviando ${pending.value.length}…`
   if (pending.value.length) {
@@ -92,7 +121,7 @@ const visible = computed(() => !online.value || !!status.value || syncState.sess
   <div
     v-if="visible && session.user && !orphanNotice"
     class="sync-bar"
-    :class="{ 'sync-erro': failed.length || stale || syncState.sessionExpired }"
+    :class="{ 'sync-erro': failed.length || stale || syncState.sessionExpired || readFailed }"
     role="status"
     aria-live="polite"
     data-testid="sync-indicator"
@@ -108,8 +137,13 @@ const visible = computed(() => !online.value || !!status.value || syncState.sess
       Há {{ foreign }} {{ foreign === 1 ? 'envio' : 'envios' }} de outra pessoa neste aparelho, aguardando o login dela.
     </span>
     <span v-if="stale">Há itens esperando envio há mais de 24 horas. Abra o app com internet.</span>
+    <span
+      v-if="actionError"
+      role="alert"
+    >{{ actionError }}</span>
     <button
       v-if="pending.length || failed.length"
+      ref="queueButton"
       type="button"
       class="link"
       :aria-expanded="open"
@@ -159,7 +193,7 @@ const visible = computed(() => !online.value || !!status.value || syncState.sess
               type="button"
               class="link"
               :disabled="writesBlocked"
-              @click="retry(op.op_id)"
+              @click="retryOp(op.op_id)"
             >
               Tentar de novo
             </button>

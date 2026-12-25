@@ -17,11 +17,15 @@ const session = useSessionStore()
 const info = ref<Awaited<ReturnType<typeof getInvitation>>>(null)
 const documentIds = ref<string[] | null>(null)
 const fullName = ref('')
+// O nome que já está no perfil não muda ao aceitar o convite (o banco só grava o nome de quem ainda não tem um).
+const nameLocked = ref(false)
 const nameSaved = trackUnsavedForm(() => fullName.value)
 const error = ref('')
 const loading = ref(true)
 const submitting = ref(false)
 const errorEl = ref<HTMLElement | null>(null)
+// Convite que não abre (não encontrado, usado, vencido): o aviso recebe o foco quando a consulta termina.
+const problemEl = ref<HTMLElement | null>(null)
 
 async function fail(message: string) {
   error.value = message
@@ -36,23 +40,43 @@ const STATUS: Record<string, string> = {
   unavailable: 'Este convite não está disponível no momento. Fale com quem convidou você.',
 }
 
-onMounted(async () => {
+// Falha ao abrir o convite (rede, servidor) não é "convite não encontrado": a pessoa não pode descartar um convite válido.
+const loadError = ref('')
+const mainEl = ref<HTMLElement | null>(null)
+
+async function load() {
+  loading.value = true
+  loadError.value = ''
   try {
     info.value = await getInvitation(props.token)
     // Se a pessoa já tem nome no perfil, ele vem preenchido.
     if (session.user) fullName.value = (await getMyProfile(session.user.id).catch(() => null))?.full_name ?? ''
+    nameLocked.value = fullName.value.trim().length >= 2
     nameSaved()
   } catch (e) {
-    error.value = errorMessage(e)
+    loadError.value = errorMessage(e)
   } finally {
     loading.value = false
+    await nextTick()
+    problemEl.value?.focus()
   }
-})
+}
+onMounted(load)
+// "Tentar de novo" deu certo: o botão sumiu da tela, então o foco vai para o título do convite.
+async function retry() {
+  await load()
+  const title = !loadError.value && info.value?.status === 'valid' ? mainEl.value?.querySelector('h1') : null
+  if (title) {
+    title.tabIndex = -1
+    title.focus()
+  }
+}
 
 async function accept() {
   if (!documentIds.value || submitting.value) return
   error.value = ''
-  const name = validateFullName(fullName.value)
+  // Nome travado vem do perfil e o banco o mantém: um nome antigo e curto não pode travar o aceite.
+  const name = nameLocked.value ? { ok: true as const, value: fullName.value.trim() } : validateFullName(fullName.value)
   if (!name.ok) {
     await fail(name.message)
     return
@@ -71,29 +95,52 @@ async function accept() {
 </script>
 
 <template>
-  <main class="card">
-    <p
-      v-if="loading"
-      class="loading"
-      role="status"
-    >
-      Abrindo convite…
-    </p>
-    <p
-      v-else-if="!info"
-      role="alert"
-      class="error"
-    >
-      Convite não encontrado. Confira se o link foi copiado inteiro ou peça um novo a quem convidou você.
-    </p>
-    <p
-      v-else-if="info.status !== 'valid'"
-      role="alert"
-      class="error"
-    >
-      {{ STATUS[info.status] }}
-    </p>
-    <template v-else>
+  <main
+    ref="mainEl"
+    class="card"
+  >
+    <div role="status">
+      <p
+        v-if="loading"
+        class="loading"
+      >
+        Abrindo convite…
+      </p>
+    </div>
+    <div role="alert">
+      <p
+        v-if="!loading && loadError"
+        ref="problemEl"
+        tabindex="-1"
+        class="error"
+      >
+        Não foi possível abrir o convite: {{ loadError }}
+        <button
+          type="button"
+          class="link"
+          @click="retry"
+        >
+          Tentar de novo
+        </button>
+      </p>
+      <p
+        v-else-if="!loading && !info"
+        ref="problemEl"
+        tabindex="-1"
+        class="error"
+      >
+        Convite não encontrado. Confira se o link foi copiado inteiro ou peça um novo a quem convidou você.
+      </p>
+      <p
+        v-else-if="!loading && info && info.status !== 'valid'"
+        ref="problemEl"
+        tabindex="-1"
+        class="error"
+      >
+        {{ STATUS[info.status] }}
+      </p>
+    </div>
+    <template v-if="!loading && info && info.status === 'valid'">
       <PageStamp
         :title="`Convite de ${info.organization_name}`"
         :cells="[
@@ -112,16 +159,26 @@ async function accept() {
           Entrar para aceitar
         </RouterLink>
       </template>
-      <template v-else>
+      <div
+        v-else
+        :inert="submitting || undefined"
+      >
         <label for="accept-full-name">Nome completo</label>
         <input
           id="accept-full-name"
           v-model="fullName"
           autocomplete="name"
+          :readonly="nameLocked"
           required
           minlength="2"
           maxlength="120"
         >
+        <p
+          v-if="nameLocked"
+          class="hint"
+        >
+          Este é o nome do seu perfil e não muda ao aceitar o convite.
+        </p>
         <LegalAcceptance
           :kinds="['terms', 'privacy']"
           @change="documentIds = $event"
@@ -134,7 +191,7 @@ async function accept() {
         >
           {{ submitting ? 'Enviando…' : 'Aceitar convite' }}
         </button>
-      </template>
+      </div>
     </template>
     <p
       ref="errorEl"

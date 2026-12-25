@@ -13,10 +13,10 @@ select 'authenticated', t, 'SELECT' from unnest(array['attachment_links', 'attac
   'technical_responsibilities', 'wbs_nodes', 'wbs_templates']) t
 union all select 'authenticated', t, 'INSERT' from unnest(array['project_clients', 'project_members', 'project_updates',
   'projects', 'technical_responsibilities', 'wbs_nodes']) t
-union all select 'authenticated', t, 'UPDATE' from unnest(array['clients', 'documents', 'organization_members', 'profiles',
+union all select 'authenticated', t, 'UPDATE' from unnest(array['clients', 'documents', 'organization_members', 'organizations', 'profiles',
   'project_clients', 'project_members', 'project_updates', 'projects', 'technical_responsibilities', 'wbs_nodes',
   'wbs_templates']) t
-union all select 'service_role', t, 'SELECT' from unnest(array['attachments', 'data_exports', 'document_versions']) t
+union all select 'service_role', t, 'SELECT' from unnest(array['attachments', 'data_exports', 'document_versions', 'documents']) t
 union all select 'anon', 'legal_documents', 'SELECT';
 
 -- has_any_column_privilege: vale tanto a concessão na tabela inteira quanto a por coluna.
@@ -30,11 +30,12 @@ select is(
   (select coalesce(string_agg(format('%s %s.%s', papel, tabela, coluna), ', ' order by 1), '')
    from (values
   ('authenticated', 'organization_members', 'id, organization_id, profile_id, role, status, can_validate, can_publish, can_manage_users, created_at'),
-  ('authenticated', 'organizations', 'id, name, legal_name, archived_at'),
+  ('authenticated', 'organizations', 'id, name, legal_name, cnpj, archived_at'),
   ('authenticated', 'profiles', 'id, full_name, professional_council, council_number, council_uf'),
-  ('service_role', 'attachments', 'id, organization_id, project_id, created_by, storage_key'),
-  ('service_role', 'document_versions', 'id, attachment_id'),
-  ('service_role', 'data_exports', 'id, parts')
+  ('service_role', 'attachments', 'id, organization_id, project_id, created_by, storage_key, sha256_original, created_at'),
+  ('service_role', 'document_versions', 'id, attachment_id, organization_id, project_id, document_id, notes'),
+  ('service_role', 'documents', 'id, organization_id, project_id, title, category, visible_to_client, published_version_id, archived_at'),
+  ('service_role', 'data_exports', 'id, parts, started_at')
    ) v(papel, tabela, colunas), unnest(string_to_array(colunas, ', ')) coluna
    where not has_column_privilege(papel, ('public.' || tabela)::regclass, coluna, 'SELECT')),
   '', 'Toda coluna que o app lê está concedida');
@@ -92,7 +93,7 @@ select set_eq(
     ('authenticated nonconformity_photos SELECT'),
     ('authenticated organization_members SELECT(can_manage_users,can_publish,can_validate,created_at,id,organization_id,profile_id,role,status)'),
     ('authenticated organization_members UPDATE(can_manage_users,can_publish,can_validate,role,status)'),
-    ('authenticated organizations SELECT(archived_at,id,legal_name,name)'),
+    ('authenticated organizations SELECT(archived_at,cnpj,id,legal_name,name)'),
     ('authenticated organizations UPDATE(archived_at,brand_color,cnpj,legal_name,logo_path,name,settings)'),
     ('authenticated platform_announcements SELECT'),
     ('authenticated profiles SELECT(council_number,council_uf,full_name,id,professional_council)'),
@@ -115,7 +116,7 @@ select set_eq(
     ('authenticated report_snapshots SELECT(created_at,generated_at,id,kind,organization_id,pdf_sha256,period_end,period_start,project_id,publish_to_client,withdrawn_at)'),
     ('authenticated shared_links SELECT(access_count,created_at,expires_at,id,organization_id,project_id,report_snapshot_id,revoked_at)'),
     ('authenticated status_history SELECT'),
-    ('authenticated technical_responsibilities INSERT(activities,closed_on,council,document_version_id,number,organization_id,parent_id,professional_name,profile_id,project_id,registered_on,status,type,uf)'),
+    ('authenticated technical_responsibilities INSERT(activities,closed_on,council,document_version_id,id,number,organization_id,parent_id,professional_name,profile_id,project_id,registered_on,status,type,uf)'),
     ('authenticated technical_responsibilities SELECT'),
     ('authenticated technical_responsibilities UPDATE(activities,closed_on,council,document_version_id,number,parent_id,professional_name,profile_id,registered_on,status,type,uf)'),
     ('authenticated terms_acceptances SELECT'),

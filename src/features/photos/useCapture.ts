@@ -1,6 +1,6 @@
 // Captura: prepara a foto no aparelho e coloca na fila. Usado pelo botão da linha (3 toques) e pelo painel.
 import { ref } from 'vue'
-import { errorMessage } from '@/shared/lib/errors'
+import { errorMessage, photoKeptMessage } from '@/shared/lib/errors'
 import { trackSaving } from '@/shared/lib/unsavedEdits'
 import { uuidv7 } from '@/shared/lib/uuid'
 import { preparePhoto } from './process'
@@ -24,7 +24,7 @@ export function useCapture() {
     } catch (err) {
       const text = errorMessage(err)
       // Com o id, o RDO liga a foto guardada: se "Tentar de novo" der certo, ela já está no rascunho.
-      return onDevice ? { kind: 'error', photoId: opId, text: `A foto não foi enviada, mas continua neste aparelho: na barra de envios, toque em “Ver” para tentar de novo. Motivo: ${text}` }
+      return onDevice ? { kind: 'error', photoId: opId, text: `A foto não foi enviada, mas continua neste aparelho: na barra de envios, toque em “Ver” para tentar de novo. Motivo: ${photoKeptMessage(text)}` }
         : { kind: 'error', text }
     } finally {
       release()

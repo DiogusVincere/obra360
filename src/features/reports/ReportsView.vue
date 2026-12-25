@@ -13,6 +13,8 @@ const session = useSessionStore()
 const reports = ref<InternalReport[]>([])
 const links = ref<ReportLink[]>([])
 const canManage = ref(false)
+// Obra arquivada: o banco recusa gerar relatório e criar link (42501); ver, revogar e retirar continuam.
+const archived = ref(false)
 const kind = ref<ReportKind>('progress_weekly')
 const from = ref('')
 const to = ref('')
@@ -22,8 +24,16 @@ const busy = ref(false)
 const loading = ref(true)
 const error = ref('')
 const loadFailed = ref(false)
+const notice = ref('')
 const listHeading = ref<HTMLElement>()
 const opened = ref<{ id: string; url: string } | null>(null)
+// O link do PDF vale 60 s (report-pdf): perto de vencer, "Abrir PDF" some e a pessoa carrega de novo.
+const OPEN_LINK_MS = 50_000
+watch(opened, (value, _old, onCleanup) => {
+  if (!value) return
+  const timer = setTimeout(() => { if (opened.value === value) opened.value = null }, OPEN_LINK_MS)
+  onCleanup(() => clearTimeout(timer))
+})
 const shared = ref<{ id: string; url: string } | null>(null)
 trackOpenLink(() => !!shared.value && NEW_LINK_HINT)
 const whatsapp = computed(() => shared.value ? `https://wa.me/?text=${encodeURIComponent(shared.value.url)}` : '')
@@ -44,8 +54,11 @@ async function fetchList() {
   if (member?.error) throw member.error
   const role = member?.data?.role
   const manager = member?.data?.status === 'active' && (role === 'admin' || role === 'engineer')
-  const [rows, shares] = await Promise.all([listReports(orgId, projectId), manager ? listReportLinks(orgId, projectId) : []])
-  return { manager, rows, shares }
+  const [rows, shares, project] = await Promise.all([listReports(orgId, projectId), manager ? listReportLinks(orgId, projectId) : [],
+    supabase.from('projects').select('archived_at,status').eq('organization_id', orgId).eq('id', projectId).maybeSingle()])
+  // Esta leitura só serve para esconder dois botões: se falhar, a obra vale como não arquivada (o banco recusa do mesmo jeito).
+  const archived = !project.error && (!!project.data?.archived_at || project.data?.status === 'archived')
+  return { manager, rows, shares, archived }
 }
 
 async function load(current: number) {
@@ -55,6 +68,7 @@ async function load(current: number) {
   })])
   if (current !== scope) return
   canManage.value = list.manager
+  archived.value = list.archived
   reports.value = list.rows
   links.value = list.shares
 }
@@ -65,10 +79,12 @@ async function start() {
   reports.value = []
   links.value = []
   canManage.value = false
+  archived.value = false
   opened.value = null
   shared.value = null
   error.value = ''
   loadFailed.value = false
+  notice.value = ''
   busy.value = false
   loading.value = true
   try {
@@ -91,11 +107,22 @@ function retry() {
   return start()
 }
 
+// A operação já valeu: falha ao reler a lista não pode parecer falha dela (e convidar a repetir).
+async function reread(current: number, done: string) {
+  try {
+    await load(current)
+    if (current === scope) notice.value = done
+  } catch {
+    if (current === scope) notice.value = `${done} A lista não foi atualizada; recarregue a página antes de repetir.`
+  }
+}
+
 async function perform(action: (current: number) => Promise<void>) {
   if (busy.value) return
   const current = scope
   busy.value = true
   error.value = ''
+  notice.value = ''
   try {
     await action(current)
   } catch (failure) {
@@ -105,12 +132,34 @@ async function perform(action: (current: number) => Promise<void>) {
   }
 }
 
+// Limites do banco (prepare_report_pdf): semanal até 7 dias; mensal e fotográfico até 31; o fim não pode ser depois de hoje
+// (dia de São Paulo). Sem a checagem, a pessoa só descobriria na resposta do servidor.
+const MAX_DAYS: Record<ReportKind, number> = { progress_weekly: 7, progress_monthly: 31, photo: 31 }
+const todayInSaoPaulo = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date())
+function periodProblem(reportKind: ReportKind, start: string, end: string, today = todayInSaoPaulo()) {
+  if (end < start) return 'A data final não pode ser antes da inicial.'
+  if (end > today) return 'A data final não pode ser depois de hoje.'
+  const length = (Date.parse(end) - Date.parse(start)) / 86_400_000 + 1
+  if (length > MAX_DAYS[reportKind]) {
+    return `Este tipo de relatório cobre no máximo ${MAX_DAYS[reportKind]} dias. Escolha um período menor.`
+  }
+  return ''
+}
+
 function generate() {
+  const problem = periodProblem(kind.value, from.value, to.value)
+  if (problem) { notice.value = ''; error.value = problem; return }
   return perform(async (current) => {
     const fields = { orgId: props.orgId, projectId: props.projectId, kind: kind.value, from: from.value, to: to.value, publish: publish.value }
     const fingerprint = JSON.stringify(fields)
     if (request?.fingerprint !== fingerprint) request = { id: crypto.randomUUID(), fingerprint }
-    const result = await reportStorage.generate({ ...fields, reportId: request.id })
+    const sent = request
+    const result = await reportStorage.generate({ ...fields, reportId: sent.id }).catch((failure: unknown) => {
+      // Foto ocultada durante a geração: o retrato congelado neste id não fecha mais; a próxima tentativa usa outro id.
+      // Só se ainda for este pedido: a recusa atrasada de outra obra não apaga o id de uma geração mais nova.
+      if (failure instanceof Error && /Gere o relatório de novo/.test(failure.message) && request === sent) request = undefined
+      throw failure
+    })
     if (current !== scope) return
     await load(current)
     const url = await reportStorage.signedUrl(result.id)
@@ -133,7 +182,7 @@ function share(id: string) {
     const url = await createReportLink(id, days.value)
     if (current !== scope) return
     shared.value = { id, url }
-    await load(current)
+    await reread(current, 'Link criado.')
   })
 }
 
@@ -143,7 +192,7 @@ function withdraw(id: string) {
     await withdrawReport(id)
     if (current !== scope) return
     shared.value = null
-    await load(current)
+    await reread(current, 'Relatório retirado do portal.')
   })
 }
 
@@ -152,7 +201,7 @@ function revoke(id: string) {
     await revokeReportLink(id)
     if (current !== scope) return
     shared.value = null
-    await load(current)
+    await reread(current, 'Link revogado.')
   })
 }
 </script>
@@ -169,6 +218,12 @@ function revoke(id: string) {
     >
       {{ error }}
     </p>
+    <p
+      v-if="notice"
+      role="status"
+    >
+      {{ notice }}
+    </p>
     <button
       v-if="loadFailed"
       class="button"
@@ -183,8 +238,14 @@ function revoke(id: string) {
     >
       Carregando relatórios…
     </p>
+    <p
+      v-if="canManage && archived"
+      class="hint"
+    >
+      Obra arquivada: não dá para gerar relatórios nem criar links. Você ainda pode abrir os relatórios, revogar links e retirar do portal.
+    </p>
     <form
-      v-if="canManage"
+      v-if="canManage && !archived"
       class="card"
       @submit.prevent="generate"
     >
@@ -211,6 +272,7 @@ function revoke(id: string) {
           v-model="to"
           type="date"
           :min="from"
+          :max="todayInSaoPaulo()"
           required
         ></label>
         <label><input
@@ -270,7 +332,10 @@ function revoke(id: string) {
         Abrir PDF
       </a>
       <template v-if="canManage && report.publish_to_client && !report.withdrawn_at">
-        <form @submit.prevent="share(report.id)">
+        <form
+          v-if="!archived"
+          @submit.prevent="share(report.id)"
+        >
           <label>Validade em dias <input
             v-model.number="days"
             type="number"

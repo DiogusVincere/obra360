@@ -1363,12 +1363,12 @@ isOneToOne: false
 { Args: { "p_export": string,"p_lease": string,"p_table": string }; Returns: number
                            },
 "data_export_files":
-{ Args: { "p_export": string,"p_lease": string }; Returns: {
-              "attachment_id": string,"mime": string,"object_key": string,"project_id": string,"size_bytes": number,"variant": string
+{ Args: { "p_after_id"?: string,"p_after_variant"?: string,"p_export": string,"p_lease": string,"p_limit"?: number }; Returns: {
+              "attachment_id": string,"mime": string,"object_key": string,"project_id": string,"size_bytes": number,"total": number,"variant": string
             }[]
                            },
 "data_export_page":
-{ Args: { "p_export": string,"p_lease": string,"p_limit": number,"p_offset": number,"p_table": string }; Returns: Json
+{ Args: { "p_after"?: Json,"p_export": string,"p_lease": string,"p_limit": number,"p_offset": number,"p_table": string }; Returns: Json
                            },
 "data_export_tables":
 { Args: Record<PropertyKey, never>; Returns: string[]
@@ -1537,6 +1537,9 @@ isOneToOne: false
 "prepare_report_pdf":
 { Args: { "p_actor": string,"p_from": string,"p_kind": string,"p_org": string,"p_project": string,"p_publish": boolean,"p_report": string,"p_to": string }; Returns: Json
                            },
+"project_pdf_request_version":
+{ Args: { "p_actor": string,"p_hash": string,"p_org": string,"p_project": string,"p_request": string }; Returns: string
+                           },
 "publish_inspection_template":
 { Args: { "p_template": string }; Returns: number
                            },
@@ -1551,6 +1554,9 @@ isOneToOne: false
                            },
 "record_project_pdf":
 { Args: { "p_actor": string,"p_attachment": string,"p_category": Database["public"]['Enums']["document_category"],"p_document": string,"p_hash": string,"p_notes": string,"p_org": string,"p_project": string,"p_require_internal"?: boolean,"p_size": number,"p_title": string,"p_visible": boolean }; Returns: string
+                           },
+"record_project_pdf_request":
+{ Args: { "p_actor": string,"p_attachment": string,"p_category": Database["public"]['Enums']["document_category"],"p_document": string,"p_hash": string,"p_notes": string,"p_org": string,"p_project": string,"p_request": string,"p_require_internal"?: boolean,"p_size": number,"p_title": string,"p_visible": boolean }; Returns: string
                            },
 "record_project_photo":
 { Args: { "p_accuracy": number,"p_actor": string,"p_attachment": string,"p_captured_at": string,"p_description": string,"p_has_original": boolean,"p_height": number,"p_hidden_work": boolean,"p_latitude": number,"p_location_text": string,"p_longitude": number,"p_mime": string,"p_node": string,"p_org": string,"p_original_size": number,"p_project": string,"p_sha256_original": string,"p_sha256_stored": string,"p_size": number,"p_thumb_size": number,"p_visible": boolean,"p_width": number }; Returns: string
@@ -1598,6 +1604,8 @@ isOneToOne: false
 { Args: { "p_link": string }; Returns: boolean
                            },
 "save_client":
+{ Args: { "p_document"?: string,"p_email"?: string,"p_name": string,"p_new_client": string,"p_notes"?: string,"p_org": string,"p_phone"?: string,"p_type": Database["public"]['Enums']["person_type"] }; Returns: string
+                           } |
 { Args: { "p_client"?: string,"p_document"?: string,"p_email"?: string,"p_name": string,"p_notes"?: string,"p_org": string,"p_phone"?: string,"p_type": Database["public"]['Enums']["person_type"] }; Returns: string
                            },
 "save_daily_report_draft":

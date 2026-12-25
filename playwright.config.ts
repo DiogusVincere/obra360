@@ -24,6 +24,14 @@ process.env.E2E_SERVICE_ROLE_KEY = stack.SERVICE_ROLE_KEY
 const port = Number(process.env.E2E_PORT ?? 5183)
 // PWA-01: o service worker só existe no build; os specs pwa-*.spec.ts usam este servidor (vite preview).
 const pwaPort = Number(process.env.E2E_PWA_PORT ?? 5184)
+// Renderizador de PDF falso (e2e/pdf-fake.mjs): as funções rdo-pdf e report-pdf o usam só na pilha local, com
+// CLOUDFLARE_PDF_API_BASE no supabase/functions/.env (job e2e do CI).
+export const pdfFakePort = Number(process.env.E2E_PDF_FAKE_PORT ?? 5189)
+export const pdfFakeServer = {
+  command: `node e2e/pdf-fake.mjs ${pdfFakePort}`,
+  url: `http://127.0.0.1:${pdfFakePort}/__saude`,
+  reuseExistingServer: false,
+}
 const viteEnv = { VITE_SUPABASE_URL: stack.API_URL ?? '', VITE_SUPABASE_ANON_KEY: stack.ANON_KEY ?? '', VITE_APP_NAME: 'Obra360',
   // Canal do titular (US-33): endereço reservado para exemplos (RFC 2606), DEMONSTRATIVO.
   VITE_PRIVACY_CONTACT_EMAIL: 'lgpd@example.com' }
@@ -54,5 +62,6 @@ export default defineConfig({
       timeout: 240_000,
       env: viteEnv,
     },
+    pdfFakeServer,
   ],
 })

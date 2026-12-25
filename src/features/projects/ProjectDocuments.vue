@@ -2,10 +2,12 @@
 import { computed, ref, watch } from 'vue'
 import { supabase } from '@/services/supabase'
 import { errorMessage } from '@/shared/lib/errors'
+import { savedButNotReloaded } from '@/shared/lib/reload'
 import { trackUnsavedEdits } from '@/shared/lib/unsavedEdits'
 import { documentCategories } from './labels'
 import { documentStorage } from './storage'
 import type { Tables } from '@/shared/types/database'
+import { rememberFocus } from '@/shared/lib/focus'
 
 const props = defineProps<{ orgId: string; projectId: string; canEdit: boolean }>()
 type Document = Tables<'documents'> & { document_versions: Pick<Tables<'document_versions'>, 'id' | 'version' | 'attachment_id' | 'notes'>[] }
@@ -16,8 +18,22 @@ const notes = ref('')
 const visible = ref(false)
 const archive = ref(false)
 const documentId = ref('')
+// Um id por pedido: mudou qualquer campo ou o arquivo, é outro pedido; o reenvio do mesmo formulário repete o id.
+const requestId = ref(crypto.randomUUID())
+const newRequest = () => { requestId.value = crypto.randomUUID() }
+watch([category, title, notes, visible, documentId, () => props.orgId, () => props.projectId], newRequest)
 trackUnsavedEdits(() => !!(title.value.trim() || notes.value.trim()))
 const fileInput = ref<HTMLInputElement>()
+// Escolher de novo o mesmo arquivo (a resposta do envio se perdeu) repete o pedido: id novo criaria outro documento.
+let pickedFile = ''
+function pickFile() {
+  const file = fileInput.value?.files?.[0]
+  // Seleção cancelada esvazia o campo: não conta como troca, para o mesmo arquivo escolhido depois repetir o pedido.
+  if (!file) return
+  const key = `${file.name}|${file.size}|${file.lastModified}`
+  if (key !== pickedFile) newRequest()
+  pickedFile = key
+}
 const busy = ref(false)
 const error = ref('')
 const displayed = computed(() => documents.value.filter((doc) => !!doc.archived_at === archive.value))
@@ -29,12 +45,16 @@ async function load() {
   documents.value = data
 }
 
+// A gravação já aconteceu: se só a releitura falhar, o aviso diz que gravou (repetir o envio criaria outro documento).
+const reread = (done: string) => load().catch(() => { error.value = savedButNotReloaded(done) })
+
 async function action(run: () => Promise<void>) {
+  const back = rememberFocus()
   busy.value = true
   error.value = ''
   try { await run() }
   catch (err) { error.value = errorMessage(err) }
-  finally { busy.value = false }
+  finally { busy.value = false; await back() }
 }
 
 function upload() {
@@ -42,13 +62,31 @@ function upload() {
     const file = fileInput.value?.files?.[0]
     if (!file) throw new Error('Selecione um PDF.')
     const target = documentId.value ? { documentId: documentId.value } : { title: title.value, category: category.value, visible: visible.value }
-    await documentStorage.put({ ...target, file, orgId: props.orgId, projectId: props.projectId, notes: notes.value })
+    try {
+      await documentStorage.put({ ...target, file, orgId: props.orgId, projectId: props.projectId, notes: notes.value, requestId: requestId.value })
+    } catch (err) {
+      // O servidor recusou o mesmo pedido com outro arquivo: a próxima tentativa é um pedido novo e grava o arquivo atual.
+      if (err instanceof Error && err.message.startsWith('O arquivo mudou depois do primeiro envio')) {
+        newRequest()
+        const sentAsNew = !documentId.value
+        const typedTitle = title.value.trim()
+        // O primeiro envio foi gravado: a lista é relida para o documento aparecer. Se a leitura falhar, vale a mensagem original.
+        const reloaded = await load().then(() => true, () => false)
+        // Quem enviou como "Criar documento" e manda de novo cria um segundo documento com o mesmo título; a escolha é dela.
+        if (reloaded && sentAsNew) {
+          throw new Error(`O arquivo mudou depois do primeiro envio. O primeiro envio foi gravado. Para trocar o arquivo, escolha "Nova versão de ${typedTitle}" em "Documento" e envie de novo.`, { cause: err })
+        }
+      }
+      throw err
+    }
+    newRequest()
+    pickedFile = ''
     if (fileInput.value) fileInput.value.value = ''
     title.value = ''
     notes.value = ''
     documentId.value = ''
     visible.value = false
-    await load()
+    await reread('O PDF foi gravado.')
   })
 }
 
@@ -57,7 +95,7 @@ function update(doc: Document, changes: { archived_at: string | null }) {
     const { error } = await supabase.from('documents').update(changes).eq('organization_id', props.orgId)
       .eq('project_id', props.projectId).eq('id', doc.id).select('id').single()
     if (error) throw error
-    await load()
+    await reread('Alteração gravada.')
   })
 }
 
@@ -67,7 +105,7 @@ function publish(doc: Document, versionId?: string) {
       p_document: doc.id, p_version: versionId,
     })
     if (error) throw error
-    await load()
+    await reread('Publicação gravada.')
   })
 }
 
@@ -167,6 +205,7 @@ watch([() => props.orgId, () => props.projectId], () => action(load), { immediat
     </article>
     <form
       v-if="canEdit"
+      :inert="busy || undefined"
       @submit.prevent="upload"
     >
       <h3>Enviar PDF</h3>
@@ -206,6 +245,7 @@ watch([() => props.orgId, () => props.projectId], () => action(load), { immediat
         type="file"
         accept="application/pdf,.pdf"
         required
+        @change="pickFile"
       ></label>
       <button :disabled="busy">
         Enviar PDF

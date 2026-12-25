@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { nextTick, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useSessionStore } from './session'
 import CodeSignIn from './CodeSignIn.vue'
+import { releaseNextEmail } from './next'
 import { errorMessage } from '@/shared/lib/errors'
+import { rememberFocus } from '@/shared/lib/focus'
 import { trackUnsavedEdits } from '@/shared/lib/unsavedEdits'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 
@@ -22,8 +24,26 @@ trackUnsavedEdits(() => !sent.value && !hasCode.value && !!email.value.trim())
 // O destino pós-login vem só do armazenamento da aba (next.ts), nunca da URL.
 onMounted(() => { if ('next' in route.query) void router.replace({ path: route.path }) })
 
+// O botão focado some ao voltar para o formulário: o foco vai para o campo de e-mail que reaparece.
+async function useOtherEmail() {
+  // Quem errou o e-mail não perde o convite: o destino volta a valer para o destinatário certo (a dica continua barrando os outros).
+  releaseNextEmail(email.value)
+  sent.value = false
+  await nextTick()
+  document.getElementById('email')?.focus()
+}
+
+// "Já tenho um código" abre o campo do código: o foco vai para ele.
+async function openCode() {
+  hasCode.value = true
+  await nextTick()
+  document.getElementById('codigo')?.focus()
+}
+
 async function submit() {
   error.value = ''
+  // Ao enviar, o formulário some e o campo do código aparece: o foco vai para ele.
+  const back = rememberFocus(() => document.getElementById('codigo'))
   loading.value = true
   try {
     await store.sendMagicLink(email.value)
@@ -32,6 +52,7 @@ async function submit() {
     error.value = errorMessage(e)
   } finally {
     loading.value = false
+    await back()
   }
 }
 </script>
@@ -42,14 +63,15 @@ async function submit() {
       title="Entrar"
       subtitle="Sem senha: você recebe um link de acesso no seu e-mail."
     />
-    <div
-      v-if="sent"
-      class="success"
-      role="status"
-    >
-      <p>Link enviado para <strong>{{ email }}</strong>.</p>
-      <p>Abra o e-mail neste aparelho e toque no link. Se usa o app instalado, digite abaixo o código que veio no e-mail.</p>
-      <p>Link e código valem por pouco tempo e só uma vez.</p>
+    <div role="status">
+      <div
+        v-if="sent"
+        class="success"
+      >
+        <p>Link enviado para <strong>{{ email }}</strong>.</p>
+        <p>Abra o e-mail neste aparelho e toque no link. Se usa o app instalado, digite abaixo o código que veio no e-mail.</p>
+        <p>Link e código valem por pouco tempo e só uma vez.</p>
+      </div>
     </div>
     <CodeSignIn
       v-if="sent"
@@ -62,13 +84,14 @@ async function submit() {
       <button
         type="button"
         class="link"
-        @click="sent = false"
+        @click="useOtherEmail"
       >
         Usar outro e-mail
       </button>
     </div>
     <form
       v-else
+      :inert="loading || undefined"
       @submit.prevent="submit"
     >
       <label for="email">E-mail</label>
@@ -89,7 +112,7 @@ async function submit() {
       <button
         type="button"
         class="link"
-        @click="hasCode = true"
+        @click="openCode"
       >
         Já tenho um código
       </button>

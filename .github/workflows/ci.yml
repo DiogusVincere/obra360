@@ -64,11 +64,21 @@ jobs:
           npx supabase gen types typescript > /tmp/database.ts
           diff -u src/shared/types/database.ts /tmp/database.ts
 
-  e2e:
+  # O E2E roda em 3 partes paralelas, cada uma com a sua pilha do Supabase: o Playwright principal dividido em 2 por arquivo
+  # (--shard; a ordem dentro de cada arquivo não muda) e o resto (build, CSP, Lighthouse, confirmação de e-mail).
+  # Todo cenário cria a própria empresa e os próprios usuários, então nenhum arquivo depende de outro.
+  e2e-partes:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      # Uma parte que falha não cancela as outras: o relatório mostra todas as falhas de uma vez.
+      fail-fast: false
+      matrix:
+        parte: [principal-1, principal-2, build]
     env:
       E2E_PORT: 5183
+      # Serviços que nenhum E2E usa (painel, metadados do painel e coleta de logs): não baixar nem subir.
+      SUPABASE_FORA_DO_E2E: studio,postgres-meta,logflare,vector
     steps:
       - name: Reservar as portas do Supabase local
         # Sem a reserva, uma conexão de saída do runner pode ocupar uma delas, e o contêiner não sobe
@@ -91,11 +101,16 @@ jobs:
           PROJECT_PDF_ALLOWED_ORIGIN=http://localhost:$E2E_PORT
           PROJECT_PHOTO_ALLOWED_ORIGIN=http://localhost:$E2E_PORT,http://localhost:5184
           DATA_EXPORT_ALLOWED_ORIGIN=http://localhost:$E2E_PORT
+          # Renderizador de PDF falso (e2e/pdf-fake.mjs, servidor do Playwright): rdo-pdf e report-pdf só aceitam este
+          # endereço na pilha local (supabase/functions/_shared/pdf-renderer.ts). Conta e token são de mentira.
+          CLOUDFLARE_ACCOUNT_ID=contafalsae2e
+          CLOUDFLARE_API_TOKEN=token-falso-e2e-sem-valor
+          CLOUDFLARE_PDF_API_BASE=http://host.docker.internal:5189
           ENV
           # O E2E de CSP exige o download do ZIP quando esta variável existe no ambiente dele.
           echo "DATA_EXPORT_ALLOWED_ORIGIN=http://localhost:$E2E_PORT" >> "$GITHUB_ENV"
       - name: Subir Supabase local com edge runtime
-        run: npx supabase start
+        run: npx supabase start -x "$SUPABASE_FORA_DO_E2E"
       - name: Aquecer Edge Functions (primeira chamada após subir é lenta)
         run: |
           for fn in project-photo project-pdf; do
@@ -122,16 +137,20 @@ jobs:
       - name: Dependências de sistema do Chromium
         if: steps.pw-cache.outputs.cache-hit == 'true'
         run: npx playwright install-deps chromium
-      - name: Testes E2E (Playwright)
-        run: npx playwright test
+      - name: Testes E2E (Playwright), parte ${{ matrix.parte == 'principal-1' && '1' || '2' }} de 2
+        if: startsWith(matrix.parte, 'principal-')
+        run: npx playwright test --shard=${{ matrix.parte == 'principal-1' && '1' || '2' }}/2
       - name: E2E no build de produção (falha na abertura, CSP estrita)
+        if: matrix.parte == 'build'
         run: npx playwright test -c playwright.build.config.ts
       - name: Cabeçalhos de segurança no build (CSP sem violação; DEPLOY-01)
+        if: matrix.parte == 'build'
         run: npx playwright test -c playwright.headers.config.ts
       - name: Lighthouse do portal e do modo campo (notas só reportam; tempo até a foto falha acima de 6,5 s)
+        if: matrix.parte == 'build'
         run: npx playwright test -c playwright.lighthouse.config.ts
       - name: Guardar relatórios do Lighthouse
-        if: always()
+        if: always() && matrix.parte == 'build'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lighthouse
@@ -140,21 +159,36 @@ jobs:
           if-no-files-found: ignore
       - name: E2E com confirmação de e-mail
         # Liga a confirmação só neste passo, com o banco recriado.
+        if: matrix.parte == 'build'
         env:
           E2E_CONFIRMACAO: '1'
         run: |
           sed -i '0,/"enable_confirmations": false/s//"enable_confirmations": true/' supabase/config.jsonc
           grep -q '"enable_confirmations": true' supabase/config.jsonc
           npx supabase stop --no-backup
-          npx supabase start
+          npx supabase start -x "$SUPABASE_FORA_DO_E2E"
           npx playwright test e2e/confirmacao-email.spec.ts
       - name: Guardar resultados dos E2E
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-test-results
+          name: playwright-test-results-${{ matrix.parte }}
           path: test-results/
           retention-days: 3
       - name: Logs do edge runtime
         if: failure()
         run: docker logs $(docker ps -qf name=supabase_edge_runtime) 2>&1 | tail -200 || true
+
+  # Check obrigatório da main ("e2e"): passa só se todas as partes passaram (falha, cancelamento ou parte pulada reprovam).
+  e2e:
+    if: always()
+    needs: [e2e-partes]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Todas as partes do E2E passaram
+        env:
+          RESULTADO: ${{ needs.e2e-partes.result }}
+        run: |
+          echo "Resultado das partes: $RESULTADO"
+          test "$RESULTADO" = success

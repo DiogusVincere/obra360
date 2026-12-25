@@ -26,6 +26,8 @@ const downloading = ref(false)
 let loadSeq = 0
 let retried = false
 let opener: HTMLElement | null = null
+// Foto na tela, pelo id: a lista relida (volta à aba) pode mudar a posição dela.
+let shownId: string | null = null
 
 const current = computed(() => props.photos[props.index] ?? null)
 const hasMultiple = computed(() => props.photos.length > 1)
@@ -135,6 +137,17 @@ watch(
     }
   },
 )
+
+watch(() => [props.open, props.index], () => {
+  shownId = props.open ? current.value?.attachment_id ?? null : null
+}, { immediate: true })
+
+watch(() => props.photos, (photos) => {
+  if (!props.open || !shownId) return
+  const at = photos.findIndex((ph) => ph.attachment_id === shownId)
+  if (at === -1) emit('close')
+  else if (at !== props.index) emit('update:index', at)
+})
 
 watch(() => current.value?.attachment_id, () => {
   if (props.open) void loadDisplay(false)

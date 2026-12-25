@@ -99,18 +99,17 @@ export const MIN_SCHEDULE_AHEAD_MS = 6 * 60 * 1000
 
 export function publishedAt(mode: PublishMode, local: string, now: number = Date.now()): { value: string | null } | { error: string } {
   if (mode === 'draft') return { value: null }
-  if (mode === 'now') return { value: new Date(now).toISOString() }
+  if (mode === 'now') return { value: 'now' }
   const at = Date.parse(local)
   if (Number.isNaN(at)) return { error: 'Informe a data e a hora do agendamento.' }
-  // O servidor trata como "agora" qualquer horário a menos de 5 min (migração 20261216000100);
-  // exigir 6 min evita mostrar "agendado" e publicar na hora.
+  // Folga para o relógio do aparelho: atrasado até 6 min, o horário ainda chega ao servidor no futuro e fica agendado.
   if (at < now + MIN_SCHEDULE_AHEAD_MS) {
     return { error: 'Agende com pelo menos 6 minutos de antecedência. Para publicar já, escolha "Publicar agora".' }
   }
   return { value: new Date(at).toISOString() }
 }
 
-/** O servidor trocou o horário agendado pelo dele (agendamento caiu na janela de 5 min). */
+/** O servidor trocou o horário agendado pelo dele (relógio do aparelho atrasado: o horário já tinha passado). */
 export function scheduleBecameNow(requested: string | null, saved: string | null): boolean {
   if (!requested || !saved) return false
   return Math.abs(Date.parse(saved) - Date.parse(requested)) > 1000

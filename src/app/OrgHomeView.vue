@@ -113,6 +113,12 @@ onMounted(load)
         </RouterLink>
       </li>
       <li v-if="me?.role === 'admin'">
+        <RouterLink :to="`/org/${orgId}/empresa`">
+          <strong>Dados da empresa</strong>
+          <span>Corrija a razão social e o CNPJ.</span>
+        </RouterLink>
+      </li>
+      <li v-if="me?.role === 'admin'">
         <RouterLink :to="`/org/${orgId}/exportar-dados`">
           <strong>Exportar dados</strong>
           <span>Baixe uma cópia completa dos dados e arquivos da empresa.</span>

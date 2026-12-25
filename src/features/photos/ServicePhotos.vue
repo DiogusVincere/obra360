@@ -40,10 +40,13 @@ const localThumbs = ref(new Map<string, string>())
 const loadError = ref('')
 const loading = ref(false)
 const offline = ref(false)
+// Nome da foto para quem usa leitor de tela: a descrição, ou a data e hora se não houver. Os botões repetidos por foto o usam.
+const photoName = (p: ServicePhoto) => p.description?.trim() || formatDateTime(p.captured_at ?? p.uploaded_at)
 // Publicar/ocultar e abrir o original falam com o servidor: sem rede ficam desabilitados.
 const online = ref(typeof navigator === 'undefined' || navigator.onLine)
 const NEEDS_NETWORK = 'Precisa de internet.'
-const setOnline = () => { online.value = true }
+// Galeria aberta sem internet: quando a rede volta, ela se carrega sozinha.
+const setOnline = () => { online.value = true; if (offline.value) void load() }
 const setOffline = () => { online.value = false }
 window.addEventListener('online', setOnline)
 window.addEventListener('offline', setOffline)
@@ -150,12 +153,27 @@ async function open(photo: ServicePhoto, variant: PhotoVariant) {
   }
 }
 
+// Foto com troca de visibilidade em curso: um segundo clique não manda o mesmo valor de novo.
+const toggling = ref(new Set<string>())
 async function toggleVisible(photo: ServicePhoto) {
+  if (toggling.value.has(photo.id)) return
+  // O PDF de um relatório já publicado não muda: a foto continua nele até o relatório ser retirado do portal.
+  if (photo.visible_to_client && !window.confirm('Ocultar esta foto do cliente? Ela sai da galeria do portal, mas continua'
+    + ' nos relatórios já publicados. Para tirá-la de um relatório, use "Retirar do portal" nesse relatório, na tela'
+    + ' Relatórios.')) return
+  toggling.value = new Set(toggling.value).add(photo.id)
+  const next = !photo.visible_to_client
   try {
-    await setPhotoVisibility(photo.id, !photo.visible_to_client)
-    photo.visible_to_client = !photo.visible_to_client
-    emit('status', { kind: 'notice', text: photo.visible_to_client ? 'Foto visível ao cliente.' : 'Foto oculta do cliente.' })
+    await setPhotoVisibility(photo.id, next)
+    // A lista pode ter sido trocada por uma recarga durante o envio: grava no item da lista de agora.
+    const current = photos.value.find((item) => item.id === photo.id)
+    if (current) current.visible_to_client = next
+    photo.visible_to_client = next
+    // Recarga em curso pode ter lido antes da gravação: refaz depois dela.
+    if (loading.value) void load()
+    emit('status', { kind: 'notice', text: next ? 'Foto visível ao cliente.' : 'Foto oculta do cliente.' })
   } catch (err) { emit('status', { kind: 'error', text: errorMessage(err) }) }
+  finally { toggling.value = new Set([...toggling.value].filter((id) => id !== photo.id)) }
 }
 </script>
 
@@ -227,18 +245,22 @@ async function toggleVisible(photo: ServicePhoto) {
       </form>
     </fieldset>
 
-    <p
-      v-if="offline"
-      class="muted"
-    >
-      Sem conexão: a galeria aparece quando a internet voltar.
-    </p>
-    <p
-      v-if="loadError"
-      class="error"
-    >
-      {{ loadError }}
-    </p>
+    <div role="status">
+      <p
+        v-if="offline"
+        class="muted"
+      >
+        Sem conexão: a galeria aparece quando a internet voltar.
+      </p>
+    </div>
+    <div role="alert">
+      <p
+        v-if="loadError"
+        class="error"
+      >
+        {{ loadError }}
+      </p>
+    </div>
     <ul
       v-if="pending.length || photos.length"
       class="photo-grid"
@@ -286,8 +308,9 @@ async function toggleVisible(photo: ServicePhoto) {
           v-if="manage"
           type="button"
           class="link"
-          :disabled="!online"
+          :disabled="!online || toggling.has(p.id)"
           :title="online ? undefined : NEEDS_NETWORK"
+          :aria-label="`${p.visible_to_client ? 'Ocultar do cliente' : 'Mostrar ao cliente'}: foto ${photoName(p)}`"
           @click="toggleVisible(p)"
         >
           {{ p.visible_to_client ? 'Ocultar do cliente' : 'Mostrar ao cliente' }}
@@ -298,6 +321,7 @@ async function toggleVisible(photo: ServicePhoto) {
           class="link"
           :disabled="!online"
           :title="online ? undefined : NEEDS_NETWORK"
+          :aria-label="`Original: foto ${photoName(p)}`"
           @click="open(p, 'original')"
         >
           Original

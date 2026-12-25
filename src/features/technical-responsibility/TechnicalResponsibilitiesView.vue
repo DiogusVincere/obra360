@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { supabase } from '@/services/supabase'
 import { errorMessage } from '@/shared/lib/errors'
-import { trackUnsavedForm } from '@/shared/lib/unsavedEdits'
+import { LEAVE_MESSAGE, trackUnsavedForm } from '@/shared/lib/unsavedEdits'
+import { uuidv7 } from '@/shared/lib/uuid'
+import { rememberFocus } from '@/shared/lib/focus'
 import { formatDate } from '@/shared/lib/format'
 import type { Tables } from '@/shared/types/database'
 import { workspaceAccess } from '@/features/projects/access'
@@ -34,7 +36,19 @@ const edit = ref(false)
 const loading = ref(false)
 const busy = ref(false)
 const error = ref('')
+const notice = ref('')
+// Campo do erro de validação: fica marcado como inválido, ligado à mensagem, e recebe o foco.
+type Field = 'activities' | 'uf' | 'closed_on' | 'pdf'
+const invalid = ref<Field | ''>('')
+const fieldIds: Record<Field, string> = { activities: 'tr-activity-0', uf: 'tr-uf', closed_on: 'tr-closed-on', pdf: 'tr-pdf' }
+const fieldError = (field: Field): { 'aria-invalid'?: 'true'; 'aria-describedby'?: string } => invalid.value === field
+  ? { 'aria-invalid': 'true', 'aria-describedby': 'tr-error' } : {}
+function fail(field: Field, message: string): never {
+  invalid.value = field
+  throw new Error(message)
+}
 const fileInput = ref<HTMLInputElement>()
+const formEl = ref<HTMLFormElement>()
 const uploaded = ref<string | null>(null)
 
 function registrationDate(value: string) {
@@ -45,8 +59,20 @@ const existingVersion = ref('')
 // O título do documento nasce de tipo e número: mudando um deles, o PDF já enviado não vale mais e o campo volta a aceitar o arquivo.
 // shortcut: o documento com o título antigo fica sem registro (a tela não apaga evidência); a revisão técnica o arquiva se quiser.
 watch(() => `${form.value.type} ${form.value.number.trim()}`, () => { uploaded.value = null })
-const markSaved = trackUnsavedForm(() => [form.value, existingVersion.value], () => showForm.value)
-const availablePdfs = ref<{ id: string; label: string }[]>([])
+// O arquivo escolhido no aparelho também conta: trocar de registro sem perguntar apagaria a escolha.
+const markSaved = trackUnsavedForm(() => [form.value, existingVersion.value, fileInput.value?.files?.length ?? 0], () => showForm.value)
+const availablePdfs = ref<{ id: string; documentId: string; label: string }[]>([])
+// Tipo ou número mudaram: o PDF do registro antigo sai da lista.
+const offeredPdfs = computed(() => {
+  const old = editing.value
+  const renamed = !!old && (form.value.type !== old.type || form.value.number.trim() !== old.number)
+  if (!renamed) return availablePdfs.value
+  // Toda versão do documento do registro antigo é comprovante dele, não só a vinculada.
+  const oldDocument = availablePdfs.value.find((pdf) => pdf.id === old.document_version_id)?.documentId
+  return availablePdfs.value.filter((pdf) => pdf.id !== old.document_version_id && (!oldDocument || pdf.documentId !== oldDocument))
+})
+// Escolha que saiu da lista (o número mudou): zera, para o campo de arquivo voltar a valer e a mensagem de erro ter onde agir.
+watch(offeredPdfs, (list) => { if (existingVersion.value && !list.some((pdf) => pdf.id === existingVersion.value)) existingVersion.value = '' })
 
 async function loadRows() {
   const { data, error } = await supabase.from('technical_responsibilities').select('*')
@@ -54,11 +80,11 @@ async function loadRows() {
   if (error) throw error
   rows.value = data
   if (edit.value) {
-    const pdfs = await supabase.from('documents').select('title, document_versions!document_versions_document_fk(id, version)')
+    const pdfs = await supabase.from('documents').select('id, title, document_versions!document_versions_document_fk(id, version)')
       .eq('organization_id', props.orgId).eq('project_id', props.projectId)
       .eq('category', 'technical_responsibility').is('archived_at', null).order('title')
     if (pdfs.error) throw pdfs.error
-    availablePdfs.value = pdfs.data.flatMap((doc) => doc.document_versions.map((v) => ({ id: v.id, label: `${doc.title} · versão ${v.version}` })))
+    availablePdfs.value = pdfs.data.flatMap((doc) => doc.document_versions.map((v) => ({ id: v.id, documentId: doc.id, label: `${doc.title} · versão ${v.version}` })))
   }
 }
 
@@ -80,7 +106,13 @@ watch([() => props.orgId, () => props.projectId], async () => {
   finally { loading.value = false }
 }, { immediate: true })
 
+// Id do registro novo, gerado uma vez por formulário: repetir depois de perder a resposta não cria outro registro.
+let newId = ''
+
 function open(row?: Responsibility) {
+  // Trocar de registro ou abrir um novo descartaria o que foi digitado: pergunta antes.
+  if (markSaved.dirty() && !window.confirm(LEAVE_MESSAGE)) return
+  newId = uuidv7()
   form.value = row ? {
     type: row.type, council: row.council, number: row.number, professional_name: row.professional_name, uf: row.uf,
     registered_on: row.registered_on, closed_on: row.closed_on ?? '', status: row.status, activities: [...row.activities],
@@ -93,18 +125,31 @@ function open(row?: Responsibility) {
   markSaved()
   showForm.value = true
   error.value = ''
+  invalid.value = ''
+  notice.value = ''
 }
 
 async function save() {
+  // O formulário trava durante a gravação e some ao salvar: o foco volta ao botão ou, sem ele, ao aviso de resultado.
+  const back = rememberFocus(() => document.getElementById('tr-notice'))
   busy.value = true
   error.value = ''
+  notice.value = ''
+  invalid.value = ''
   try {
     const f = form.value
     const file = fileInput.value?.files?.[0]
-    if (!f.activities.length) throw new Error('Selecione ao menos uma atividade.')
+    if (!f.activities.length) fail('activities', 'Selecione ao menos uma atividade.')
     const uf = f.uf.trim().toUpperCase()
-    if (!federativeUnits.includes(uf)) throw new Error('Selecione uma UF.')
-    if (f.status !== 'active' && f.closed_on && f.closed_on < f.registered_on) throw new Error('Confira a data da mudança de situação.')
+    if (!federativeUnits.includes(uf)) fail('uf', 'Selecione uma UF.')
+    if (f.status !== 'active' && f.closed_on && f.closed_on < f.registered_on) fail('closed_on', 'Confira a data da mudança de situação.')
+    // Tipo ou número mudaram e nenhum PDF foi escolhido: o comprovante antigo é de outro registro e não pode ficar vinculado.
+    const renamedRecord = !!editing.value && (f.type !== editing.value.type || f.number.trim() !== editing.value.number)
+    // Escolher na lista o próprio PDF antigo não vale: ele continua sendo do outro registro.
+    const oldPdf = renamedRecord ? editing.value?.document_version_id : undefined
+    if (oldPdf && !file && !uploaded.value && (!existingVersion.value || !offeredPdfs.value.some((pdf) => pdf.id === existingVersion.value))) {
+      fail('pdf', `O PDF anexado é do registro ${editing.value?.type} ${editing.value?.number}. Anexe o PDF de ${f.type} ${f.number.trim()} ou escolha um PDF já enviado.`)
+    }
     if (file && !uploaded.value) {
       let documentId = ''
       // Tipo ou número mudaram: o título nasce deles, então vai para um documento novo e o antigo não é renomeado.
@@ -130,12 +175,37 @@ async function save() {
     const result = editing.value
       ? await supabase.from('technical_responsibilities').update(fields)
         .eq('organization_id', props.orgId).eq('project_id', props.projectId).eq('id', editing.value.id).select('id').single()
-      : await supabase.from('technical_responsibilities').insert({ ...fields, organization_id: props.orgId, project_id: props.projectId })
-    if (result.error) throw result.error
+      : await supabase.from('technical_responsibilities').insert({ ...fields, id: newId, organization_id: props.orgId, project_id: props.projectId })
+    if (result.error && !(!editing.value && result.error.code === '23505')) throw result.error
+    if (result.error) {
+      // Id já gravado: a tentativa anterior entrou e só a resposta se perdeu. Igual ao que está na tela, confirma; diferente,
+      // passa a editar o registro gravado mantendo a tela, e o próximo envio o atualiza.
+      await loadRows()
+      const saved = rows.value.find((r) => r.id === newId)
+      if (!saved) throw result.error
+      const same = (r: typeof fields | Responsibility) => JSON.stringify([r.type, r.council, r.number, r.professional_name, r.uf, r.registered_on,
+        r.closed_on ?? null, r.status, [...r.activities].sort(), r.parent_id ?? null, r.document_version_id ?? null])
+      if (same(saved) !== same(fields)) {
+        editing.value = saved
+        throw new Error('Este registro já tinha sido gravado antes, com outros dados. Para trocar pelos que estão na tela, salve de novo.')
+      }
+    }
     showForm.value = false
-    await loadRows()
+    // Já gravou: falha ao reler a lista não pode parecer falha do registro (e convidar a repetir).
+    try {
+      await loadRows()
+      notice.value = 'Registro salvo.'
+    } catch {
+      notice.value = 'Registro salvo. A lista não foi atualizada; recarregue a página antes de repetir.'
+    }
   } catch (err) { error.value = errorMessage(err) }
-  finally { busy.value = false }
+  finally {
+    busy.value = false
+    if (invalid.value) {
+      await nextTick()
+      formEl.value?.querySelector<HTMLElement>(`#${fieldIds[invalid.value]}`)?.focus()
+    } else await back()
+  }
 }
 
 async function download(versionId: string) {
@@ -165,20 +235,28 @@ async function download(versionId: string) {
     />
     <p>O sistema registra; a emissão e a baixa são feitas no conselho profissional.</p>
     <p>O sistema não confere o número nem a autenticidade junto ao conselho. Essa conferência continua com o responsável técnico.</p>
-    <p
-      v-if="error"
-      class="error"
-      role="alert"
-    >
-      {{ error }}
-    </p>
-    <p
-      v-if="loading"
+    <div role="alert">
+      <p
+        v-if="error"
+        id="tr-error"
+        class="error"
+      >
+        {{ error }}
+      </p>
+    </div>
+    <div
+      id="tr-notice"
       role="status"
+      tabindex="-1"
     >
-      Carregando registros…
-    </p>
-    <p v-else-if="!project && !error">
+      <p v-if="loading">
+        Carregando registros…
+      </p>
+      <p v-else-if="notice">
+        {{ notice }}
+      </p>
+    </div>
+    <p v-if="!loading && !project && !error">
       Obra indisponível.
     </p>
     <template v-if="project && !loading">
@@ -211,6 +289,7 @@ async function download(versionId: string) {
               class="button-secondary"
               type="button"
               :disabled="busy"
+              :aria-label="`Baixar PDF de ${row.type} ${row.number} ${row.uf}`"
               @click="download(row.document_version_id)"
             >
               Baixar PDF
@@ -220,6 +299,7 @@ async function download(versionId: string) {
               class="button-secondary"
               type="button"
               :disabled="busy"
+              :aria-label="`Editar registro ${row.type} ${row.number} ${row.uf}`"
               @click="open(row)"
             >
               Editar registro
@@ -237,6 +317,7 @@ async function download(versionId: string) {
       </button>
       <form
         v-if="edit && showForm"
+        ref="formEl"
         @submit.prevent="save"
       >
         <fieldset :disabled="busy">
@@ -263,8 +344,10 @@ async function download(versionId: string) {
             :value="council"
           >{{ council === 'CFT' ? 'CFT (federal)' : council }}</option></select></label>
           <label>UF <select
+            id="tr-uf"
             v-model="form.uf"
             required
+            v-bind="fieldError('uf')"
           ><option value="">Selecione</option><option
             v-for="uf in federativeUnits"
             :key="uf"
@@ -279,13 +362,15 @@ async function download(versionId: string) {
               >{{ row.type }} {{ row.number }}</option>
             </select>
           </label>
-          <fieldset>
+          <fieldset v-bind="fieldError('activities')">
             <legend>Atividades técnicas</legend>
             <p>As atividades selecionadas são editáveis. Valide a seleção com o responsável técnico.</p>
             <label
-              v-for="(label, value) in activities"
+              v-for="(label, value, index) in activities"
               :key="value"
+              class="check"
             ><input
+              :id="`tr-activity-${index}`"
               v-model="form.activities"
               :value="value"
               type="checkbox"
@@ -306,35 +391,38 @@ async function download(versionId: string) {
             :value="value"
           >{{ label }}</option></select></label>
           <label v-if="form.status !== 'active'">{{ statusDates[form.status] }} <input
+            id="tr-closed-on"
             v-model="form.closed_on"
             type="date"
             lang="pt-BR"
+            v-bind="fieldError('closed_on')"
           ></label>
-          <label v-if="availablePdfs.length && !uploaded">Usar PDF já enviado
+          <label v-if="offeredPdfs.length && !uploaded">Usar PDF já enviado
             <select
               v-model="existingVersion"
               @change="fileInput && (fileInput.value = '')"
             >
               <option value="">Selecionar arquivo do aparelho</option>
               <option
-                v-for="pdf in availablePdfs"
+                v-for="pdf in offeredPdfs"
                 :key="pdf.id"
                 :value="pdf.id"
               >{{ pdf.label }}</option>
             </select>
           </label>
           <label>PDF (opcional) <input
+            id="tr-pdf"
             ref="fileInput"
+            v-bind="fieldError('pdf')"
             type="file"
             accept="application/pdf,.pdf"
             :disabled="!!uploaded || !!existingVersion"
           ></label>
-          <p
-            v-if="uploaded"
-            role="status"
-          >
-            PDF enviado. Salve o registro para vinculá-lo.
-          </p>
+          <div role="status">
+            <p v-if="uploaded">
+              PDF enviado. Salve o registro para vinculá-lo.
+            </p>
+          </div>
           <button>Salvar registro</button>
           <button
             type="button"

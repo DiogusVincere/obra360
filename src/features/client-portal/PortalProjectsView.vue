@@ -13,6 +13,7 @@ import {
   projectStatusDisplay,
 } from './labels'
 import { buildBrandTheme } from './theme'
+import { useRefreshOnVisible } from './useRefreshOnVisible'
 import './portal.css'
 // Sob demanda: o rodapé fica abaixo da dobra, e a abertura do portal tem limite de tamanho (bundle-budget.json).
 const PortalFooter = defineAsyncComponent(() => import('./components/PortalFooter.vue'))
@@ -25,22 +26,35 @@ const primaryOrg = computed(() => projects.value[0] ?? null)
 const themeStyle = computed(() => buildBrandTheme(primaryOrg.value?.organization_brand_color))
 const greetingName = computed(() => firstName(primaryOrg.value?.client_name))
 
-async function load() {
-  loading.value = true
-  error.value = ''
-  // Capas (LCP da lista) pedidas junto com a lista de obras, não depois (PERF-03).
-  void prefetchPortalCovers()
+let loadSeq = 0
+
+/** `refresh`: lista já na tela; obra vinculada depois aparece ao voltar à aba, sem esconder a lista. */
+async function load(refresh = false) {
+  const req = ++loadSeq
+  if (!refresh) {
+    loading.value = true
+    error.value = ''
+    // Capas (LCP da lista) pedidas junto com a lista de obras, não depois (PERF-03).
+    void prefetchPortalCovers()
+  }
   try {
-    projects.value = await listPortalProjects()
+    const list = await listPortalProjects()
+    if (req !== loadSeq) return
+    projects.value = list
+    error.value = ''
   } catch {
+    if (req !== loadSeq || (refresh && projects.value.length)) return
     error.value = 'Não foi possível carregar as informações agora. Verifique sua internet e tente novamente.'
   } finally {
-    loading.value = false
+    if (req === loadSeq) loading.value = false
   }
 }
 
 onMounted(() => {
   void load()
+})
+useRefreshOnVisible(() => {
+  if (!loading.value) void load(true)
 })
 </script>
 
@@ -124,7 +138,7 @@ onMounted(() => {
         <button
           type="button"
           class="portal-btn-primary"
-          @click="load"
+          @click="load()"
         >
           Tentar novamente
         </button>

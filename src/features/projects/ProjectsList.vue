@@ -89,23 +89,22 @@ watch([() => props.orgId, page, query, archived], async () => {
         type="search"
       ></label>
       <button>Buscar</button>
-      <label><input
+      <label class="check"><input
         v-model="archived"
         type="checkbox"
         @change="page = 0"
       > Mostrar arquivadas</label>
     </form>
-    <p
-      v-if="loading"
-      role="status"
-    >
-      Carregando obras…
-    </p>
-    <p v-else-if="!projects.length">
-      Nenhuma obra encontrada.
-    </p>
+    <div role="status">
+      <p v-if="loading">
+        Carregando obras…
+      </p>
+      <p v-else-if="!projects.length">
+        Nenhuma obra encontrada.
+      </p>
+    </div>
     <ul
-      v-else
+      v-if="!loading && projects.length"
       class="list list-spaced"
     >
       <li
@@ -113,7 +112,10 @@ watch([() => props.orgId, page, query, archived], async () => {
         :key="project.id"
       >
         <div class="row-main">
-          <RouterLink :to="`/org/${orgId}/obras/${project.id}`">
+          <RouterLink
+            class="project-link"
+            :to="`/org/${orgId}/obras/${project.id}`"
+          >
             <strong>{{ project.name }}</strong>
           </RouterLink>
           <span class="row-meta">{{ project.code }}</span>
@@ -139,7 +141,7 @@ watch([() => props.orgId, page, query, archived], async () => {
       >
         Anterior
       </button>
-      <span> Página {{ page + 1 }} </span>
+      <span role="status"> Página {{ page + 1 }} </span>
       <button
         class="button-secondary"
         :disabled="(page + 1) * pageSize >= count || loading"
@@ -149,11 +151,22 @@ watch([() => props.orgId, page, query, archived], async () => {
       </button>
     </nav>
   </section>
-  <p
-    v-if="error"
-    class="error"
-    role="alert"
-  >
-    {{ error }}
-  </p>
+  <div role="alert">
+    <p
+      v-if="error"
+      class="error"
+    >
+      {{ error }}
+    </p>
+  </div>
 </template>
+
+<style scoped>
+/* Alvo de toque no canteiro: a linha inteira da coluna, com pelo menos 44 px de altura. */
+.project-link {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  width: 100%;
+}
+</style>

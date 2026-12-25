@@ -96,3 +96,14 @@ it('o PDF aberto fica quando a sessão é relida para a mesma pessoa e fecha qua
   expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:demonstrativo')
   view.unmount()
 })
+
+// US-31: a tela diz o que é a ciência e o que ela não é.
+it('US-31: ao lado do botão de ciência, o texto diz que ciência não é aprovação técnica nem aceite da obra', async () => {
+  const view = mount(PortalAcknowledgment, { props: { projectId: 'obra' } })
+  await flushPromises()
+  const aviso = view.get(`#ack-notice-${report.id}`).text()
+  expect(aviso).toContain('Ciência indica que você viu este conteúdo. Não é aprovação técnica nem aceite da obra.')
+  expect(aviso).toContain('assinatura eletrônica simples (Lei 14.063/2020)')
+  expect(aviso).toContain('não é laudo, não é assinatura qualificada e não substitui ART, RRT ou TRT')
+  view.unmount()
+})

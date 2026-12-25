@@ -1,6 +1,6 @@
 -- Módulo 7b — fotos como evidência da FVS e da NC: foto obrigatória por item, serviço oculto, hash e isolamento.
 begin;
-select plan(32);
+select plan(39);
 \ir _fixtures.inc
 
 create function tests.m7b(p_n int) returns uuid language sql immutable as $$
@@ -96,6 +96,53 @@ select lives_ok(format('select public.remove_inspection_photo(%L, %L, %L)', curr
   current_setting('tests.i1'), tests.m7b(101)), 'Retira a foto do rascunho');
 select is((select count(*)::int from public.inspection_photos where inspection_id = current_setting('tests.ins')::uuid), 0,
   'Foto retirada');
+
+-- Serviço oculto com a configuração da empresa desligada (US-26: a foto só é exigida "se require_photo_hidden_work").
+select tests.logout();
+insert into public.wbs_nodes (id, organization_id, project_id, kind, name, measurement_method, requires_inspection,
+  is_hidden_work, created_by) values
+  (tests.m7b(13), tests.org('A'), tests.m7b(1), 'service', 'Manta sob piso DEMONSTRATIVO', 'percent', true, true, tests.uid('admin_a'));
+update public.organizations set settings = settings || '{"require_photo_hidden_work": false}' where id = tests.org('A');
+select tests.login('col_a');
+select public.change_service_status(tests.m7b(13), 'in_progress');
+select public.change_service_status(tests.m7b(13), 'finished');
+select tests.login('eng_a');
+select set_config('tests.ins_sem_foto', public.start_inspection(tests.m7b(13), current_setting('tests.tpl')::uuid)::text, true);
+select public.save_inspection_answers(current_setting('tests.ins_sem_foto')::uuid,
+  jsonb_build_array(jsonb_build_object('item_id', current_setting('tests.i1'), 'answer', 'not_applicable',
+    'justification', 'Sem acesso DEMONSTRATIVO'), jsonb_build_object('item_id', current_setting('tests.i2'), 'answer', 'conforming')));
+select lives_ok(format('select public.conclude_inspection(%L, %L)', current_setting('tests.ins_sem_foto'), 'approved'),
+  'Configuração desligada: serviço oculto aprova sem foto');
+select is((select status::text from public.inspections where id = current_setting('tests.ins_sem_foto')::uuid), 'approved',
+  'FVS do serviço oculto fica aprovada sem foto');
+select tests.logout();
+update public.organizations set settings = settings || '{"require_photo_hidden_work": true}' where id = tests.org('A');
+
+-- A foto de um item entra no conteúdo com hash: a FVS aprovada com foto no item grava o hash do payload que a traz, e o hash muda sem ela.
+insert into public.wbs_nodes (id, organization_id, project_id, kind, name, measurement_method, requires_inspection,
+  is_hidden_work, created_by) values
+  (tests.m7b(14), tests.org('A'), tests.m7b(1), 'service', 'Reboco DEMONSTRATIVO', 'percent', true, false, tests.uid('admin_a'));
+select tests.m7b_photo(104, 'A', 1, 14, 'col_a');
+select tests.login('col_a');
+select public.change_service_status(tests.m7b(14), 'in_progress');
+select public.change_service_status(tests.m7b(14), 'finished');
+select tests.login('eng_a');
+select set_config('tests.ins_item', public.start_inspection(tests.m7b(14), current_setting('tests.tpl')::uuid)::text, true);
+select public.save_inspection_answers(current_setting('tests.ins_item')::uuid,
+  jsonb_build_array(jsonb_build_object('item_id', current_setting('tests.i1'), 'answer', 'conforming'),
+    jsonb_build_object('item_id', current_setting('tests.i2'), 'answer', 'conforming')));
+select lives_ok(format('select public.add_inspection_photo(%L, %L, %L)', current_setting('tests.ins_item'),
+  current_setting('tests.i1'), tests.m7b(104)), 'Anexa foto ao item da FVS que será aprovada');
+select lives_ok(format('select public.conclude_inspection(%L, %L)', current_setting('tests.ins_item'), 'approved'),
+  'Aprova a FVS com foto no item');
+select tests.logout();
+select is((select payload -> 'answers' -> 0 -> 'photos' -> 0 ->> 'sha256' from public.inspections
+  where id = current_setting('tests.ins_item')::uuid), repeat('c', 64), 'A foto do item está no conteúdo da FVS');
+select ok((select content_hash = app.sha256_jsonb(payload) from public.inspections
+  where id = current_setting('tests.ins_item')::uuid), 'O hash gravado é o do conteúdo, com a foto do item');
+select ok((select content_hash <> app.sha256_jsonb(payload #- '{answers,0,photos}') from public.inspections
+  where id = current_setting('tests.ins_item')::uuid), 'Sem a foto do item o hash seria outro');
+select tests.login('eng_a');
 
 -- Serviço oculto: item com foto marcado "não se aplica" deixa a FVS sem foto nenhuma.
 select lives_ok(format($f$ select public.save_inspection_answers(%L, %L) $f$, current_setting('tests.ins'),

@@ -3,6 +3,7 @@ import 'fake-indexeddb/auto'
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { beforeEach, expect, it, vi } from 'vitest'
 import ProjectView from './ProjectView.vue'
+import ProjectAlerts from './ProjectAlerts.vue'
 import { workspaceAccess } from './access'
 import { db } from '@/features/offline/db'
 import SavedProjects from '@/features/offline/SavedProjects.vue'
@@ -86,10 +87,11 @@ function fakeProjects() {
   return server
 }
 
-async function openForm() {
+async function openForm(attach = false) {
   vi.mocked(workspaceAccess).mockResolvedValue({ edit: true, staff: true, manageUsers: false })
   const view = mount(ProjectView, { props: { orgId: 'org', projectId: 'p1' }, global: { stubs: {
-    RouterLink: RouterLinkStub, ProjectAlerts: true, ProjectPeople: true, ProjectDocuments: true, ProjectAcknowledgments: true } } })
+    RouterLink: RouterLinkStub, ProjectAlerts: true, ProjectPeople: true, ProjectDocuments: true, ProjectAcknowledgments: true } },
+  attachTo: attach ? document.body : undefined })
   await flushPromises()
   const name = view.findAll('input').find((input) => input.element.value === 'Obra DEMONSTRATIVA')!
   const save = async (value: string) => {
@@ -99,6 +101,25 @@ async function openForm() {
   }
   return { view, name, save }
 }
+
+it('US-07: ao abrir a obra, a ficha passa os indicadores dela aos alertas', async () => {
+  fakeProjects()
+  const projects = supabase.from!
+  const indicators = { organization_id: 'org', project_id: 'p1', has_active_execution_responsibility: false }
+  const filters: Record<string, unknown> = {}
+  supabase.from = (table) => {
+    if (table !== 'project_indicators') return projects(table)
+    const query = {
+      select: () => query,
+      eq: (column: string, value: unknown) => { filters[column] = value; return query },
+      maybeSingle: async () => ({ data: indicators, error: null }),
+    }
+    return query
+  }
+  const { view } = await openForm()
+  expect(filters).toEqual({ organization_id: 'org', project_id: 'p1' })
+  expect(view.getComponent(ProjectAlerts).props('indicators')).toEqual(indicators)
+})
 
 it('não grava por cima do que mudou no servidor, avisa e mantém o que foi digitado', async () => {
   const server = fakeProjects()
@@ -117,8 +138,21 @@ it('salva duas vezes seguidas', async () => {
   await save('Primeiro nome')
   await save('Segundo nome')
   expect(server.row.name).toBe('Segundo nome')
-  expect(view.find('[role="alert"]').exists()).toBe(false)
+  expect(view.get('[role="alert"]').text()).toBe('')
   expect(view.text()).toContain('Obra salva.')
+})
+
+it('depois de salvar, o aviso entra numa região viva que já existia e o foco volta ao botão', async () => {
+  fakeProjects()
+  const { view, save } = await openForm(true)
+  const regions = view.findAll('div[role="status"]')
+  expect(regions.every((region) => region.text() === '')).toBe(true)
+  const button = view.findAll('button').find((item) => item.text() === 'Salvar obra')!
+  ;(button.element as HTMLButtonElement).focus()
+  await save('Nome novo')
+  expect(regions.some((region) => region.text() === 'Obra salva.')).toBe(true)
+  expect(document.activeElement).toBe(button.element)
+  view.unmount()
 })
 
 it('arquivar pergunta antes de descartar o que foi digitado, e só quando há edição', async () => {
@@ -139,4 +173,23 @@ it('arquivar pergunta antes de descartar o que foi digitado, e só quando há ed
   await flushPromises()
   expect(confirm).toHaveBeenCalledOnce()
   expect(server.row.archived_at).toBeTruthy()
+})
+
+it('bairro, cidade e UF vão dentro do endereço, sem apagar as outras chaves, e voltam ao reabrir', async () => {
+  const server = fakeProjects()
+  server.row.address = { text: 'Rua DEMONSTRATIVA, 10', cep: '80000-000' }
+  const { view } = await openForm()
+  const field = (label: string) => view.findAll('label').find((item) => item.text().startsWith(label))!
+  await field('Bairro').get('input').setValue('Centro')
+  await field('Cidade').get('input').setValue('Curitiba')
+  await field('UF').get('select').setValue('PR')
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(server.row.address).toEqual({ text: 'Rua DEMONSTRATIVA, 10', cep: '80000-000', neighborhood: 'Centro', city: 'Curitiba', state: 'PR' })
+  // Não são colunas da tabela: não vão no corpo da gravação.
+  expect(server.row).not.toHaveProperty('neighborhood')
+  expect(server.row).not.toHaveProperty('city')
+  expect((field('Bairro').get('input').element as HTMLInputElement).value).toBe('Centro')
+  expect((field('UF').get('select').element as HTMLSelectElement).value).toBe('PR')
+  view.unmount()
 })

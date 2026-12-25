@@ -3,7 +3,9 @@ import { formatDateTime } from '@/shared/lib/format'
 import { computed, nextTick, reactive, ref, shallowRef, watch } from 'vue'
 import { supabase } from '@/services/supabase'
 import { errorMessage } from '@/shared/lib/errors'
+import { savedButNotReloaded } from '@/shared/lib/reload'
 import { LEAVE_MESSAGE, trackUnsavedForm } from '@/shared/lib/unsavedEdits'
+import { uuidv7 } from '@/shared/lib/uuid'
 import type { Tables } from '@/shared/types/database'
 import { workspaceAccess } from '@/features/projects/access'
 import PageStamp from '@/shared/ui/PageStamp.vue'
@@ -21,6 +23,8 @@ const canEdit = ref(false)
 const canInvite = ref(false)
 const loading = ref(false)
 const loadFailed = ref(false)
+// A lista só aparece quando há o que listar (o aviso de carregando e o de vazio ficam na região viva acima dela).
+const showList = computed(() => !loading.value && (rows.value.length > 0 || contacts.value.length > 0 || loadFailed.value))
 const saving = ref(false)
 const invitingId = ref('')
 const error = ref('')
@@ -30,6 +34,7 @@ const copied = ref(false)
 const copyMessage = ref('')
 const linkInput = ref<HTMLInputElement | null>(null)
 const errorEl = ref<HTMLElement | null>(null)
+const listHeadEl = ref<HTMLElement | null>(null)
 async function copyLink() {
   try {
     await navigator.clipboard.writeText(link.value)
@@ -49,6 +54,7 @@ function hideLink() {
 }
 const notice = ref('')
 const editing = ref<string | null>(null)
+let newClientId: string | null = null
 const showForm = ref(false)
 const form = reactive({ name: '', person_type: 'PF' as 'PF' | 'PJ', email: '', phone: '', notes: '', registration: '' })
 const markSaved = trackUnsavedForm(() => form, () => showForm.value)
@@ -84,6 +90,8 @@ async function load() {
       count.value = result.count ?? 0
     }
     if (request !== loadRequest) return
+    // Página que esvaziou (outro usuário ou esta pessoa mexeu nos clientes): volta uma, até a primeira. O watch recarrega.
+    if (page.value > 0 && !rows.value.length && !contacts.value.length) { page.value -= 1; return }
     canEdit.value = access.edit
     canInvite.value = access.manageUsers
   } catch (err) {
@@ -97,6 +105,7 @@ function open(row?: Tables<'clients'>) {
   if (showForm.value && (row?.id ?? null) === editing.value) return
   if (markSaved.dirty() && !window.confirm(LEAVE_MESSAGE)) return
   editing.value = row?.id ?? null
+  newClientId = null
   showForm.value = true
   link.value = ''
   error.value = ''
@@ -115,7 +124,15 @@ async function action(run: () => Promise<void>) {
     error.value = errorMessage(err)
     await nextTick()
     errorEl.value?.focus()
-  } finally { saving.value = false; invitingId.value = '' }
+  } finally {
+    saving.value = false
+    invitingId.value = ''
+    // Arquivar ou reativar recarrega a lista e a linha pode sumir com o botão que tinha o foco: se o foco caiu no body,
+    // vai para um alvo que não sai da tela (o erro, quando há, já o recebeu). O título da lista, não a busca: campo de
+    // texto focado abre o teclado no celular.
+    await nextTick()
+    if (!document.activeElement || document.activeElement === document.body) listHeadEl.value?.focus()
+  }
 }
 
 function save() {
@@ -125,25 +142,42 @@ function save() {
       name: form.name.trim(), person_type: form.person_type, email: form.email.trim() || undefined,
       phone: form.phone.trim() || undefined, notes: form.notes.trim() || undefined,
     }
-    const { error } = await supabase.rpc('save_client', {
-      p_org: props.orgId, p_client: editing.value ?? undefined, p_name: fields.name, p_type: fields.person_type,
+    const params = {
+      p_org: props.orgId, p_name: fields.name, p_type: fields.person_type,
       p_email: fields.email, p_phone: fields.phone, p_notes: fields.notes, p_document: registration || undefined,
-    })
+    }
+    const { error } = editing.value
+      ? await supabase.rpc('save_client', { ...params, p_client: editing.value })
+      : await supabase.rpc('save_client', { ...params, p_new_client: (newClientId ??= uuidv7()) })
+    if (!editing.value && newClientId && error?.code === '23505') {
+      // A primeira tentativa gravou, mas a resposta se perdeu e os dados mudaram: o próximo envio troca o cadastro gravado.
+      await load()
+      editing.value = newClientId
+      newClientId = null
+      throw new Error('Este cliente já tinha sido gravado antes, com outros dados. Para trocar pelos que estão na tela, salve de novo.')
+    }
     if (error) throw error
     showForm.value = false
-    await load()
+    await reloadAfter('Cliente gravado.')
   })
+}
+
+// A gravação já aconteceu: se só a releitura falhar, a faixa de erro diz que gravou (load() mostra o erro dela sozinho).
+async function reloadAfter(done: string) {
+  await load()
+  if (loadFailed.value) error.value = savedButNotReloaded(done)
 }
 
 function changeDocument(row: Tables<'clients'>) {
   return action(async () => {
     const { error } = await supabase.rpc('set_client_document', { p_org: props.orgId, p_client: row.id, p_document: '' })
     if (error) throw error
-    await load()
+    await reloadAfter('Documento removido.')
   })
 }
 
 function archive(row: Tables<'clients'>) {
+  if (editing.value === row.id && markSaved.dirty() && !window.confirm(LEAVE_MESSAGE)) return
   return action(async () => {
     const { error } = await supabase.from('clients').update({ archived_at: row.archived_at ? null : new Date().toISOString() })
       .eq('organization_id', props.orgId).eq('id', row.id).select('id').single()
@@ -151,7 +185,7 @@ function archive(row: Tables<'clients'>) {
     // Só fecha o formulário do próprio cliente: o de outro pode ter texto digitado.
     if (editing.value === row.id) showForm.value = false
     if (rows.value.length === 1 && page.value > 0) page.value -= 1
-    else await load()
+    else await reloadAfter('Alteração gravada.')
   })
 }
 
@@ -167,7 +201,7 @@ function invite(row: Tables<'clients'>) {
     if (token) link.value = new URL(`/convite/${token}`, window.location.origin).href
     else {
       notice.value = 'Conta existente vinculada ao cliente.'
-      await load()
+      await reloadAfter('Conta vinculada.')
     }
   })
 }
@@ -177,7 +211,7 @@ function revoke(row: Tables<'clients'>) {
     const { error } = await supabase.rpc('revoke_client_access', { p_org: props.orgId, p_client: row.id })
     if (error) throw error
     link.value = ''
-    await load()
+    await reloadAfter('Acesso revogado.')
   })
 }
 
@@ -211,7 +245,7 @@ watch([() => props.orgId, page, query, archived], load, { immediate: true })
         type="search"
       ></label>
       <button>Buscar</button>
-      <label><input
+      <label class="check"><input
         v-model="archived"
         type="checkbox"
         @change="page = 0"
@@ -309,17 +343,22 @@ watch([() => props.orgId, page, query, archived], load, { immediate: true })
         </button>
       </template>
     </div>
-    <p
-      v-if="loading"
-      role="status"
+    <h2
+      ref="listHeadEl"
+      tabindex="-1"
     >
-      Carregando clientes…
-    </p>
-    <p v-else-if="!rows.length && !contacts.length && !loadFailed">
-      Nenhum cliente encontrado.
-    </p>
+      {{ archived ? 'Clientes arquivados' : 'Lista de clientes' }}
+    </h2>
+    <div role="status">
+      <p v-if="loading">
+        Carregando clientes…
+      </p>
+      <p v-else-if="!rows.length && !contacts.length && !loadFailed">
+        Nenhum cliente encontrado.
+      </p>
+    </div>
     <ul
-      v-else-if="!canEdit"
+      v-if="showList && !canEdit"
       class="list list-spaced"
     >
       <li
@@ -342,7 +381,7 @@ watch([() => props.orgId, page, query, archived], load, { immediate: true })
       </li>
     </ul>
     <ul
-      v-else
+      v-else-if="showList"
       class="list list-spaced"
     >
       <li

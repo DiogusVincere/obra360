@@ -78,6 +78,47 @@ select throws_ok($$select public.finalize_report_pdf(tests.uid('eng_a'), tests.o
   tests.report_id(10), (select (payload->>'leaseToken')::uuid from c03_reservations where report=20),
   10, repeat('b',64))$$, '23514', null, 'Finalização exige objeto no bucket');
 reset role;
+
+-- US-29: tipos e limites do período (obra A2, sem publicar: não muda as contagens da obra A1 abaixo).
+create function tests.prepare_kind(p_report integer, p_kind text, p_days integer, p_end_offset integer default 0)
+returns jsonb language sql as $$
+  select public.prepare_report_pdf(tests.uid('eng_a'), tests.org('A'), tests.report_id(2), tests.report_id(p_report),
+    p_kind, (now() at time zone 'America/Sao_Paulo')::date + p_end_offset - (p_days - 1),
+    (now() at time zone 'America/Sao_Paulo')::date + p_end_offset, false)
+$$;
+grant execute on function tests.prepare_kind(integer, text, integer, integer) to service_role;
+set local role service_role;
+select is(tests.prepare_kind(30, 'progress_monthly', 31)->'source'->>'kind', 'progress_monthly', 'Mensal com 31 dias gera');
+select throws_ok($$select tests.prepare_kind(31, 'progress_monthly', 32)$$, '23514', 'Período ou tipo de relatório inválido', 'Mensal com 32 dias é recusado');
+select is(tests.prepare_kind(32, 'photo', 31)->'source'->>'kind', 'photo', 'Fotográfico com 31 dias gera');
+select throws_ok($$select tests.prepare_kind(33, 'photo', 32)$$, '23514', 'Período ou tipo de relatório inválido', 'Fotográfico com 32 dias é recusado');
+select lives_ok($$select tests.prepare_kind(34, 'progress_weekly', 7)$$, 'Semanal com 7 dias gera');
+select throws_ok($$select tests.prepare_kind(35, 'progress_weekly', 8)$$, '23514', 'Período ou tipo de relatório inválido', 'Semanal com 8 dias é recusado');
+select throws_ok($$select tests.prepare_kind(36, 'progress_weekly', 2, 1)$$, '23514', 'Período ou tipo de relatório inválido', 'Período que termina amanhã é recusado');
+reset role;
+-- Teto de 60 fotos visíveis ao cliente no período: 60 gera, 61 é recusado.
+insert into public.attachments (id, organization_id, project_id, kind, mime, size_bytes, sha256_original, sha256_stored,
+  upload_status, uploaded_at, author_id, created_by, thumb_key, width, height, thumb_size_bytes, captured_at,
+  description, visible_to_client)
+select tests.report_id(1000 + n), tests.org('A'), tests.report_id(2), 'photo', 'image/jpeg', 1000, repeat('c', 64),
+  repeat('d', 64), 'complete', now(), tests.uid('eng_a'), tests.uid('eng_a'),
+  'org/' || tests.org('A') || '/project/' || tests.report_id(2) || '/' || tests.report_id(1000 + n) || '/thumb',
+  1200, 900, 100, now(), 'Foto DEMONSTRATIVA ' || n, true
+from generate_series(1, 60) as n;
+set local role service_role;
+select is(jsonb_array_length(tests.prepare_kind(37, 'photo', 1)->'source'->'photos'), 60, 'Fotográfico com 60 fotos gera');
+reset role;
+insert into public.attachments (id, organization_id, project_id, kind, mime, size_bytes, sha256_original, sha256_stored,
+  upload_status, uploaded_at, author_id, created_by, thumb_key, width, height, thumb_size_bytes, captured_at,
+  description, visible_to_client)
+values (tests.report_id(1061), tests.org('A'), tests.report_id(2), 'photo', 'image/jpeg', 1000, repeat('c', 64),
+  repeat('d', 64), 'complete', now(), tests.uid('eng_a'), tests.uid('eng_a'),
+  'org/' || tests.org('A') || '/project/' || tests.report_id(2) || '/' || tests.report_id(1061) || '/thumb',
+  1200, 900, 100, now(), 'Foto DEMONSTRATIVA 61', true);
+set local role service_role;
+select throws_ok($$select tests.prepare_kind(38, 'photo', 1)$$, '23514', 'Período com mais de 60 fotos. Selecione um intervalo menor.',
+  'Fotográfico com 61 fotos é recusado');
+reset role;
 select tests.logout();
 select set_config('request.jwt.claim.sub', '', true);
 
@@ -243,6 +284,49 @@ select is((select count(*) from public.portal_list_reports(tests.report_id(1))),
 select throws_ok($$select public.portal_acknowledge(tests.report_id(1), 'report_snapshot', tests.report_id(10),
   repeat('b',64), '1')$$, '42501', null, 'Cliente sem vínculo não registra ciência');
 select tests.logout();
+
+-- Cliente revogado (US-05): a sessão do cliente segue válida, mas relatório, ciência e PDF deixam de abrir na hora.
+insert into auth.users (id, email, aud, role, email_confirmed_at)
+values ('c0300000-0000-7000-8000-0000000000f1', 'cli_rev@teste.local', 'authenticated', 'authenticated', now());
+insert into public.organization_members (organization_id, profile_id, role, created_by)
+values (tests.org('A'), 'c0300000-0000-7000-8000-0000000000f1', 'client', tests.uid('admin_a'));
+insert into public.clients (id, organization_id, name, person_type, profile_id, created_by)
+values (tests.report_id(7), tests.org('A'), 'Cliente revogado DEMONSTRATIVO', 'PF', 'c0300000-0000-7000-8000-0000000000f1', tests.uid('admin_a'));
+insert into public.project_clients (organization_id, project_id, client_id, can_acknowledge, created_by)
+values (tests.org('A'), tests.report_id(1), tests.report_id(7), true, tests.uid('admin_a'));
+select set_config('request.jwt.claims', '{"sub":"c0300000-0000-7000-8000-0000000000f1","role":"authenticated"}', true);
+set local role authenticated;
+select is((select count(*) from public.portal_list_reports(tests.report_id(1))), 1::bigint,
+  'Antes da revogação: o cliente vê o relatório publicado');
+select is((select count(*) from public.portal_list_project_updates(tests.report_id(1))), 1::bigint,
+  'Antes da revogação: o cliente vê a atualização publicada');
+reset role;
+set local role service_role;
+select ok(public.get_report_pdf('c0300000-0000-7000-8000-0000000000f1', tests.report_id(10)) like '%/display',
+  'Antes da revogação: o cliente abre o PDF publicado');
+reset role;
+-- get_report_pdf grava o ator também em request.jwt.claim.sub (c03_set_actor), que auth.uid() lê antes dos claims: sem limpar,
+-- o login seguinte do admin_a ainda seria visto como o cliente e revoke_client_access recusaria.
+select tests.logout();
+select set_config('request.jwt.claim.sub', '', true);
+select tests.login('admin_a');
+select lives_ok($$ select public.revoke_client_access(tests.org('A'), tests.report_id(7)) $$, 'Admin revoga o acesso do cliente');
+select tests.logout();
+select set_config('request.jwt.claims', '{"sub":"c0300000-0000-7000-8000-0000000000f1","role":"authenticated"}', true);
+set local role authenticated;
+select is((select count(*) from public.portal_list_reports(tests.report_id(1))), 0::bigint,
+  'Depois da revogação: o cliente não vê relatórios');
+select is((select count(*) from public.portal_list_project_updates(tests.report_id(1))), 0::bigint,
+  'Depois da revogação: o cliente não vê atualizações');
+select throws_ok($$select public.portal_acknowledge(tests.report_id(1), 'report_snapshot', tests.report_id(10),
+  repeat('b',64), '1')$$, '42501', null, 'Depois da revogação: o cliente não registra ciência de relatório');
+reset role;
+set local role service_role;
+select throws_ok($$select public.get_report_pdf('c0300000-0000-7000-8000-0000000000f1', tests.report_id(10))$$, '42501', null,
+  'Depois da revogação: o cliente não abre o PDF');
+reset role;
+select tests.logout();
+select set_config('request.jwt.claim.sub', '', true);
 
 -- Retirada do portal: cliente e links deixam de ver; equipe interna mantém o registro
 select tests.login('admin_a');

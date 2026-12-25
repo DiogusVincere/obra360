@@ -93,6 +93,12 @@ export async function enqueueAs(input: NewOp, userId: string, now = Date.now(), 
   }
   // Operação e arquivos entram juntos: nunca fica envio sem foto nem foto sem envio.
   await db.transaction('rw', db.outbox, db.files, async () => {
+    if (!input.op_id) {
+      // A fila anda na ordem do op_id: com o relógio voltando (acerto da hora), o novo ainda vai depois do último.
+      const last = (await db.outbox.where('user_id').equals(userId).last())?.op_id
+      const lastMs = last ? parseInt(last.replace(/-/g, '').slice(0, 12), 16) : 0
+      if (last && op.op_id <= last) op.op_id = uuidv7(lastMs + 1)
+    }
     await db.outbox.add(op)
     if (files) await db.files.put({ op_id: op.op_id, files })
   })
@@ -141,7 +147,8 @@ const RETRY_BUSY_MS = 3000
  */
 export async function submit(input: NewOp, files?: FilesInput, options: {
   save?: typeof enqueue
-  keepRejected?: boolean
+  /** Guardar o recusado na fila, como erro. Função: decidida na hora da recusa (ex.: a tela já fechou). */
+  keepRejected?: boolean | (() => boolean)
 } = {}): Promise<SubmitResult> {
   assertWritable()
   if (frozen) throw new Error('Sua sessão mudou. Entre novamente para salvar.')
@@ -151,14 +158,21 @@ export async function submit(input: NewOp, files?: FilesInput, options: {
   if (!userId) throw new Error('Entre novamente para salvar.')
   assertTabOwner(userId)
   const op = await (options.save ?? enqueue)(input, userId, Date.now(), files)
-  await flush({ force: true })
-  const after = await db.outbox.get(op.op_id)
+  let after: OutboxOp | undefined
+  try {
+    await flush({ force: true })
+    after = await db.outbox.get(op.op_id)
+  } catch {
+    // Falha do aparelho depois de guardar (ex.: sem espaço): o registro está na fila e sai no próximo envio.
+    return 'queued'
+  }
   if (!after) return 'sent'
   if (after.status === 'error') {
     const err = rejections.get(op.op_id) ?? new Error(after.last_error ?? 'Envio recusado.')
     rejections.delete(op.op_id)
     // Só descarta se quem pediu ainda é quem está na sessão: numa troca de conta a operação fica guardada.
-    if (!options.keepRejected && (await currentUser()) === userId) await removeIfError(op.op_id)
+    const keep = typeof options.keepRejected === 'function' ? options.keepRejected() : options.keepRejected
+    if (!keep && (await currentUser()) === userId) await removeIfError(op.op_id)
     throw err
   }
   return 'queued'
@@ -210,7 +224,12 @@ async function drain(force: boolean) {
       // Handler que só retorna depois de ver a sessão mudar não enviou nada: não tira da fila.
       if (!await isCurrent()) return
       // Relê o status antes de tirar da fila: se outra aba marcou erro, o item fica para o usuário decidir.
-      if (await removeIfPending(op.op_id)) {
+      // Falha do aparelho ao tirar (sem espaço) não é recusa do servidor: fica pendente; o reenvio é idempotente pelo op_id.
+      const removed = await removeIfPending(op.op_id).catch(() => null)
+      // Espera o teto (5 min): attempts não é gravado aqui, e 2 s repetiria o envio (até upload de foto) sem parar.
+      // Ação da pessoa ou volta da rede continuam enviando antes.
+      if (removed === null) { schedule(backoffMs(Infinity)); return }
+      if (removed) {
         syncState.lastSentAt = Date.now()
         syncState.lastSent = { type: op.type, target_id: op.target_id ?? null }
         syncState.sentCount++

@@ -65,3 +65,28 @@ it('link recusado pelo servidor ou malformado: mesma orientação, sem dizer o m
   expect(view.get('[role="alert"]').text()).toBe(message)
   expect(invoke).toHaveBeenCalledOnce()
 })
+
+it('link válido: baixa o PDF e oferece o link para abrir o arquivo', async () => {
+  const path = '/storage/v1/object/sign/org-files/org/00000000-0000-0000-0000-000000000001/project/00000000-0000-0000-0000-000000000002'
+    + '/reports/00000000-0000-0000-0000-000000000003/display'
+  invoke.mockResolvedValue({ data: { path: `${path}?token=assinatura-demonstrativa` }, error: null })
+  const fetched = vi.fn<(url: string) => Promise<Response>>(async () => new Response('%PDF', { status: 200, headers: { 'content-type': 'application/pdf' } }))
+  vi.stubGlobal('fetch', fetched)
+  const createUrl = vi.fn(() => 'blob:pdf-demonstrativo')
+  vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: createUrl, revokeObjectURL: vi.fn() }))
+  const token = 'a'.repeat(64)
+  const button = open(token)
+  await button.trigger('click')
+  await flushPromises()
+  expect(view.get('[role="alert"]').text()).toBe('')
+  await vi.waitFor(() => expect(view.find('a[target="_blank"]').exists()).toBe(true))
+  expect(invoke).toHaveBeenCalledWith('report-pdf', { body: { action: 'shared', token } })
+  expect(fetched.mock.calls[0]![0]).toBe(`http://127.0.0.1:54321${path}?token=assinatura-demonstrativa`)
+  const link = view.get('a[target="_blank"]')
+  expect(link.attributes('href')).toBe('blob:pdf-demonstrativo')
+  expect(link.attributes('rel')).toBe('noopener noreferrer')
+  expect(view.get('[role="status"]').text()).toContain('PDF pronto')
+  expect(view.get('[role="alert"]').text()).toBe('')
+  expect(button.text()).toBe('Renovar acesso')
+  vi.unstubAllGlobals()
+})

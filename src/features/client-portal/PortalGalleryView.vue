@@ -7,6 +7,7 @@ import PortalBadge from './components/PortalBadge.vue'
 import PortalPhotoThumb from './components/PortalPhotoThumb.vue'
 import { PORTAL_PROJECT_KEY } from './context'
 import { formatTimestampDateTime, photoAltText } from './labels'
+import { loadMoreStable, readFromStart } from './paging'
 import { topLevelGroups } from './snapshot'
 
 const PAGE_SIZE = 24
@@ -23,11 +24,16 @@ const selectedGroupId = ref<string>('all')
 const selectedNodeId = ref<string | null>(null)
 
 const photos = ref<PortalPhotoItem[]>([])
+// Etapas que só aparecem pelas fotos vêm da última lista sem "Serviços ocultos": o filtro de ocultos não as tira do seletor.
+const stagePhotos = ref<PortalPhotoItem[]>([])
 const totalCount = ref(0)
 const hiddenCount = ref(0)
 const loading = ref(true)
 const loadingMore = ref(false)
 const error = ref('')
+// Falha só do "Carregar mais": as fotos já na tela ficam, e a nova tentativa continua do mesmo ponto.
+const moreError = ref('')
+const filterNotice = ref('')
 const lightboxOpen = ref(false)
 const lightboxIndex = ref(0)
 let loadSeq = 0
@@ -35,7 +41,8 @@ let loadSeq = 0
 const groupOptions = computed(() => {
   const fromSnapshot = topLevelGroups(project.value?.published_snapshot?.nodes ?? [])
   const seen = new Map<string, string>(fromSnapshot.map((g) => [g.id, g.name]))
-  for (const ph of photos.value) {
+  // Com "Serviços ocultos" ligado, a foto exibida pode ser de uma etapa que não está no snapshot nem em stagePhotos.
+  for (const ph of [...stagePhotos.value, ...photos.value]) {
     if (ph.group_id && ph.group_name && !seen.has(ph.group_id)) {
       seen.set(ph.group_id, ph.group_name)
     }
@@ -51,31 +58,49 @@ const selectedServiceName = computed(() => {
 
 const hasMore = computed(() => photos.value.length < totalCount.value)
 
-async function fetchPhotos(append = false) {
+/** `keep`: atualização da mesma lista (volta à aba): relê do início a quantidade que já estava carregada. */
+async function fetchPhotos(append = false, keep = false) {
   const projectId = project.value?.project_id
   if (!projectId) return
   const req = ++loadSeq
+  moreError.value = ''
   if (append) loadingMore.value = true
   else {
     loading.value = true
     error.value = ''
   }
   try {
-    const page = await listPortalPhotos({
+    const fetchPage = (offset: number) => listPortalPhotos({
       projectId,
       hiddenOnly: hiddenOnly.value,
       groupId: selectedGroupId.value === 'all' ? null : selectedGroupId.value,
       nodeId: selectedNodeId.value,
       limit: PAGE_SIZE,
-      offset: append ? photos.value.length : 0,
+      offset,
     })
+    const page = append
+      ? await loadMoreStable({ current: photos.value, knownTotal: totalCount.value, pageSize: PAGE_SIZE, key: (ph) => ph.attachment_id, fetchPage })
+      : await readFromStart({ target: keep ? Math.max(PAGE_SIZE, photos.value.length) : PAGE_SIZE, pageSize: PAGE_SIZE,
+        key: (ph) => ph.attachment_id, fetchPage })
     if (req !== loadSeq) return
-    photos.value = append ? [...photos.value, ...page.items] : page.items
+    photos.value = page.items
     totalCount.value = page.totalCount
     hiddenCount.value = page.hiddenCount
+    if (!hiddenOnly.value) stagePhotos.value = page.items
+    // A etapa filtrada saiu do seletor (a última foto dela foi ocultada): sem ela visível, a galeria ficaria vazia sem saída.
+    if (!hiddenOnly.value && selectedGroupId.value !== 'all' && !groupOptions.value.some((g) => g.id === selectedGroupId.value)) {
+      filterNotice.value = 'A etapa escolhida não tem mais fotos publicadas. Mostrando todas as etapas.'
+      ctx?.announce(filterNotice.value)
+      selectedGroupId.value = 'all'
+      selectedNodeId.value = null
+      // Com a etapa na URL, o watch da rota relê; sem ela, relê aqui.
+      if (route.query.etapa || route.query.servico) void router.replace({ query: { ...route.query, etapa: undefined, servico: undefined } })
+      else void fetchPhotos(false)
+    }
   } catch {
     if (req !== loadSeq) return
-    error.value = 'Não foi possível carregar as fotos agora. Verifique sua internet e tente novamente.'
+    if (append) moreError.value = 'Não foi possível carregar mais fotos agora. Verifique sua internet e tente novamente.'
+    else error.value = 'Não foi possível carregar as fotos agora. Verifique sua internet e tente novamente.'
   } finally {
     if (req === loadSeq) {
       loading.value = false
@@ -84,30 +109,44 @@ async function fetchPhotos(append = false) {
   }
 }
 
+// A obra recarregada (troca de aba, volta à aba do navegador) busca as fotos de novo com o filtro escolhido; só outra
+// obra ou outro filtro na URL redefinem o filtro.
 watch(
-  () => [project.value?.project_id, route.query.etapa, route.query.servico] as const,
-  ([projectId, etapa, servico]) => {
+  [project, () => route.query.etapa, () => route.query.servico],
+  ([current, etapa, servico], previous) => {
+    const projectId = current?.project_id
     if (!projectId) return
-    selectedGroupId.value = typeof etapa === 'string' && isUuid(etapa) ? etapa : 'all'
-    selectedNodeId.value = typeof servico === 'string' && isUuid(servico) ? servico : null
-    void fetchPhotos(false)
+    // Só outra obra apaga o aviso: o router.replace que o próprio aviso faz muda só a etapa.
+    if (previous?.[0]?.project_id !== projectId) {
+      filterNotice.value = ''
+      stagePhotos.value = []
+    }
+    const sameList = !!previous && previous[0]?.project_id === projectId && previous[1] === etapa && previous[2] === servico
+    if (!sameList) {
+      selectedGroupId.value = typeof etapa === 'string' && isUuid(etapa) ? etapa : 'all'
+      selectedNodeId.value = typeof servico === 'string' && isUuid(servico) ? servico : null
+    }
+    void fetchPhotos(false, sameList)
   },
   { immediate: true },
 )
 
 function toggleHiddenOnly() {
+  filterNotice.value = ''
   hiddenOnly.value = !hiddenOnly.value
   ctx?.announce(hiddenOnly.value ? 'Filtro Serviços ocultos ativado.' : 'Filtro Serviços ocultos desativado.')
   void fetchPhotos(false)
 }
 
 function onGroupChange(event: Event) {
+  filterNotice.value = ''
   selectedGroupId.value = (event.target as HTMLSelectElement).value
   selectedNodeId.value = null
   void fetchPhotos(false)
 }
 
 function clearServiceFilter() {
+  filterNotice.value = ''
   selectedNodeId.value = null
   if (route.query.servico) {
     void router.replace({ query: { ...route.query, servico: undefined } })
@@ -219,6 +258,12 @@ function openPhoto(index: number) {
       e manutenções.
     </div>
 
+    <p
+      v-if="filterNotice"
+      class="portal-card"
+    >
+      {{ filterNotice }}
+    </p>
     <div
       v-if="error"
       class="portal-card"
@@ -322,6 +367,13 @@ function openPhoto(index: number) {
         v-if="hasMore"
         class="portal-pagination"
       >
+        <p
+          v-if="moreError"
+          class="portal-alert portal-alert--error"
+          role="alert"
+        >
+          {{ moreError }}
+        </p>
         <button
           type="button"
           class="portal-btn-secondary"

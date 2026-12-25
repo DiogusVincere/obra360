@@ -29,14 +29,18 @@ const types: UpdateType[] = ['progress', 'milestone', 'photos', 'validation', 'i
 const project = ref<string | null>(null)
 const edit = ref(false)
 const rows = ref<Update[]>([])
+const publishedDates = ref(new Map<string, string | null>())
 const services = ref<{ id: string; name: string; visible_to_client: boolean }[]>([])
 // Serviços (de avisos "Etapa validada") sem nenhuma foto visível ao cliente.
 const withoutPhoto = ref<Set<string>>(new Set())
 const loading = ref(false)
 const busy = ref(false)
 const error = ref('')
+// A leitura dos avisos falhou: a lista vazia não quer dizer que não há avisos.
+const loadFailed = ref(false)
 const notice = ref('')
 const editingId = ref<string | null>(null)
+let newId: string | null = null
 const defaults = () => ({ type: 'progress' as UpdateType, title: '', body: '', wbsNodeId: '', mode: 'draft' as PublishMode,
   scheduledFor: '' })
 const form = ref(defaults())
@@ -76,19 +80,43 @@ async function focusList() {
 }
 function resetForm() {
   editingId.value = null
+  newId = null
   form.value = defaults()
   markSaved()
   fieldErrors.value = {}
 }
 
-async function loadRows(request = loadRequest) {
-  const { data, error: e } = await supabase.from('project_updates').select('*')
+function publishedRows() {
+  return supabase.from('project_updates').select('id, published_at')
     .eq('organization_id', props.orgId).eq('project_id', props.projectId)
-    .order('published_at', { ascending: false, nullsFirst: true }).order('created_at', { ascending: false })
-  if (e) throw e
-  if (request !== loadRequest) return
-  rows.value = data
-  await checkPhotos(data, request)
+    .is('archived_at', null).lte('published_at', 'now')
+}
+
+function publicationCutoff(row: Update) {
+  // A data só conta como alcançada se a mesma versão apareceu na consulta ao servidor.
+  return row.published_at && publishedDates.value.get(row.id) === row.published_at
+    ? Date.parse(row.published_at) : Number.NEGATIVE_INFINITY
+}
+
+async function loadRows(request = loadRequest) {
+  try {
+    const [{ data, error: e }, published] = await Promise.all([
+      supabase.from('project_updates').select('*').eq('organization_id', props.orgId).eq('project_id', props.projectId)
+        .order('published_at', { ascending: false, nullsFirst: true }).order('created_at', { ascending: false }),
+      publishedRows().order('published_at', { ascending: false }).order('created_at', { ascending: false }),
+    ])
+    if (e) throw e
+    if (published.error) throw published.error
+    if (request !== loadRequest) return
+    publishedDates.value = new Map(published.data.map((row) => [row.id, row.published_at]))
+    rows.value = data
+    loadFailed.value = false
+  } catch (err) {
+    // Sem a lista nova, "Nenhum aviso ainda" não vale (mesmo que a lista na tela esteja vazia).
+    if (request === loadRequest) loadFailed.value = true
+    throw err
+  }
+  await checkPhotos(rows.value, request)
 }
 
 async function checkPhotos(list: Update[], request: number) {
@@ -110,6 +138,7 @@ watch([() => props.orgId, () => props.projectId], async () => {
   notice.value = ''
   resetForm()
   error.value = ''
+  loadFailed.value = false
   loading.value = true
   try {
     const { data, error: e } = await supabase.from('projects').select('name, archived_at, status')
@@ -127,7 +156,7 @@ watch([() => props.orgId, () => props.projectId], async () => {
     if (request !== loadRequest) return
     services.value = flatten(buildTree(nodes.data)).map((i) => i.node).filter((n) => n.kind === 'service')
     await loadRows(request)
-  } catch (err) { if (request === loadRequest) error.value = errorMessage(err) }
+  } catch (err) { if (request === loadRequest) { error.value = errorMessage(err); loadFailed.value = true } }
   finally { if (request === loadRequest) loading.value = false }
 }, { immediate: true })
 
@@ -135,8 +164,9 @@ async function startEdit(row: Update) {
   if (editingId.value === row.id) return
   if (markSaved.dirty()
     && !(await ask({ title: LEAVE_MESSAGE, confirmLabel: 'Descartar', cancelLabel: 'Voltar e revisar', messages: [] }))) return
+  newId = null
   editingId.value = row.id
-  const state = updateState(row)
+  const state = updateState(row, publicationCutoff(row))
   form.value = { type: row.type, title: row.title, body: row.body, wbsNodeId: row.wbs_node_id ?? '',
     mode: state === 'scheduled' ? 'schedule' : 'draft',
     scheduledFor: state === 'scheduled' ? toLocalInput(row.published_at) : '' }
@@ -150,6 +180,15 @@ async function startEdit(row: Update) {
 }
 
 const notSaved = 'Não foi possível salvar: sem permissão ou a obra não aceita mais alterações. Recarregue a página.'
+
+function samePublication(requested: string | null, saved: Pick<Update, 'published_at' | 'created_at'>) {
+  if (requested === null || saved.published_at === null) return requested === saved.published_at
+  const stampedOnInsert = saved.published_at === saved.created_at
+  if (requested === 'now') return stampedOnInsert
+  const difference = Math.abs(Date.parse(requested) - Date.parse(saved.published_at))
+  // Um agendamento dentro da janela do gatilho pode ter sido publicado na própria inserção.
+  return difference === 0 || (stampedOnInsert && difference <= 5 * 60_000)
+}
 
 async function run(action: () => Promise<string | void>, done: string) {
   busy.value = true
@@ -167,6 +206,7 @@ async function run(action: () => Promise<string | void>, done: string) {
 }
 
 async function save() {
+  if (busy.value || dialog.value) return
   const f = form.value
   const errors = validateUpdate(f)
   fieldErrors.value = errors
@@ -190,23 +230,59 @@ async function save() {
     if (!ok) return
   }
   const when = publishedAt(f.mode, f.scheduledFor)
-  if ('error' in when) return
+  if ('error' in when) {
+    notice.value = ''
+    error.value = ''
+    fieldErrors.value = { scheduledFor: when.error }
+    await nextTick()
+    fieldRefs.scheduledFor.value?.focus()
+    return
+  }
   const fields = { type: f.type, title: f.title.trim(), body: f.body.trim(), wbs_node_id: f.wbsNodeId || null,
     published_at: when.value }
   const id = editingId.value
+  const targetId = id ?? (newId ??= uuidv7())
   const done = f.mode === 'now' ? 'Aviso publicado no portal.' : f.mode === 'schedule' ? 'Aviso agendado.' : 'Rascunho salvo.'
   const ok = await run(async () => {
-    // select('id'): sem permissão a RLS devolve 0 linhas sem erro; aí avisamos em vez de mostrar sucesso.
     const { data, error: e } = id
       ? await supabase.from('project_updates').update(fields).eq('id', id).eq('organization_id', props.orgId)
-        .eq('project_id', props.projectId).select('id, published_at')
-      : await supabase.from('project_updates').insert({ ...fields, id: uuidv7(), organization_id: props.orgId,
+        .eq('project_id', props.projectId).is('archived_at', null).select('id, published_at')
+      : await supabase.from('project_updates').insert({ ...fields, id: targetId, organization_id: props.orgId,
         project_id: props.projectId }).select('id, published_at')
-    if (e) throw e
-    if (!data?.length) throw new Error(notSaved)
-    // O servidor carimba "agora" o horário a menos de 5 min do relógio dele; com o aparelho atrasado,
-    // um agendamento aceito aqui pode ter sido publicado na hora.
-    if (f.mode === 'schedule' && scheduleBecameNow(when.value, data[0]?.published_at ?? null)) {
+    if (e && (id || e.code !== '23505')) throw e
+    let saved = data?.[0]
+    if (!saved) {
+      const { data: existing, error: lookupError } = await supabase.from('project_updates')
+        .select('id, type, title, body, wbs_node_id, published_at, archived_at, created_at')
+        .eq('id', targetId).eq('organization_id', props.orgId).eq('project_id', props.projectId).maybeSingle()
+      if (lookupError) throw lookupError
+      if (existing?.archived_at) throw new Error('Este aviso foi arquivado. O texto continua no formulário.')
+      // Uma repetição só confirma a inserção anterior se o mesmo conteúdo já estiver gravado.
+      if (!e || !existing || existing.type !== fields.type || existing.title !== fields.title
+        || existing.body !== fields.body || existing.wbs_node_id !== fields.wbs_node_id
+        || !samePublication(when.value, existing)) {
+        if (!e || !existing) throw e ?? new Error(notSaved)
+        await loadRows()
+        // O id já foi usado: o próximo envio troca o aviso gravado ou, se ele já saiu no portal, cria outro.
+        newId = null
+        const stored = rows.value.find((r) => r.id === targetId)
+        if (stored && canEdit(stored, publicationCutoff(stored))) {
+          editingId.value = targetId
+          throw new Error('Este aviso já tinha sido gravado antes, com outro conteúdo. Para trocar pelo que está na tela, salve de novo.')
+        }
+        throw new Error('Este aviso já tinha sido publicado antes, com outro conteúdo: confira na lista. Se salvar de novo, sai um segundo aviso.')
+      }
+      saved = existing
+    }
+    const publishedInstead = f.mode === 'schedule' && scheduleBecameNow(when.value, saved.published_at)
+    if (f.mode === 'now' || publishedInstead) {
+      const { data: visible, error: visibilityError } = await publishedRows().eq('id', saved.id).maybeSingle()
+      if (visibilityError) throw visibilityError
+      if (!visible || visible.published_at !== saved.published_at) {
+        throw new Error('O aviso foi salvo, mas a publicação no portal não pôde ser confirmada.')
+      }
+    }
+    if (publishedInstead) {
       return 'O relógio deste aparelho parece atrasado: o servidor publicou o aviso agora, no portal.'
     }
   }, done)
@@ -214,10 +290,11 @@ async function save() {
 }
 
 async function archive(row: Update) {
-  const published = updateState(row) === 'published'
-  const confirmed = await ask({ title: 'Arquivar este aviso?', confirmLabel: 'Arquivar aviso', cancelLabel: 'Manter aviso',
-    messages: [published ? 'O aviso sai do portal do cliente. Para corrigir, publique um novo aviso.'
-      : 'O aviso não será publicado.'] })
+  const published = updateState(row, publicationCutoff(row)) === 'published'
+  const messages = [published ? 'O aviso sai do portal do cliente. Para corrigir, publique um novo aviso.'
+    : 'O aviso não será publicado.']
+  if (editingId.value === row.id && markSaved.dirty()) messages.push('O que você digitou neste aviso e não salvou será descartado.')
+  const confirmed = await ask({ title: 'Arquivar este aviso?', confirmLabel: 'Arquivar aviso', cancelLabel: 'Manter aviso', messages })
   if (!confirmed) return
   const ok = await run(async () => {
     const { data, error: e } = await supabase.from('project_updates').update({ archived_at: new Date().toISOString() })
@@ -244,13 +321,14 @@ async function archive(row: Update) {
       :cells="project ? [{ label: 'Obra', value: project }] : []"
     />
     <p>Os avisos publicados aparecem na linha do tempo do portal do cliente. Depois de publicados, não podem ser editados: arquive e publique uma correção.</p>
-    <p
-      v-if="error"
-      class="error"
-      role="alert"
-    >
-      {{ error }}
-    </p>
+    <div role="alert">
+      <p
+        v-if="error"
+        class="error"
+      >
+        {{ error }}
+      </p>
+    </div>
     <div
       role="status"
       aria-live="polite"
@@ -481,11 +559,11 @@ async function archive(row: Update) {
       >
         Avisos da obra
       </h2>
-      <p v-if="!rows.length">
+      <p v-if="!rows.length && !loadFailed">
         Nenhum aviso ainda.
       </p>
       <ul
-        v-else
+        v-else-if="rows.length"
         class="list"
         aria-labelledby="lista-avisos"
       >
@@ -499,7 +577,9 @@ async function archive(row: Update) {
             </h3>
             <span class="row-meta">{{ updateTypeDisplay(row.type).label }}
               <template v-if="row.wbs_node_id"> · {{ serviceName.get(row.wbs_node_id) ?? 'serviço' }}</template>
-              <template v-if="row.published_at"> · {{ datePrefix(row.published_at) }} {{ formatDateTime(row.published_at) }}</template>
+              <template v-if="row.published_at">
+                · {{ row.archived_at ? '' : datePrefix(row.published_at, publicationCutoff(row)) }} {{ formatDateTime(row.published_at) }}
+              </template>
             </span>
             <span
               v-if="row.type === 'validation' && row.wbs_node_id && withoutPhoto.has(row.wbs_node_id) && !row.archived_at"
@@ -508,9 +588,9 @@ async function archive(row: Update) {
             <span class="update-body">{{ row.body }}</span>
           </div>
           <div class="row-aside">
-            <span class="tag">{{ stateLabels[updateState(row)] }}</span>
+            <span class="tag">{{ stateLabels[updateState(row, publicationCutoff(row))] }}</span>
             <button
-              v-if="edit && canEdit(row)"
+              v-if="edit && canEdit(row, publicationCutoff(row))"
               type="button"
               class="button-secondary"
               :disabled="busy"

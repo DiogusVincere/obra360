@@ -22,36 +22,45 @@ const availableCategories = computed(() => {
   return Array.from(unique)
 })
 
+// Lista relida sem a categoria escolhida: os filtros podem sumir (uma categoria só) e a tela ficaria vazia sem saída.
+watch(availableCategories, (categories) => {
+  if (selectedCategory.value !== 'all' && !categories.includes(selectedCategory.value)) selectedCategory.value = 'all'
+})
+
 const visibleDocuments = computed(() =>
   selectedCategory.value === 'all'
     ? documents.value
     : documents.value.filter((doc) => doc.category === selectedCategory.value),
 )
 
-async function fetchDocuments() {
+/** Devolve a lista lida e o número da consulta, mesmo quando outra mais nova já a substituiu na tela. */
+async function fetchDocuments(): Promise<{ list: PortalDocumentItem[] | null; req: number }> {
   const projectId = project.value?.project_id
-  if (!projectId) return
+  if (!projectId) return { list: null, req: loadSeq }
   const req = ++loadSeq
   loading.value = true
   error.value = ''
   downloadError.value = ''
   try {
     const list = await listPortalDocuments(projectId)
-    if (req !== loadSeq) return
+    if (req !== loadSeq) return { list, req }
     documents.value = list
+    return { list, req }
   } catch {
-    if (req !== loadSeq) return
+    if (req !== loadSeq) return { list: null, req }
     error.value = 'Não foi possível carregar os documentos agora. Verifique sua internet e tente novamente.'
+    return { list: null, req }
   } finally {
     if (req === loadSeq) loading.value = false
   }
 }
 
+// O layout recarrega `project` ao trocar de aba e ao voltar à aba do navegador: a lista acompanha.
 watch(
-  () => project.value?.project_id,
-  (id) => {
-    selectedCategory.value = 'all'
-    if (id) void fetchDocuments()
+  project,
+  (current, previous) => {
+    if (current?.project_id !== previous?.project_id) selectedCategory.value = 'all'
+    if (current?.project_id) void fetchDocuments()
   },
   { immediate: true },
 )
@@ -71,8 +80,22 @@ async function downloadDocument(doc: PortalDocumentItem) {
     link.remove()
     window.setTimeout(() => URL.revokeObjectURL(objectUrl), 10_000)
   } catch (err) {
-    downloadError.value =
-      err instanceof Error ? err.message : 'Não foi possível baixar o documento agora. Tente novamente.'
+    const message = err instanceof Error ? err.message : 'Não foi possível baixar o documento agora. Tente novamente.'
+    // Versão nova publicada ou documento retirado com a lista aberta: o servidor recusa a versão antiga.
+    const { list, req } = await fetchDocuments()
+    // Outra consulta (volta à aba) tomou a frente: a lista dela vale. Só se ela já terminou e falhou, vale a lida aqui.
+    if (list && req !== loadSeq && !loading.value && error.value) {
+      ++loadSeq
+      documents.value = list
+      loading.value = false
+      error.value = ''
+    }
+    // A lista da tela já é a que vale (a lida aqui, a mais nova ou, se as duas falharam, a anterior).
+    const stillListed = documents.value.some((d) => d.attachment_id === doc.attachment_id)
+    downloadError.value = stillListed
+      ? message
+      : `"${doc.title}" mudou desde que a lista foi aberta (nova versão ou retirado pelo responsável técnico). `
+        + 'A lista foi atualizada: baixe a versão que aparece agora.'
   } finally {
     downloadingId.value = null
   }
@@ -127,7 +150,7 @@ async function downloadDocument(doc: PortalDocumentItem) {
 
     <p
       v-if="downloadError"
-      class="portal-alert portal-alert--error"
+      class="portal-alert portal-alert--error action-result"
       role="alert"
     >
       {{ downloadError }}
