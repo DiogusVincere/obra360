@@ -656,7 +656,8 @@ step('grava', 'Criar os agendamentos', () => {
   // esconder jobs de outros donos; por isso o aviso no fim manda conferir também no painel.
   const twice = sql(`select jobname from cron.job where jobname in (${inList}) group by jobname having count(*) > 1`)
   if (twice.length) fail(`jobs duplicados: ${twice.map((r) => r.jobname).join(', ')}. Apague o que sobra em cron.job e rode de novo.`)
-  const other = sql(`select jobname, username from cron.job where jobname in (${inList}) and username <> current_user`)
+  // write: só lê, mas precisa rodar com o usuário que grava; no hospedado, --read-only usa outro e todo job pareceria alheio.
+  const other = sql(`select jobname, username from cron.job where jobname in (${inList}) and username <> current_user`, { write: true })
   if (other.length) fail(`jobs de outro usuário do banco: ${other.map((r) => `${r.jobname} (${r.username})`).join(', ')}.`
     + ' Gravar criaria um segundo job: apague o antigo em Integrations > Cron e rode de novo.')
   // Pausado à mão (manutenção?): o script não religa por conta própria.
