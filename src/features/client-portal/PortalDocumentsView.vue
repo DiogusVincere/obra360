@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, ref, watch } from 'vue'
 import { listPortalDocuments, type PortalDocumentItem } from './api'
+import { portalLoadError, withTimeout } from './loadError'
 import { PORTAL_PROJECT_KEY } from './context'
 import { documentCategoryLabel, formatTimestampDate, type DocumentCategory } from './labels'
 import { portalStorage, safePdfFilename } from './storage'
@@ -42,13 +43,13 @@ async function fetchDocuments(): Promise<{ list: PortalDocumentItem[] | null; re
   error.value = ''
   downloadError.value = ''
   try {
-    const list = await listPortalDocuments(projectId)
+    const list = await withTimeout(listPortalDocuments(projectId))
     if (req !== loadSeq) return { list, req }
     documents.value = list
     return { list, req }
-  } catch {
+  } catch (e) {
     if (req !== loadSeq) return { list: null, req }
-    error.value = 'Não foi possível carregar os documentos agora. Verifique sua internet e tente novamente.'
+    error.value = portalLoadError(e, 'os documentos')
     return { list: null, req }
   } finally {
     if (req === loadSeq) loading.value = false

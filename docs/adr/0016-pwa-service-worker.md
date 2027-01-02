@@ -58,7 +58,9 @@ Adotar **`vite-plugin-pwa` em modo `generateSW`** (Workbox), com `registerType: 
    **Esquema do IndexedDB:** uma versão que mude o esquema precisa tratar duas abas abertas, porque o Dexie fecha a conexão
    da aba antiga quando a nova abre o banco. Nada foi implementado para isso.
    Tela nova com texto digitado usa `trackUnsavedForm` ou `trackUnsavedEdits` (`src/shared/lib/unsavedEdits.ts`).
-   O próprio service worker novo, em `activate`, remove as caches antigas (`cleanupOutdatedCaches`). A checagem de versão roda ao abrir e ao voltar ao app (`visibilitychange`), no mesmo gatilho do ADR-0003.
+   O próprio service worker novo, em `activate`, remove as caches antigas (`cleanupOutdatedCaches`). A checagem de versão roda ao abrir, ao voltar ao app (`visibilitychange`), no mesmo gatilho do ADR-0003, e de hora em hora com a tela aberta.
+   **Versão que quebra na abertura:** o aviso não chega a aparecer, e recarregar reabriria a versão guardada. Por isso o
+   "Tentar de novo" da tela de falha (`public/boot-guard.js`) procura a versão nova, ativa-a e só então recarrega.
 5. **Registro adiado na primeira instalação.** Sem service worker no controle da página, o registro espera o evento `load`,
    mais 5 s e um momento ocioso (no máximo outros 5 s). O precache disputava a rede lenta com a primeira tela e atrasava o
    botão de foto. Com o service worker já instalado, o registro é imediato, para o aviso de versão nova aparecer logo. A

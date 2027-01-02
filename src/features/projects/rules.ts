@@ -6,6 +6,16 @@ import type { Tables } from '@/shared/types/database'
  */
 export const PERMIT_WARNING_DAYS = 30
 
+type ProjectDates = { planned_start: string; planned_end: string; actual_start: string; actual_end: string; handover_on: string; warranty_until: string }
+
+/** Mesmas regras do banco (fim depois do início; garantia depois da entrega), ditas antes de enviar e com o nome do campo. */
+export function dateProblem(f: ProjectDates): string | null {
+  if (f.planned_start && f.planned_end && f.planned_end < f.planned_start) return 'O fim previsto não pode ser antes do início previsto.'
+  if (f.actual_start && f.actual_end && f.actual_end < f.actual_start) return 'O fim real não pode ser antes do início real.'
+  if (f.handover_on && f.warranty_until && f.warranty_until < f.handover_on) return 'O fim da garantia não pode ser antes da entrega.'
+  return null
+}
+
 export const ALERT_TEXTS = {
   missingResponsibility:
     'Nenhuma ART/RRT/TRT de execução ativa registrada. Confirme com o responsável técnico se é exigida nesta obra.',

@@ -800,6 +800,7 @@ onScopeDispose(() => {
     <template v-if="projectName && !loading">
       <p v-if="!nodes.length">
         A EAP desta obra ainda está vazia.
+        {{ manage ? 'Aplique um modelo em "Modelos" ou inclua o primeiro item em "Incluir item", mais abaixo.' : 'Peça ao administrador ou ao engenheiro para montá-la.' }}
       </p>
       <ul
         v-else
@@ -808,7 +809,7 @@ onScopeDispose(() => {
         <li
           v-for="item in rows"
           :key="item.node.id"
-          :style="{ paddingLeft: `min(${item.depth * 1.25}rem, 6rem)` }"
+          :style="{ paddingLeft: `min(${item.depth * 1.25}rem, 12vw)` }"
         >
           <div class="row-main">
             <button

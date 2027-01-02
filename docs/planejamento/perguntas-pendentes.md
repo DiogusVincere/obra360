@@ -195,12 +195,12 @@ Ordem: o que trava merge de PR ou história do MVP primeiro; depois o que só fo
 
 ### A2. IP e user-agent: quem é controlador e qual a base legal?
 - **Pergunta:** a construtora é controladora e o Obra360 operador desses dados? Para `terms_acceptances` o Obra360 é controlador dos seus próprios termos? Qual base legal: art. 7º, V, VI ou IX? É preciso LIA?
-- **Hoje o sistema faz:** grava IP e user-agent no aceite de termos, no fechamento do RDO e na ciência do cliente, sem finalidade escrita [FATO: ADR-0014 proposto, contexto, branch `feat/c-03-relatorios-ciencia`; ADR-0014 perguntas 1 e 2].
+- **Hoje o sistema faz:** grava IP e user-agent no aceite de termos, no fechamento do RDO e na ciência do cliente, sem finalidade escrita [FATO: ADR-0014 proposto, contexto, perguntas 1 e 2].
 - **Trava:** PR #21 (ADR-0014 está Proposto); uso com dados reais.
 
 ### A3. IP e user-agent: prazo de retenção
 - **Pergunta:** 5 anos após a entrega da obra serve para ciência e RDO (art. 618 do Código Civil, prescrição)? Deve ser maior? Qual prazo para `terms_acceptances` depois de encerrar a conta?
-- **Hoje o sistema faz:** guarda indefinidamente; só `report_link_failures` apaga em 1 hora [FATO: ADR-0014, perguntas 3 e 4].
+- **Hoje o sistema faz:** guarda indefinidamente [FATO: ADR-0014, perguntas 3 e 4].
 - **Trava:** PR #21 (ADR-0014).
 
 - **Também:** revisão LGPD do guia do piloto (#37) pede informar esse prazo ao cliente na ciência.
@@ -211,7 +211,7 @@ Ordem: o que trava merge de PR ou história do MVP primeiro; depois o que só fo
 - **Trava:** PR #21 (implementação da rotina de anonimização depende desta resposta).
 
 ### A5. Aviso ao titular e hash do endereço de link inválido
-- **Pergunta:** o texto `ACK_NOTICE` da ciência basta como informação ao titular, ou precisa de consentimento ou link da política? Guardar por 1 hora o hash do endereço de quem erra o link exige aviso na política?
+- **Pergunta:** o texto `ACK_NOTICE` da ciência basta como informação ao titular, ou precisa de consentimento ou link da política?
 - **Hoje o sistema faz:** mostra `ACK_NOTICE` no portal; o RDO e os termos não têm aviso equivalente [FATO: ADR-0014 seção 6 e perguntas 7 e 8].
 - **Trava:** PR #21.
 
@@ -292,7 +292,7 @@ Ordem: o que trava merge de PR ou história do MVP primeiro; depois o que só fo
 
 ## Fontes consultadas
 
-- ADR-0014 (proposto, commit `2480677`, branch `feat/c-03-relatorios-ciencia`); ADR-0015 (`docs/adr/0015-email-transacional.md`).
+- ADR-0014 (proposto, `docs/adr/0014-retencao-ip-user-agent.md`); ADR-0015 (`docs/adr/0015-email-transacional.md`).
 - ADRs em `origin/main`: 0003, 0004, 0005, 0006, 0007, 0008 (seções Pendências/Riscos).
 - PRs #12, #17, #19, #21, #22 (descrição e comentários).
 - Branches: `docs/delegacao/C-02-pdf.md` (`feat/c-02-rdo-pdf`), `C-03-execucao.md` (`feat/c-03-relatorios-ciencia`), `C-04-execucao.md` e `docs/planejamento/cobertura-backlog.md` (`feat/c-04-exportacao`).

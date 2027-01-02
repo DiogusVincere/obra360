@@ -2,6 +2,7 @@
 import { computed, defineAsyncComponent, provide, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { getPortalProject, type PortalProjectDetail } from './api'
+import { portalLoadError, withTimeout } from './loadError'
 import HiddenWorkModal from './components/HiddenWorkModal.vue'
 import PortalHeader from './components/PortalHeader.vue'
 import PortalNotFound from './components/PortalNotFound.vue'
@@ -55,12 +56,12 @@ async function load(refresh = false) {
     if (route.name === 'portal-project-summary') void prefetchPortalCovers(props.projectId)
   }
   try {
-    const data = await getPortalProject(props.projectId)
+    const data = await withTimeout(getPortalProject(props.projectId))
     if (req !== loadSeq) return
     project.value = data
-  } catch {
+  } catch (e) {
     if (req !== loadSeq || (refresh && project.value)) return
-    error.value = 'Não foi possível carregar as informações agora. Verifique sua internet e tente novamente.'
+    error.value = portalLoadError(e, 'a obra')
   } finally {
     if (req === loadSeq) loading.value = false
   }

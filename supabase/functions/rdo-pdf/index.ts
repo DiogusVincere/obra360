@@ -1,6 +1,6 @@
-import { createClient } from 'npm:@supabase/supabase-js@2'
+import { createClient } from 'npm:@supabase/supabase-js@2.120.1'
 import { publicKey, serverKey } from '../_shared/server-key.ts'
-import { CloudflarePdfRenderer, isPdf, MAX_PDF_BYTES, rendererBase } from '../_shared/pdf-renderer.ts'
+import { CloudflarePdfRenderer, isPdf, MAX_PDF_BYTES, PdfLimitError, rendererBase } from '../_shared/pdf-renderer.ts'
 import type { RdoPdfSource } from './template-v1.ts'
 import { DEFAULT_APP_NAME, RdoPdfTooLargeError, renderRdoPdf } from './template-v2.ts'
 
@@ -107,6 +107,7 @@ Deno.serve(async (request) => {
         if (uploadError && !/exist|duplicate/i.test(uploadError.message)) throw uploadError
       } catch (error) {
         if (error instanceof RdoPdfTooLargeError) return release(fail(error.message, 409))
+        if (error instanceof PdfLimitError) return release(fail(error.message, 429))
         return release(fail('Não foi possível gerar o PDF. Tente novamente.', 502))
       }
     }

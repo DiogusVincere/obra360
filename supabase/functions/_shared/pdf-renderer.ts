@@ -21,6 +21,18 @@ export function rendererBase(env: (name: string) => string | undefined): string 
   return local && inStack ? target.origin : CLOUDFLARE_API
 }
 
+/** Limite da Cloudflare (HTTP 429): a mensagem diz à pessoa quando tentar de novo. */
+export class PdfLimitError extends Error {}
+
+// Browser Run no plano gratuito (developers.cloudflare.com/browser-run/limits, conferir na data): 10 min de navegador por
+// dia, renovados no dia UTC seguinte (21h em Brasília), e 1 pedido a cada 10 s. Os dois respondem 429; só o corpo distingue.
+export async function limitError(response: Response) {
+  const text = await response.text().catch(() => '')
+  return new PdfLimitError(/time limit exceeded for today/i.test(text)
+    ? 'O limite diário de geração de PDF foi atingido. Tente de novo depois das 21h (horário de Brasília), quando ele renova.'
+    : 'Muitos PDFs sendo gerados agora. Aguarde alguns segundos e tente de novo.')
+}
+
 export interface PdfRenderer {
   render(html: string, options: { footer: string }): Promise<Uint8Array<ArrayBuffer>>
 }
@@ -44,6 +56,7 @@ export class CloudflarePdfRenderer implements PdfRenderer {
         margin: { top: '14mm', bottom: '20mm', left: '14mm', right: '14mm' },
       } }),
     })
+    if (response.status === 429) throw await limitError(response)
     if (!response.ok || !response.body || Number(response.headers.get('Content-Length')) > MAX_PDF_BYTES) {
       await response.body?.cancel()
       throw new Error('Renderização de PDF indisponível')

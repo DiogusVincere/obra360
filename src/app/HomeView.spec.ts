@@ -192,3 +192,14 @@ it('login vencido e sem rede: mostra logo as cópias do dono da sessão guardada
   expect(view.get('[role="alert"]').text()).toContain('Somente leitura')
   expect(myMemberships).not.toHaveBeenCalled()
 })
+
+it('convite descartado por e-mail diferente: explica, sem revelar e-mail, e manda abrir o link do convite', async () => {
+  sessionStorage.setItem('obra360.inviteOtherEmail', '1')
+  vi.mocked(myMemberships).mockResolvedValueOnce([] as Memberships)
+  const view = open()
+  await flushPromises()
+  expect(view.get('[role="status"]').text()).toContain('enviado para outro e-mail')
+  expect(view.text()).toContain('Não crie uma empresa')
+  expect(sessionStorage.getItem('obra360.inviteOtherEmail')).toBeNull()
+  view.unmount()
+})

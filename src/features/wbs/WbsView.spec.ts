@@ -9,7 +9,7 @@ import { hasOpenEdits, hasUnsavedEdits } from '@/shared/lib/unsavedEdits'
 import WbsView from './WbsView.vue'
 
 const START = vi.hoisted(() => ({ name: 'Alvenaria DEMONSTRATIVO', weight: 1, percent: 10, opStatus: 'in_progress' }))
-const answers = vi.hoisted(() => ({ link: null as unknown, wait: null as Promise<void> | null, edit: false, second: false, ...START }))
+const answers = vi.hoisted(() => ({ link: null as unknown, wait: null as Promise<void> | null, edit: false, second: false, empty: false, ...START }))
 const setWeight = vi.hoisted(() => vi.fn(async () => undefined))
 const createNode = vi.hoisted(() => vi.fn(async () => undefined))
 const submit = vi.hoisted(() => vi.fn(async (): Promise<string> => 'sent'))
@@ -50,6 +50,7 @@ vi.mock('./api', async (original) => ({
     await answers.wait
     const first = { id: 'servico', parent_id: null, kind: 'service', name: answers.name, position: 1,
       weight: answers.weight, percent: answers.percent, measurement_method: 'percent', op_status: answers.opStatus, active: true, quality_status: 'not_applicable', visible_to_client: true }
+    if (answers.empty) return []
     return answers.second ? [first, { ...first, id: 'outro', name: 'Reboco DEMONSTRATIVO', position: 2, percent: 20 }] : [first]
   },
   getProgress: async () => ({ project: { physical: null, validated: null, weightsDefaulted: false }, byNode: new Map() }),
@@ -67,6 +68,7 @@ beforeEach(async () => {
   answers.wait = null
   answers.edit = false
   answers.second = false
+  answers.empty = false
   route.value.query = {}
   session.value.user = { id: 'user' }
   submit.mockReset().mockResolvedValue('sent')
@@ -600,3 +602,11 @@ it('incluir item: nome digitado para o próximo durante a gravação não é apa
   await vi.waitFor(() => expect((newField('Nome').element as HTMLInputElement).value).toBe(''))
   expect(hasUnsavedEdits()).toBe(false)
 })
+
+it.each([[true, 'Aplique um modelo em "Modelos"'], [false, 'Peça ao administrador ou ao engenheiro para montá-la.']])(
+  'EAP vazia (gestão: %s): diz o próximo passo do papel', async (edit, next) => {
+    Object.assign(answers, { edit, empty: true })
+    await open(ALLOWED)
+    await vi.waitFor(() => expect(view.text()).toContain('A EAP desta obra ainda está vazia.'))
+    expect(view.text()).toContain(next)
+  })

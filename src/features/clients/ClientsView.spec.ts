@@ -176,3 +176,40 @@ it('com "Mostrar arquivados" ligado, o título da lista diz que são os arquivad
   expect(head()).toContain('Clientes arquivados')
   view.unmount()
 })
+
+const oneClient = (extra: object = {}) => ({ id: 'c1', name: 'Cliente DEMONSTRATIVO', person_type: 'PF', email: 'cliente@example.com', phone: null,
+  notes: null, archived_at: null, profile_id: null, document_number_masked: null, ...extra })
+
+it('revogar acesso pede confirmação e diz o efeito; cancelar não chama o banco, confirmar chama', async () => {
+  search.rows = [oneClient()]
+  rpc.mockClear()
+  const view = mount(ClientsView, { props: { orgId: 'org' }, global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  await view.findAll('button').find((b) => b.text() === 'Revogar acesso e convites')!.trigger('click')
+  await flushPromises()
+  const dialog = document.querySelector('[role="alertdialog"]')!
+  expect(dialog.textContent).toContain('Revogar o acesso de Cliente DEMONSTRATIVO?')
+  expect(dialog.textContent).toContain('perde o acesso ao portal agora')
+  const press = (label: string) => [...document.querySelectorAll('[role="alertdialog"] button')].find((b) => b.textContent === label)!
+  ;(press('Cancelar') as HTMLButtonElement).click()
+  await flushPromises()
+  expect(rpc).not.toHaveBeenCalledWith('revoke_client_access', expect.anything())
+  await view.findAll('button').find((b) => b.text() === 'Revogar acesso e convites')!.trigger('click')
+  await flushPromises()
+  rpc.mockResolvedValueOnce({ error: null })
+  ;(press('Revogar acesso') as HTMLButtonElement).click()
+  await flushPromises()
+  expect(rpc).toHaveBeenCalledWith('revoke_client_access', { p_org: 'org', p_client: 'c1' })
+  view.unmount()
+  search.rows = []
+})
+
+it('cliente sem e-mail: não há botão de acesso e a linha explica o que fazer', async () => {
+  search.rows = [oneClient({ email: null })]
+  const view = mount(ClientsView, { props: { orgId: 'org' }, global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  expect(view.findAll('button').map((b) => b.text())).not.toContain('Conceder acesso ao portal')
+  expect(view.text()).toContain('informe o e-mail do cliente')
+  view.unmount()
+  search.rows = []
+})

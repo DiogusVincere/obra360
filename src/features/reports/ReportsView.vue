@@ -21,6 +21,7 @@ const to = ref('')
 const publish = ref(false)
 const days = ref(7)
 const busy = ref(false)
+const generating = ref(false)
 const loading = ref(true)
 const error = ref('')
 const loadFailed = ref(false)
@@ -149,6 +150,7 @@ function periodProblem(reportKind: ReportKind, start: string, end: string, today
 function generate() {
   const problem = periodProblem(kind.value, from.value, to.value)
   if (problem) { notice.value = ''; error.value = problem; return }
+  generating.value = true
   return perform(async (current) => {
     const fields = { orgId: props.orgId, projectId: props.projectId, kind: kind.value, from: from.value, to: to.value, publish: publish.value }
     const fingerprint = JSON.stringify(fields)
@@ -161,13 +163,19 @@ function generate() {
       throw failure
     })
     if (current !== scope) return
-    await load(current)
-    const url = await reportStorage.signedUrl(result.id)
-    if (current === scope) {
-      opened.value = { id: result.id, url }
-      request = undefined
+    // O PDF já existe: falha ao reler a lista ou o link não pode parecer falha da geração. O id fica, e gerar de novo
+    // com os mesmos dados reabre este relatório em vez de criar outro.
+    try {
+      await load(current)
+      const url = await reportStorage.signedUrl(result.id)
+      if (current === scope) {
+        opened.value = { id: result.id, url }
+        request = undefined
+      }
+    } catch {
+      if (current === scope) notice.value = 'Relatório gerado. A lista ou o link do PDF não carregaram; recarregue a página para abri-lo.'
     }
-  })
+  }).finally(() => { generating.value = false })
 }
 
 function open(id: string) {
@@ -287,7 +295,7 @@ function revoke(id: string) {
           class="button"
           type="submit"
         >
-          Gerar PDF
+          {{ generating ? 'Gerando o PDF… pode levar até 1 minuto' : 'Gerar PDF' }}
         </button>
       </fieldset>
     </form>

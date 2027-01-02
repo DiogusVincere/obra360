@@ -17,6 +17,8 @@ import { readAddress, writeAddress } from './address'
 import ProjectAlerts from './ProjectAlerts.vue'
 import ProjectDocuments from './ProjectDocuments.vue'
 import ProjectPeople from './ProjectPeople.vue'
+import ConfirmDialog from '@/shared/ui/ConfirmDialog.vue'
+import { dateProblem } from './rules'
 import { projectSummary } from './summary'
 
 const props = defineProps<{ orgId: string; projectId?: string }>()
@@ -112,9 +114,16 @@ async function loadIndicators(row: Tables<'projects'>, request = loadRequest) {
   indicators.value = data
 }
 
+// Arquivar trava a escrita de toda a equipe: pede confirmação antes (o diálogo também avisa do que não foi salvo).
+const confirmingArchive = ref(false)
+function confirmArchive() { confirmingArchive.value = false; void save(true) }
+
 async function save(archive?: boolean) {
-  // Arquivar repõe a ficha com o que está no servidor. Arquivada, ela fica travada: ao reativar não há texto a perder.
-  if (archive && markSaved.dirty() && !window.confirm('Arquivar a obra e descartar o que não foi salvo na ficha?')) return
+  // Salvar a ficha: as datas seguem as regras do banco, ditas com o nome do campo em vez de uma recusa genérica.
+  if (archive === undefined) {
+    const problem = dateProblem(form.value)
+    if (problem) { error.value = problem; return }
+  }
   // Os campos travam durante a gravação e o botão que tinha o foco o perde: ele volta no fim.
   const back = rememberFocus()
   saving.value = true
@@ -238,7 +247,7 @@ async function save(archive?: boolean) {
           :to="`/org/${orgId}/obras/${project.id}/rdo`"
         >Diário de obra (RDO)</RouterLink>
         <RouterLink
-          v-if="staff"
+          v-if="edit"
           class="button button-secondary"
           :to="`/org/${orgId}/obras/${project.id}/relatorios`"
         >Relatórios PDF</RouterLink>
@@ -248,7 +257,7 @@ async function save(archive?: boolean) {
           :to="`/org/${orgId}/obras/${project.id}/qualidade`"
         >Qualidade (FVS e NC)</RouterLink>
         <RouterLink
-          v-if="staff"
+          v-if="edit"
           class="button button-secondary"
           :to="`/org/${orgId}/obras/${project.id}/avisos`"
         >Avisos ao cliente</RouterLink>
@@ -294,6 +303,7 @@ async function save(archive?: boolean) {
           >*</span><span class="sr-only"> (obrigatório)</span> <input
             v-model="form.name"
             required
+            maxlength="200"
           ></label>
           <label>Código <span
             class="required"
@@ -301,8 +311,12 @@ async function save(archive?: boolean) {
           >*</span><span class="sr-only"> (obrigatório)</span> <input
             v-model="form.code"
             required
+            maxlength="60"
           ></label>
-          <label>Descrição <textarea v-model="form.description" /></label>
+          <label>Descrição <textarea
+            v-model="form.description"
+            maxlength="5000"
+          /></label>
         </fieldset>
         <fieldset :disabled="!edit || saving || isArchived">
           <legend>Classificação</legend>
@@ -326,11 +340,17 @@ async function save(archive?: boolean) {
             v-model="form.financed"
             type="checkbox"
           > Obra financiada</label>
-          <label v-if="form.financed">Agente financeiro <input v-model="form.financing_agent"></label>
+          <label v-if="form.financed">Agente financeiro <input
+            v-model="form.financing_agent"
+            maxlength="120"
+          ></label>
         </fieldset>
         <fieldset :disabled="!edit || saving || isArchived">
           <legend>Imóvel e legal</legend>
-          <label>Endereço (só a equipe vê) <input v-model="form.address"></label>
+          <label>Endereço (só a equipe vê) <input
+            v-model="form.address"
+            maxlength="300"
+          ></label>
           <label>Bairro (o cliente vê no portal) <input
             v-model="form.neighborhood"
             maxlength="80"
@@ -346,14 +366,20 @@ async function save(archive?: boolean) {
             :key="uf"
             :value="uf"
           >{{ uf }}</option></select></label>
-          <label>Matrícula do imóvel <input v-model="form.property_registration"></label>
+          <label>Matrícula do imóvel <input
+            v-model="form.property_registration"
+            maxlength="60"
+          ></label>
           <label>Área construída (m²) <input
             v-model.number="form.built_area"
             type="number"
             min="0"
             step="any"
           ></label>
-          <label>Alvará <input v-model="form.permit_number"></label>
+          <label>Alvará <input
+            v-model="form.permit_number"
+            maxlength="60"
+          ></label>
           <label>Validade do alvará <input
             v-model="form.permit_expires_on"
             type="date"
@@ -368,7 +394,10 @@ async function save(archive?: boolean) {
             type="date"
             lang="pt-BR"
           ></label>
-          <label>CNO <input v-model="form.cno"></label>
+          <label>CNO <input
+            v-model="form.cno"
+            maxlength="40"
+          ></label>
         </fieldset>
         <fieldset :disabled="!edit || saving || isArchived">
           <legend>Datas</legend>
@@ -399,13 +428,26 @@ async function save(archive?: boolean) {
             class="button-secondary"
             type="button"
             :disabled="saving"
-            @click="save(!isArchived)"
+            @click="isArchived ? save(false) : (confirmingArchive = true)"
           >
             {{ isArchived ? 'Reativar obra' : 'Arquivar obra' }}
           </button>
         </div>
       </form>
 
+      <ConfirmDialog
+        :open="confirmingArchive"
+        title="Arquivar esta obra?"
+        confirm-label="Arquivar obra"
+        cancel-label="Cancelar"
+        @confirm="confirmArchive"
+        @cancel="confirmingArchive = false"
+      >
+        <p>A equipe deixa de poder lançar progresso, RDO e fotos nela, e ela sai da lista de obras. Dá para reativar depois.</p>
+        <p v-if="markSaved.dirty()">
+          O que foi digitado na ficha e não foi salvo será descartado.
+        </p>
+      </ConfirmDialog>
       <template v-if="project">
         <ProjectPeople
           :key="project.id"

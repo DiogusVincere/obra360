@@ -103,6 +103,34 @@ describe('PDF do relatório', () => {
     expect(storage.writePdf).toHaveBeenCalledOnce()
   })
 
+  it('cabe um período com várias fotos em tamanho de tela, na ordem, baixando no máximo 4 por vez', async () => {
+    const photos = Array.from({ length: 12 }, (_, n) => ({ ...source.photos[0]!, key: `foto-${n}`, description: `Foto ${n} DEMONSTRATIVA` }))
+    let open = 0
+    let most = 0
+    // ~700 KB em base64 cada, como uma foto de 1920 px: 12 delas (8 MB) passavam do limite antigo de 4 MB.
+    const big = vi.fn<ReportStorageProvider['image']>(async (asset) => {
+      most = Math.max(most, ++open)
+      await new Promise((resolve) => setTimeout(resolve, asset.key === 'foto-0' ? 20 : 1))
+      open--
+      return `data:${asset.mime};base64,${'A'.repeat(700 * 1024)}`
+    })
+    const renderer = { render: vi.fn<PdfRenderer['render']>(async () => pdf) }
+    await renderReportPdf(renderer, { ...source, logo: null, photos }, id, created, { image: big, readPdf: async () => null, writePdf: async () => {} })
+    const html = String(renderer.render.mock.calls[0]![0])
+    expect(most).toBe(4)
+    const order = [...html.matchAll(/Foto (\d+) DEMONSTRATIVA/g)].map((match) => Number(match[1]))
+    expect(order).toEqual(photos.map((_, n) => n))
+  })
+
+  it('fotos além do orçamento recusam com a orientação de período menor', async () => {
+    const photos = Array.from({ length: 20 }, (_, n) => ({ ...source.photos[0]!, key: `foto-${n}` }))
+    const big = vi.fn<ReportStorageProvider['image']>(async (asset) => `data:${asset.mime};base64,${'A'.repeat(700 * 1024)}`)
+    const renderer = { render: vi.fn<PdfRenderer['render']>(async () => pdf) }
+    await expect(renderReportPdf(renderer, { ...source, logo: null, photos }, id, created, { image: big, readPdf: async () => null, writePdf: async () => {} }))
+      .rejects.toThrow('Selecione um período menor')
+    expect(renderer.render).not.toHaveBeenCalled()
+  })
+
   it('rejeita objeto armazenado que não é PDF', async () => {
     const storage: ReportStorageProvider = {
       image, readPdf: async () => new TextEncoder().encode('DEMONSTRATIVO'), writePdf: vi.fn(),

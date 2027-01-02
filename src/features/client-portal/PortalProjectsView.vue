@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onMounted, ref } from 'vue'
 import { listPortalProjects, type PortalProjectSummary } from './api'
+import { portalLoadError, withTimeout } from './loadError'
 import { COVER_LIST, prefetchPortalCovers } from './storage'
 import PortalBadge from './components/PortalBadge.vue'
 import PortalHeader from './components/PortalHeader.vue'
@@ -38,13 +39,13 @@ async function load(refresh = false) {
     void prefetchPortalCovers()
   }
   try {
-    const list = await listPortalProjects()
+    const list = await withTimeout(listPortalProjects())
     if (req !== loadSeq) return
     projects.value = list
     error.value = ''
-  } catch {
+  } catch (e) {
     if (req !== loadSeq || (refresh && projects.value.length)) return
-    error.value = 'Não foi possível carregar as informações agora. Verifique sua internet e tente novamente.'
+    error.value = portalLoadError(e, 'as suas obras')
   } finally {
     if (req === loadSeq) loading.value = false
   }

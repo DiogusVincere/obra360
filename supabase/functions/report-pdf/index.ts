@@ -1,7 +1,7 @@
-import { createClient } from 'npm:@supabase/supabase-js@2'
+import { createClient } from 'npm:@supabase/supabase-js@2.120.1'
 import { publicKey, serverKey } from '../_shared/server-key.ts'
 import { readBody } from '../_shared/body.ts'
-import { CloudflarePdfRenderer, MAX_PDF_BYTES, rendererBase } from '../_shared/pdf-renderer.ts'
+import { CloudflarePdfRenderer, MAX_PDF_BYTES, PdfLimitError, rendererBase } from '../_shared/pdf-renderer.ts'
 import { discardRefused, lowerIds, sourceForAudience } from './refusal.ts'
 import { ReportTooLargeError, sha256, storeReportPdf, type ReportSource, type ReportStorageProvider } from './template-v1.ts'
 
@@ -142,6 +142,9 @@ Deno.serve(async (request) => {
     if (error?.code === '23514') {
       return fail(/60 fotos|período/i.test(error.message) ? error.message : 'Relatório fora das regras de geração', 409)
     }
+    // Cota por hora e espaço cheio (20270107000300): mensagem escrita para a pessoa.
+    if (error?.code === 'P0429') return fail(error.message, 429)
+    if (error?.code === 'P0507') return fail(error.message, 409)
     if (error?.code === '22008' || error?.code === '22007') return fail('Período inválido', 400)
     return fail('Não foi possível preparar o relatório', 502)
   }
@@ -163,6 +166,7 @@ Deno.serve(async (request) => {
     const refusal = await discardRefused(error, () => bucket.remove([key]))
     await server.rpc('release_report_pdf', lease).then(() => undefined, () => undefined)
     if (error instanceof ReportTooLargeError) return fail(error.message, 409)
+    if (error instanceof PdfLimitError) return fail(error.message, 429)
     if (refusal.message) return fail(refusal.message, 409)
     return fail('Não foi possível gerar o relatório. Tente novamente.', 502)
   }

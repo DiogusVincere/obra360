@@ -77,6 +77,9 @@ export function watchVersionSwitch(sw: ServiceWorkerContainer, onSwitch: () => v
   if (sw.controller) sw.addEventListener('controllerchange', () => onSwitch())
 }
 
+/** Tela sempre à vista (tablet na obra) não passa por visibilitychange: a versão também é conferida neste intervalo. */
+export const UPDATE_CHECK_MS = 60 * 60 * 1000
+
 export const loadUpdateBanner = () => import('./UpdateBanner.vue')
 
 /** Idempotente: chamar mais de uma vez não registra outro service worker. */
@@ -105,6 +108,7 @@ export function initPwa() {
     })
     // Antes do registro terminar, registration fica indefinido e a checagem não faz nada.
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check() })
+    setInterval(check, UPDATE_CHECK_MS)
   }))
 }
 

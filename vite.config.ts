@@ -71,8 +71,9 @@ export default defineConfig(({ mode }) => {
               // sinal NO_ABORT do #44, minúsculo e usado por várias APIs (sozinho, virava um arquivo a mais). unsavedEdits e pwa.ts (#39) e
               // callbackFailure já vão na entrada; no grupo deixam de ser arquivos próprios (ensaio: entrada 13 → 11). pinnedUser
               // também (já vai no index via supabase): com o readOnlyMode (#52) no núcleo, separado formava ciclo entre chunks.
+              // errors.ts: o portal também o usa (loadError.ts); no grupo offline, levaria o Dexie para o portal.
               { name: 'nucleo', priority: 2,
-                test: /src[\\/]features[\\/]offline[\\/](rawDb|lazy|cleanupBarrier|sessionCache|readOnlyMode)\.ts|src[\\/]shared[\\/]lib[\\/](abort|unsavedEdits)\.ts|src[\\/]app[\\/]pwa\.ts|src[\\/]features[\\/]auth[\\/]callbackFailure\.ts|src[\\/]services[\\/]pinnedUser\.ts|vite\/preload-helper|plugin-vue:export-helper/ },
+                test: /src[\\/]features[\\/]offline[\\/](rawDb|lazy|cleanupBarrier|sessionCache|readOnlyMode|errors)\.ts|src[\\/]shared[\\/]lib[\\/](abort|unsavedEdits)\.ts|src[\\/]app[\\/]pwa\.ts|src[\\/]features[\\/]auth[\\/]callbackFailure\.ts|src[\\/]services[\\/]pinnedUser\.ts|vite\/preload-helper|plugin-vue:export-helper/ },
               // Fila offline + Dexie: só as telas da equipe baixam (o portal não importa nada daqui; o bundle-budget confere).
               // Inclui as APIs das telas de campo: os handlers da fila (features/*/offline.ts) já as importam, então vêm junto
               // com este chunk em toda tela da equipe. Separadas, eram arquivos a mais na 2ª leva (ensaio #31: 17 > 16).
@@ -91,7 +92,7 @@ export default defineConfig(({ mode }) => {
       include: ['src/**/*.spec.ts', 'supabase/functions/rdo-pdf/rdo-pdf_test.ts', 'supabase/functions/report-pdf/report-pdf_test.ts', 'supabase/functions/report-pdf/refusal_test.ts', 'supabase/functions/project-pdf/checks_test.ts', 'supabase/functions/email-dispatch/email-dispatch_test.ts', 'supabase/functions/data-export/limits_test.ts', 'supabase/functions/_shared/server-key_test.ts', 'supabase/functions/_shared/pdf-renderer_test.ts', 'scripts/deploy-checks.spec.mjs'],
       // As funções importam `npm:` (Deno); no teste, o pacote instalado (simulado com vi.mock) ou um substituto.
       alias: {
-        'npm:@supabase/supabase-js@2': '@supabase/supabase-js',
+        'npm:@supabase/supabase-js@2.120.1': '@supabase/supabase-js',
         'npm:nodemailer@6': fileURLToPath(new URL('./supabase/functions/email-dispatch/nodemailer-stub_test.ts', import.meta.url)),
       },
     },

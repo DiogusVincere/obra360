@@ -10,9 +10,19 @@ export const stateLabels: Record<ExportState, string> = {
   failed: 'Falhou',
 }
 
-/** Estado exibido: pronta com prazo vencido já conta como vencida, mesmo antes da limpeza no servidor. */
-export function exportState(row: { status: 'requested' | 'running' | 'ready' | 'expired' | 'failed'; expires_at: string | null }, now = Date.now()): ExportState {
-  if (row.status === 'requested') return 'queued'
+// Como request_data_export: pedido que não começou em 10 min, ou preparo sem sinal há 15 min (reserva de 5 min vencida há
+// 10; cada renovação atualiza updated_at), foi abandonado. O banco o marca como falha no próximo pedido.
+const STALE_QUEUED_MS = 10 * 60_000
+const STALE_RUNNING_MS = 15 * 60_000
+
+/**
+ * Estado exibido: pronta com prazo vencido já conta como vencida, mesmo antes da limpeza no servidor; abandonada conta
+ * como falha, senão "Exportação em andamento" travaria o botão para sempre.
+ */
+export function exportState(row: { status: 'requested' | 'running' | 'ready' | 'expired' | 'failed'; expires_at: string | null;
+  created_at: string; updated_at: string }, now = Date.now()): ExportState {
+  if (row.status === 'requested') return now - Date.parse(row.created_at) > STALE_QUEUED_MS ? 'failed' : 'queued'
+  if (row.status === 'running') return now - Date.parse(row.updated_at) > STALE_RUNNING_MS ? 'failed' : 'running'
   if (row.status === 'ready') return Date.parse(row.expires_at ?? '') > now ? 'ready' : 'expired'
   return row.status
 }
@@ -31,6 +41,8 @@ export function formatClock(ms: number): string {
 
 /** Texto leigo e com próximo passo para o motivo gravado da falha: o texto técnico do servidor nunca vai cru à tela. */
 export function failureText(message: string | null): string {
+  // Motivo escrito para a pessoa pela função (UserFacingError, limits.ts): repetir não resolve, então vai como está.
+  if (message && /^(A parte de dados da exportação passou de|O armazenamento recusou a parte)/.test(message)) return message
   if (message?.includes('interrompido')) {
     return 'O preparo foi interrompido antes de terminar. Solicite uma nova exportação.'
   }

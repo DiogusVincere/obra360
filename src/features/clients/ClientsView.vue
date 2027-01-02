@@ -8,6 +8,7 @@ import { LEAVE_MESSAGE, trackUnsavedForm } from '@/shared/lib/unsavedEdits'
 import { uuidv7 } from '@/shared/lib/uuid'
 import type { Tables } from '@/shared/types/database'
 import { workspaceAccess } from '@/features/projects/access'
+import ConfirmDialog from '@/shared/ui/ConfirmDialog.vue'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 
 const props = defineProps<{ orgId: string }>()
@@ -27,6 +28,8 @@ const loadFailed = ref(false)
 const showList = computed(() => !loading.value && (rows.value.length > 0 || contacts.value.length > 0 || loadFailed.value))
 const saving = ref(false)
 const invitingId = ref('')
+// Revogar tira o acesso na hora: pede confirmação antes.
+const revoking = ref<{ id: string; name: string } | null>(null)
 const error = ref('')
 const link = ref('')
 const linkExpires = ref('')
@@ -206,7 +209,7 @@ function invite(row: Tables<'clients'>) {
   })
 }
 
-function revoke(row: Tables<'clients'>) {
+function revoke(row: { id: string }) {
   return action(async () => {
     const { error } = await supabase.rpc('revoke_client_access', { p_org: props.orgId, p_client: row.id })
     if (error) throw error
@@ -286,27 +289,29 @@ watch([() => props.orgId, page, query, archived], load, { immediate: true })
           :disabled="saving"
           @click="changeDocument(current)"
         >
-          Remover documento
+          {{ form.person_type === 'PF' ? 'Apagar CPF' : 'Apagar CNPJ' }}
         </button>
-        <label>E-mail <input
+        <label>E-mail (opcional) <input
           v-model="form.email"
           type="email"
         ></label>
-        <label>Telefone <input
+        <label>Telefone (opcional) <input
           v-model="form.phone"
           type="tel"
         ></label>
-        <label>Observações <textarea v-model="form.notes" /></label>
-        <button :disabled="saving">
-          Salvar cliente
-        </button>
-        <button
-          type="button"
-          :disabled="saving"
-          @click="showForm = false"
-        >
-          Cancelar
-        </button>
+        <label>Observações (opcional) <textarea v-model="form.notes" /></label>
+        <div class="actions">
+          <button :disabled="saving">
+            Salvar cliente
+          </button>
+          <button
+            type="button"
+            :disabled="saving"
+            @click="showForm = false"
+          >
+            Cancelar
+          </button>
+        </div>
       </form>
     </section>
     <p role="status">
@@ -327,23 +332,26 @@ watch([() => props.orgId, page, query, archived], load, { immediate: true })
           {{ linkExpires ? `Funciona uma única vez e vale até ${formatDateTime(linkExpires)}.` : 'Funciona uma única vez.' }}
           Envie só para o cliente.
         </p>
-        <button
-          type="button"
-          class="button-secondary"
-          @click="copyLink"
-        >
-          {{ copied ? 'Copiado' : 'Copiar link' }}
-        </button>
-        <button
-          type="button"
-          class="button-secondary"
-          @click="hideLink"
-        >
-          Ocultar link
-        </button>
+        <div class="actions">
+          <button
+            type="button"
+            class="button-secondary"
+            @click="copyLink"
+          >
+            {{ copied ? 'Copiado' : 'Copiar link' }}
+          </button>
+          <button
+            type="button"
+            class="button-secondary"
+            @click="hideLink"
+          >
+            Ocultar link
+          </button>
+        </div>
       </template>
     </div>
     <h2
+      id="clients-list-heading"
       ref="listHeadEl"
       tabindex="-1"
     >
@@ -369,12 +377,12 @@ watch([() => props.orgId, page, query, archived], load, { immediate: true })
           <strong>{{ contact.name }}</strong>
           <a
             v-if="contact.phone"
-            class="row-meta"
+            class="row-meta contact-link"
             :href="`tel:${contact.phone}`"
           >{{ contact.phone }}</a>
           <a
             v-if="contact.email"
-            class="row-meta"
+            class="row-meta contact-link"
             :href="`mailto:${contact.email}`"
           >{{ contact.email }}</a>
         </div>
@@ -433,13 +441,33 @@ watch([() => props.orgId, page, query, archived], load, { immediate: true })
             class="button-secondary"
             type="button"
             :disabled="saving"
-            @click="revoke(row)"
+            @click="revoking = { id: row.id, name: row.name }"
           >
             Revogar acesso e convites
           </button>
         </div>
+        <p
+          v-if="canEdit && canInvite && !row.email && !row.profile_id && !row.archived_at"
+          class="hint row-note"
+        >
+          Para conceder acesso ao portal, informe o e-mail do cliente em "Editar".
+        </p>
       </li>
     </ul>
+    <ConfirmDialog
+      return-focus="#clients-list-heading"
+      :open="!!revoking"
+      :title="`Revogar o acesso de ${revoking?.name ?? ''}?`"
+      confirm-label="Revogar acesso"
+      cancel-label="Cancelar"
+      @confirm="revoke(revoking!); revoking = null"
+      @cancel="revoking = null"
+    >
+      <p>
+        O cliente perde o acesso ao portal agora e os convites dele que ainda não foram usados são cancelados. O cadastro e as
+        obras vinculadas continuam; para dar acesso de novo, use "Conceder acesso ao portal".
+      </p>
+    </ConfirmDialog>
     <nav
       v-if="page || count > pageSize"
       class="actions"
@@ -463,3 +491,13 @@ watch([() => props.orgId, page, query, archived], load, { immediate: true })
     </nav>
   </main>
 </template>
+
+<style scoped>
+/* Telefone e e-mail do cliente: alvo de toque de 44 px, um embaixo do outro. */
+.contact-link {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  min-width: 2.75rem;
+}
+</style>

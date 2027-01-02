@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { autoConfirmed, confirmationCode, emailProblems, forbiddenSecretsProblem, jobOutcome, mainProblem, orderProblem,
-  otherSupabaseOrigin, partMb, runningStackProblem, untrackedProblem }
+  otherSupabaseOrigin, partMb, runningStackProblem, untrackedProblem, waitForSite }
   from './deploy-checks.mjs'
 
 describe('mainProblem', () => {
@@ -177,5 +177,32 @@ describe('checagem da Data API', () => {
     expect(migration).toMatch(/grant select \([^)]*published_version_id[^)]*\)\s+on public\.documents to service_role/)
     const source = fs.readFileSync(path.join(process.cwd(), 'scripts', 'deploy.mjs'), 'utf8')
     expect(source).toContain("has_column_privilege('service_role', 'public.documents', 'published_version_id', 'SELECT')")
+  })
+})
+
+describe('waitForSite', () => {
+  const origin = 'https://demonstrativo.supabase.co'
+  const page = (status, csp) => new Response('', { status, headers: { 'content-security-policy': csp } })
+  /** Responde em ordem; a última resposta se repete. */
+  const answers = (...list) => {
+    const get = async () => {
+      get.calls++
+      const next = list.length > 1 ? list.shift() : list[0]
+      if (next instanceof Error) throw next
+      return next
+    }
+    get.calls = 0
+    return get
+  }
+
+  it('repete enquanto o endereço não existe, dá erro ou serve a CSP de outro projeto', async () => {
+    const get = answers(new Error('ENOTFOUND'), page(404, ''), page(200, 'connect-src https://outro.supabase.co'),
+      page(200, `connect-src ${origin}`))
+    expect(await waitForSite('https://site', origin, { get, pauseMs: 1 })).toBe(true)
+    expect(get.calls).toBe(4)
+  })
+  it('desiste quando o prazo acaba', async () => {
+    const get = answers(new Error('ENOTFOUND'))
+    expect(await waitForSite('https://site', origin, { get, limitMs: 20, pauseMs: 5 })).toBe(false)
   })
 })

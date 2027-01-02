@@ -164,6 +164,7 @@ test('obra arquivada pela tela sai da lista ativa e recusa gravação; reativada
   await signIn(context, s)
   await page.goto(`/org/${s.orgId}/obras/${s.projectId}`)
   await page.getByRole('button', { name: 'Arquivar obra' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Arquivar obra' }).click()
   await expect.poll(archivedAt).not.toBeNull()
   await expect.poll(listed(false)).toBe(0)
   await expect.poll(listed(true)).toBe(1)

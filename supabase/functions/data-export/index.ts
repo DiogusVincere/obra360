@@ -1,6 +1,6 @@
 // C-04 · Exportação completa dos dados da empresa. service_role só aqui, no servidor.
 // Ações (JSON): request (admin pede), links (admin baixa), continue (a própria função, com a chave de servidor, retoma).
-import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
+import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.120.1'
 import { isSchedulerCall, publicKey, schedulerHeaders, serverKey } from '../_shared/server-key.ts'
 import { readBody } from '../_shared/body.ts'
 import { filePath, planFileParts, toCsv, ZipWriter, type StoredFile } from '../_shared/archive.ts'
