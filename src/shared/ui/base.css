@@ -164,7 +164,8 @@ input, select, textarea {
   border-radius: var(--raio);
 }
 input:hover, select:hover, textarea:hover { border-color: var(--grafite); }
-input:focus-visible, select:focus-visible, textarea:focus-visible { box-shadow: none; outline-offset: 0; }
+/* O contorno amarelo sozinho quase não aparece sobre branco: grafite por dentro, amarelo por fora. */
+input:focus-visible, select:focus-visible, textarea:focus-visible { outline-color: var(--grafite); outline-offset: 0; box-shadow: 0 0 0 5px var(--sinal); }
 input[type="checkbox"] {
   width: 1.25rem;
   height: 1.25rem;
@@ -236,6 +237,8 @@ button:disabled, button:disabled:hover, button[aria-disabled='true'], button[ari
   border-radius: 0 var(--raio) var(--raio) 0;
 }
 .error { color: var(--erro); background: var(--erro-fundo); border-color: var(--erro); }
+/* Várias telas mantêm o parágrafo do erro sempre montado, para receber o foco: sem texto, ele não aparece. */
+.error:empty { display: none; }
 .warning { color: var(--aviso); background: var(--aviso-fundo); border-color: #b7791f; }
 .notice { color: var(--grafite); background: var(--nanquim-claro); border-color: var(--nanquim); }
 .success { color: var(--ok); background: var(--ok-fundo); border-color: var(--ok); }
@@ -335,6 +338,7 @@ button:disabled, button:disabled:hover, button[aria-disabled='true'], button[ari
 
 /* ------------------------------------------------------------------ painel da plataforma e avisos */
 .page-wide { width: min(100% - 2rem, 80rem); }
+.crumbs:has(+ .page-wide) { width: min(100% - 2rem, 80rem); }
 textarea { min-height: 6rem; resize: vertical; line-height: 1.5; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .topbar-link { font-weight: 600; color: var(--nanquim); display: inline-flex; align-items: center; min-height: 2.75rem; }
