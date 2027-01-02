@@ -16,7 +16,7 @@
   Sem esse cliente, pule o 9C e anote "não testado".
 - [ ] Wi-Fi ou dados do celular ligados (os passos 2, 3 e 6 precisam de internet).
 - [ ] Você tem acesso ao e-mail da conta **no próprio celular**.
-- [ ] O e-mail de acesso traz o código de 6 dígitos (os modelos de e-mail foram colados na Supabase). Se o e-mail trouxer só o link, **pare**: o teste de entrada pelo código não funciona.
+- [ ] O e-mail de acesso traz o código de 8 dígitos (os modelos de e-mail foram colados na Supabase). Se o e-mail trouxer só o link, **pare**: o teste de entrada pelo código não funciona.
 - [ ] Para o passo 8, alguém precisa poder publicar uma versão nova do app enquanto você testa. Combine antes.
 - [ ] Papel e caneta, para anotar. Tire print só de tela **sem dados pessoais** (cubra e-mails e nomes).
 
@@ -43,7 +43,7 @@
 ## 2. Entrar pelo código do e-mail
 
 1. No app aberto **pelo ícone**, toque em "Entrar", digite o seu e-mail no campo "E-mail" e toque em "Enviar link de acesso".
-2. Abra o e-mail no celular. **Não toque no link.** Copie o código de 6 dígitos.
+2. Abra o e-mail no celular. **Não toque no link.** Copie o código de 8 dígitos.
 3. Volte ao app, digite o código em "Código do e-mail" e toque em "Entrar com o código".
 - **Deve aparecer:** a página inicial da empresa, já com você conectado.
 - **No iPhone, é diferente:** o link do e-mail abre no Safari, não no app instalado; por isso o e-mail traz também o código (roteiro de implantação, #116). Se você tocasse no link no iPhone, ele entraria no Safari, não no ícone.
