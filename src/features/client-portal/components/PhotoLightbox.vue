@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import type { PortalPhotoItem } from '../api'
 import { trapFocusKeydown } from '../focusTrap'
 import { formatTimestampDateTime, photoAltText } from '../labels'
+import { lockScroll } from '../scrollLock'
 import { portalStorage } from '../storage'
 import PortalBadge from './PortalBadge.vue'
 
@@ -26,6 +27,7 @@ const downloading = ref(false)
 let loadSeq = 0
 let retried = false
 let opener: HTMLElement | null = null
+let releaseScroll: (() => void) | null = null
 // Foto na tela, pelo id: a lista relida (volta à aba) pode mudar a posição dela.
 let shownId: string | null = null
 
@@ -123,11 +125,14 @@ watch(
     if (isOpen) {
       opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
       document.addEventListener('keydown', handleKeydown)
+      releaseScroll ??= lockScroll()
       void loadDisplay(false)
       await nextTick()
       closeBtnRef.value?.focus()
     } else {
       document.removeEventListener('keydown', handleKeydown)
+      releaseScroll?.()
+      releaseScroll = null
       displayUrl.value = null
       loadError.value = ''
       const returnFocusTo = opener
@@ -155,6 +160,8 @@ watch(() => current.value?.attachment_id, () => {
 
 onBeforeUnmount(() => {
   document.removeEventListener('keydown', handleKeydown)
+  releaseScroll?.()
+  releaseScroll = null
 })
 </script>
 

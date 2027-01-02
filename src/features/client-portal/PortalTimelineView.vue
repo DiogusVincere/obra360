@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, ref, watch } from 'vue'
 import { listPortalUpdates, type PortalUpdateItem } from './api'
+import { portalLoadError } from './loadError'
 import PortalAcknowledgment from './components/PortalAcknowledgment.vue'
 import PortalBadge from './components/PortalBadge.vue'
 import { PORTAL_PROJECT_KEY } from './context'
@@ -57,9 +58,9 @@ async function fetchUpdates(append = false, keep = false) {
     if (req !== loadSeq) return
     updates.value = page.items
     totalCount.value = page.totalCount
-  } catch {
+  } catch (e) {
     if (req !== loadSeq) return
-    error.value = 'Não foi possível carregar as atualizações agora. Verifique sua internet e tente novamente.'
+    error.value = portalLoadError(e, 'as atualizações')
   } finally {
     if (req === loadSeq) {
       loading.value = false
