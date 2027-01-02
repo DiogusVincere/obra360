@@ -112,6 +112,11 @@ async function acknowledge(target: string, state: Acknowledgment, type: 'project
         ? 'O relatório mudou. Reabra o PDF antes de registrar ciência.'
         : 'Esta atualização mudou. Recarregue a página para ver o novo conteúdo antes de registrar ciência.'
     }
+    // PDF não aberto por esta pessoa (ou aberto antes de o servidor registrar aberturas): abrir de novo resolve.
+    else if (failure?.code === '55000') {
+      error.value = 'Abra o PDF do relatório antes de registrar ciência. Se você já o abriu antes da última atualização do'
+        + ' sistema, toque de novo em "Carregar PDF" e abra o relatório: isso basta.'
+    }
     else if (failure || !data) error.value = 'Não foi possível registrar ciência.'
     else {
       state.acknowledged_at = data

@@ -52,6 +52,19 @@ export async function listServicePhotos(nodeId: string): Promise<ServicePhoto[]>
   return data as ServicePhoto[]
 }
 
+/** Serviço marcado como oculto na EAP. Sem rede devolve null: a tela mantém o que a pessoa marcou. */
+export async function getNodeHiddenWork(nodeId: string): Promise<boolean | null> {
+  const { data, error } = await supabase.from('wbs_nodes').select('is_hidden_work').eq('id', nodeId).maybeSingle()
+  return error || !data ? null : data.is_hidden_work
+}
+
+/** Relatórios publicados ao cliente que trazem a foto: ocultá-la não a tira deles. */
+export async function listPublishedReportsWithPhoto(attachmentId: string) {
+  const { data, error } = await supabase.rpc('published_reports_with_photo', { p_attachment: attachmentId })
+  if (error) throw error
+  return data ?? []
+}
+
 export async function setPhotoVisibility(attachmentId: string, visible: boolean): Promise<void> {
   const { error } = await supabase.rpc('set_photo_visibility', { p_attachment: attachmentId, p_visible: visible })
   if (error) throw error

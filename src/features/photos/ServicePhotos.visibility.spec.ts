@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { syncState } from '@/features/offline/sync'
 import ServicePhotos from './ServicePhotos.vue'
 
-const api = vi.hoisted(() => ({ list: vi.fn(), setVisible: vi.fn() }))
+const api = vi.hoisted(() => ({ list: vi.fn(), setVisible: vi.fn(), reports: vi.fn(async (): Promise<unknown[]> => []) }))
 vi.mock('@/features/auth/session', () => ({ useSessionStore: () => ({ user: { id: 'user' } }) }))
 vi.mock('@/features/offline/sync', async () => {
   const { reactive } = await import('vue')
@@ -15,6 +15,7 @@ vi.mock('@/features/offline/useOutbox', async () => {
 })
 vi.mock('./api', () => ({
   listServicePhotos: api.list, photoStorage: { getSignedUrl: vi.fn(async () => 'blob:foto') }, setPhotoVisibility: api.setVisible,
+  getNodeHiddenWork: async () => false, listPublishedReportsWithPhoto: api.reports,
 }))
 vi.mock('./offline', () => ({ localThumbUrl: vi.fn(), PHOTO_OP: 'photo' }))
 

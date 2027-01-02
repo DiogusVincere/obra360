@@ -1522,6 +1522,11 @@ isOneToOne: false
 "project_pdf_request_version":
 { Args: { "p_actor": string,"p_hash": string,"p_org": string,"p_project": string,"p_request": string }; Returns: string
                            },
+"published_reports_with_photo":
+{ Args: { "p_attachment": string }; Returns: {
+              "id": string,"kind": string,"period_end": string,"period_start": string
+            }[]
+                           },
 "publish_inspection_template":
 { Args: { "p_template": string }; Returns: number
                            },

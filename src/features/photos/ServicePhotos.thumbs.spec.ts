@@ -11,7 +11,8 @@ vi.mock('@/features/offline/useOutbox', async () => {
 const photo = (n: number) => ({ id: `f${n}`, captured_at: '2026-12-03T12:15:00Z', uploaded_at: '2026-12-03T12:16:00Z', author_id: 'a',
   description: `Foto ${n} DEMONSTRATIVA`, location_text: null, is_hidden_work: false, visible_to_client: false, width: 10, height: 10, has_original: false })
 const state = vi.hoisted(() => ({ active: 0, peak: 0, calls: [] as string[], release: [] as (() => void)[] }))
-const api = vi.hoisted(() => ({ listServicePhotos: vi.fn(async (): Promise<unknown[]> => []), setPhotoVisibility: vi.fn() }))
+const api = vi.hoisted(() => ({ listServicePhotos: vi.fn(async (): Promise<unknown[]> => []), setPhotoVisibility: vi.fn(),
+  getNodeHiddenWork: vi.fn(async (): Promise<boolean | null> => false), listPublishedReportsWithPhoto: vi.fn(async (): Promise<unknown[]> => []) }))
 vi.mock('./api', () => ({ ...api, photoStorage: {
   getSignedUrl: (id: string) => {
     state.calls.push(id)

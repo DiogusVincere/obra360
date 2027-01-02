@@ -9,13 +9,16 @@ $$;
 grant execute on function tests.m7b(int) to anon, authenticated;
 
 -- Foto já enviada pelo fluxo do 4b (registro completo e vínculo ao serviço), simulada direto no banco.
-create function tests.m7b_photo(p_id int, p_org text, p_project int, p_node int, p_author text) returns void
+create function tests.m7b_photo(p_id int, p_org text, p_project int, p_node int, p_author text, p_hidden boolean default false) returns void
 language sql as $$
   insert into public.attachments (id, organization_id, project_id, kind, mime, size_bytes, sha256_original, sha256_stored,
-    uploaded_at, author_id, created_by, upload_status, thumb_key, width, height, thumb_size_bytes)
+    uploaded_at, author_id, created_by, upload_status, thumb_key, width, height, thumb_size_bytes, is_hidden_work, original_key,
+    original_size_bytes, location_text)
   values (tests.m7b(p_id), tests.org(p_org), tests.m7b(p_project), 'photo', 'image/jpeg', 1000, repeat('c', 64),
     repeat('d', 64), now(), tests.uid(p_author), tests.uid(p_author), 'complete',
-    'org/' || tests.org(p_org) || '/project/' || tests.m7b(p_project) || '/' || tests.m7b(p_id) || '/thumb', 1920, 1080, 100);
+    'org/' || tests.org(p_org) || '/project/' || tests.m7b(p_project) || '/' || tests.m7b(p_id) || '/thumb', 1920, 1080, 100,
+    p_hidden, case when p_hidden then 'org/' || tests.org(p_org) || '/project/' || tests.m7b(p_project) || '/' || tests.m7b(p_id) || '/original' end,
+    case when p_hidden then 5000 end, case when p_hidden then 'Laje · banheiro DEMONSTRATIVO' end);
   insert into public.attachment_links (organization_id, project_id, attachment_id, target_type, target_id, created_by)
   values (tests.org(p_org), tests.m7b(p_project), tests.m7b(p_id), 'wbs_node', tests.m7b(p_node), tests.uid(p_author));
 $$;
@@ -30,7 +33,8 @@ insert into public.wbs_nodes (id, organization_id, project_id, kind, name, measu
   (tests.m7b(11), tests.org('A'), tests.m7b(1), 'service', 'Impermeabilização DEMONSTRATIVO', 'percent', true, true, tests.uid('admin_a')),
   (tests.m7b(12), tests.org('A'), tests.m7b(1), 'service', 'Pintura DEMONSTRATIVO', 'percent', false, false, tests.uid('admin_a')),
   (tests.m7b(31), tests.org('B'), tests.m7b(3), 'service', 'Forro B DEMONSTRATIVO', 'percent', true, false, tests.uid('admin_b'));
-select tests.m7b_photo(101, 'A', 1, 11, 'col_a');
+-- Serviço oculto: a foto da FVS é de serviço oculto, com o original (20270108000300).
+select tests.m7b_photo(101, 'A', 1, 11, 'col_a', true);
 select tests.m7b_photo(102, 'A', 1, 12, 'col_a');
 select tests.m7b_photo(103, 'B', 3, 31, 'admin_b');
 
@@ -149,7 +153,8 @@ select lives_ok(format($f$ select public.save_inspection_answers(%L, %L) $f$, cu
   jsonb_build_array(jsonb_build_object('item_id', current_setting('tests.i1'), 'answer', 'not_applicable',
     'justification', 'Sem acesso DEMONSTRATIVO'))), 'Item com foto passa a não se aplicar');
 select throws_ok(format('select public.conclude_inspection(%L, %L)', current_setting('tests.ins'), 'approved'),
-  '23514', 'Serviço oculto: anexe ao menos uma foto antes de aprovar', 'Serviço oculto sem foto não é aprovado');
+  '23514', 'Serviço oculto: anexe ao menos uma foto de serviço oculto (com o arquivo original) antes de aprovar',
+  'Serviço oculto sem foto não é aprovado');
 select lives_ok(format('select public.add_inspection_photo(%L, null, %L)', current_setting('tests.ins'), tests.m7b(101)),
   'Anexa foto geral da FVS');
 select lives_ok(format('select public.conclude_inspection(%L, %L)', current_setting('tests.ins'), 'approved'),
