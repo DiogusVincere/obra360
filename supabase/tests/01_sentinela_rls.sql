@@ -80,7 +80,9 @@ select is(
    join pg_namespace n on n.oid = p.pronamespace
    where n.nspname in ('public', 'app')
      and (has_function_privilege('public', p.oid, 'execute') or has_function_privilege('anon', p.oid, 'execute'))
-     and not (n.nspname = 'public' and p.proname in ('get_invitation'))),
+     and not (n.nspname = 'public' and p.proname in ('get_invitation'))
+     -- Política de leitura de legal_documents (anon lê termos antes do cadastro); só responde se a linha é legível.
+     and not (n.nspname = 'app' and p.proname = 'legal_document_readable')),
   '',
   'Nenhuma função de public/app executável por PUBLIC ou anon fora da lista permitida'
 );
@@ -92,7 +94,8 @@ select is(
      and p.proname not in ('uuid_v7', 'sha256_jsonb', 'request_ip', 'request_user_agent',
                            'is_member', 'has_role', 'is_staff', 'can_manage_users', 'is_platform_admin',
                            'default_client_visibility', 'can_manage_projects', 'can_read_project_internal',
-                           'can_read_client_internal', 'can_update_project_services', 'project_open_for_wbs')),
+                           'can_read_client_internal', 'can_update_project_services', 'project_open_for_wbs',
+                           'legal_document_readable')),
   '',
   'authenticated só executa os helpers de app da lista permitida'
 );
