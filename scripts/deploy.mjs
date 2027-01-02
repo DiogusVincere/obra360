@@ -298,6 +298,10 @@ step('confere', 'Conferir ferramentas e variáveis', async () => {
   if (gh.error?.code === 'ENOENT') {
     console.log('      AVISO: o `gh` (GitHub CLI) não está instalado: não consegui conferir as verificações do commit.')
     const typed = await ask('      Confirme que o commit está verde na aba Actions do GitHub: digite VERDE e tecle Enter.')
+    if (typed === null) {
+      fail('não consegui ler a confirmação e o `gh` não está instalado. Duas saídas: instale o GitHub CLI (https://cli.github.com)'
+        + ', rode `gh auth login` e rode de novo; ou rode este comando no PowerShell, que aceita digitar. Nada foi alterado.')
+    }
     if (typed !== 'VERDE') fail('verificações do commit não confirmadas; nada foi alterado.')
   } else {
     let runs = null
