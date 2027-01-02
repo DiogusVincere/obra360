@@ -23,8 +23,10 @@ const baseHeaders = {
 const maxFile = 15 * 1024 * 1024
 const maxDisplay = 6 * 1024 * 1024
 const maxThumb = 512 * 1024
-// Lado máximo do original (câmeras de celular chegam a ~8.000 px; o teto barra imagem forjada para estourar memória).
-const maxOriginalSide = 12000
+// Tetos do original: pixels totais (câmera de 200 MP = ~200 milhões) e lado (panorâmicas são largas e baixas).
+// Recusa aqui é definitiva no app e a foto pode ser a única prova do serviço oculto: só barra o absurdo.
+const maxOriginalSide = 32000
+const maxOriginalPixels = 210_000_000
 const maxRequest = maxFile + maxDisplay + maxThumb + 65536
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const hex64 = /^[0-9a-f]{64}$/
@@ -239,8 +241,9 @@ async function storePhoto(request: Request, { server, bucket, userId, orgId, pro
     return fail('Conexão interrompida durante o envio. Tente de novo.', 502)
   }
   if (!body) return fail('A foto deve ter até 15 MB', 413)
+  // O app sempre monta o FormData certo: corpo ilegível é quase sempre envio cortado, então tentar de novo.
   const form = await body.formData().catch(() => null)
-  if (!form) return fail('Envio inválido', 400)
+  if (!form) return fail('Envio incompleto. Tente de novo.', 502)
   const meta = parseMeta(form.get('meta'))
   if (!meta || meta.attachmentId !== attachmentId) return fail('Dados da foto inválidos', 400)
   const display = form.get('display')
@@ -274,7 +277,7 @@ async function storePhoto(request: Request, { server, bucket, userId, orgId, pro
     // O original de câmera guarda EXIF/GPS de propósito (ADR-0004): aqui só estrutura e dimensões, nunca metadados.
     const originalSize = cameraImageSize(originalBytes)
     if (!originalSize || Math.min(originalSize.width, originalSize.height) < 1) return fail('O original não é uma imagem válida', 400)
-    if (Math.max(originalSize.width, originalSize.height) > maxOriginalSide) return fail('O original tem dimensões acima do permitido', 400)
+    if (Math.max(originalSize.width, originalSize.height) > maxOriginalSide || originalSize.width * originalSize.height > maxOriginalPixels) return fail('O original tem dimensões acima do permitido', 400)
     if (await sha256Hex(originalBytes) !== meta.sha256Original) {
       return fail('O original recebido diverge do arquivo da câmera', 400)
     }

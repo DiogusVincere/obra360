@@ -86,10 +86,11 @@ describe('original da câmera', () => {
   it('aceita JPEG de celular com EXIF/GPS e dados depois do EOI', async () => {
     expect((await upload(jpeg(4000, 3000, exif, [0xff, 0xd8, 0xff, 0xd9, 7, 7]))).status).toBe(200)
   })
-  it('recusa acima de 12.000 px por lado, arquivo cortado e imagem sem estrutura', async () => {
-    expect((await upload(jpeg(12001, 100))).status).toBe(400)
-    expect((await upload(jpeg(100, 12001))).status).toBe(400)
-    expect((await upload(jpeg(12000, 12000))).status).toBe(200)
+  it('aceita panorâmica e 200 MP; recusa pixels ou lado absurdos, arquivo cortado e imagem sem estrutura', async () => {
+    expect((await upload(jpeg(16000, 3000))).status).toBe(200)
+    expect((await upload(jpeg(16320, 12240))).status).toBe(200)
+    expect((await upload(jpeg(32001, 100))).status).toBe(400)
+    expect((await upload(jpeg(15000, 15000))).status).toBe(400)
     expect((await upload(jpeg(4000, 3000).subarray(0, 20))).status).toBe(400)
     expect((await upload(new Uint8Array([0xff, 0xd8, 0xff, 0xd9, 0, 0, 0, 0]))).status).toBe(400)
   })
@@ -106,6 +107,9 @@ describe('leitura do corpo', () => {
     const broken = new ReadableStream({ pull(controller) { controller.error(new TypeError('conexão caiu')) } })
     expect((await send(broken)).status).toBe(502)
     log.mockRestore()
+  })
+  it('multipart ilegível (envio cortado) é 502', async () => {
+    expect((await send('lixo sem boundary')).status).toBe(502)
   })
   it('só tamanho excedido é 413', async () => {
     const big = new ReadableStream({

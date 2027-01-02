@@ -27,6 +27,7 @@ type Reservation = { id: string; createdAt: string; source: RdoPdfSource | null;
 function databaseFailure(error: { code: string; message: string }) {
   if (error.code === '42501') return fail('Exportação indisponível para este usuário', 403)
   if (error.code === '23514') return fail(friendlyMessage(error, 'Exportação fora das regras do RDO'), 409)
+  if (error.code === 'P0507') return fail(friendlyMessage(error, 'Espaço de arquivos esgotado'), 409)
   if (error.code === 'P0429') return fail(friendlyMessage(error, 'Limite de exportações atingido. Tente mais tarde.'), 429)
   if (error.code === '22008' || error.code === '22007') return fail('Período inválido', 400)
   return fail('Não foi possível preparar a exportação', 502)
@@ -125,7 +126,11 @@ Deno.serve(async (request) => {
     const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
     sha256 = Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('')
     const { error: finalizeError } = await server.rpc('finalize_rdo_pdf', { ...access, p_export: reservation.id, p_size: size, p_sha256: sha256, p_lease: reservation.leaseToken })
-    if (finalizeError) return release(databaseFailure(finalizeError))
+    if (finalizeError) {
+      // Recusa definitiva (regra, limite, espaço cheio): o PDF não será vinculado, então não fica órfão no bucket.
+      if (['23514', 'P0429', 'P0507'].includes(finalizeError.code)) await bucket.remove([key]).then(() => undefined, () => undefined)
+      return release(databaseFailure(finalizeError))
+    }
   }
   // PDF já vinculado (pdfSha256 na reserva) só ganha um novo link: o vínculo e o ledger não são refeitos.
   const { data: signed, error: signingError } = await bucket.createSignedUrl(key, LINK_TTL_SECONDS, { download: `rdo-${input.from}-${input.to}.pdf` })
