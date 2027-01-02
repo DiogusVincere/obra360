@@ -2,7 +2,7 @@
 -- inserção, registros de progresso, cota diária de PDF, cotas por hora no limite exato e imutabilidade do ledger.
 -- Os tetos reais são trocados dentro da transação por valores pequenos.
 begin;
-select plan(52);
+select plan(72);
 \ir _fixtures.inc
 
 create function tests.t41(p_n int) returns uuid language sql immutable as $$
@@ -222,6 +222,88 @@ select lives_ok($$ select public.prepare_report_pdf(tests.uid('admin_a'), tests.
 select throws_ok(format($$ insert into public.projects (id, organization_id, code, name, type, contract_mode, status, created_by)
   values (%L, %L, 'T9', repeat('n', 201), 'residential_new', 'lump_sum', 'in_progress', %L) $$,
   tests.t41(9), tests.org('A'), tests.uid('admin_a')), '23514', null, 'Nome de obra com mais de 200 caracteres é recusado');
+
+-- ---------------------------------------------------------------- espaço do PDF de RDO e da exportação (4)
+select ok(pg_get_functiondef('public.prepare_rdo_pdf'::regproc) like '%assert_storage_room%',
+  'Gerar PDF de RDO confere o espaço');
+select ok(pg_get_functiondef('public.finalize_rdo_pdf'::regproc) like '%assert_storage_room(p_org, p_size, false)%',
+  'Finalizar PDF de RDO confere o espaço com o tamanho real');
+select ok(pg_get_functiondef('app.storage_used'::regproc) like '%daily_report_pdf_leases%',
+  'Reserva de PDF de RDO em andamento entra no espaço');
+select set_config('tests.used', app.storage_used(tests.t41(900), false)::text, true);
+insert into storage.objects (bucket_id, name, metadata)
+values ('org-exports', tests.t41(900) || '/' || tests.t41(700) || '/parte-1.zip', '{"size":"7000"}');
+select is(app.storage_used(tests.t41(900), false) - current_setting('tests.used')::bigint, 7000::bigint,
+  'ZIP da exportação de dados entra no espaço da empresa');
+
+-- ---------------------------------------------------------------- RDO salvo sem mudança não regrava (3)
+select tests.t41_login('eng_a');
+select is(public.save_daily_report_draft(tests.org('A'), tests.t41(4), tests.t41(500), date '2026-11-03', 0,
+  p_workforce => jsonb_build_array(jsonb_build_object('id', tests.t41(501), 'role_name', 'Pedreiro DEMONSTRATIVO',
+    'own_or_third', 'own', 'quantity', 2))), 1, 'Primeiro salvamento do RDO');
+select public.save_daily_report_draft(tests.org('A'), tests.t41(4), tests.t41(500), date '2026-11-03', 1,
+  p_workforce => jsonb_build_array(jsonb_build_object('id', tests.t41(501), 'role_name', 'Pedreiro DEMONSTRATIVO',
+    'own_or_third', 'own', 'quantity', 2)));
+select tests.logout();
+select is((select count(*)::int from public.audit_logs where table_name = 'daily_report_entries' and row_id = tests.t41(501)::text),
+  1, 'Salvar de novo sem mudança não regrava nem audita a linha do efetivo');
+select tests.t41_login('eng_a');
+select public.save_daily_report_draft(tests.org('A'), tests.t41(4), tests.t41(500), date '2026-11-03', 2,
+  p_workforce => jsonb_build_array(jsonb_build_object('id', tests.t41(501), 'role_name', 'Pedreiro DEMONSTRATIVO',
+    'own_or_third', 'own', 'quantity', 3)));
+select tests.logout();
+select is((select count(*)::int from public.audit_logs where table_name = 'daily_report_entries' and row_id = tests.t41(501)::text),
+  2, 'Com mudança, a linha é gravada e auditada');
+
+-- ---------------------------------------------------------------- gravações auditadas por hora (5)
+select ok(exists (select 1 from pg_trigger where tgrelid = 'public.audit_logs'::regclass
+  and tgname = 'audit_logs_write_limit' and (tgtype & 1) = 0), 'Teto de gravações é um gatilho por comando em audit_logs');
+create or replace function app.audit_write_limits() returns table (actor_per_hour integer, org_per_hour integer)
+language sql immutable set search_path = '' as $$ select 3, 1000 $$;
+select set_config('request.jwt.claims', json_build_object('sub', tests.t41(950), 'role', 'authenticated')::text, true);
+select lives_ok($$ insert into public.audit_logs (organization_id, table_name, row_id, action, actor_id)
+  select tests.t41(900), 't41', g::text, 'INSERT', tests.t41(950) from generate_series(1, 3) g $$,
+  'Pessoa no limite exato de gravações na hora passa');
+select throws_ok($$ insert into public.audit_logs (organization_id, table_name, row_id, action, actor_id)
+  values (tests.t41(900), 't41', '4', 'INSERT', tests.t41(950)) $$, 'PT429', null,
+  'Uma gravação acima do teto por pessoa é recusada com PT429 (HTTP 429: a fila espera e tenta de novo)');
+select set_config('request.jwt.claims', json_build_object('sub', tests.t41(950))::text, true);
+select lives_ok($$ insert into public.audit_logs (organization_id, table_name, row_id, action, actor_id)
+  values (tests.t41(900), 't41', '5', 'INSERT', tests.t41(950)) $$,
+  'Função de servidor (token sem papel authenticated) não entra no teto');
+create or replace function app.audit_write_limits() returns table (actor_per_hour integer, org_per_hour integer)
+language sql immutable set search_path = '' as $$ select 1000, 3 $$;
+select set_config('request.jwt.claims', json_build_object('sub', tests.t41(951), 'role', 'authenticated')::text, true);
+select throws_ok($$ insert into public.audit_logs (organization_id, table_name, row_id, action, actor_id)
+  values (tests.t41(900), 't41', '6', 'INSERT', tests.t41(951)) $$, 'PT429', null,
+  'Empresa acima do teto na hora é recusada, mesmo para outra pessoa');
+select set_config('request.jwt.claims', '', true);
+create or replace function app.audit_write_limits() returns table (actor_per_hour integer, org_per_hour integer)
+language sql immutable set search_path = '' as $$ select 20000, 60000 $$;
+
+-- ---------------------------------------------------------------- EAP: teto depois da trava (2)
+select ok(pg_get_functiondef('public.duplicate_wbs_subtree'::regproc) ~ 'pg_advisory_xact_lock[^;]*;\s+if \(select count',
+  'Duplicar confere o teto da EAP depois da trava da obra');
+select ok(pg_get_functiondef('public.apply_wbs_template'::regproc) like '%wbs_max_nodes()%wbs_max_checked%',
+  'Aplicar modelo confere o teto uma vez, depois da trava');
+
+-- ---------------------------------------------------------------- tamanho de texto do cliente (2)
+select throws_ok(format($$ insert into public.clients (organization_id, name, person_type, created_by)
+  values (%L, repeat('c', 201), 'PF', %L) $$, tests.org('A'), tests.uid('admin_a')), '23514', null,
+  'Nome de cliente com mais de 200 caracteres é recusado');
+select throws_ok(format($$ insert into public.clients (organization_id, name, person_type, notes, created_by)
+  values (%L, 'Cliente DEMONSTRATIVO', 'PF', repeat('n', 2001), %L) $$, tests.org('A'), tests.uid('admin_a')), '23514', null,
+  'Observação de cliente com mais de 2.000 caracteres é recusada');
+
+-- ---------------------------------------------------------------- reservas abertas por pessoa (4)
+select lives_ok($$ select public.reserve_project_photo(tests.uid('admin_a'), tests.org('A'), tests.t41(1), tests.t41(g))
+  from generate_series(601, 603) g $$, 'Três fotos em envio ao mesmo tempo passam');
+select throws_ok($$ select public.reserve_project_photo(tests.uid('admin_a'), tests.org('A'), tests.t41(1), tests.t41(604)) $$,
+  'P0429', null, 'A quarta foto em envio ao mesmo tempo espera (429 na função: fica na fila)');
+select lives_ok($$ select public.reserve_project_pdf(tests.uid('eng_a'), tests.org('A'), tests.t41(1)) from generate_series(1, 3) $$,
+  'Três PDFs da obra em envio ao mesmo tempo passam');
+select throws_ok($$ select public.reserve_project_pdf(tests.uid('eng_a'), tests.org('A'), tests.t41(1)) $$, 'P0429', null,
+  'O quarto PDF em envio ao mesmo tempo espera');
 
 select * from finish();
 rollback;
