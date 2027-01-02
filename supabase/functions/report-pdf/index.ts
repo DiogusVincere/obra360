@@ -1,7 +1,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { publicKey, serverKey } from '../_shared/server-key.ts'
 import { readBody } from '../_shared/body.ts'
-import { CloudflarePdfRenderer, MAX_PDF_BYTES, rendererBase } from '../_shared/pdf-renderer.ts'
+import { CloudflarePdfRenderer, MAX_PDF_BYTES, PdfLimitError, rendererBase } from '../_shared/pdf-renderer.ts'
 import { discardRefused, lowerIds, sourceForAudience } from './refusal.ts'
 import { ReportTooLargeError, sha256, storeReportPdf, type ReportSource, type ReportStorageProvider } from './template-v1.ts'
 
@@ -163,6 +163,7 @@ Deno.serve(async (request) => {
     const refusal = await discardRefused(error, () => bucket.remove([key]))
     await server.rpc('release_report_pdf', lease).then(() => undefined, () => undefined)
     if (error instanceof ReportTooLargeError) return fail(error.message, 409)
+    if (error instanceof PdfLimitError) return fail(error.message, 429)
     if (refusal.message) return fail(refusal.message, 409)
     return fail('Não foi possível gerar o relatório. Tente novamente.', 502)
   }

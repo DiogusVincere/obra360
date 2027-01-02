@@ -1,5 +1,28 @@
-import { describe, expect, it } from 'vitest'
-import { CLOUDFLARE_API, rendererBase } from './pdf-renderer.ts'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { CLOUDFLARE_API, CloudflarePdfRenderer, PdfLimitError, rendererBase } from './pdf-renderer.ts'
+
+describe('limite da Cloudflare (429)', () => {
+  afterEach(() => { vi.unstubAllGlobals() })
+  const render = (body: string) => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(body, { status: 429 })))
+    return new CloudflarePdfRenderer('conta', 'token').render('<p>x</p>', { footer: '' })
+  }
+  it('cota diária esgotada: diz quando renova', async () => {
+    const failure = render('{"success":false,"errors":[{"message":"Unable to create new browser: code: 429: message: Browser time limit exceeded for today"}]}')
+    await expect(failure).rejects.toBeInstanceOf(PdfLimitError)
+    await expect(failure).rejects.toThrow(/limite diário.*21h/)
+  })
+  it('limite por tempo (código 2001): pede para aguardar, sem falar em cota diária', async () => {
+    const failure = render('{"errors":[{"code":2001,"message":"Rate limit exceeded"}],"success":false}')
+    await expect(failure).rejects.toThrow(/Aguarde alguns segundos/)
+    await expect(failure).rejects.not.toThrow(/diário/)
+  })
+  it('outras falhas seguem genéricas', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('erro', { status: 500 })))
+    await expect(new CloudflarePdfRenderer('conta', 'token').render('<p>x</p>', { footer: '' }))
+      .rejects.toThrow('Renderização de PDF indisponível')
+  })
+})
 
 const env = (values: Record<string, string>) => (name: string) => values[name]
 const local = 'http://kong:8000'

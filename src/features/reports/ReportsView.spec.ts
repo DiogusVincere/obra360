@@ -137,7 +137,7 @@ it('recusa atrasada da obra anterior não troca o id da geração da obra nova',
   const view = mount(ReportsView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
   await flushPromises()
   const send = async () => {
-    await view.findAll('form').find((f) => f.text().includes('Gerar PDF'))!.trigger('submit')
+    await view.findAll('form').find((f) => f.text().includes('Gerar relatório PDF'))!.trigger('submit')
     await flushPromises()
   }
   await send()

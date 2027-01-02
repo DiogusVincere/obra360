@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, expect, it, vi } from 'vitest'
 import ReportsView from './ReportsView.vue'
 
-const flags = vi.hoisted(() => ({ failList: false, calls: [] as string[] }))
+const flags = vi.hoisted(() => ({ failList: false, calls: [] as string[], finish: () => {} }))
 const report = { id: 'r1', kind: 'progress_weekly', period_start: '2026-12-01', period_end: '2026-12-07', generated_at: '2026-12-08T12:00:00Z',
   publish_to_client: true, withdrawn_at: null }
 const link = { id: 'l1', report_snapshot_id: 'r1', expires_at: '2999-12-20T12:00:00Z', revoked_at: null, access_count: 0 }
@@ -21,6 +21,10 @@ vi.mock('./api', async (original) => ({
   createReportLink: async () => { flags.calls.push('share'); return 'http://127.0.0.1/r#token-demonstrativo' },
   revokeReportLink: async () => { flags.calls.push('revoke') },
   withdrawReport: async () => { flags.calls.push('withdraw') },
+  reportStorage: {
+    generate: () => new Promise((resolve) => { flags.calls.push('generate'); flags.finish = () => resolve({ id: 'r2', sha256: 'a'.repeat(64) }) }),
+    signedUrl: async () => 'http://127.0.0.1:54321/pdf-demonstrativo',
+  },
 }))
 
 beforeEach(() => { flags.failList = false; flags.calls = []; vi.stubGlobal('confirm', () => true) })
@@ -46,6 +50,26 @@ it('retirar do portal: a releitura falha e a tela diz que o relatório foi retir
 it('revogar link: a releitura falha e a tela diz que o link foi revogado', () => run('Revogar', 'Link revogado.', 'revoke'))
 it('criar link: a releitura falha e a tela diz que o link foi criado, e o endereço continua visível', async () => {
   await run('Criar link', 'Link criado.', 'share')
+})
+
+it('gerar PDF: avisa a espera e, se a releitura falhar, diz que o relatório foi gerado, sem erro', async () => {
+  const view = mount(ReportsView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  const form = view.findAll('form').find((f) => f.text().includes('Gerar PDF'))!
+  const [inicio, fim] = form.findAll('input[type="date"]')
+  await inicio!.setValue('2025-01-01')
+  await fim!.setValue('2025-01-07')
+  await form.trigger('submit')
+  await flushPromises()
+  expect(form.get('button[type="submit"]').text()).toBe('Gerando o PDF… pode levar até 1 minuto')
+  flags.failList = true
+  flags.finish()
+  await flushPromises()
+  expect(flags.calls).toEqual(['generate'])
+  expect(view.find('p[role="alert"]').exists()).toBe(false)
+  expect(view.get('p[role="status"]').text()).toContain('Relatório gerado.')
+  expect(form.get('button[type="submit"]').text()).toBe('Gerar PDF')
+  view.unmount()
 })
 
 it('período recusado limpa o aviso anterior: "Link criado." não fica ao lado do erro', async () => {

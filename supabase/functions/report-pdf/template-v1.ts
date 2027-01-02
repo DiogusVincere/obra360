@@ -27,6 +27,14 @@ const percent = (value: number | null) => value === null ? 'Não publicado' : `$
 const escape = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   .replace(/"/g, '&quot;').replace(/'/g, '&#39;')
 
+// Imagens em base64 no HTML. As fotos são a variante display (até 1920 px, JPEG 0,75: ~0,3-0,7 MB cada); a miniatura
+// (320 px) fica ilegível impressa. 12 MB em base64 são ~9 MB de JPEG, ~15-30 fotos, e o Chrome embute o JPEG como está:
+// o PDF fica abaixo dos 15 MB de MAX_PDF_BYTES. Memória da função (256 MB no Supabase, conferir na data): o HTML existe
+// ~4 vezes ao mesmo tempo (texto, TextEncoder da checagem, JSON do pedido, corpo enviado) = ~50 MB, mais até 30 MB do PDF
+// recebido e 4 fotos em leitura. shortcut: período com mais fotos que isso recusa; para cobrir 60 fotos, variante média no upload.
+export const REPORT_IMAGE_BUDGET = 12 * 1024 * 1024
+const PHOTOS_AT_ONCE = 4
+
 export class ReportTooLargeError extends Error {
   constructor() {
     super('O relatório excede o limite de tamanho. Selecione um período menor.')
@@ -48,7 +56,7 @@ export async function renderReportPdf(
   renderer: PdfRenderer, source: ReportSource, id: string, createdAt: string, storage: ReportStorageProvider,
 ) {
   if (source.version !== 1) throw new Error('Versão de relatório indisponível')
-  let remaining = 4 * 1024 * 1024
+  let remaining = REPORT_IMAGE_BUDGET
   const image = async (asset: ReportImage) => {
     const src = await storage.image(asset, Math.floor(remaining * 3 / 4))
     remaining -= src.length
@@ -58,9 +66,12 @@ export async function renderReportPdf(
   }
   const logo = source.logo ? `<img class="logo" src="${await image(source.logo)}" alt="">` : ''
   const photos = []
-  for (const photo of source.photos) {
-    photos.push(`<figure><img src="${await image(photo)}" alt="Foto do serviço, ${timestamp(photo.at)}"><figcaption>${timestamp(photo.at)}
-      ${photo.description ? ` · ${escape(photo.description)}` : ''}</figcaption></figure>`)
+  // Baixa de 4 em 4: uma a uma, 60 fotos lentas passariam do tempo da função.
+  for (let start = 0; start < source.photos.length; start += PHOTOS_AT_ONCE) {
+    const batch = source.photos.slice(start, start + PHOTOS_AT_ONCE)
+    const sources = await Promise.all(batch.map(image))
+    batch.forEach((photo, index) => photos.push(`<figure><img src="${sources[index]}" alt="Foto do serviço, ${timestamp(photo.at)}"><figcaption>${timestamp(photo.at)}
+      ${photo.description ? ` · ${escape(photo.description)}` : ''}</figcaption></figure>`))
   }
   const completed = (item: ReportSource['services'][number]) => item.status === 'finished' && item.validated === 100
   const serviceList = (label: string, items: ReportSource['services']) => `<h3>${label}</h3>${
@@ -103,7 +114,7 @@ export async function renderReportPdf(
     aceite de obra. Não substitui ART, RRT ou TRT. A conferência técnica e a responsabilidade pelo conteúdo cabem ao
     responsável técnico indicado acima.</footer>
     </body></html>`
-  if (new TextEncoder().encode(html).length > 4 * 1024 * 1024) throw new ReportTooLargeError()
+  if (new TextEncoder().encode(html).length > REPORT_IMAGE_BUDGET + 1024 * 1024) throw new ReportTooLargeError()
   const footer = `<div style="font:9px Arial;width:100%;margin:0 14mm;display:flex;justify-content:space-between">
     <span>Relatório ${escape(id)} · Geração ${date}</span><span><span class="pageNumber"></span> / <span class="totalPages"></span></span></div>`
   return renderer.render(html, { footer })
