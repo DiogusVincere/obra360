@@ -306,6 +306,23 @@ describe('fila offline', () => {
     expect(waiting?.last_error).toBeTruthy()
   })
 
+  it('a primeira foto que falha por rede faz a rodada pular as outras fotos, e o RDO sai', async () => {
+    const sent: string[] = []
+    const photoCalls: string[] = []
+    registerHandler('t', async (p) => { sent.push((p as { label: string }).label) })
+    registerHandler('foto', async (p) => { photoCalls.push((p as { label: string }).label); throw offline }, { ordered: false })
+    const t = Date.now()
+    const first = await enqueue({ ...op('foto 1'), type: 'foto', target_id: 'S' }, 'u1', t)
+    const second = await enqueue({ ...op('foto 2'), type: 'foto', target_id: 'S' }, 'u1', t + 1)
+    await enqueue({ ...op('RDO'), target_id: 'R' }, 'u1', t + 2)
+    await flush({ force: true })
+    expect(photoCalls).toEqual(['foto 1'])
+    expect(sent).toEqual(['RDO'])
+    expect(await db.outbox.get(first.op_id)).toMatchObject({ status: 'pending', attempts: 1 })
+    // A segunda nem foi tentada: continua como estava e volta na próxima rodada.
+    expect(await db.outbox.get(second.op_id)).toMatchObject({ status: 'pending', attempts: 0 })
+  })
+
   it('sem force, a foto esperando nova tentativa não segura o resto e sai quando a hora chega', async () => {
     const sent: string[] = []
     let photoCalls = 0

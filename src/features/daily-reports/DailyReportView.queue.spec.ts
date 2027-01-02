@@ -151,6 +151,53 @@ it('sinal fraco: com o envio anterior em curso, o texto novo entra como segundo 
   expect(server.visits).toBe('Primeiro texto e mais')
 })
 
+it('primeiro envio recusado com a edição mais nova encadeada atrás: Recuperar traz o texto mais novo e, salvo, sobra um envio só', async () => {
+  await open()
+  await setOnline(false)
+  await field().setValue('Primeiro texto')
+  await save()
+  // O primeiro envio já começou (saiu do aparelho uma vez): a edição seguinte vai encadeada atrás dele.
+  await db.outbox.toCollection().modify((op) => { (op.payload as { started?: true }).started = true })
+  await field().setValue('Primeiro texto e mais')
+  await save()
+  expect(await db.outbox.count()).toBe(2)
+  // Outra pessoa gravou o RDO no servidor: o primeiro envio é recusado e o encadeado fica bloqueado atrás dele.
+  server.revision++
+  server.visits = 'De outra pessoa'
+  await setOnline(true)
+  await send()
+  expect(view.text()).toContain('Dados locais do envio recusado')
+  expect(view.text()).toContain('edição mais recente')
+  const recover = view.findAll('button').find((button) => button.text() === 'Recuperar para revisar')
+  expect(recover).toBeTruthy()
+  await recover!.trigger('click')
+  await settle()
+  // O texto recuperado é o do encadeado (mais novo), não o do primeiro.
+  expect(field().element.value).toBe('Primeiro texto e mais')
+  await save()
+  expect(alerts()).toBe('')
+  expect(await db.outbox.count()).toBe(0)
+  expect(server.visits).toBe('Primeiro texto e mais')
+})
+
+it('descartar o recusado com edição mais nova atrás: o aviso diz que ela continua guardada', async () => {
+  await open()
+  await setOnline(false)
+  await field().setValue('Primeiro texto')
+  await save()
+  await db.outbox.toCollection().modify((op) => { (op.payload as { started?: true }).started = true })
+  await field().setValue('Primeiro texto e mais')
+  await save()
+  server.revision++
+  await setOnline(true)
+  await send()
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  await view.findAll('button').find((button) => button.text() === 'Descartar dados locais')!.trigger('click')
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('continua guardada'))
+  // Nada foi apagado: o usuário disse não.
+  expect(await db.outbox.count()).toBe(2)
+})
+
 const addendumForm = () => view.findAll('form').find((f) => f.text().toLowerCase().includes('adendo'))!
 const addendumText = () => addendumForm().get<HTMLTextAreaElement>('textarea')
 const register = async () => { await addendumForm().trigger('submit'); await settle() }

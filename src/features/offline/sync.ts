@@ -32,6 +32,8 @@ let sessionVersion = 0
 let frozen = false
 let running: Promise<void> | null = null
 let timer: ReturnType<typeof setTimeout> | null = null
+/** Tentativas seguidas de enviar sem sessão respondendo (define a espera da próxima). */
+let sessionRetries = 0
 
 /** Estado em memória para a tela; a lista de pendências vem do IndexedDB (useOutbox). */
 export const syncState = reactive({
@@ -75,7 +77,9 @@ export async function enqueue(input: NewOp, userId: string, now = Date.now(), fi
  * Grava em nome de `userId` sem conferir a aba: só para guardar, sob o dono original, o que a tela dele ainda tinha
  * fora da fila quando a aba perdeu a identidade (nunca em nome de quem acabou de entrar).
  */
-export async function enqueueAs(input: NewOp, userId: string, now = Date.now(), files?: FilesInput): Promise<OutboxOp> {
+export async function enqueueAs(input: NewOp, userId: string, now = Date.now(), files?: FilesInput,
+  /** Estado inicial diferente de "pendente": gravado junto com o item, sem uma janela em que outra aba o enviaria. */
+  state?: Pick<OutboxOp, 'status' | 'last_error'>): Promise<OutboxOp> {
   const op: OutboxOp = {
     op_id: input.op_id ?? uuidv7(now),
     type: input.type,
@@ -87,9 +91,9 @@ export async function enqueueAs(input: NewOp, userId: string, now = Date.now(), 
     target_id: input.target_id ?? null,
     created_at_device: new Date(now).toISOString(),
     attempts: 0,
-    status: 'pending',
+    status: state?.status ?? 'pending',
     next_attempt_at: 0,
-    last_error: null,
+    last_error: state?.last_error ?? null,
   }
   // Operação e arquivos entram juntos: nunca fica envio sem foto nem foto sem envio.
   await db.transaction('rw', db.outbox, db.files, async () => {
@@ -197,15 +201,28 @@ async function drain(force: boolean) {
   // Modo só leitura: a fila fica intacta (nada enviado, nada apagado) até a sessão voltar.
   if (frozen || writesBlocked.value) return
   const userId = await currentUser()
-  if (!userId) return
+  if (!userId) {
+    // Sessão que não responde (renovação sem rede) numa aba com dono e com envio guardado: tenta de novo com espera
+    // crescente, para o envio sair sozinho quando a renovação voltar.
+    const owner = expectedUser()
+    if (owner && !isTabCondemned() && await db.outbox.where('[user_id+status]').equals([owner, 'pending']).count()) {
+      // Teto de 30 s: o supabase-js repete a mesma falha de renovação por 60 s; depois disso o envio não deve esperar minutos.
+      schedule(Math.min(backoffMs(sessionRetries++), 30_000))
+    }
+    return
+  }
+  sessionRetries = 0
   syncState.sessionExpired = false
   // Envio independente (foto) que falhou por rede nesta rodada, ou que espera a próxima tentativa, é pulado: não segura
   // o RDO nem o progresso que vêm depois. `wake` é quando o primeiro deles pode voltar.
   const skipped = new Set<string>()
+  // Primeira foto que falhou por rede: as outras fotos desta rodada nem são tentadas (a rede é a mesma; cada tentativa pode
+  // levar minutos) e voltam na próxima, junto com ela.
+  let uploadsDown = false
   let wake = Infinity
   const later = (at: number) => { wake = Math.min(wake, at) }
   for (;;) {
-    const op = await nextOp(userId, skipped, force, later)
+    const op = await nextOp(userId, skipped, force, later, uploadsDown)
     if (!op) { if (wake < Infinity) schedule(wake - Date.now()); return }
     if (!force && op.next_attempt_at > Date.now()) { later(op.next_attempt_at); schedule(wake - Date.now()); return }
     // Troca de usuário no meio do envio: nada sai com a sessão de outra pessoa.
@@ -268,7 +285,7 @@ async function drain(force: boolean) {
       const wait = backoffMs(attempts)
       await db.outbox.update(op.op_id, { attempts, next_attempt_at: Date.now() + wait, last_error: slow ? SLOW_MESSAGE : messageOf(err) })
       later(Date.now() + wait)
-      if (unordered.has(op.type)) { skipped.add(op.op_id); continue }
+      if (unordered.has(op.type)) { skipped.add(op.op_id); uploadsDown = true; continue }
       schedule(wake - Date.now())
       return
     } finally {
@@ -282,7 +299,8 @@ async function drain(force: boolean) {
  * Próximo envio na ordem de criação. Envio recusado segura os seguintes do mesmo item (target_id) até o usuário
  * tentar de novo ou descartar: aplicar 80% antes de 60% transformaria o 60% em redução sem justificativa.
  */
-async function nextOp(userId: string, skipped: Set<string>, force: boolean, later: (at: number) => void): Promise<OutboxOp | undefined> {
+async function nextOp(userId: string, skipped: Set<string>, force: boolean, later: (at: number) => void,
+  uploadsDown: boolean): Promise<OutboxOp | undefined> {
   const firstError = new Map<string, string>()
   for (const e of await db.outbox.where('[user_id+status]').equals([userId, 'error']).toArray()) {
     if (!e.target_id || unordered.has(e.type)) continue
@@ -291,7 +309,7 @@ async function nextOp(userId: string, skipped: Set<string>, force: boolean, late
   }
   const now = Date.now()
   return db.outbox.where('[user_id+status]').equals([userId, 'pending']).filter((o) => {
-    if (skipped.has(o.op_id)) return false
+    if (skipped.has(o.op_id) || (uploadsDown && unordered.has(o.type))) return false
     // Envio independente esperando a próxima tentativa: o que vem depois segue; ele volta quando chegar a hora.
     if (unordered.has(o.type) && !force && o.next_attempt_at > now) { later(o.next_attempt_at); return false }
     const blocker = o.target_id && !unordered.has(o.type) ? firstError.get(o.target_id) : undefined
@@ -388,6 +406,7 @@ export function resetSyncForTests() {
   timer = null
   running = null
   started = false
+  sessionRetries = 0
   frozen = false
   pinUser(null)
   setExpectedUser(null)

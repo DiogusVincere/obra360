@@ -17,7 +17,7 @@ import type { CaptureStatus } from '@/features/photos/useCapture'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 import LazyRdoPdfExport from './LazyRdoPdfExport.vue'
 import { addAddendum, canSendPhotos, closeReport, listReportDates, listServiceOptions, readProject, readReport } from './api'
-import { confirmedDraft, keepAddendum, keptAddendum, keptAddendumId, matchesRdo, ownRevision, pendingDraft, persistDraftForOwner, queueDraft } from './offline'
+import { chainedAfter, confirmedDraft, discardQuestion, keepAddendum, keptAddendum, keptAddendumId, matchesRdo, ownRevision, pendingDraft, persistDraftForOwner, queueDraft, type Recovered } from './offline'
 import { onIdentityTransition, switching } from '@/features/auth/transition'
 import type { Addendum, DraftInput, Equipment, Report, ReportService, ServiceOption, Weather, Workforce } from './api'
 
@@ -115,9 +115,16 @@ const addendum = ref('')
 const addendumId = ref(uuidv7())
 const queuedHere = computed(() => pending.value.some((op) => matchesRdo(op, props.orgId, props.projectId, date.value)))
 const failedHere = computed(() => failed.value.find((op) => matchesRdo(op, props.orgId, props.projectId, date.value)))
-const rejectedDraft = computed(() => failedHere.value?.payload as DraftInput | undefined)
+// Edições feitas depois do envio recusado e bloqueadas por ele: o texto mais novo está nelas, não no recusado.
+const newerHere = computed(() => failedHere.value ? chainedAfter(pending.value, failedHere.value) : [])
+// Só há pendente encadeado bloqueado pelo erro (nenhum outro envio do RDO na fila): dá para recuperar.
+const onlyNewerQueued = computed(() => newerHere.value.length > 0
+  && newerHere.value.length === pending.value.filter((op) => matchesRdo(op, props.orgId, props.projectId, date.value)).length)
+const rejectedDraft = computed(() => (newerHere.value.at(-1)?.payload ?? failedHere.value?.payload) as DraftInput | undefined)
 // Envio recusado aberto para revisão: fica na fila até o novo rascunho ser salvo (a aba pode ser encerrada antes).
 const recovering = ref('')
+// Edições encadeadas (mais novas) cujo texto foi recuperado junto com o envio recusado.
+const recoveredNewer = ref<Recovered | null>(null)
 const reviewing = computed(() => !!failedHere.value && failedHere.value.op_id === recovering.value)
 const blockedByRefusal = computed(() => !!failedHere.value && !reviewing.value)
 const refusedPhotos = computed(() => failed.value.filter((op) => form.value.photos.includes(op.op_id))
@@ -515,7 +522,9 @@ const stopTransitionHook = onIdentityTransition(async () => {
   draft.revision = await revisionToSend(ownerId, draft.revision, base)
   const replaces = recovering.value
   recovering.value = ''
-  await persistDraftForOwner(ownerId, draft, onlyNew, replaces || undefined, base)
+  const recovered = recoveredNewer.value ?? undefined
+  recoveredNewer.value = null
+  await persistDraftForOwner(ownerId, draft, onlyNew, replaces || undefined, base, recovered)
 })
 
 async function saveToQueue() {
@@ -532,8 +541,9 @@ async function saveToQueue() {
     const replaces = recovering.value || undefined
     if (session.user) values.revision = await revisionToSend(session.user.id, values.revision, base)
     if (request === loadRequest) form.value.revision = values.revision
-    const outcome = await queueDraft(values, onlyNew, replaces, base)
+    const outcome = await queueDraft(values, onlyNew, replaces, base, recoveredNewer.value ?? undefined)
     recovering.value = ''
+    recoveredNewer.value = null
     if (request !== loadRequest) return
     // A fila já leva estas listas: removê-las depois, sem reabrir o RDO, precisa enviar a lista vazia.
     if (values.services) loadedSides = true
@@ -552,6 +562,8 @@ async function recoverDraft() {
   const op = failedHere.value
   const local = rejectedDraft.value
   if (!op || !local || !online.value || busy.value || loading.value || capturing.value) return
+  // O texto recuperado é o da edição mais nova (se houver); ela sai da fila quando o novo rascunho for salvo.
+  const newer: Recovered | null = onlyNewerQueued.value ? { ids: newerHere.value.map((entry) => entry.op_id), content: local } : null
   if (dirty.value && !window.confirm('Substituir o que está digitado na tela pelos dados locais? Para ficar com o que está na tela, cancele, descarte os dados locais e salve.')) return
   busy.value = true
   const request = loadRequest + 1
@@ -559,8 +571,10 @@ async function recoverDraft() {
     // A recuperação não serve com a cópia: em rede lenta, espera o servidor em vez de desistir no tempo-limite da tela.
     const loaded = await load(true, false, false, BACKGROUND_READ_LIMIT_MS)
     // Durante a espera, outra aba pode ter descartado ou recuperado este envio: o rascunho antigo não volta.
-    if (!loaded || closed.value || !writable.value || queuedHere.value || failedHere.value?.op_id !== op.op_id) return
-    const theirs = form.value
+    if (!loaded || closed.value || !writable.value || (queuedHere.value && !onlyNewerQueued.value)
+      || failedHere.value?.op_id !== op.op_id) return
+    // Com edição encadeada pendente, a leitura mostra o texto pendente (revisão antiga); a revisão certa é a do servidor.
+    const theirs = newer && report.value ? { ...form.value, revision: report.value.revision } : form.value
     applyDraft(local, theirs)
     // Outra gravação desde a base do rascunho: o que ela acrescentou em serviços e fotos fica; nos demais, vale o aparelho.
     let message = 'Revise os dados recuperados antes de salvar o rascunho.'
@@ -573,13 +587,14 @@ async function recoverDraft() {
     }
     if (request !== loadRequest) return
     recovering.value = op.op_id
+    recoveredNewer.value = newer
     notice.value = message
   } catch (err) { if (request === loadRequest) error.value = errorMessage(err) }
   finally { busy.value = false }
 }
 
 async function discardDraft() {
-  if (failedHere.value && window.confirm('Descartar os dados locais deste envio do RDO?')) {
+  if (failedHere.value && window.confirm(discardQuestion(newerHere.value.length > 0))) {
     await discard(failedHere.value.op_id)
   }
 }
@@ -805,6 +820,9 @@ watch([online, () => syncState.sentCount, failedHere], () => {
         aria-label="Dados locais do envio recusado"
       >
         <h2>Dados locais do envio recusado</h2>
+        <p v-if="newerHere.length">
+          Abaixo está a edição mais recente guardada neste aparelho, feita depois do envio recusado.
+        </p>
         <p v-if="closed">
           Copie os dados locais para encaminhar ao responsável pelo adendo.
         </p>
@@ -854,7 +872,7 @@ watch([online, () => syncState.sentCount, failedHere], () => {
         </ul>
         <div class="actions">
           <button
-            v-if="!closed && writable && !queuedHere"
+            v-if="!closed && writable && (!queuedHere || onlyNewerQueued)"
             type="button"
             class="button-secondary"
             :disabled="!online || busy || loading || capturing > 0"
