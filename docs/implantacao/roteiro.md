@@ -79,21 +79,38 @@ node scripts/deploy.mjs --ensaio
    da seção 0, na ordem do modelo. O modelo diz o que é segredo e onde achar cada valor. O token dos PDFs é
    `PDF_CLOUDFLARE_API_TOKEN` no `.env.deploy` e vira `CLOUDFLARE_API_TOKEN` nas funções; não é o token de deploy. O `.env.deploy` fica só neste computador, e o git o ignora. Nunca o envie por e-mail, WhatsApp nem pasta
    compartilhada. Ele é a exceção ao "valores no cofre": vale para o deploy feito deste computador.
-7. **E-mail de login.** O Supabase só manda o código de 6 dígitos por um SMTP seu, de um endereço de um domínio seu
+7. **E-mail de login.** O Supabase só manda o código de 8 dígitos por um SMTP seu, de um endereço de um domínio seu
    (ex.: `avisos@suaempresa.com.br`). (a) Sem domínio, registre um (registro.br ou a Cloudflare) e deixe o DNS na
    Cloudflare. (b) No provedor de e-mail, cadastre o domínio e copie na Cloudflare, em DNS, os registros que ele mostrar;
    espere "verificado". (c) Copie servidor, porta, usuário e senha do provedor. Em Authentication > Emails: SMTP próprio configurado e `supabase/templates/acesso.html` colado nos modelos **Magic
    link or OTP** e **Confirm sign up** (seção 0, "Autenticação"). O script para se faltar o SMTP próprio ou se um dos
-   dois modelos não tiver o código de 6 dígitos; nunca mostra servidor, usuário, senha nem remetente do SMTP.
+   dois modelos não tiver o código de 8 dígitos; nunca mostra servidor, usuário, senha nem remetente do SMTP.
 8. Rodar da **main**, atualizada (`git switch main` e `git pull`), sem arquivo alterado: o script para em outra branch,
    com a main atrás ou à frente da `origin/main`, ou com mudança não commitada.
 ```bash
 node scripts/deploy.mjs            # pede o código do projeto para confirmar o destino
 ```
-- **Projeto que já tem dados:** o script pede para digitar `BACKUP` antes de gravar qualquer coisa. Digite só com o
-  backup do item 2 feito. Projeto novo e vazio não pede. **Retomada:** se um deploy parou depois das migrações, o projeto
-  já tem migrações e o script pede `BACKUP` de novo, a cada vez que roda; digite de novo (o backup do começo vale se nada
-  foi gravado por fora desde então; senão, refaça). `DEPLOY_BACKUP_FEITO` (modelo) só serve a terminal que não lê o que se digita.
+- **Projeto que já tem dados:** antes de gravar qualquer coisa, o script pede o **caminho de um arquivo de cópia do banco**
+  (ex.: o `dados.sql` da seção 5, passo 3). O arquivo precisa existir, não estar vazio, ter sido gravado há **menos de 60
+  minutos** e ficar **fora da pasta do projeto** (o repositório é público e a cópia tem dado pessoal). Passou de 60 minutos,
+  faça outra cópia. Projeto novo e vazio não pede. **Retomada:** se um deploy parou depois das migrações, o projeto já tem
+  migrações e o script pede o arquivo de novo; use uma cópia nova. Só se o terminal não deixar digitar, ponha o caminho em
+  `DEPLOY_BACKUP_ARQUIVO` no `.env.deploy` e apague a linha depois.
+- **Verificações do commit:** com o `gh` (GitHub CLI) instalado e logado, o script confere que todas as verificações do
+  commit estão verdes no GitHub (espere o CI terminar depois do merge). Sem o `gh`, avisa e pede para digitar `VERDE`
+  depois de você conferir na aba Actions.
+- **Conferido antes de gravar, só lendo (nada é alterado sozinho):** o código do e-mail com 8 números e validade de 600 s
+  (`mailer_otp_length` e `mailer_otp_exp`) e a API de dados expondo só o schema `public` (`db_schema`). Se divergir, o script
+  para e diz onde mudar no painel: Authentication > Sign In / Providers > Email (tamanho e validade do código) e Settings >
+  API > Exposed schemas (tirar `graphql_public` e qualquer outro).
+- **Se a publicação parar no meio** (erro de rede, de migração, de função): corrija a causa e **rode de novo na hora**, o
+  script completa o que faltou sem estragar o que já foi feito. Com projeto que já tem dados, faça uma cópia nova antes (60
+  minutos). Não deixe o site pela metade por dias.
+- **Monitor gratuito do site** (avisa quando sair do ar e evita perceber tarde a pausa do projeto gratuito da Supabase, que
+  pausa por inatividade: conferir na data): crie conta gratuita num serviço como UptimeRobot ou Better Stack, adicione um
+  monitor HTTP(S) de 5 em 5 minutos (ou o intervalo que o plano gratuito der) para `SITE_URL` e outro para
+  `https://CODIGO_DO_PROJETO.supabase.co/auth/v1/health`, com aviso por e-mail. Se o segundo avisar, entre no painel da Supabase
+  e retome o projeto. Não ponha chave nem token na URL do monitor.
 - **Sem domínio próprio**, ponha em `SITE_URL` `https://obra360-web.SEUSUBDOMINIO.workers.dev`, em que `SEUSUBDOMINIO` é o
   que você escolheu no item 5 (Workers & Pages, "Your subdomain"); `obra360-web` é fixo. O Worker só aparece no painel
   depois do primeiro deploy, então não espere vê-lo lá antes. Com ele, o script calcula os endereços que os serviços e o login aceitam.
@@ -252,6 +269,10 @@ anterior não envia nem mostra essas listas e pode fechar o RDO sem que a pessoa
   - Conferir também que o provedor de e-mail está com o **rastreamento de links desligado**: ele reescreve o link e o
     quebra (mesma fonte).
   - Voltar atrás: colar de volta nos dois modelos o texto copiado antes.
+- **Código de acesso por e-mail:** 8 números, validade de **10 minutos**, que vale também para o **link** do e-mail (o texto do
+  e-mail e da tela diz isso). Em Sign In / Providers > Email: **Email OTP Length** = 8 e **Email OTP Expiration** = 600 segundos.
+  O deploy confere os dois valores e para se divergirem. Quem abre o e-mail depois de 10 minutos pede outro.
+- **API de dados:** em Settings > API > Exposed schemas, só `public` (sem `graphql_public`). O deploy confere e para se houver outro.
 - Usando primeiro a origem temporária (`*.workers.dev`), cadastrar a origem temporária e trocá-la quando o domínio
   próprio entrar.
 
@@ -710,7 +731,7 @@ Antes de aplicar em produção:
    - os testes do banco (pgTAP) já rodam no CI da revisão aprovada; `npx supabase test db` sem flag usa só o banco local.
 2. **Conferir o projeto ligado** (seção 0) e rodar `npx supabase db push --remote --dry-run`. Ele lista as migrações que vão entrar; em projeto novo, a
    última é a de nome mais novo em `supabase/migrations` (`ls supabase/migrations | tail -1`).
-3. **Backup:**
+3. **Backup** (o deploy exige o arquivo da cópia, com menos de 60 minutos e fora da pasta do projeto):
    - Com PITR ou backups diários do plano: anotar o horário antes do push (plano e retenção: conferir na data).
    - Sem eles, três arquivos (documentação da Supabase, "Backup and Restore using the CLI",
      <https://supabase.com/docs/guides/platform/migrating-within-supabase/backup-restore>, consultada em 18/12/2026):

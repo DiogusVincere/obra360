@@ -22,8 +22,8 @@ import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
 import readline from 'node:readline/promises'
-import { autoConfirmed, confirmationCode, emailProblems, forbiddenSecretsProblem, jobOutcome, mainProblem, orderProblem,
-  otherSupabaseOrigin, partMb, PUBLISHED_PATHS, runningStackProblem, untrackedProblem, waitForSite }
+import { autoConfirmed, backupProblem, ciProblem, confirmationCode, emailProblems, exposedSchemasProblem, forbiddenSecretsProblem, jobOutcome, mainProblem, orderProblem,
+  otherSupabaseOrigin, otpProblem, partMb, PUBLISHED_PATHS, runningStackProblem, untrackedProblem, waitForSite }
   from './deploy-checks.mjs'
 
 const OPTIONS = ['--ensaio', '--sem-navegador', '--usar-supabase-no-ar']
@@ -291,6 +291,25 @@ step('confere', 'Conferir ferramentas e variáveis', async () => {
   // --untracked-files=no acima não vê arquivo novo: uma migração não commitada seria aplicada pelo db push.
   const untracked = untrackedProblem(git('status', '--porcelain', '--untracked-files=all', '--', ...PUBLISHED_PATHS))
   if (untracked) fail(untracked)
+  // Só publica commit com as verificações verdes no GitHub. Sem `gh`, a pessoa confirma que conferiu.
+  const sha = git('rev-parse', 'HEAD')
+  const gh = spawnSync('gh', ['api', `repos/{owner}/{repo}/commits/${sha}/check-runs?per_page=100`, '--jq', '.check_runs | map({name, status, conclusion})'],
+    { cwd: ROOT, env: childEnv(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+  if (gh.error?.code === 'ENOENT') {
+    console.log('      AVISO: o `gh` (GitHub CLI) não está instalado: não consegui conferir as verificações do commit.')
+    const typed = await ask('      Confirme que o commit está verde na aba Actions do GitHub: digite VERDE e tecle Enter.')
+    if (typed === null) {
+      fail('não consegui ler a confirmação e o `gh` não está instalado. Duas saídas: instale o GitHub CLI (https://cli.github.com)'
+        + ', rode `gh auth login` e rode de novo; ou rode este comando no PowerShell, que aceita digitar. Nada foi alterado.')
+    }
+    if (typed !== 'VERDE') fail('verificações do commit não confirmadas; nada foi alterado.')
+  } else {
+    let runs = null
+    try { runs = gh.status === 0 ? JSON.parse(gh.stdout) : null } catch { /* cai na falha abaixo */ }
+    if (!runs) fail(`o \`gh\` não leu as verificações do commit (rode \`gh auth login\`).\n${tail(gh)}`)
+    const ci = ciProblem(runs)
+    if (ci) fail(ci)
+  }
   try { ctx.partMb = partMb(E.DATA_EXPORT_MAX_PART_MB) } catch (err) { fail(err.message) }
   need('SUPABASE_PROJECT_REF', 'SUPABASE_ACCESS_TOKEN', 'SUPABASE_DB_PASSWORD', 'VITE_SUPABASE_ANON_KEY',
     'VITE_APP_NAME', 'CLOUDFLARE_ACCOUNT_ID', 'PDF_CLOUDFLARE_API_TOKEN')
@@ -386,21 +405,24 @@ step('confere', ENSAIO ? 'Subir o Supabase local' : 'Confirmar o projeto de dest
 
 if (!ENSAIO) step('confere', 'Ligar ao projeto Supabase', () => { supabase(['link', '--project-ref', E.SUPABASE_PROJECT_REF]) })
 
-// Backup é a única volta atrás de uma migração que dá errado: com migrações já aplicadas, ele tem confirmação própria,
-// separada de DEPLOY_CONFIRMAR. Projeto novo e vazio não precisa.
+// Backup é a única volta atrás de uma migração que dá errado: com migrações já aplicadas, exige o arquivo da cópia. Projeto novo e vazio não precisa.
 if (!ENSAIO) step('confere', 'Confirmar o backup do banco', async () => {
   const [table] = sql("select to_regclass('supabase_migrations.schema_migrations') is not null as existe")
   const applied = yes(table?.existe)
     ? Number(sql('select count(*)::int as n from supabase_migrations.schema_migrations')[0]?.n ?? 0) : 0
   if (!applied) { console.log('      projeto sem migrações aplicadas: backup não exigido.'); return }
   console.log(`      O projeto já tem ${applied} migrações aplicadas: o backup tem de estar feito (roteiro seção 5).`)
-  if (String(E.DEPLOY_BACKUP_FEITO ?? '').trim() === E.SUPABASE_PROJECT_REF) return
-  const typed = await ask('      Feito o backup, digite BACKUP e tecle Enter.')
-  if (typed === null) {
-    fail('não consegui ler a confirmação do backup. Rode o comando no PowerShell, ou, com o backup feito, ponha no'
-      + ` .env.deploy a linha\n      DEPLOY_BACKUP_FEITO=${E.SUPABASE_PROJECT_REF} e rode de novo.`)
+  // Prazo curto: um arquivo de cópia feito antes de migrações novas não vale. Fora da pasta do projeto (repositório público).
+  const given = String(E.DEPLOY_BACKUP_ARQUIVO ?? '').trim()
+    || await ask('      Digite o caminho do arquivo da cópia do banco (feita há menos de 60 minutos, fora da pasta do projeto) e tecle Enter.')
+  if (!given) {
+    fail('sem caminho do arquivo de backup. Rode no PowerShell, ou ponha no .env.deploy a linha DEPLOY_BACKUP_ARQUIVO=<caminho>'
+      + ' e rode de novo.')
   }
-  if (typed !== 'BACKUP') fail('backup não confirmado; nada foi alterado.')
+  const file = path.resolve(given.replace(/^"(.*)"$/, '$1'))
+  const real = (p) => { try { return fs.realpathSync(p) } catch { return p } }
+  const problem = backupProblem({ file: real(file), root: real(ROOT), stat: fs.existsSync(file) ? fs.statSync(file) : null })
+  if (problem) fail(`${problem} Nada foi alterado.`)
 })
 
 step('confere', 'Montar o site', () => {
@@ -443,6 +465,8 @@ if (!ENSAIO) {
         ? '"Confirm email" está desligada: ligue em Authentication > Sign In / Providers > Email e rode de novo.'
         : 'a API não informou mailer_autoconfirm: confira "Confirm email" no painel antes de seguir.')
     }
+    const otp = otpProblem(auth)
+    if (otp) fail(otp)
     // Convite cria a conta no primeiro acesso: com o cadastro desligado, o convidado novo não entra.
     if (auth.disable_signup !== false) {
       fail('"Allow new users to sign up" está desligada: ligue em Authentication > Sign In / Providers > Email e rode de novo.')
@@ -452,6 +476,9 @@ if (!ENSAIO) {
       fail('a senha precisa ter no mínimo 8 caracteres e exigir letras e números (roteiro seção 0, "Autenticação"):'
         + ' ajuste em Authentication > Sign In / Providers > Email e rode de novo.')
     }
+    // A API de dados só expõe `public`: outro schema (ex.: graphql_public) abre caminho que o app não usa. Só lê, não altera.
+    const schemas = exposedSchemasProblem((await managementApi('GET', '/postgrest'))?.db_schema)
+    if (schemas) fail(schemas)
     // SMTP e modelos: só nomes vão para a tela, nunca o servidor, o usuário, a senha nem o remetente.
     const mail = emailProblems(auth, fs.readFileSync(path.join(ROOT, 'supabase', 'templates', 'acesso.html'), 'utf8'))
     if (mail.errors.length) fail(`e-mail de acesso: ${mail.errors.join(' ')} Ajuste em Authentication > Emails e rode de novo.`)

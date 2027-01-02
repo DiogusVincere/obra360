@@ -61,7 +61,7 @@ async function submit() {
   <main class="card card-narrow">
     <PageStamp
       title="Entrar"
-      subtitle="Sem senha: você recebe por e-mail um link de acesso e um código de 6 números."
+      subtitle="Sem senha: você recebe por e-mail um link de acesso e um código de 8 números."
     />
     <div role="status">
       <div
@@ -69,8 +69,8 @@ async function submit() {
         class="success"
       >
         <p>Link enviado para <strong>{{ email }}</strong>.</p>
-        <p>Abra o e-mail neste aparelho e toque no link. Se usa o app instalado, digite abaixo o código de 6 números que veio no e-mail.</p>
-        <p>O link e o código valem por 1 hora e só podem ser usados uma vez. Se vencerem, peça outro.</p>
+        <p>Abra o e-mail neste aparelho e toque no link. Se usa o app instalado, digite abaixo o código de 8 números que veio no e-mail.</p>
+        <p>O link e o código valem por 10 minutos e só podem ser usados uma vez. Se vencerem, peça outro.</p>
       </div>
     </div>
     <CodeSignIn
