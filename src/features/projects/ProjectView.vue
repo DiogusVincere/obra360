@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { supabase } from '@/services/supabase'
 import SavedProjects from '@/features/offline/SavedProjects.vue'
@@ -52,6 +52,8 @@ const dateFields = {
   actual_end: 'Fim real', handover_on: 'Entrega', warranty_until: 'Garantia até',
 } as const
 let loadRequest = 0
+// Saiu da tela (voltou, trocou de obra): a resposta que chegar depois não leva a pessoa de volta.
+onBeforeUnmount(() => { loadRequest++ })
 
 function populate(row: Tables<'projects'>) {
   const address = row.address

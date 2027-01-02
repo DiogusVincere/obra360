@@ -1,4 +1,5 @@
 // Regras puras da geração do relatório (testáveis sem Deno nem Supabase).
+import { friendlyMessage } from '../_shared/errors.ts'
 
 /** UUID em maiúsculas (URL digitada) é o mesmo id: normaliza antes de validar e de montar o caminho no bucket. */
 export function lowerIds<T>(input: T): T {
@@ -19,7 +20,8 @@ export async function discardRefused(error: unknown, remove: () => Promise<{ err
   if (failure?.code !== '23514') return { refused: false, message: null }
   const removal = await remove().catch((reason: unknown) => ({ error: reason }))
   if (removal.error) console.error('report-pdf: PDF recusado não foi apagado')
-  return { refused: true, message: /foto/i.test(failure.message ?? '') ? failure.message! : null }
+  const known = friendlyMessage(failure, '')
+  return { refused: true, message: /foto/i.test(known) ? known : null }
 }
 
 /** O código da obra é interno: só sai no PDF que não vai ao cliente. */
