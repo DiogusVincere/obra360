@@ -1,4 +1,4 @@
--- Limites de uso do plano gratuito, gráfico GraphQL e regra de documento legal vigente.
+-- Limites de uso do plano gratuito e regra de documento legal vigente.
 --
 -- 1. Teto de espaço de arquivos por empresa (300 MB) e global (900 MB), num lugar só: app.storage_limits().
 --    Conta anexos (display, miniatura e original), PDFs de relatório e de RDO gerados e, só na reserva do envio,
@@ -9,15 +9,13 @@
 --    no máximo 5 links ativos por relatório (P0429).
 -- 3. Quantidade: 20 registros manuais de progresso por obra por hora (P0429); EAP de no máximo 5.000 itens
 --    (app.wbs_max_nodes(), errcode 23514) ao duplicar uma parte dela.
--- 4. GraphQL: anon e authenticated perdem o acesso ao schema graphql_public (ninguém o usa).
--- 5. Documento legal vigente: vale a última versão que não é rascunho; se não existir nenhuma, a última de todas.
+-- 4. Documento legal vigente: vale a última versão que não é rascunho; se não existir nenhuma, a última de todas.
 --    A política de leitura segue a mesma regra: versão publicada é pública, rascunho só aparece se for o vigente.
 --
 -- Reversão: recriar as funções a partir das migrações anteriores (20261204000100, 20261205000100, 20261209000100,
 -- 20261223000100, 20261206000100, 20261202000100); drop function app.storage_limits(), app.storage_used(uuid, boolean),
 -- app.assert_storage_room(uuid, bigint, boolean), app.wbs_max_nodes(), app.legal_document_readable(...);
--- alter policy legal_documents_select on public.legal_documents using (true); revoke usage on schema app from anon;
--- grant usage on schema graphql_public to anon, authenticated (e execute em graphql_public.graphql).
+-- alter policy legal_documents_select on public.legal_documents using (true); revoke usage on schema app from anon.
 
 -- ---------------------------------------------------------------- 1. espaço de arquivos
 -- Único lugar dos tetos (em bytes). Testes podem trocar esta função dentro da transação.
@@ -80,25 +78,7 @@ $$;
 create function app.wbs_max_nodes()
 returns int language sql stable set search_path = '' as $$ select 5000 $$;
 
--- ---------------------------------------------------------------- 4. GraphQL
-do $$
-begin
-  if exists (select 1 from pg_namespace where nspname = 'graphql_public') then
-    begin
-      revoke usage on schema graphql_public from anon, authenticated;
-    exception when others then
-      raise warning 'Sem permissão para revogar uso de graphql_public: %', sqlerrm;
-    end;
-    begin
-      revoke execute on function graphql_public.graphql(text, text, jsonb, jsonb) from public, anon, authenticated;
-    exception when others then
-      raise warning 'Sem permissão para revogar graphql_public.graphql: %', sqlerrm;
-    end;
-  end if;
-end;
-$$;
-
--- ---------------------------------------------------------------- 5. documento legal vigente
+-- ---------------------------------------------------------------- 4. documento legal vigente
 create or replace function app.latest_document_ids(p_kinds public.legal_document_kind[])
 returns uuid[]
 language plpgsql

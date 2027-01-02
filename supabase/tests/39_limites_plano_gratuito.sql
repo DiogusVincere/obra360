@@ -2,7 +2,7 @@
 -- de progresso e de itens da EAP, GraphQL fechado e regra do documento legal vigente.
 -- Os tetos reais (300 MB / 1 GB) são trocados dentro da transação por valores pequenos (app.storage_limits()).
 begin;
-select plan(38);
+select plan(36);
 \ir _fixtures.inc
 
 create function tests.lim(p_n int) returns uuid language sql immutable as $$
@@ -187,16 +187,6 @@ select lives_ok($$ select public.duplicate_wbs_subtree(tests.lim(91)) $$, 'Dupli
 select throws_ok($$ select public.duplicate_wbs_subtree(tests.lim(91)) $$, '23514', null,
   'Duplicar que passaria do limite de itens é recusado');
 select tests.logout();
-
--- ---------------------------------------------------------------- GraphQL
-select ok(case when exists (select 1 from pg_namespace where nspname = 'graphql_public')
-    then not has_schema_privilege('anon', 'graphql_public', 'USAGE')
-      and not has_schema_privilege('authenticated', 'graphql_public', 'USAGE')
-    else true end, 'anon e authenticated não usam o schema graphql_public');
-select ok(to_regprocedure('graphql_public.graphql(text,text,jsonb,jsonb)') is null
-    or not (has_function_privilege('anon', to_regprocedure('graphql_public.graphql(text,text,jsonb,jsonb)'), 'EXECUTE')
-      or has_function_privilege('authenticated', to_regprocedure('graphql_public.graphql(text,text,jsonb,jsonb)'), 'EXECUTE')),
-  'anon e authenticated não executam graphql_public.graphql');
 
 -- ---------------------------------------------------------------- documento legal vigente
 select tests.login_anon();

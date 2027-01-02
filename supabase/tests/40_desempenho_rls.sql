@@ -23,10 +23,10 @@ select lives_ok($$ insert into public.clients (organization_id, name, person_typ
 select tests.login('col_a');
 select throws_ok($$ insert into public.clients (organization_id, name, person_type)
   values (tests.org('A'), 'Cliente X DEMONSTRATIVO', 'PF') $$, '42501', null, 'Colaborador continua sem criar cliente');
-select is((with u as (update public.profiles set full_name = 'Outro nome' where id = tests.uid('admin_a') returning 1)
-  select count(*)::int from u), 0, 'Ninguém edita o perfil de outra pessoa');
-select is((with u as (update public.profiles set full_name = 'Meu nome' where id = tests.uid('col_a') returning 1)
-  select count(*)::int from u), 1, 'Cada pessoa continua editando o próprio perfil');
+with u as (update public.profiles set full_name = 'Outro nome' where id = tests.uid('admin_a') returning 1)
+  select is((select count(*)::int from u), 0, 'Ninguém edita o perfil de outra pessoa');
+with u as (update public.profiles set full_name = 'Meu nome' where id = tests.uid('col_a') returning 1)
+  select is((select count(*)::int from u), 1, 'Cada pessoa continua editando o próprio perfil');
 select tests.login('cli_a');
 select is((select count(*)::int from public.organization_members), 1,
   'Cliente só enxerga o próprio vínculo na lista de membros');
