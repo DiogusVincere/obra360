@@ -4,7 +4,7 @@ import View from './TechnicalResponsibilitiesView.vue'
 
 type Put = { title?: string; documentId?: string }
 const s = vi.hoisted(() => ({ failSave: 1, saved: [] as unknown[], puts: [] as Put[], rows: [] as unknown[], errors: [] as object[], tried: [] as unknown[], updatedIds: [] as unknown[], docs: [] as unknown[] }))
-const flags = vi.hoisted(() => ({ failRead: false }))
+const flags = vi.hoisted(() => ({ failRead: false, hang: false }))
 vi.mock('@/features/projects/access', () => ({ workspaceAccess: async () => ({ edit: true }) }))
 // Cada envio devolve uma versão diferente: o teste confere qual delas foi vinculada.
 vi.mock('@/features/projects/storage', () => ({ documentStorage: { put: async (p: Put) => { s.puts.push(p); return `versao-${s.puts.length}` } } }))
@@ -19,6 +19,7 @@ vi.mock('@/services/supabase', () => {
     s.saved.push(row); return { data: null, error: null }
   })
   const read = (table: string) => {
+    if (table === 'projects' && flags.hang) return new Promise(() => {})
     if (table === 'projects') return { data: { name: 'Obra DEMONSTRATIVA', status: 'in_progress', archived_at: null }, error: null }
     if (table === 'technical_responsibilities') return flags.failRead ? { data: null, error: { message: 'Falha DEMONSTRATIVA' } } : { data: s.rows, error: null }
     if (table === 'documents') return { data: s.docs, error: null }
@@ -33,12 +34,25 @@ vi.mock('@/services/supabase', () => {
   return { supabase: { from: (table: string) => ({ select: () => chain(() => read(table)), insert: save, update }) } }
 })
 
-beforeEach(() => { flags.failRead = false; s.failSave = 1; s.saved = []; s.puts = []; s.rows = []; s.errors = []; s.tried = []; s.updatedIds = []; s.docs = [] })
+beforeEach(() => { flags.failRead = false; flags.hang = false; s.failSave = 1; s.saved = []; s.puts = []; s.rows = []; s.errors = []; s.tried = []; s.updatedIds = []; s.docs = [] })
 
 const row = {
   id: 'r1', type: 'ART', council: 'CREA', number: '111', professional_name: 'Profissional DEMONSTRATIVO', uf: 'SP',
   registered_on: '2026-12-01', closed_on: null, status: 'active', activities: ['execution'], parent_id: null, document_version_id: 'versao-0',
 }
+
+it('rede que não responde: depois de 15 s sai do "Carregando" e diz para conferir a internet', async () => {
+  vi.useFakeTimers()
+  flags.hang = true
+  const view = mount(View, { props: { orgId: 'org', projectId: 'obra' } })
+  await flushPromises()
+  expect(view.text()).toContain('Carregando')
+  await vi.advanceTimersByTimeAsync(15_000)
+  expect(view.text()).not.toContain('Carregando')
+  expect(view.get('[role="alert"]').text()).toContain('O servidor não respondeu')
+  view.unmount()
+  vi.useRealTimers()
+})
 
 async function openForm(label: RegExp) {
   const view = mount(View, { props: { orgId: 'org', projectId: 'obra' }, attachTo: document.body })

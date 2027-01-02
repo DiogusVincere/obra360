@@ -88,7 +88,14 @@ async function loadRows() {
   }
 }
 
+// Rede que cai sem o aparelho perceber: o pedido não falha nem responde, e "Carregando" ficaria para sempre (como em Relatórios).
+const LOAD_TIMEOUT_MS = 15_000
+let loadRequest = 0
 watch([() => props.orgId, () => props.projectId], async () => {
+  const request = ++loadRequest
+  const late = new Promise<never>((_, reject) => {
+    setTimeout(() => reject(new Error('O servidor não respondeu. Confira a internet e tente novamente.')), LOAD_TIMEOUT_MS)
+  })
   project.value = null
   rows.value = []
   availablePdfs.value = []
@@ -96,14 +103,22 @@ watch([() => props.orgId, () => props.projectId], async () => {
   error.value = ''
   loading.value = true
   try {
-    const { data, error } = await supabase.from('projects').select('name, archived_at, status')
-      .eq('organization_id', props.orgId).eq('id', props.projectId).maybeSingle()
+    const { data, error } = await Promise.race([supabase.from('projects').select('name, archived_at, status')
+      .eq('organization_id', props.orgId).eq('id', props.projectId).maybeSingle(), late])
     if (error) throw error
-    edit.value = (await workspaceAccess(props.orgId)).edit && !!data && !data.archived_at && data.status !== 'archived'
+    const access = await Promise.race([workspaceAccess(props.orgId), late])
+    // Resposta de outra obra (a tela trocou) ou que chegou depois do prazo é descartada.
+    if (request !== loadRequest) return
+    edit.value = access.edit && !!data && !data.archived_at && data.status !== 'archived'
     project.value = data?.name ?? null
-    if (data) await loadRows()
-  } catch (err) { error.value = errorMessage(err) }
-  finally { loading.value = false }
+    if (data) await Promise.race([loadRows(), late])
+  } catch (err) {
+    if (request === loadRequest) {
+      loadRequest++
+      error.value = errorMessage(err)
+      loading.value = false
+    }
+  } finally { if (request === loadRequest) loading.value = false }
 }, { immediate: true })
 
 // Id do registro novo, gerado uma vez por formulário: repetir depois de perder a resposta não cria outro registro.
