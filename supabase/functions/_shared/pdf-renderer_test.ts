@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { CLOUDFLARE_API, CloudflarePdfRenderer, PdfLimitError, rendererBase } from './pdf-renderer.ts'
+import { CLOUDFLARE_API, CloudflarePdfRenderer, PdfLimitError, PdfNotStartedError, rendererBase, trackRenderer } from './pdf-renderer.ts'
 
 describe('limite da Cloudflare (429)', () => {
   afterEach(() => { vi.unstubAllGlobals() })
@@ -49,5 +49,27 @@ describe('rendererBase', () => {
     'http://kong.exemplo.com:8000', 'http://user@kong:8000', '',
   ])('fora da pilha local (SUPABASE_URL %s), a variável é ignorada', (supabase) => {
     expect(rendererBase(env({ SUPABASE_URL: supabase, CLOUDFLARE_PDF_API_BASE: 'http://127.0.0.1:5189' }))).toBe(CLOUDFLARE_API)
+  })
+})
+
+describe('navegador usado ou não (devolução da cota diária)', () => {
+  afterEach(() => { vi.unstubAllGlobals() })
+  it('sem configuração ou sem conexão, a falha é de antes de usar o navegador', async () => {
+    await expect(new CloudflarePdfRenderer('', '').render('<p>x</p>', { footer: '' })).rejects.toBeInstanceOf(PdfNotStartedError)
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('fetch failed') }))
+    await expect(new CloudflarePdfRenderer('conta', 'token').render('<p>x</p>', { footer: '' })).rejects.toBeInstanceOf(PdfNotStartedError)
+  })
+  it('tempo esgotado ou erro do serviço contam; limite do serviço e falha antes da chamada não', async () => {
+    const failing = (error: Error) => trackRenderer({ render: async () => { throw error } })
+    const timeout = Object.assign(new Error('timeout'), { name: 'TimeoutError' })
+    let r = failing(timeout)
+    expect(r.unused()).toBe(true)
+    await r.render('', { footer: '' }).catch(() => undefined)
+    expect(r.unused(timeout)).toBe(false)
+    expect(r.unused(new Error('Renderização de PDF indisponível'))).toBe(false)
+    expect(r.unused(new PdfLimitError('limite'))).toBe(true)
+    r = failing(new PdfNotStartedError('x'))
+    await r.render('', { footer: '' }).catch(() => undefined)
+    expect(r.unused(new PdfNotStartedError('x'))).toBe(true)
   })
 })

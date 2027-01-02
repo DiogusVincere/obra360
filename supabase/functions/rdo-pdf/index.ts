@@ -1,7 +1,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.120.1'
 import { publicKey, serverKey } from '../_shared/server-key.ts'
 import { friendlyMessage } from '../_shared/errors.ts'
-import { CloudflarePdfRenderer, isPdf, MAX_PDF_BYTES, PdfLimitError, rendererBase } from '../_shared/pdf-renderer.ts'
+import { CloudflarePdfRenderer, isPdf, MAX_PDF_BYTES, PdfLimitError, rendererBase, trackRenderer } from '../_shared/pdf-renderer.ts'
 import type { RdoPdfSource } from './template-v1.ts'
 import { DEFAULT_APP_NAME, RdoPdfTooLargeError, renderRdoPdf } from './template-v2.ts'
 
@@ -82,9 +82,11 @@ Deno.serve(async (request) => {
 
   // Falha depois da reserva devolve a vez a uma nova tentativa, sem esperar os dois minutos.
   // Se a liberação também falhar, a reserva expira sozinha.
-  const release = async (failure: Response) => {
+  // unused: o navegador da Cloudflare não chegou a ser usado, e a tentativa volta para a cota diária.
+  const release = async (failure: Response, unused = false) => {
     if (reservation.canRender && reservation.leaseToken) {
-      await server.rpc('release_rdo_pdf', { ...access, p_export: reservation.id, p_lease: reservation.leaseToken }).then(() => undefined, () => undefined)
+      await server.rpc('release_rdo_pdf', { ...access, p_export: reservation.id, p_lease: reservation.leaseToken, p_unused: unused })
+        .then(() => undefined, () => undefined)
     }
     return failure
   }
@@ -94,23 +96,25 @@ Deno.serve(async (request) => {
     // Sem a reserva vigente ninguém sela o hash: outro pedido está gerando ou finalizando este PDF.
     if (!reservation.canRender || !reservation.leaseToken) return fail('Este PDF está sendo preparado. Tente novamente em instantes.', 503)
     const { data: stored, error: listError } = await bucket.list(prefix, { search: 'display' })
-    if (listError) return release(fail('Arquivo indisponível no armazenamento', 502))
+    if (listError) return release(fail('Arquivo indisponível no armazenamento', 502), true)
     if (!stored.some((object) => object.name === 'display')) {
+      let renderer: ReturnType<typeof trackRenderer> | null = null
       try {
-        if (reservation.source?.version !== 1) return release(fail('Versão do RDO indisponível para exportação', 409))
+        if (reservation.source?.version !== 1) return release(fail('Versão do RDO indisponível para exportação', 409), true)
         const account = Deno.env.get('CLOUDFLARE_ACCOUNT_ID') ?? ''
         const apiToken = Deno.env.get('CLOUDFLARE_API_TOKEN') ?? ''
         // Sem segredos não adianta tentar de novo: avisa que falta configuração.
-        if (!/^[a-z0-9]+$/i.test(account) || !apiToken) return release(fail('A geração de PDF ainda não foi configurada neste ambiente. Avise o administrador da conta ou o suporte.', 503))
-        const renderer = new CloudflarePdfRenderer(account, apiToken, rendererBase((name) => Deno.env.get(name)))
+        if (!/^[a-z0-9]+$/i.test(account) || !apiToken) return release(fail('A geração de PDF ainda não foi configurada neste ambiente. Avise o administrador da conta ou o suporte.', 503), true)
+        renderer = trackRenderer(new CloudflarePdfRenderer(account, apiToken, rendererBase((name) => Deno.env.get(name))))
         const bytes = await renderRdoPdf(renderer, reservation.source, reservation.id, reservation.createdAt, { appName })
         const { error: uploadError } = await bucket.upload(key, bytes, { contentType: 'application/pdf', upsert: false })
         // Conflito de gravação é tratado abaixo: prevalecem os bytes já armazenados.
         if (uploadError && !/exist|duplicate/i.test(uploadError.message)) throw uploadError
       } catch (error) {
-        if (error instanceof RdoPdfTooLargeError) return release(fail(error.message, 409))
-        if (error instanceof PdfLimitError) return release(fail(error.message, 429))
-        return release(fail('Não foi possível gerar o PDF. Tente novamente.', 502))
+        const unused = !renderer || renderer.unused(error)
+        if (error instanceof RdoPdfTooLargeError) return release(fail(error.message, 409), unused)
+        if (error instanceof PdfLimitError) return release(fail(error.message, 429), unused)
+        return release(fail('Não foi possível gerar o PDF. Tente novamente.', 502), unused)
       }
     }
     // Se outro pedido gravou primeiro, ou se a confirmação se perdeu, prevalecem os bytes já armazenados.

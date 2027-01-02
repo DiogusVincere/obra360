@@ -2,7 +2,7 @@
 -- inserção, registros de progresso, cota diária de PDF, cotas por hora no limite exato e imutabilidade do ledger.
 -- Os tetos reais são trocados dentro da transação por valores pequenos.
 begin;
-select plan(84);
+select plan(93);
 \ir _fixtures.inc
 
 create function tests.t41(p_n int) returns uuid language sql immutable as $$
@@ -314,13 +314,19 @@ select set_config('request.jwt.claims', json_build_object('sub', tests.t41(951),
 select throws_ok($$ insert into public.audit_logs (organization_id, table_name, row_id, action, actor_id)
   values (tests.t41(900), 't41', '6', 'INSERT', tests.t41(951)) $$, 'PT429', null,
   'Empresa acima do teto na hora é recusada, mesmo para outra pessoa');
+select lives_ok($$ insert into public.audit_logs (organization_id, table_name, row_id, action, actor_id)
+  values (null, 't41', '7', 'INSERT', tests.t41(951)) $$, 'Registro sem empresa conta só na pessoa');
+select is((select array_agg(c.actor_key::text || ':' || c.org_key::text order by c.actor_key) from app.write_counters c
+  where c.hour = date_trunc('hour', now()) and c.actor_key in (tests.t41(950), tests.t41(951))),
+  array[tests.t41(950)::text || ':' || tests.t41(900)::text, tests.t41(951)::text || ':00000000-0000-0000-0000-000000000000'],
+  'Cada pessoa tem a própria linha de contador por empresa; empresa ausente vira o uuid nulo');
 select set_config('request.jwt.claims', '', true);
 create or replace function app.audit_write_limits() returns table (actor_per_hour integer, org_per_hour integer)
 language sql immutable set search_path = '' as $$ select 20000, 60000 $$;
 
 -- ---------------------------------------------------------------- EAP: teto depois da trava (2)
-select ok(pg_get_functiondef('public.duplicate_wbs_subtree'::regproc) ~ 'pg_advisory_xact_lock[^;]*;\s+if \(select count',
-  'Duplicar confere o teto da EAP depois da trava da obra');
+select ok(pg_get_functiondef('public.duplicate_wbs_subtree'::regproc) ~ 'pg_advisory_xact_lock\(hashtext\(root\.project_id::text\)\).*can_manage_projects.*if \(select count',
+  'Duplicar relê o item e o papel e confere o teto da EAP depois da trava da obra');
 select ok(pg_get_functiondef('public.apply_wbs_template'::regproc) like '%wbs_max_nodes()%wbs_max_checked%',
   'Aplicar modelo confere o teto uma vez, depois da trava');
 
@@ -341,6 +347,31 @@ select lives_ok($$ select public.reserve_project_pdf(tests.uid('eng_a'), tests.o
   'Três PDFs da obra em envio ao mesmo tempo passam');
 select throws_ok($$ select public.reserve_project_pdf(tests.uid('eng_a'), tests.org('A'), tests.t41(1)) $$, 'P0429', null,
   'O quarto PDF em envio ao mesmo tempo espera');
+
+-- ---------------------------------------------------------------- devolução da tentativa de PDF (7)
+delete from app.pdf_render_attempts;
+create or replace function app.pdf_daily_limits() returns table (org_per_day int, global_per_day int)
+language sql stable set search_path = '' as $$ select 15, 40 $$;
+create temp table t41_lease (n int primary key, token uuid);
+create function tests.t41_prepare(p_n int) returns void language sql as $$
+  insert into t41_lease select p_n, (public.prepare_report_pdf(tests.uid('admin_b'), tests.org('B'), tests.t41(2), tests.t41(p_n),
+    'photo', tests.t41_today(), tests.t41_today(), false) ->> 'leaseToken')::uuid;
+$$;
+create function tests.t41_release(p_n int, p_unused boolean) returns boolean language sql as $$
+  select public.release_report_pdf(tests.uid('admin_b'), tests.org('B'), tests.t41(2), tests.t41(p_n),
+    (select token from t41_lease where n = p_n), p_unused);
+$$;
+select tests.t41_prepare(340);
+select ok(tests.t41_release(340, true), 'Navegador não usado: a reserva é solta');
+select is((select count(*)::int from app.pdf_render_attempts), 0, 'E a tentativa volta para a cota');
+select is(tests.t41_release(340, true), false, 'A mesma reserva não devolve duas vezes');
+select tests.t41_prepare(341);
+select ok(tests.t41_release(341, false), 'Navegador usado: a reserva é solta sem devolver');
+select is((select count(*)::int from app.pdf_render_attempts), 1, 'A tentativa que usou o navegador continua contada');
+select tests.t41_prepare(342);
+select ok(tests.t41_release(342, true), 'Outra reserva devolve a própria tentativa');
+select is((select count(*)::int from app.pdf_render_attempts where lease = (select token from t41_lease where n = 341)), 1,
+  'A devolução não apaga a tentativa de outra reserva');
 
 select * from finish();
 rollback;

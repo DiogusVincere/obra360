@@ -17,23 +17,26 @@
 --    geral de app.assert_storage_room, nunca no teto da empresa nem no da pessoa.
 -- 8. Freio de escrita: save_daily_report_draft não regrava (nem audita) linha sem mudança; e um teto de gravações
 --    auditadas por pessoa e por empresa por hora (app.audit_write_limits()), num gatilho por comando em audit_logs, com
---    contador por hora em app.write_counters. Só conta quem usa o app com o papel authenticated (service_role, cron e
+--    contador em app.write_counters (uma linha por hora, empresa e pessoa; sem linha quente por empresa). Só conta quem usa o app com o papel authenticated (service_role, cron e
 --    migrações ficam de fora). Código PT429: o PostgREST responde HTTP 429, e a fila do aparelho espera e tenta de novo.
 -- 9. EAP: modelo e duplicação conferem o teto uma vez, depois da trava da obra; o gatilho por comando não reconta a
 --    obra a cada item copiado por essas funções.
 -- 10. Tamanho de texto (NOT VALID) em clients, projects, documents e document_versions, iguais aos formulários.
 -- 11. Reservas abertas ao mesmo tempo: até 3 fotos e 3 PDFs da obra por pessoa (a fila envia uma foto por vez).
+-- 12. Cota diária de PDF: a tentativa volta quando o navegador da Cloudflare nem foi usado (release_*_pdf com
+--     p_unused, amarrado à reserva e à pessoa, uma vez só).
 --
 -- Reversão: recriar create_organization (20270105000100), app.assert_storage_room, take_progress_snapshot e
 -- prepare_report_pdf (20270107000300) e prepare_rdo_pdf (20261214000200) a partir das migrações anteriores;
 -- drop trigger wbs_nodes_max_nodes on public.wbs_nodes; drop function app.wbs_nodes_check_max(),
--- app.assert_pdf_daily_quota(uuid, uuid, text), app.pdf_daily_limits(), app.storage_owner_limit();
+-- app.assert_pdf_daily_quota(uuid, uuid, text, uuid), app.pdf_daily_limits(), app.storage_owner_limit();
 -- drop table app.pdf_render_attempts; alter table public.projects drop constraint projects_name_length,
 -- drop constraint projects_code_length. Itens 7 a 11: recriar app.storage_used, finalize_rdo_pdf,
 -- save_daily_report_draft, apply_wbs_template, duplicate_wbs_subtree, reserve_project_photo e reserve_project_pdf das
 -- migrações anteriores; drop trigger audit_logs_write_limit on public.audit_logs; drop function
--- app.audit_logs_write_limit(), app.audit_write_limits(); drop table app.write_counters; drop constraints *_length das
--- tabelas do item 10.
+-- app.audit_logs_write_limit(), app.audit_write_limits(); drop table app.write_counters; drop constraints *_length
+-- das tabelas do item 10. Item 12: drop de release_report_pdf e release_rdo_pdf de 6 argumentos e recriação das de 5
+-- (20261223000100, 20261214000200), com os mesmos grants.
 
 -- ---------------------------------------------------------------- 1. empresas por pessoa
 create or replace function public.create_organization(
@@ -196,7 +199,9 @@ create table app.pdf_render_attempts (
   kind text not null check (kind in ('report', 'rdo')),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  created_by uuid not null references auth.users(id)
+  created_by uuid not null references auth.users(id),
+  -- Reserva que gastou a tentativa: só ela devolve, uma vez (release_*_pdf com p_unused).
+  lease uuid unique
 );
 alter table app.pdf_render_attempts enable row level security;
 alter table app.pdf_render_attempts force row level security;
@@ -212,7 +217,7 @@ language sql stable set search_path = '' as $$ select 15, 40 $$;
 
 -- Conta a tentativa de geração (relatório e RDO somados) ou recusa com P0429. Trava global: as tentativas do dia
 -- inteiro são serializadas (poucas por dia). Sempre a última trava pedida por quem chama.
-create function app.assert_pdf_daily_quota(p_org uuid, p_actor uuid, p_kind text)
+create function app.assert_pdf_daily_quota(p_org uuid, p_actor uuid, p_kind text, p_lease uuid)
 returns void language plpgsql security definer set search_path = '' as $$
 declare
   v_limit record;
@@ -222,27 +227,27 @@ begin
   perform pg_advisory_xact_lock(hashtextextended('pdf-daily:global', 0));
   if (select count(*) from app.pdf_render_attempts a where a.organization_id = p_org and a.created_at >= v_day)
       >= v_limit.org_per_day then
-    raise exception 'Sua empresa chegou ao limite de % PDFs por dia (relatórios e RDOs somados) do plano gratuito. Tente de novo depois das 21h (horário de Brasília), quando a cota renova.',
+    raise exception 'Sua empresa chegou ao limite de % PDFs por dia (relatórios e RDOs somados) do plano gratuito. A cota renova todo dia às 21h (horário de Brasília).',
       v_limit.org_per_day using errcode = 'P0429';
   end if;
   -- Até 3 empresas por pessoa: somadas, elas têm o mesmo teto de uma (senão uma pessoa esgota a cota global).
   if (select count(*) from app.pdf_render_attempts a join public.organizations o on o.id = a.organization_id
       where o.created_by = (select x.created_by from public.organizations x where x.id = p_org) and a.created_at >= v_day)
       >= v_limit.org_per_day then
-    raise exception 'As empresas criadas pela mesma pessoa chegaram juntas ao limite de % PDFs por dia (relatórios e RDOs somados) do plano gratuito. Tente de novo depois das 21h (horário de Brasília), quando a cota renova.',
+    raise exception 'As empresas criadas pela mesma pessoa chegaram juntas ao limite de % PDFs por dia (relatórios e RDOs somados) do plano gratuito. A cota renova todo dia às 21h (horário de Brasília).',
       v_limit.org_per_day using errcode = 'P0429';
   end if;
   if (select count(*) from app.pdf_render_attempts a where a.created_at >= v_day) >= v_limit.global_per_day then
-    raise exception 'O limite diário de geração de PDF do Obra360 foi atingido, e isso não é problema só da sua empresa. Tente de novo depois das 21h (horário de Brasília), quando ele renova.'
+    raise exception 'O limite diário de geração de PDF do Obra360 foi atingido, e isso não é problema só da sua empresa. A cota renova todo dia às 21h (horário de Brasília).'
       using errcode = 'P0429';
   end if;
   -- Linhas de dias anteriores não servem mais: até 500 por chamada.
   delete from app.pdf_render_attempts where id in (
     select a.id from app.pdf_render_attempts a where a.created_at < v_day - interval '1 day' limit 500);
-  insert into app.pdf_render_attempts (organization_id, kind, created_by) values (p_org, p_kind, p_actor);
+  insert into app.pdf_render_attempts (organization_id, kind, created_by, lease) values (p_org, p_kind, p_actor, p_lease);
 end;
 $$;
-revoke execute on function app.assert_pdf_daily_quota(uuid, uuid, text) from public, anon, authenticated, service_role;
+revoke execute on function app.assert_pdf_daily_quota(uuid, uuid, text, uuid) from public, anon, authenticated, service_role;
 
 
 create or replace function public.prepare_report_pdf(p_actor uuid, p_org uuid, p_project uuid, p_report uuid,
@@ -294,7 +299,7 @@ begin
     where l.expires_at <= clock_timestamp()
     returning token into v_token;
     -- Nova tentativa de gerar (inclusive repetir o mesmo relatório depois de uma falha): gasta a cota diária.
-    if v_token is not null then perform app.assert_pdf_daily_quota(p_org, p_actor, 'report'); end if;
+    if v_token is not null then perform app.assert_pdf_daily_quota(p_org, p_actor, 'report', v_token); end if;
   end if;
   return jsonb_build_object('id', r.id, 'createdAt', r.created_at, 'leaseToken', v_token,
     'source', case when v_token is not null then r.data end, 'pdfSha256', r.pdf_sha256);
@@ -411,7 +416,7 @@ begin
         where organization_id = p_org and rendered and created_at > now() - interval '1 hour') >= 120) then
     raise exception 'Limite de gerações de PDF atingido. Tente mais tarde.' using errcode = 'P0429';
   end if;
-  if can_render then perform app.assert_pdf_daily_quota(p_org, p_actor, 'rdo'); end if;
+  if can_render then perform app.assert_pdf_daily_quota(p_org, p_actor, 'rdo', lease); end if;
   -- Limpeza só no caminho de sucesso (recusas fazem rollback e não gastariam escrita à toa). As cotas olham a última
   -- hora; linhas com mais de 2 h não servem mais. Até 500 por chamada, pelo índice (organization_id, created_at).
   delete from app.daily_report_pdf_attempts where id in (
@@ -728,15 +733,19 @@ begin
 end;
 $$;
 
+-- Uma linha por hora, empresa e pessoa: cada pessoa só trava a própria linha (duas pessoas da mesma empresa não esperam
+-- uma pela outra). O total da empresa é a soma das linhas da hora, lida sem trava: em gravações simultâneas pode passar
+-- um pouco do teto. Empresa ou pessoa ausente no registro vira o uuid nulo (00000000-...).
 create table app.write_counters (
   hour timestamptz not null,
-  scope text not null check (scope in ('actor', 'org')),
-  key uuid not null,
+  org_key uuid not null,
+  actor_key uuid not null,
   writes integer not null,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  primary key (hour, scope, key)
+  primary key (hour, org_key, actor_key)
 );
+create index write_counters_actor_idx on app.write_counters (hour, actor_key);
 alter table app.write_counters enable row level security;
 alter table app.write_counters force row level security;
 revoke all on app.write_counters from public, anon, authenticated, service_role;
@@ -752,6 +761,7 @@ create function app.audit_logs_write_limit()
 returns trigger language plpgsql security definer set search_path = '' as $$
 declare
   v_hour timestamptz := date_trunc('hour', now());
+  v_zero constant uuid := '00000000-0000-0000-0000-000000000000';
   v_limit record;
 begin
   -- Só quem usa o app (papel authenticated no token). Funções de servidor trocam o token por um sem papel.
@@ -759,14 +769,19 @@ begin
     return null;
   end if;
   select * into v_limit from app.audit_write_limits();
-  insert into app.write_counters as c (hour, scope, key, writes)
-  select v_hour, 'actor', r.actor_id, count(*) from new_rows r where r.actor_id is not null group by r.actor_id
-  union all
-  select v_hour, 'org', r.organization_id, count(*) from new_rows r where r.organization_id is not null group by r.organization_id
-  on conflict (hour, scope, key) do update set writes = c.writes + excluded.writes, updated_at = now();
-  if exists (select 1 from app.write_counters c where c.hour = v_hour and (
-      (c.scope = 'actor' and c.writes > v_limit.actor_per_hour and c.key in (select r.actor_id from new_rows r))
-      or (c.scope = 'org' and c.writes > v_limit.org_per_hour and c.key in (select r.organization_id from new_rows r)))) then
+  -- Ordem fixa das chaves: comandos com várias linhas travam sempre na mesma sequência.
+  insert into app.write_counters as c (hour, org_key, actor_key, writes)
+  select v_hour, coalesce(r.organization_id, v_zero), coalesce(r.actor_id, v_zero), count(*)::int
+  from new_rows r group by 2, 3 order by 2, 3
+  on conflict (hour, org_key, actor_key) do update set writes = c.writes + excluded.writes, updated_at = now();
+  if exists (select 1 from app.write_counters c
+      where c.hour = v_hour and c.actor_key <> v_zero
+        and c.actor_key in (select r.actor_id from new_rows r)
+      group by c.actor_key having sum(c.writes) > v_limit.actor_per_hour)
+    or exists (select 1 from app.write_counters c
+      where c.hour = v_hour and c.org_key <> v_zero
+        and c.org_key in (select r.organization_id from new_rows r)
+      group by c.org_key having sum(c.writes) > v_limit.org_per_hour) then
     raise exception 'Muitas gravações em pouco tempo (mais de % por pessoa ou % por empresa em uma hora, no plano gratuito). Tente de novo em alguns minutos; o que está na fila do aparelho é enviado sozinho depois.',
       v_limit.actor_per_hour, v_limit.org_per_hour using errcode = 'PT429';
   end if;
@@ -889,6 +904,14 @@ begin
   end if;
   -- Mesma trava do gatilho da EAP: a contagem vê o que outra cópia simultânea gravou.
   perform pg_advisory_xact_lock(hashtext(root.project_id::text));
+  -- Depois da espera: relê o item (caminho e posição atuais) e refaz as checagens de papel e de obra.
+  select * into root from public.wbs_nodes where id = p_node and project_id = root.project_id;
+  if not found or not app.can_manage_projects(root.organization_id) then
+    raise exception 'Sem permissão para alterar a EAP' using errcode = 'insufficient_privilege';
+  end if;
+  if not app.project_open_for_wbs(root.organization_id, root.project_id) then
+    raise exception 'Obra arquivada ou cancelada não pode ser alterada' using errcode = 'check_violation';
+  end if;
   if (select count(*) from public.wbs_nodes n
         where n.organization_id = root.organization_id and n.project_id = root.project_id)
       + (select count(*) from public.wbs_nodes n
@@ -1048,3 +1071,62 @@ begin
   return reserved;
 end;
 $$;
+
+-- ---------------------------------------------------------------- 12. devolução da tentativa de PDF
+-- A função de PDF solta a reserva quando falha. Se o navegador da Cloudflare nem chegou a ser usado (serviço não
+-- configurado, conteúdo grande demais, recusa pelo limite do próprio serviço, queda antes da chamada), ela pede
+-- p_unused: a tentativa amarrada a esta reserva e a esta pessoa volta para a cota. Se o navegador abriu, conta.
+drop function public.release_report_pdf(uuid, uuid, uuid, uuid, uuid);
+create function public.release_report_pdf(p_actor uuid, p_org uuid, p_project uuid, p_report uuid, p_lease uuid,
+  p_unused boolean default false)
+returns boolean language plpgsql security definer set search_path = '' as $$
+begin
+  perform app.c03_set_actor(p_actor);
+  perform app.c03_assert_manager(p_org, p_project);
+  perform 1 from public.report_snapshots where id = p_report and organization_id = p_org
+    and project_id = p_project and pdf_sha256 is null for update;
+  if not found then return false; end if;
+  delete from app.report_pdf_leases where report_id = p_report and token = p_lease;
+  if not found then return false; end if;
+  if coalesce(p_unused, false) then
+    delete from app.pdf_render_attempts
+    where lease = p_lease and organization_id = p_org and created_by = p_actor and kind = 'report';
+  end if;
+  return true;
+end;
+$$;
+revoke execute on function public.release_report_pdf(uuid, uuid, uuid, uuid, uuid, boolean) from public, anon, authenticated;
+grant execute on function public.release_report_pdf(uuid, uuid, uuid, uuid, uuid, boolean) to service_role;
+
+drop function public.release_rdo_pdf(uuid, uuid, uuid, uuid, uuid);
+create function public.release_rdo_pdf(p_actor uuid, p_org uuid, p_project uuid, p_export uuid, p_lease uuid,
+  p_unused boolean default false)
+returns boolean language plpgsql security definer set search_path = '' as $$
+declare
+  export app.daily_report_exports;
+begin
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', p_actor)::text, true);
+  perform set_config('request.jwt.claim.sub', p_actor::text, true);
+  perform app.assert_rdo_project(p_org, p_project, true);
+  select * into export from app.daily_report_exports
+  where organization_id = p_org and project_id = p_project and id = p_export for update;
+  if not found then raise exception 'Exportação indisponível' using errcode = '42501'; end if;
+  perform app.assert_rdo_project(p_org, p_project, true);
+  if export.pdf_sha256 is not null then
+    return false;
+  end if;
+  delete from app.daily_report_pdf_leases where export_id = p_export and lease_token = p_lease;
+  if not found then return false; end if;
+  if coalesce(p_unused, false) then
+    delete from app.pdf_render_attempts
+    where lease = p_lease and organization_id = p_org and created_by = p_actor and kind = 'rdo';
+  end if;
+  return true;
+end;
+$$;
+revoke execute on function public.release_rdo_pdf(uuid, uuid, uuid, uuid, uuid, boolean) from public, anon, authenticated;
+grant execute on function public.release_rdo_pdf(uuid, uuid, uuid, uuid, uuid, boolean) to service_role;
+
+-- Constantes e função de gatilho novas: ninguém chama direto.
+revoke execute on function app.storage_owner_limit(), app.pdf_daily_limits(), app.wbs_nodes_check_max()
+  from public, anon, authenticated, service_role;

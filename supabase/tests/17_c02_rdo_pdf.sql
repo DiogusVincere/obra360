@@ -62,7 +62,7 @@ select ok(has_function_privilege('service_role', signature, 'EXECUTE')
 from (values
   ('public.prepare_rdo_pdf(uuid,uuid,uuid,date,date)'),
   ('public.finalize_rdo_pdf(uuid,uuid,uuid,uuid,bigint,text,uuid)'),
-  ('public.release_rdo_pdf(uuid,uuid,uuid,uuid,uuid)')
+  ('public.release_rdo_pdf(uuid,uuid,uuid,uuid,uuid,boolean)')
 ) as rpc(signature);
 select ok(c.relrowsecurity and c.relforcerowsecurity, c.relname || ' exige FORCE RLS')
 from pg_class c where c.oid in ('app.daily_report_exports'::regclass, 'app.daily_report_pdf_files'::regclass,
