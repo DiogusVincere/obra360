@@ -71,8 +71,9 @@ export default defineConfig(({ mode }) => {
               // sinal NO_ABORT do #44, minúsculo e usado por várias APIs (sozinho, virava um arquivo a mais). unsavedEdits e pwa.ts (#39) e
               // callbackFailure já vão na entrada; no grupo deixam de ser arquivos próprios (ensaio: entrada 13 → 11). pinnedUser
               // também (já vai no index via supabase): com o readOnlyMode (#52) no núcleo, separado formava ciclo entre chunks.
+              // errors.ts: o portal também o usa (loadError.ts); no grupo offline, levaria o Dexie para o portal.
               { name: 'nucleo', priority: 2,
-                test: /src[\\/]features[\\/]offline[\\/](rawDb|lazy|cleanupBarrier|sessionCache|readOnlyMode)\.ts|src[\\/]shared[\\/]lib[\\/](abort|unsavedEdits)\.ts|src[\\/]app[\\/]pwa\.ts|src[\\/]features[\\/]auth[\\/]callbackFailure\.ts|src[\\/]services[\\/]pinnedUser\.ts|vite\/preload-helper|plugin-vue:export-helper/ },
+                test: /src[\\/]features[\\/]offline[\\/](rawDb|lazy|cleanupBarrier|sessionCache|readOnlyMode|errors)\.ts|src[\\/]shared[\\/]lib[\\/](abort|unsavedEdits)\.ts|src[\\/]app[\\/]pwa\.ts|src[\\/]features[\\/]auth[\\/]callbackFailure\.ts|src[\\/]services[\\/]pinnedUser\.ts|vite\/preload-helper|plugin-vue:export-helper/ },
               // Fila offline + Dexie: só as telas da equipe baixam (o portal não importa nada daqui; o bundle-budget confere).
               // Inclui as APIs das telas de campo: os handlers da fila (features/*/offline.ts) já as importam, então vêm junto
               // com este chunk em toda tela da equipe. Separadas, eram arquivos a mais na 2ª leva (ensaio #31: 17 > 16).

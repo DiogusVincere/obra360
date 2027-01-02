@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { trapFocusKeydown } from '../focusTrap'
+import { lockScroll } from '../scrollLock'
 
 const props = defineProps<{
   open: boolean
@@ -13,6 +14,7 @@ const emit = defineEmits<{
 const dialogRef = ref<HTMLElement | null>(null)
 const closeBtnRef = ref<HTMLButtonElement | null>(null)
 let opener: HTMLElement | null = null
+let releaseScroll: (() => void) | null = null
 
 function handleKeydown(event: KeyboardEvent) {
   if (!props.open) return
@@ -30,10 +32,13 @@ watch(
     if (isOpen) {
       opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
       document.addEventListener('keydown', handleKeydown)
+      releaseScroll ??= lockScroll()
       await nextTick()
       closeBtnRef.value?.focus()
     } else {
       document.removeEventListener('keydown', handleKeydown)
+      releaseScroll?.()
+      releaseScroll = null
       const returnFocusTo = opener
       opener = null
       await nextTick()
@@ -44,6 +49,8 @@ watch(
 
 onBeforeUnmount(() => {
   document.removeEventListener('keydown', handleKeydown)
+  releaseScroll?.()
+  releaseScroll = null
 })
 </script>
 

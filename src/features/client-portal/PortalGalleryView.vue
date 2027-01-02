@@ -2,6 +2,7 @@
 import { computed, inject, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { isUuid, listPortalPhotos, type PortalPhotoItem } from './api'
+import { portalLoadError } from './loadError'
 import PhotoLightbox from './components/PhotoLightbox.vue'
 import PortalBadge from './components/PortalBadge.vue'
 import PortalPhotoThumb from './components/PortalPhotoThumb.vue'
@@ -97,10 +98,10 @@ async function fetchPhotos(append = false, keep = false) {
       if (route.query.etapa || route.query.servico) void router.replace({ query: { ...route.query, etapa: undefined, servico: undefined } })
       else void fetchPhotos(false)
     }
-  } catch {
+  } catch (e) {
     if (req !== loadSeq) return
-    if (append) moreError.value = 'Não foi possível carregar mais fotos agora. Verifique sua internet e tente novamente.'
-    else error.value = 'Não foi possível carregar as fotos agora. Verifique sua internet e tente novamente.'
+    if (append) moreError.value = portalLoadError(e, 'mais fotos')
+    else error.value = portalLoadError(e, 'as fotos')
   } finally {
     if (req === loadSeq) {
       loading.value = false

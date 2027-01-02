@@ -157,12 +157,24 @@ async function acknowledge(target: string, state: Acknowledgment, type: 'project
     <p role="alert">
       {{ error }}
     </p>
+    <button
+      v-if="error && !updateState"
+      type="button"
+      class="portal-btn-secondary"
+      @click="load"
+    >
+      Tentar de novo
+    </button>
   </div>
   <section
     v-else-if="reports.length || error"
     aria-label="Relatórios publicados"
   >
     <h2>Relatórios publicados</h2>
+    <p class="muted">
+      Para registrar a ciência de um relatório: toque em "Carregar PDF", depois em "Abrir PDF (nova aba)" ou "Baixar PDF" e leia o
+      relatório. Só então aparece o botão "Registrar ciência". Se o PDF não abrir no app instalado, tente no navegador do celular.
+    </p>
     <p role="status">
       {{ pdfStatus }}
     </p>
@@ -194,6 +206,15 @@ async function acknowledge(target: string, state: Acknowledgment, type: 'project
         @click="opened.viewed = true"
       >
         Abrir PDF (nova aba)
+      </a>
+      <a
+        v-if="opened?.id === report.id"
+        :href="opened.url"
+        :download="`relatorio-${report.period_start}.pdf`"
+        :aria-label="`Baixar PDF: ${reportTitle(report.kind)} (${formatReportDay(report.period_start)} a ${formatReportDay(report.period_end)})`"
+        @click="opened.viewed = true"
+      >
+        Baixar PDF
       </a>
       <template v-if="report.can_acknowledge || report.acknowledged_at">
         <p :id="`ack-notice-${report.id}`">
