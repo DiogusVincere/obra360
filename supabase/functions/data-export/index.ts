@@ -5,7 +5,7 @@ import { isSchedulerCall, publicKey, schedulerHeaders, serverKey } from '../_sha
 import { readBody } from '../_shared/body.ts'
 import { filePath, planFileParts, ZipWriter, type StoredFile } from '../_shared/archive.ts'
 import { sha256Hex } from '../_shared/image.ts'
-import { dataPart, initialState, type DataState } from './data.ts'
+import { dataPart, resumeState, type DataState } from './data.ts'
 import { partLimitBytes, partTooLarge, citedForNext, cutInstant, linkTtlSeconds, LINK_TTL_S, planCut, readPlan, uploadSizeFailure, UserFacingError } from './limits.ts'
 
 declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void } | undefined
@@ -205,7 +205,7 @@ async function run(server: SupabaseClient, url: string, exportId: string, starte
       written += built.zip.length
     }
     // Os dados vêm primeiro: só depois deles se sabe o número das partes de arquivos.
-    let state = await rpc<DataState | null>(server, 'data_export_state', { p_export: exportId, p_lease: lease }) ?? initialState()
+    let state = resumeState(await rpc<DataState | null>(server, 'data_export_state', { p_export: exportId, p_lease: lease }), done.size)
     while (!state.done) {
       if (await handedOff()) return
       const built = await nextDataPart(server, exportId, lease, org, state, cut, fileParts.length, startedAtMs)

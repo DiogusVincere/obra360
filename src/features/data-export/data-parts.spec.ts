@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { expect, it } from 'vitest'
 import { readZip } from './zip.fixture'
-import { dataPart, initialState, type DataState } from '../../../supabase/functions/data-export/data'
+import { dataPart, initialState, resumeState, type DataState } from '../../../supabase/functions/data-export/data'
 import { planCut } from '../../../supabase/functions/data-export/limits'
 
 type Row = Record<string, unknown>
@@ -92,6 +92,13 @@ it('bloco maior que a parte sai sozinho, em vez de travar', async () => {
   const { state } = await exportAll(1)
   expect(state.done).toBe(true)
   expect(state.tables.find((t) => t.tabela === 'progress_snapshots')?.linhas).toBe(12)
+})
+
+it('exportação começada no formato anterior segue nos arquivos; nova começa do zero; com estado, continua dele', async () => {
+  expect(resumeState(null, 2)).toMatchObject({ n: 1, done: true })
+  expect(resumeState(null, 0)).toEqual(initialState())
+  const { state } = await build(initialState())
+  expect(resumeState(state, 1)).toBe(state)
 })
 
 it('o estado guarda só identificadores: nem dado pessoal, nem campo grande da linha', async () => {

@@ -31,6 +31,13 @@ export const initialState = (): DataState => ({ n: 0, done: false, table: null, 
  */
 export const cursorOf = (row: Row): Row => Object.fromEntries(Object.entries(row).filter(([key]) => /^(id|.+_id)$/.test(key)))
 
+/**
+ * Estado de onde a invocação continua. Parte gravada sem estado é de exportação começada antes de os dados saírem em
+ * várias partes: a parte 1 tinha todos os dados e o manifest, e os arquivos seguem da parte 2, na mesma divisão.
+ */
+export const resumeState = (saved: DataState | null, recordedParts: number): DataState =>
+  saved ?? (recordedParts ? { ...initialState(), n: 1, done: true } : initialState())
+
 type Options = {
   state: DataState
   tables: string[]
