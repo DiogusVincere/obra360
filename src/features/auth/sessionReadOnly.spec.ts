@@ -16,8 +16,8 @@ const auth = vi.hoisted(() => ({
 }))
 vi.mock('@/services/supabase', () => ({ AUTH_STORAGE_KEY: 'sb-test-auth-token', supabase: { auth } }))
 
-const page = vi.hoisted(() => ({ callback: false }))
-vi.mock('./navigation', () => ({ goTo: vi.fn(), currentPath: () => '/org/1/obras/2/eap', onCallbackPage: () => page.callback }))
+const page = vi.hoisted(() => ({ callback: false, path: '/org/1/obras/2/eap' }))
+vi.mock('./navigation', () => ({ goTo: vi.fn(), currentPath: () => page.path, onCallbackPage: () => page.callback }))
 
 import { isTabCondemned, resetTabForTests } from '@/services/pinnedUser'
 import { resetTransitionForTests } from './transition'
@@ -39,6 +39,7 @@ beforeEach(async () => {
   localStorage.clear()
   sessionStorage.clear()
   page.callback = false
+  page.path = '/org/1/obras/2/eap'
   await db.cache.clear()
   setActivePinia(createPinia())
   auth.getSession.mockReset()
@@ -327,6 +328,26 @@ describe('store de sessão: sem rede e login vencido', () => {
       listener()('TOKEN_REFRESHED', { user: { id: A, email: 'a@x.com' }, access_token: jwt(A, Math.floor(Date.now() / 1000) + 3600) })
       await vi.advanceTimersByTimeAsync(2_000)
       expect(goTo).toHaveBeenCalledWith('/org/1/obras/2/eap')
+    } finally { vi.useRealTimers() }
+  })
+
+  it('o endereço de volta passa por safeNext: retorno do link de acesso vira o início', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      page.path = '/auth/callback?code=abc'
+      storeSession(A)
+      auth.getSession.mockReturnValue(new Promise(() => undefined))
+      const s = useSessionStore()
+      const opening = s.init()
+      await vi.advanceTimersByTimeAsync(REFRESH_LIMIT_MS - 1)
+      expect(s.ready).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      await opening
+      expect(s.user).toBeNull()
+      expect(readOnlyOffline.value).toBe(false)
+      listener()('TOKEN_REFRESHED', { user: { id: A, email: 'a@x.com' }, access_token: jwt(A, Math.floor(Date.now() / 1000) + 3600) })
+      await vi.advanceTimersByTimeAsync(2_000)
+      expect(goTo).toHaveBeenCalledWith('/')
     } finally { vi.useRealTimers() }
   })
 

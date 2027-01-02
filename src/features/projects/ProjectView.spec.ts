@@ -9,7 +9,8 @@ import { db } from '@/features/offline/db'
 import SavedProjects from '@/features/offline/SavedProjects.vue'
 import { OFFLINE_DB_NAME } from '@/features/offline/rawDb'
 
-vi.mock('vue-router', () => ({ useRouter: () => ({ replace: vi.fn() }) }))
+const nav = vi.hoisted(() => ({ replace: vi.fn() }))
+vi.mock('vue-router', () => ({ useRouter: () => ({ replace: nav.replace }) }))
 const supabase = vi.hoisted(() => ({}) as { from?: (table: string) => unknown })
 vi.mock('@/services/supabase', () => ({ supabase }))
 vi.mock('@/features/auth/session', () => ({ useSessionStore: () => ({ user: { id: 'user' } }) }))
@@ -242,4 +243,21 @@ it('bairro, cidade e UF vão dentro do endereço, sem apagar as outras chaves, e
   expect((field('Bairro').get('input').element as HTMLInputElement).value).toBe('Centro')
   expect((field('UF').get('select').element as HTMLSelectElement).value).toBe('PR')
   view.unmount()
+})
+
+it('sair durante a criação da obra: a resposta que chega depois não leva a pessoa de volta', async () => {
+  vi.mocked(workspaceAccess).mockResolvedValue({ edit: true, staff: true, manageUsers: false })
+  let answer!: (value: unknown) => void
+  const query: Record<string, unknown> = {}
+  for (const method of ['insert', 'select', 'retry', 'eq']) query[method] = () => query
+  query.single = () => new Promise((resolve) => { answer = resolve })
+  supabase.from = () => query
+  const view = mount(ProjectView, { props: { orgId: 'org' }, global: { stubs: {
+    RouterLink: RouterLinkStub, ProjectAlerts: true, ProjectPeople: true, ProjectDocuments: true, ProjectAcknowledgments: true } } })
+  await flushPromises()
+  await view.get('form').trigger('submit')
+  view.unmount()
+  answer({ data: { id: 'nova' }, error: null })
+  await flushPromises()
+  expect(nav.replace).not.toHaveBeenCalled()
 })

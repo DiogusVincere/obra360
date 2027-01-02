@@ -6,6 +6,7 @@ import { supabase } from '@/services/supabase'
 import { errorMessage } from '@/shared/lib/errors'
 import { LEAVE_MESSAGE, trackUnsavedForm } from '@/shared/lib/unsavedEdits'
 import { formatDateTime } from '@/shared/lib/format'
+import { readAllPages } from '@/shared/lib/pages'
 import { uuidv7 } from '@/shared/lib/uuid'
 import type { Enums, Tables } from '@/shared/types/database'
 import ConfirmDialog from '@/shared/ui/ConfirmDialog.vue'
@@ -100,15 +101,15 @@ function publicationCutoff(row: Update) {
 
 async function loadRows(request = loadRequest) {
   try {
-    const [{ data, error: e }, published] = await Promise.all([
-      supabase.from('project_updates').select('*').eq('organization_id', props.orgId).eq('project_id', props.projectId)
-        .order('published_at', { ascending: false, nullsFirst: true }).order('created_at', { ascending: false }),
-      publishedRows().order('published_at', { ascending: false }).order('created_at', { ascending: false }),
+    const [data, published] = await Promise.all([
+      readAllPages((from, to) => supabase.from('project_updates').select('*').eq('organization_id', props.orgId)
+        .eq('project_id', props.projectId).order('published_at', { ascending: false, nullsFirst: true })
+        .order('created_at', { ascending: false }).order('id').range(from, to)),
+      readAllPages((from, to) => publishedRows().order('published_at', { ascending: false })
+        .order('created_at', { ascending: false }).order('id').range(from, to)),
     ])
-    if (e) throw e
-    if (published.error) throw published.error
     if (request !== loadRequest) return
-    publishedDates.value = new Map(published.data.map((row) => [row.id, row.published_at]))
+    publishedDates.value = new Map(published.map((row) => [row.id, row.published_at]))
     rows.value = data
     loadFailed.value = false
   } catch (err) {
@@ -150,11 +151,11 @@ watch([() => props.orgId, () => props.projectId], async () => {
     project.value = data?.name ?? null
     if (!data) return
     // A posição vale entre irmãos: a ordem da EAP vem da árvore (grupos incluídos), não de um order simples.
-    const nodes = await supabase.from('wbs_nodes').select('id, name, visible_to_client, kind, parent_id, position, weight, active')
-      .eq('organization_id', props.orgId).eq('project_id', props.projectId).eq('active', true)
-    if (nodes.error) throw nodes.error
+    const nodes = await readAllPages((from, to) => supabase.from('wbs_nodes')
+      .select('id, name, visible_to_client, kind, parent_id, position, weight, active')
+      .eq('organization_id', props.orgId).eq('project_id', props.projectId).eq('active', true).order('id').range(from, to))
     if (request !== loadRequest) return
-    services.value = flatten(buildTree(nodes.data)).map((i) => i.node).filter((n) => n.kind === 'service')
+    services.value = flatten(buildTree(nodes)).map((i) => i.node).filter((n) => n.kind === 'service')
     await loadRows(request)
   } catch (err) { if (request === loadRequest) { error.value = errorMessage(err); loadFailed.value = true } }
   finally { if (request === loadRequest) loading.value = false }
@@ -531,7 +532,7 @@ async function archive(row: Update) {
               id="aviso-data-dica"
               class="hint"
             >
-              Data e hora no horário do aparelho.
+              Data e hora no horário de Brasília.
             </p>
             <p
               v-if="fieldErrors.scheduledFor"
