@@ -30,12 +30,22 @@ it('toda mensagem de 23514/23505 escrita nas migrações está na lista conhecid
   const found = new Set<string>()
   for (const file of readdirSync(dir).filter((name) => name.endsWith('.sql'))) {
     const sql = readFileSync(new URL(file, dir), 'utf8')
-    for (const [, statement] of sql.matchAll(/raise\s+exception\s+((?:'(?:[^']|'')*'|[^;'])+?);/gi)) {
-      if (!/errcode\s*=\s*'(23514|23505)'/i.test(statement)) continue
-      const literal = statement.match(/^\s*'((?:[^']|'')*)'\s*using/i)
+    for (const start of sql.matchAll(/raise\s+exception\s+/gi)) {
+      let at = start.index + start[0].length
+      // Lê o literal entre aspas (aspas duplicadas são aspas no texto); sem regex aninhada, para não custar tempo.
+      let literal = ''
+      if (sql[at] === "'") {
+        for (at++; at < sql.length; at++) {
+          if (sql[at] === "'" && sql[at + 1] === "'") { literal += "'"; at++ } else if (sql[at] === "'") break
+          else literal += sql[at]
+        }
+        at++
+      }
+      const tail = sql.slice(at, sql.indexOf(';', at))
+      if (!/errcode\s*=\s*'(23514|23505)'/i.test(tail)) continue
       // Mensagem montada em tempo de execução (||, format) não dá para conferir aqui: o teste recusa, para ser tratada.
-      expect(literal, `${file}: mensagem não literal em ${statement.slice(0, 80)}`).not.toBeNull()
-      found.add(literal![1]!.replace(/''/g, "'"))
+      expect(/^\s*using/i.test(tail) && literal, `${file}: mensagem não literal perto de "${sql.slice(start.index, start.index + 80)}"`).toBeTruthy()
+      found.add(literal)
     }
   }
   expect(found.size).toBeGreaterThan(40)
