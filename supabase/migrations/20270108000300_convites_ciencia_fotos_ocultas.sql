@@ -200,7 +200,7 @@ begin
   end if;
   -- Substituir convite de administrador pendente é revogá-lo: só administrador.
   if exists (select 1 from public.invitations i where i.organization_id = p_org and i.email = lower(trim(p_email))
-      and i.used_at is null and i.revoked_at is null and i.role = 'admin')
+      and i.used_at is null and i.revoked_at is null and i.expires_at > now() and i.role = 'admin')
     and coalesce(app.has_role(p_org, array['admin']::public.member_role[]), false) is not true then
     raise exception 'Já existe um convite de administrador pendente para este e-mail. Só um administrador pode substituí-lo.'
       using errcode = '42501';
