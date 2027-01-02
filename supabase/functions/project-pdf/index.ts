@@ -1,4 +1,4 @@
-import { createClient } from 'npm:@supabase/supabase-js@2'
+import { createClient } from 'npm:@supabase/supabase-js@2.120.1'
 import { isSchedulerCall, publicKey, serverKey } from '../_shared/server-key.ts'
 import { pdfLooksComplete, requestIdOf, sameUpload, uploadRequest } from './checks.ts'
 

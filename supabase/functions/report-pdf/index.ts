@@ -1,4 +1,4 @@
-import { createClient } from 'npm:@supabase/supabase-js@2'
+import { createClient } from 'npm:@supabase/supabase-js@2.120.1'
 import { publicKey, serverKey } from '../_shared/server-key.ts'
 import { readBody } from '../_shared/body.ts'
 import { CloudflarePdfRenderer, MAX_PDF_BYTES, rendererBase } from '../_shared/pdf-renderer.ts'

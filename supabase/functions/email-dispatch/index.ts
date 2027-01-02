@@ -1,7 +1,7 @@
 // US-18 · Envio do e-mail "nova atualização" (ADR-0015, proposto). Chamada só por agendador, com a chave de servidor.
 // Desligado por padrão: sem os segredos de e-mail ou com app.email_settings.updates_enabled = false, responde 200 sem enviar.
 // service_role só aqui, no servidor. A chave do provedor só existe no segredo desta função.
-import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
+import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.120.1'
 import { isSchedulerCall, serverKey } from '../_shared/server-key.ts'
 import { dispatch, readConfig, responseStatus, type Claimed, type Queue } from './dispatch.ts'
 import { ResendProvider } from './providers.ts'
