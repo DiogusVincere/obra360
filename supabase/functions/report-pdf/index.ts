@@ -142,6 +142,9 @@ Deno.serve(async (request) => {
     if (error?.code === '23514') {
       return fail(/60 fotos|período/i.test(error.message) ? error.message : 'Relatório fora das regras de geração', 409)
     }
+    // Cota por hora e espaço cheio (20270107000300): mensagem escrita para a pessoa.
+    if (error?.code === 'P0429') return fail(error.message, 429)
+    if (error?.code === 'P0507') return fail(error.message, 409)
     if (error?.code === '22008' || error?.code === '22007') return fail('Período inválido', 400)
     return fail('Não foi possível preparar o relatório', 502)
   }
