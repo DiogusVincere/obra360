@@ -17,7 +17,7 @@ export function useCapture() {
     const opId = uuidv7()
     let onDevice = false
     try {
-      const photo = await preparePhoto(file)
+      const photo = await preparePhoto(file, { hiddenWork: !!input.hiddenWork })
       const result = await submitPhoto({ ...input, photo, opId }, () => { onDevice = true; release() })
       return { kind: 'notice', photoId: opId, text: result === 'sent' ? 'Foto enviada.'
         : 'Foto salva no aparelho. Será enviada quando a internet voltar (com o app aberto).' }
