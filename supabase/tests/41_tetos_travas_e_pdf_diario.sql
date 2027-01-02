@@ -198,7 +198,10 @@ select lives_ok($$ select public.prepare_report_pdf(tests.uid('admin_a'), tests.
     'photo', tests.t41_today(), tests.t41_today(), false) $$, 'O 60º relatório novo da empresa na hora passa');
 select throws_ok($$ select public.prepare_report_pdf(tests.uid('eng_a'), tests.org('A'), tests.t41(1), tests.t41(301),
     'photo', tests.t41_today(), tests.t41_today(), false) $$, 'P0429', null, 'O 61º é recusado');
+-- Snapshot é imutável por gatilho; a limpeza do teste desliga os gatilhos só neste comando (as 59 linhas não têm vínculo).
+set local session_replication_role = replica;
 delete from public.report_snapshots where organization_id = tests.org('A') and created_by = tests.uid('col_a');
+set local session_replication_role = origin;
 
 -- ---------------------------------------------------------------- PDF: cota diária por empresa e global (11)
 delete from app.pdf_render_attempts;
