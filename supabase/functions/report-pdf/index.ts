@@ -2,7 +2,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2.120.1'
 import { publicKey, serverKey } from '../_shared/server-key.ts'
 import { readBody } from '../_shared/body.ts'
 import { errorTag, friendlyMessage } from '../_shared/errors.ts'
-import { CloudflarePdfRenderer, MAX_PDF_BYTES, PdfLimitError, rendererBase } from '../_shared/pdf-renderer.ts'
+import { CloudflarePdfRenderer, MAX_PDF_BYTES, PdfLimitError, rendererBase, trackRenderer } from '../_shared/pdf-renderer.ts'
 import { discardRefused, lowerIds, sourceForAudience } from './refusal.ts'
 import { ReportTooLargeError, sha256, storeReportPdf, type ReportSource, type ReportStorageProvider } from './template-v1.ts'
 
@@ -155,9 +155,10 @@ Deno.serve(async (request) => {
 
   const lease = { ...args, p_lease: reservation.leaseToken }
   const key = `org/${input.orgId}/project/${input.projectId}/reports/${reservation.id}/display`
+  let renderer: ReturnType<typeof trackRenderer> | null = null
   try {
-    const renderer = new CloudflarePdfRenderer(Deno.env.get('CLOUDFLARE_ACCOUNT_ID') ?? '', Deno.env.get('CLOUDFLARE_API_TOKEN') ?? '',
-      rendererBase((name) => Deno.env.get(name)))
+    renderer = trackRenderer(new CloudflarePdfRenderer(Deno.env.get('CLOUDFLARE_ACCOUNT_ID') ?? '', Deno.env.get('CLOUDFLARE_API_TOKEN') ?? '',
+      rendererBase((name) => Deno.env.get(name))))
     const stored = await storeReportPdf(renderer, sourceForAudience(reservation.source, input.publish === true), reservation.id, reservation.createdAt, storageProvider(bucket, key))
     const result = await server.rpc('finalize_report_pdf', { ...lease, p_size: stored.size, p_sha256: stored.hash })
     if (result.error) throw result.error
@@ -165,7 +166,8 @@ Deno.serve(async (request) => {
   } catch (error) {
     // Apaga o PDF recusado antes de soltar a reserva. Outras falhas mantêm o PDF: a repetição com o mesmo id o reaproveita.
     const refusal = await discardRefused(error, () => bucket.remove([key]))
-    await server.rpc('release_report_pdf', lease).then(() => undefined, () => undefined)
+    // Navegador da Cloudflare não usado: a tentativa volta para a cota diária.
+    await server.rpc('release_report_pdf', { ...lease, p_unused: !renderer || renderer.unused(error) }).then(() => undefined, () => undefined)
     if (error instanceof ReportTooLargeError) return fail(error.message, 409)
     if (error instanceof PdfLimitError) return fail(error.message, 429)
     if (refusal.message) return fail(refusal.message, 409)
