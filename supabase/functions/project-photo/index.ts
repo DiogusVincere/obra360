@@ -8,7 +8,8 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.120.1'
 import { isSchedulerCall, publicKey, serverKey } from '../_shared/server-key.ts'
 import { readBody } from '../_shared/body.ts'
-import { detectImage, hasMetadata, imageSize, sha256Hex } from '../_shared/image.ts'
+import { cameraImageSize, detectImage, hasMetadata, imageSize, sha256Hex } from '../_shared/image.ts'
+import { errorTag, friendlyMessage } from '../_shared/errors.ts'
 
 // Uma ou mais origens exatas, separadas por vírgula (ex.: app e ambiente de teste local).
 const allowedOrigins = (Deno.env.get('PROJECT_PHOTO_ALLOWED_ORIGIN') ?? '').split(',').map((o) => o.trim())
@@ -22,6 +23,8 @@ const baseHeaders = {
 const maxFile = 15 * 1024 * 1024
 const maxDisplay = 6 * 1024 * 1024
 const maxThumb = 512 * 1024
+// Lado máximo do original (câmeras de celular chegam a ~8.000 px; o teto barra imagem forjada para estourar memória).
+const maxOriginalSide = 12000
 const maxRequest = maxFile + maxDisplay + maxThumb + 65536
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const hex64 = /^[0-9a-f]{64}$/
@@ -47,7 +50,7 @@ async function readForm(request: Request) {
     }
     chunks.push(new Uint8Array(value))
   }
-  return new Response(new Blob(chunks), { headers: request.headers }).formData()
+  return new Response(new Blob(chunks), { headers: request.headers })
 }
 
 type Meta = {
@@ -162,7 +165,11 @@ Deno.serve(async (request) => {
     const variant = input?.variant
     if (typeof input?.attachmentId !== 'string' || !uuid.test(input.attachmentId)
       || !['display', 'thumb', 'original'].includes(variant)) return fail('Foto inválida', 400)
-    const { data: key } = await caller.rpc('photo_object_key', { p_attachment: input.attachmentId, p_variant: variant })
+    const { data: key, error: keyError } = await caller.rpc('photo_object_key', { p_attachment: input.attachmentId, p_variant: variant })
+    if (keyError) {
+      console.error('project-photo: chave da foto', errorTag(keyError))
+      return fail('Não foi possível abrir a foto', 502)
+    }
     if (!key) return fail('Foto indisponível', 404)
     let download: { download: string } | undefined
     if (input.download === true) {
@@ -195,8 +202,9 @@ Deno.serve(async (request) => {
   if (reservationError) {
     if (reservationError.code === 'P0429') return fail('Limite de envios atingido. Tente mais tarde.', 429)
     if (reservationError.code === '55P03') return fail('Envio desta foto em andamento', 503)
-    if (reservationError.code === 'P0507') return fail(reservationError.message, 409)
-    if (reservationError.code === '23514' || reservationError.code === '23505') return fail(reservationError.message, 409)
+    if (reservationError.code === 'P0507' || reservationError.code === '23514' || reservationError.code === '23505') {
+      return fail(friendlyMessage(reservationError, 'Não foi possível enviar esta foto'), 409)
+    }
     return fail('Obra indisponível para envio', reservationError.code === '42501' ? 403 : 502)
   }
   if (reservation === 'done') {
@@ -207,7 +215,8 @@ Deno.serve(async (request) => {
     const result = await storePhoto(request, { server, bucket, userId: user.id, orgId, projectId, attachmentId })
     if (result.status >= 400) await server.rpc('release_project_photo', { p_actor: user.id, p_attachment: attachmentId, p_lease: lease })
     return response(result.body, result.status)
-  } catch {
+  } catch (error) {
+    console.error('project-photo: falha ao gravar', errorTag(error))
     await server.rpc('release_project_photo', { p_actor: user.id, p_attachment: attachmentId, p_lease: lease })
     return fail('Falha ao enviar a foto', 502)
   }
@@ -221,8 +230,17 @@ type Store = {
 async function storePhoto(request: Request, { server, bucket, userId, orgId, projectId, attachmentId }: Store):
   Promise<{ status: number; body: object }> {
   const fail = (message: string, status: number) => ({ status, body: { message } })
-  const form = await readForm(request).catch(() => null)
-  if (!form) return fail('A foto deve ter até 15 MB', 413)
+  // Só tamanho excedido é recusa definitiva (413). Conexão interrompida é falha passageira (502): o app tenta de novo.
+  let body: Response | null
+  try {
+    body = await readForm(request)
+  } catch (error) {
+    console.error('project-photo: corpo não lido', errorTag(error))
+    return fail('Conexão interrompida durante o envio. Tente de novo.', 502)
+  }
+  if (!body) return fail('A foto deve ter até 15 MB', 413)
+  const form = await body.formData().catch(() => null)
+  if (!form) return fail('Envio inválido', 400)
   const meta = parseMeta(form.get('meta'))
   if (!meta || meta.attachmentId !== attachmentId) return fail('Dados da foto inválidos', 400)
   const display = form.get('display')
@@ -253,6 +271,10 @@ async function storePhoto(request: Request, { server, bucket, userId, orgId, pro
   if (originalBytes) {
     if (originalBytes.byteLength < 5 || originalBytes.byteLength > maxFile) return fail('O original deve ter até 15 MB', 413)
     if (!detectImage(originalBytes)) return fail('O original precisa ser JPEG ou WebP', 400)
+    // O original de câmera guarda EXIF/GPS de propósito (ADR-0004): aqui só estrutura e dimensões, nunca metadados.
+    const originalSize = cameraImageSize(originalBytes)
+    if (!originalSize || Math.min(originalSize.width, originalSize.height) < 1) return fail('O original não é uma imagem válida', 400)
+    if (Math.max(originalSize.width, originalSize.height) > maxOriginalSide) return fail('O original tem dimensões acima do permitido', 400)
     if (await sha256Hex(originalBytes) !== meta.sha256Original) {
       return fail('O original recebido diverge do arquivo da câmera', 400)
     }
@@ -281,7 +303,7 @@ async function storePhoto(request: Request, { server, bucket, userId, orgId, pro
       .eq('organization_id', orgId).eq('project_id', projectId).eq('created_by', userId).maybeSingle()
     if (existing) return { status: 200, body: { attachmentId: meta.attachmentId, status: 'done' } }
     if (/^[0-9A-Z]{5}$/.test(error.code)) await bucket.remove(uploads.map(([path]) => path))
-    if (error.code === 'P0507') return fail(error.message, 409)
+    if (error.code === 'P0507') return fail(friendlyMessage(error, 'Espaço de arquivos esgotado'), 409)
     if (error.code === '23503') return fail('Serviço da EAP inexistente nesta obra', 409)
     if (error.code === '23514') return fail('A foto não pôde ser registrada neste serviço (obra encerrada, serviço inativo ou arquivo incompleto)', 409)
     return fail('Falha ao registrar a foto na obra', error.code === '42501' ? 403 : 502)

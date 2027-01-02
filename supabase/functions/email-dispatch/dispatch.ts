@@ -35,6 +35,15 @@ const clean = (value: string) => value.replace(/[\r\n\t]+/g, ' ').trim()
 const escapeHtml = (value: string) =>
   value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
+// O nome da obra é texto livre de quem cadastra e sai num e-mail do produto: sem endereço de site clicável (phishing) e curto.
+const MAX_PROJECT_NAME = 60
+const SITE = /(?:https?:\/\/|www\.)\S*|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}\b\S*/gi
+export function safeProjectName(name: string) {
+  const text = clean(name).replace(SITE, '[endereço removido]')
+  const chars = Array.from(text)
+  return chars.length > MAX_PROJECT_NAME ? `${chars.slice(0, MAX_PROJECT_NAME - 1).join('').trimEnd()}…` : text
+}
+
 // FNV-1a de 32 bits: só distingue um endereço de outro na mesma linha da fila; não protege nada.
 function fingerprint(value: string) {
   let hash = 0x811c9dc5
@@ -44,7 +53,7 @@ function fingerprint(value: string) {
 
 export function buildMessage(config: EmailConfig, item: Claimed): Message {
   const app = clean(config.appName)
-  const project = clean(item.project_name)
+  const project = safeProjectName(item.project_name)
   const link = `${config.appUrl}/portal/obras/${item.project_id}`
   const why = `Você recebe este aviso porque acompanha esta obra no ${app}. Se não reconhece, pode ignorar esta mensagem.`
   const lines = [`Há uma nova atualização na obra ${project}.`, `Para ver, entre no ${app}: ${link}`, why]
