@@ -170,8 +170,11 @@ select throws_ok($$ select * from public.create_invitation(tests.org('A'), ' Eng
 select lives_ok($$ select * from public.create_invitation(tests.org('A'), 'cliente-novo-42@teste.local', 'client') $$,
   'Convite de cliente para e-mail de fora da equipe continua sendo criado');
 -- Conta de cliente que já existe segue o caminho de antes (vínculo), sem cair na recusa da equipe.
+-- O cadastro de apoio é feito pelo dono da transação, fora da sessão de admin_a.
+select tests.logout();
 insert into public.clients (id, organization_id, name, person_type, email, created_by)
 values (tests.t42(6), tests.org('A'), 'Cliente com conta já vinculada DEMONSTRATIVO', 'PF', 'cli_a@teste.local', tests.uid('admin_a'));
+select tests.login('admin_a');
 select throws_ok($$ select public.create_client_invitation(tests.org('A'), tests.t42(6)) $$, '23514',
   'A conta já está vinculada a outro cliente desta organização',
   'Conta de cliente existente: vale a regra de vínculo de antes, não a recusa de membro da equipe');
