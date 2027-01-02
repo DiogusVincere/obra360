@@ -35,6 +35,10 @@ const thumbs = ref(new Map<string, string>())
 // URL assinada vale 5 min: renova a miniatura depois de 4 min.
 const thumbAt = new Map<string, number>()
 const THUMB_TTL = 4 * 60_000
+// Cada miniatura é uma chamada à função: poucas de cada vez e só as primeiras; "Ver mais fotos" pede as seguintes.
+const SHOWN_STEP = 12
+const THUMB_PARALLEL = 4
+const shown = ref(SHOWN_STEP)
 let listRequest = 0
 const localThumbs = ref(new Map<string, string>())
 const loadError = ref('')
@@ -53,6 +57,27 @@ window.addEventListener('offline', setOffline)
 
 const pending = computed(() => (byTarget.value.get(props.nodeId) ?? []).filter((o) => o.type === PHOTO_OP))
 
+/** Miniaturas por URL assinada curta (5 min): só as exibidas, poucas por vez para não sobrecarregar a rede de obra. */
+async function loadThumbs(current: () => boolean) {
+  const queue = photos.value.slice(0, shown.value)
+    .filter((p) => !(thumbs.value.has(p.id) && Date.now() - (thumbAt.get(p.id) ?? 0) < THUMB_TTL))
+  let next = 0
+  const worker = async () => {
+    while (next < queue.length && current()) {
+      const p = queue[next++]!
+      const url = await photoStorage.getSignedUrl(p.id, 'thumb').catch(() => null)
+      if (!current()) return
+      if (url) { thumbs.value.set(p.id, url); thumbAt.set(p.id, Date.now()) }
+    }
+  }
+  await Promise.all(Array.from({ length: THUMB_PARALLEL }, worker))
+}
+function showMore() {
+  const node = props.nodeId
+  shown.value += SHOWN_STEP
+  void loadThumbs(() => node === props.nodeId)
+}
+
 async function load() {
   const node = props.nodeId
   const request = ++listRequest
@@ -65,20 +90,14 @@ async function load() {
     if (!current()) return
     photos.value = list
     offline.value = false
-    // Miniaturas por URL assinada curta (5 min), uma a uma para não sobrecarregar a rede de obra.
-    for (const p of list) {
-      if (thumbs.value.has(p.id) && Date.now() - (thumbAt.get(p.id) ?? 0) < THUMB_TTL) continue
-      const url = await photoStorage.getSignedUrl(p.id, 'thumb').catch(() => null)
-      if (!current()) return
-      if (url) { thumbs.value.set(p.id, url); thumbAt.set(p.id, Date.now()) }
-    }
+    await loadThumbs(current)
   } catch (err) {
     if (!navigator.onLine) offline.value = true
     else if (current()) loadError.value = errorMessage(err)
   } finally { if (current()) loading.value = false }
 }
 
-watch(() => props.nodeId, () => { photos.value = []; thumbs.value = new Map(); thumbAt.clear(); void load() }, { immediate: true })
+watch(() => props.nodeId, () => { photos.value = []; shown.value = SHOWN_STEP; thumbs.value = new Map(); thumbAt.clear(); void load() }, { immediate: true })
 // Galeria aberta por muito tempo: renova as miniaturas antes de a URL vencer.
 const refreshTimer = setInterval(() => { if (photos.value.length && !loading.value) void load() }, THUMB_TTL)
 // Uma foto deste serviço acabou de subir: atualiza a galeria (progresso e fotos de outro serviço não recarregam).
@@ -277,7 +296,7 @@ async function toggleVisible(photo: ServicePhoto) {
         <span class="tag tag-alerta">{{ op.status === 'error' ? 'erro no envio' : 'salvo no aparelho' }}</span>
       </li>
       <li
-        v-for="p in photos"
+        v-for="p in photos.slice(0, shown)"
         :key="p.id"
       >
         <button
@@ -325,6 +344,15 @@ async function toggleVisible(photo: ServicePhoto) {
           @click="open(p, 'original')"
         >
           Original
+        </button>
+      </li>
+      <li v-if="photos.length > shown">
+        <button
+          type="button"
+          class="button-secondary"
+          @click="showMore"
+        >
+          Ver mais fotos ({{ photos.length - shown }} restantes)
         </button>
       </li>
     </ul>

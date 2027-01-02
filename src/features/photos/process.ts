@@ -4,7 +4,11 @@
 import { detectImage, hasMetadata, sha256Hex } from '../../../supabase/functions/_shared/image'
 import { readCameraMeta, type CameraMeta } from './exif'
 
+/** Original de serviço oculto: é o que sobe e fica guardado, limite da função project-photo. */
 export const MAX_PHOTO_BYTES = 15 * 1024 * 1024
+/** Foto comum: o original não sobe (só display e miniatura), mas é lido inteiro na memória para o hash e a recodificação;
+ *  câmeras de 50 a 108 MP fazem JPEGs de 10 a 30 MB, por isso o teto é maior. */
+export const MAX_COMMON_PHOTO_BYTES = 40 * 1024 * 1024
 export const DISPLAY_MAX = 1920
 export const THUMB_MAX = 320
 
@@ -23,8 +27,9 @@ export function fitWithin(width: number, height: number, max: number) {
   return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) }
 }
 
-export async function preparePhoto(file: Blob): Promise<PreparedPhoto> {
-  if (file.size > MAX_PHOTO_BYTES) throw new Error('A foto deve ter até 15 MB.')
+export async function preparePhoto(file: Blob, options: { hiddenWork?: boolean } = {}): Promise<PreparedPhoto> {
+  if (options.hiddenWork && file.size > MAX_PHOTO_BYTES) throw new Error('A foto de serviço oculto deve ter até 15 MB: o original fica guardado.')
+  if (file.size > MAX_COMMON_PHOTO_BYTES) throw new Error('A foto deve ter até 40 MB.')
   const original = await file.arrayBuffer()
   const bytes = new Uint8Array(original)
   const type = detectImage(bytes)
