@@ -4,6 +4,9 @@
 begin;
 select plan(36);
 \ir _fixtures.inc
+-- Esta rodada gera muitos PDFs numa transação: a cota diária de PDF (20270108000200) não vale aqui.
+create or replace function app.pdf_daily_limits() returns table (org_per_day int, global_per_day int)
+language sql stable set search_path = '' as $$ select 100000, 100000 $$;
 
 create function tests.lim(p_n int) returns uuid language sql immutable as $$
   select ('11110000-0000-7000-8000-' || lpad(p_n::text, 12, '0'))::uuid;
