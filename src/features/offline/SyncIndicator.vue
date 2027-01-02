@@ -3,7 +3,7 @@
 import { computed, onScopeDispose, ref, watch } from 'vue'
 import { liveQuery } from 'dexie'
 import { useSessionStore } from '@/features/auth/session'
-import { isRdoOp } from '@/features/daily-reports/offline'
+import { chainedAfter, discardQuestion, isRdoOp } from '@/features/daily-reports/offline'
 import type { DraftInput } from '@/features/daily-reports/api'
 import { formatDateTime } from '@/shared/lib/format'
 import { rememberFocus } from '@/shared/lib/focus'
@@ -47,7 +47,7 @@ async function discardOp(opId: string) {
   catch { actionError.value = 'Não foi possível descartar agora. Nada foi descartado: o envio continua guardado no aparelho.' }
 }
 function askDiscard(op: OutboxOp) {
-  const question = isRdoOp(op) ? 'Descartar os dados locais deste envio do RDO?'
+  const question = isRdoOp(op) ? discardQuestion(chainedAfter(pending.value, op).length > 0)
     : `Descartar “${op.label}”? O item será apagado deste aparelho e não poderá ser recuperado.${
       op.type === 'attachment.upload' ? ' Se a foto estiver em um RDO, desvincule-a lá também.' : ''}`
   if (window.confirm(question)) void discardOp(op.op_id)
@@ -207,6 +207,10 @@ const visible = computed(() => !online.value || !!status.value || syncState.sess
             </button>
           </template>
         </template>
+        <span
+          v-else-if="op.last_error"
+          class="muted"
+        > · última tentativa: {{ op.last_error }}</span>
       </li>
     </ul>
   </div>

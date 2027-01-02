@@ -6,7 +6,7 @@ import type { ExportPart } from './rules'
 
 type Row = Database['public']['Tables']['data_exports']['Row']
 export type DataExport = Pick<Row, 'id' | 'status' | 'created_at' | 'updated_at' | 'started_at' | 'finished_at' | 'expires_at'
-  | 'error_message'> & { parts: ExportPart[] }
+  | 'error_message' | 'missing_files'> & { parts: ExportPart[] }
 export type ExportLink = { n: number; bytes: number; sha256: string; url: string }
 
 async function invoke<T>(body: object): Promise<T> {
@@ -25,7 +25,7 @@ async function invoke<T>(body: object): Promise<T> {
 
 export async function listExports(orgId: string): Promise<DataExport[]> {
   const { data, error } = await supabase.from('data_exports')
-    .select('id, status, created_at, updated_at, started_at, finished_at, expires_at, error_message, parts')
+    .select('id, status, created_at, updated_at, started_at, finished_at, expires_at, error_message, missing_files, parts')
     .eq('organization_id', orgId)
     .order('created_at', { ascending: false })
     .limit(10)

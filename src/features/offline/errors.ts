@@ -43,6 +43,11 @@ export async function allPreferRefusal<T extends readonly unknown[]>(promises: {
   return values as unknown as T
 }
 
+/** Envios da fila: o status HTTP separa falha passageira (502, 503, 429) de recusa do banco (classifyFailure). */
+export function withStatus<T extends object>(error: T, status: number): T & { status: number } {
+  return Object.assign(error, { status })
+}
+
 /** Espera antes da próxima tentativa: 1 s, 2 s, 4 s… até 5 min (ADR-0003). */
 export function backoffMs(attempts: number): number {
   return Math.min(5 * 60_000, 1000 * 2 ** Math.max(0, Math.min(attempts, 20)))
