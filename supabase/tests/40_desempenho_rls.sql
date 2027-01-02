@@ -1,6 +1,6 @@
 -- Desempenho das políticas de RLS: auth.uid() dentro de (select ...) nas doze políticas, sem mudar quem acessa o quê.
 begin;
-select plan(7);
+select plan(6);
 \ir _fixtures.inc
 
 select is(
