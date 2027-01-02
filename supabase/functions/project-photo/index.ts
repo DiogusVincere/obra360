@@ -5,7 +5,7 @@
 //   O id da foto vem do aparelho: reenviar a mesma foto confirma sem duplicar.
 // - POST JSON { attachmentId, variant }: URL assinada de 5 min, se o banco disser que a pessoa pode abrir.
 // - POST ?action=cleanup (service key): remove objetos de reservas não concluídas há mais de 7 dias.
-import { createClient } from 'npm:@supabase/supabase-js@2'
+import { createClient } from 'npm:@supabase/supabase-js@2.120.1'
 import { isSchedulerCall, publicKey, serverKey } from '../_shared/server-key.ts'
 import { detectImage, hasMetadata, imageSize, sha256Hex } from '../_shared/image.ts'
 

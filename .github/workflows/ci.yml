@@ -10,14 +10,16 @@ on:
 permissions:
   contents: read
 
-# Push novo no mesmo PR cancela a rodada anterior (economiza minutos do Actions).
+# Push novo no mesmo PR cancela a rodada anterior (economiza minutos do Actions). Na main cada commit tem o seu grupo: todo
+# commit que pode ir a produção termina com resultado.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: true
 
 jobs:
   frontend:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
       VITE_SUPABASE_URL: http://127.0.0.1:54321
       VITE_SUPABASE_ANON_KEY: ci-placeholder
@@ -39,6 +41,7 @@ jobs:
 
   database:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Reservar as portas do Supabase local
         # Sem a reserva, uma conexão de saída do runner pode ocupar uma delas, e o contêiner não sobe

@@ -91,7 +91,7 @@ export default defineConfig(({ mode }) => {
       include: ['src/**/*.spec.ts', 'supabase/functions/rdo-pdf/rdo-pdf_test.ts', 'supabase/functions/report-pdf/report-pdf_test.ts', 'supabase/functions/report-pdf/refusal_test.ts', 'supabase/functions/project-pdf/checks_test.ts', 'supabase/functions/email-dispatch/email-dispatch_test.ts', 'supabase/functions/data-export/limits_test.ts', 'supabase/functions/_shared/server-key_test.ts', 'supabase/functions/_shared/pdf-renderer_test.ts', 'scripts/deploy-checks.spec.mjs'],
       // As funções importam `npm:` (Deno); no teste, o pacote instalado (simulado com vi.mock) ou um substituto.
       alias: {
-        'npm:@supabase/supabase-js@2': '@supabase/supabase-js',
+        'npm:@supabase/supabase-js@2.120.1': '@supabase/supabase-js',
         'npm:nodemailer@6': fileURLToPath(new URL('./supabase/functions/email-dispatch/nodemailer-stub_test.ts', import.meta.url)),
       },
     },
