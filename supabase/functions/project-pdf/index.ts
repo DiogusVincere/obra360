@@ -24,7 +24,7 @@ const fail = (message: string, status: number) => response({ message }, status)
 function uploadFailure(error?: { code: string; message: string } | null) {
   if (error?.code === 'P0429') return fail('Limite de envios atingido. Tente mais tarde.', 429)
   if (error?.code === '23514') return fail(error.message, 409)
-  if (error?.code === 'P0507') return fail(error.message, 507)
+  if (error?.code === 'P0507') return fail(error.message, 409)
   return fail('Obra indisponível para envio', error?.code === '42501' ? 403 : 502)
 }
 
@@ -208,7 +208,7 @@ Deno.serve(async (request) => {
     if (existing) return response({ versionId: existing.id })
     if (!lookupError && /^[0-9A-Z]{5}$/.test(error.code)) await bucket.remove([path])
     if (error.code === '23514') return fail(error.message, 409)
-    if (error.code === 'P0507') return fail(error.message, 507)
+    if (error.code === 'P0507') return fail(error.message, 409)
     return fail('Falha ao registrar o PDF na obra', error.code === '42501' ? 403 : 502)
   }
   return response({ versionId })

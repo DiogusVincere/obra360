@@ -1,6 +1,6 @@
 -- Limites de uso do plano gratuito, gráfico GraphQL e regra de documento legal vigente.
 --
--- 1. Teto de espaço de arquivos por empresa (300 MB) e global (1 GB), num lugar só: app.storage_limits().
+-- 1. Teto de espaço de arquivos por empresa (300 MB) e global (900 MB), num lugar só: app.storage_limits().
 --    Conta anexos (display, miniatura e original), PDFs de relatório e de RDO gerados e, só na reserva do envio,
 --    reservas em andamento (no pior caso de tamanho). O registro do envio confere o tamanho real sob trava
 --    (global e da empresa), então envios simultâneos não passam do teto. Leitura, RDO e relatório já pronto nunca passam
@@ -24,7 +24,7 @@
 create function app.storage_limits()
 returns table (org_bytes bigint, global_bytes bigint)
 language sql stable set search_path = '' as $$
-  select 314572800::bigint, 1073741824::bigint  -- 300 MB por empresa; 1 GB no total
+  select 314572800::bigint, 943718400::bigint  -- 300 MB por empresa; 900 MB no total (o plano dá 1 GB; a folga é das exportações)
 $$;
 
 -- Bytes em uso. p_org nulo = todas as empresas. p_pending soma o pior caso das reservas em andamento.
@@ -40,7 +40,7 @@ returns bigint language sql stable security definer set search_path = '' as $$
     + case when p_pending then
         (select count(*) from app.project_pdf_uploads u
           where (p_org is null or u.organization_id = p_org) and u.cleanup_claimed_at is null
-            and u.created_at > now() - interval '1 hour'
+            and u.created_at > now() - interval '10 minutes'  -- a função não roda mais que isso
             and not exists (select 1 from public.attachments a where a.id = u.id)) * 15728640::bigint
         + (select count(*) from app.project_photo_uploads u
           where (p_org is null or u.organization_id = p_org) and u.upload_lease_until > now()
@@ -67,7 +67,8 @@ begin
     raise exception 'O espaço de arquivos da sua empresa está cheio (% MB de % MB usados no plano gratuito). Fale com o suporte do Obra360 para ampliar o espaço. Suas obras, RDOs e relatórios continuam disponíveis para consulta.',
       round(v_org / 1048576.0), v_limit.org_bytes / 1048576 using errcode = 'P0507';
   end if;
-  v_all := app.storage_used(null, p_pending);
+  -- Sem as reservas: envios abandonados de uma empresa não podem travar as outras. O registro confere o tamanho real.
+  v_all := app.storage_used(null, false);
   if v_all + p_incoming > v_limit.global_bytes then
     raise exception 'O espaço de arquivos do Obra360 está no limite neste momento, e isso não é problema só da sua empresa. Fale com o suporte do Obra360. Suas obras, RDOs e relatórios continuam disponíveis para consulta.'
       using errcode = 'P0507';
