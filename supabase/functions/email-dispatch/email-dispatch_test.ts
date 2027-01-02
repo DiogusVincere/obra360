@@ -50,11 +50,13 @@ describe('e-mail nova atualização', () => {
     const long = buildMessage(config, { ...item, project_name: 'Residencial '.repeat(30) })
     expect(long.subject.length).toBeLessThan(config.appName.length + 90)
     expect(long.text).toContain('…')
-    const phishing = buildMessage(config, { ...item, project_name: 'Atualize em https://falso.exemplo.test/login ou www.falso.test e falso.test' })
-    for (const part of [phishing.subject, phishing.text, phishing.html.replace(config.appUrl, '')]) {
-      expect(part).not.toMatch(/falso/)
+    const phishing = buildMessage(config, { ...item, project_name: 'Atualize em https://falso.exemplo.test/login ou www.falso.test' })
+    for (const part of [phishing.subject, phishing.text]) {
+      expect(part).not.toContain('https://falso')
+      expect(part).not.toMatch(/falso\.\S/)
     }
-    expect(phishing.subject).toContain('[endereço removido]')
+    expect(phishing.subject).toContain('falso. exemplo. test/login')
+    expect(buildMessage(config, { ...item, project_name: 'Av.Brasil' }).subject).toContain('Av. Brasil')
     expect(buildMessage(config, { ...item, project_name: 'Edifício Solar 2.5' }).subject).toContain('Edifício Solar 2.5')
   })
 

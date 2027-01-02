@@ -42,9 +42,9 @@ it('toda mensagem de 23514/23505 escrita nas migrações está na lista conhecid
         at++
       }
       const tail = sql.slice(at, sql.indexOf(';', at))
-      if (!/errcode\s*=\s*'(23514|23505)'/i.test(tail)) continue
+      if (!/errcode\s*=\s*'(23514|23505|check_violation|unique_violation)'/i.test(tail)) continue
       // Mensagem montada em tempo de execução (||, format) não dá para conferir aqui: o teste recusa, para ser tratada.
-      expect(/^\s*using/i.test(tail) && literal, `${file}: mensagem não literal perto de "${sql.slice(start.index, start.index + 80)}"`).toBeTruthy()
+      expect(/^\s*(using|,)/i.test(tail) && literal, `${file}: mensagem não literal perto de "${sql.slice(start.index, start.index + 80)}"`).toBeTruthy()
       found.add(literal)
     }
   }

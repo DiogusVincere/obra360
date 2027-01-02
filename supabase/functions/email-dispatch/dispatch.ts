@@ -37,9 +37,9 @@ const escapeHtml = (value: string) =>
 
 // O nome da obra é texto livre de quem cadastra e sai num e-mail do produto: sem endereço de site clicável (phishing) e curto.
 const MAX_PROJECT_NAME = 60
-const SITE = /(?:https?:\/\/|www\.)\S*|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}\b\S*/gi
+// Neutraliza sem apagar: sem "http(s)://" e com espaço depois de ponto colado a letra ("site. com"), o texto não vira link.
 export function safeProjectName(name: string) {
-  const text = clean(name).replace(SITE, '[endereço removido]')
+  const text = clean(name).replace(/https?:\/\//gi, '').replace(/\.(?=\p{L})/gu, '. ')
   const chars = Array.from(text)
   return chars.length > MAX_PROJECT_NAME ? `${chars.slice(0, MAX_PROJECT_NAME - 1).join('').trimEnd()}…` : text
 }
