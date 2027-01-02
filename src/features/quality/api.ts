@@ -1,5 +1,6 @@
 // Acesso a dados da qualidade (módulo 7a): modelos de FVS, FVS e NC. Escrita só por RPC.
 import { supabase } from '@/services/supabase'
+import { readAllPages } from '@/shared/lib/pages'
 import type { Database, Json } from '@/shared/types/database'
 import type {
   AnswerDraft, EvidenceLink, FrozenInspectionPayload, InspectionStatus, NcOrigin, NcSeverity, NcStatus, QualityStatus,
@@ -85,22 +86,21 @@ export async function archiveTemplate(templateId: string): Promise<void> {
 }
 
 export async function listServices(orgId: string, projectId: string): Promise<ServiceRow[]> {
-  const { data, error } = await supabase.from('wbs_nodes')
+  const data = await readAllPages((from, to) => supabase.from('wbs_nodes')
     .select('id, parent_id, kind, active, name, op_status, quality_status, requires_inspection, is_hidden_work')
     .eq('organization_id', orgId).eq('project_id', projectId)
-    .order('position').order('created_at')
-  if (error) throw error
+    .order('position').order('created_at').order('id').range(from, to))
   return activeChainServices(data).map(({ id, name, op_status, quality_status, requires_inspection, is_hidden_work }) => ({
     id, name, op_status, quality_status, requires_inspection, is_hidden_work,
   }))
 }
 
 export async function listInspections(orgId: string, projectId: string): Promise<(InspectionRow & { answers: AnswerRow[] })[]> {
-  const { data, error } = await supabase.from('inspections').select('id, organization_id, project_id, wbs_node_id, '
+  const data = await readAllPages((from, to) => supabase.from('inspections').select('id, organization_id, project_id, wbs_node_id, '
     + 'template_version_id, attempt, status, notes, reason, result_at, result_by, content_hash, chain_hash, '
     + 'previous_inspection_id, created_at, created_by, updated_at, answers:inspection_answers(*)')
-    .eq('organization_id', orgId).eq('project_id', projectId).order('created_at', { ascending: false })
-  if (error) throw error
+    .eq('organization_id', orgId).eq('project_id', projectId).order('created_at', { ascending: false }).order('id')
+    .range(from, to))
   return data as unknown as (InspectionRow & { answers: AnswerRow[] })[]
 }
 
@@ -167,10 +167,9 @@ export async function changeQualityStatus(nodeId: string, to: QualityStatus, rea
 }
 
 export async function listNonconformities(orgId: string, projectId: string): Promise<NcRow[]> {
-  const { data, error } = await supabase.from('nonconformities').select('*')
-    .eq('organization_id', orgId).eq('project_id', projectId).order('created_at', { ascending: false })
-  if (error) throw error
-  return data
+  return readAllPages((from, to) => supabase.from('nonconformities').select('*')
+    .eq('organization_id', orgId).eq('project_id', projectId).order('created_at', { ascending: false }).order('id')
+    .range(from, to))
 }
 
 /** Quem pode ser responsável pela NC: gestores da empresa e colaboradores vinculados à obra (o banco confere). */
@@ -287,10 +286,9 @@ export async function removeInspectionPhoto(inspectionId: string, itemId: string
 }
 
 export async function listNcPhotos(orgId: string, projectId: string) {
-  const { data, error } = await supabase.from('nonconformity_photos').select('nonconformity_id, attachment_id')
-    .eq('organization_id', orgId).eq('project_id', projectId).order('created_at')
-  if (error) throw error
-  return data
+  return readAllPages((from, to) => supabase.from('nonconformity_photos').select('nonconformity_id, attachment_id')
+    .eq('organization_id', orgId).eq('project_id', projectId).order('created_at').order('attachment_id').order('nonconformity_id')
+    .range(from, to))
 }
 
 export async function addNcPhoto(ncId: string, attachmentId: string): Promise<void> {

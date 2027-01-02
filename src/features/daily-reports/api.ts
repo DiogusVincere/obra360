@@ -1,5 +1,6 @@
 import { supabase } from '@/services/supabase'
 import { NO_ABORT } from '@/shared/lib/abort'
+import { readAllPages } from '@/shared/lib/pages'
 import type { Tables, Database } from '@/shared/types/database'
 
 export type Report = Tables<'daily_reports'>
@@ -24,9 +25,9 @@ function splitSide(row: { daily_report_services?: ReportService[] | null; daily_
 
 /** Serviços ativos da EAP da obra, para escolher no RDO. */
 export async function listServiceOptions(orgId: string, projectId: string, signal: AbortSignal = NO_ABORT): Promise<ServiceOption[]> {
-  const { data, error } = await supabase.from('wbs_nodes').select('id, parent_id, kind, name, active')
-    .eq('organization_id', orgId).eq('project_id', projectId).order('path').retry(false).abortSignal(signal)
-  if (error) throw error
+  const data = await readAllPages((from, to) => supabase.from('wbs_nodes').select('id, parent_id, kind, name, active')
+    .eq('organization_id', orgId).eq('project_id', projectId).order('path').order('id').range(from, to)
+    .retry(false).abortSignal(signal), signal)
   // Um grupo inativo tira a subárvore inteira, como no banco (a ordem por path traz o pai antes dos filhos).
   const off = new Set<string>()
   return data.filter((node) => {

@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { isAuthRetryableFetchError, type Session } from '@supabase/supabase-js'
 import { AUTH_STORAGE_KEY, supabase } from '@/services/supabase'
-import { bindNextEmail, clearNext, consumeNext, saveNext } from './next'
+import { bindNextEmail, clearNext, consumeNext, safeNext, saveNext } from './next'
 import { clearAllCacheLazy, clearCacheOnSignOut, clearUserCacheLazy, freezeQueue } from '@/features/offline/lazy'
 import { offlineDbExists } from '@/features/offline/rawDb'
 import { claimRecoveryReload, enterReadOnly, lockWrites, probeRecovery, readOnlyExpired, readOnlyIdentity, readOnlyOffline, readStoredIdentity, setReadOnlyChecking, READ_ONLY_MAX_AGE_MS, recentRecoveryReload, resolveReadOnlyStartup, tokenIsFresh, unlockWrites, type FrozenIdentity } from '@/features/offline/readOnlyMode'
@@ -187,7 +187,7 @@ export const useSessionStore = defineStore('session', () => {
     // iria a /entrar com uma sessão que ainda pode ser renovada, e perderia o endereço aberto).
     const answer = slow !== 'slow' ? slow : !frozen && navigator.onLine ? await Promise.race([pending, giveUp]) : null
     renewal.unsubscribe()
-    late = !answer && !frozen && openedAs ? { uid: openedAs.uid, path: currentPath() } : null
+    late = !answer && !frozen && openedAs ? { uid: openedAs.uid, path: safeNext(currentPath()) } : null
     const { data, error } = answer ?? { data: { session: null }, error: null }
     session.value = data.session
     setExpectedUser(data.session?.user.id ?? null)
