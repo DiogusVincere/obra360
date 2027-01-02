@@ -30,7 +30,7 @@ it('toda mensagem de 23514/23505 escrita nas migrações está na lista conhecid
   const found = new Set<string>()
   for (const file of readdirSync(dir).filter((name) => name.endsWith('.sql'))) {
     const sql = readFileSync(new URL(file, dir), 'utf8')
-    for (const [, statement] of sql.matchAll(/raise\s+exception\s+((?:'(?:[^']|'')*'|[^;'])+?)\s*;/gi)) {
+    for (const [, statement] of sql.matchAll(/raise\s+exception\s+((?:'(?:[^']|'')*'|[^;'])+?);/gi)) {
       if (!/errcode\s*=\s*'(23514|23505)'/i.test(statement)) continue
       const literal = statement.match(/^\s*'((?:[^']|'')*)'\s*using/i)
       // Mensagem montada em tempo de execução (||, format) não dá para conferir aqui: o teste recusa, para ser tratada.
