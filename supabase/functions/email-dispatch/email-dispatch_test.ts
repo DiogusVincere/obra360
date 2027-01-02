@@ -46,6 +46,20 @@ describe('e-mail nova atualização', () => {
     expect(readConfig((name) => (name === 'EMAIL_FROM_ADDRESS' ? 'a@b.c>, bcc@x.y' : env[name]))).toBeNull()
   })
 
+  it('nome da obra longo é cortado e endereço de site no nome é neutralizado', () => {
+    const long = buildMessage(config, { ...item, project_name: 'Residencial '.repeat(30) })
+    expect(long.subject.length).toBeLessThan(config.appName.length + 90)
+    expect(long.text).toContain('…')
+    const phishing = buildMessage(config, { ...item, project_name: 'Atualize em https://falso.exemplo.test/login ou www.falso.test' })
+    for (const part of [phishing.subject, phishing.text]) {
+      expect(part).not.toContain('https://falso')
+      expect(part).not.toMatch(/falso\.\S/)
+    }
+    expect(phishing.subject).toContain('falso. exemplo. test/login')
+    expect(buildMessage(config, { ...item, project_name: 'Av.Brasil' }).subject).toContain('Av. Brasil')
+    expect(buildMessage(config, { ...item, project_name: 'Edifício Solar 2.5' }).subject).toContain('Edifício Solar 2.5')
+  })
+
   it('corpo só com nome do produto, nome da obra e link; sem quebra de linha no assunto', () => {
     const message = buildMessage(config, item)
     expect(message.subject).not.toMatch(/[\r\n]/)
