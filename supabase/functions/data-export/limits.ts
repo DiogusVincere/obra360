@@ -39,7 +39,7 @@ export function cutInstant(startedAt: unknown) {
   return at
 }
 
-type PlanRow = { attachment_id: string; variant: string; object_key: string | null; total: number }
+type PlanRow = { attachment_id: string; project_id: string; variant: string; object_key: string | null; total: number }
 
 /**
  * Lê o plano fixo de data_export_files inteiro, página a página pela chave (attachment_id, variant), até vir página vazia.
@@ -62,19 +62,23 @@ export async function readPlan<T extends PlanRow>(page: (after: { id: string; va
 
 /**
  * Separa o plano: os arquivos a empacotar e o que fica nos dados. Anexo concluído só fica se estiver no plano (linha
- * 'record'); relatório com PDF só fica se estiver no plano ('report', ou 'report_missing' quando o PDF não está no
- * Storage, que o manifest lista). Assim registro e arquivo saem juntos, e o que entrou depois vai na próxima exportação.
+ * 'record'); relatório com PDF só fica se estiver no plano ('report', ou 'report_missing'). Assim registro e arquivo saem
+ * juntos, e o que entrou depois vai na próxima exportação. As variantes '…_missing' são arquivos que o banco registra e o
+ * Storage não tem: o manifest lista cada um.
  */
 export function planCut<T extends PlanRow>(plan: T[]) {
   const ids = (variants: string[]) => new Set(plan.filter((row) => variants.includes(row.variant)).map((row) => row.attachment_id))
   return {
-    packed: plan.filter((row) => row.object_key !== null && row.variant !== 'record' && row.variant !== 'report_missing'),
+    packed: plan.filter((row) => row.object_key !== null),
     attachmentIds: ids(['record']),
     reportIds: ids(['report', 'report_missing']),
     missingPdf: [...ids(['report_missing'])],
+    missingRdo: [...ids(['rdo_missing'])],
+    missingFiles: plan.filter((row) => /^(display|thumb|original)_missing$/.test(row.variant))
+      .map((row) => ({ anexo: row.attachment_id, obra: row.project_id, variante: row.variant.replace('_missing', '') })),
   }
 }
-type Cut = Pick<ReturnType<typeof planCut>, 'attachmentIds' | 'reportIds'>
+export type Cut = Pick<ReturnType<typeof planCut>, 'attachmentIds' | 'reportIds'>
 
 /** Uma página da parte de dados sem as linhas fora do plano, e quantas saíram. */
 export function cutPage(table: string, page: Record<string, unknown>[], cut: Cut) {
@@ -89,19 +93,27 @@ export function cutPage(table: string, page: Record<string, unknown>[], cut: Cut
  * Referências a anexo que o ZIP não tem: linha gravada depois do plano (PDF, vínculo de foto) que aponta para um anexo
  * cortado. A linha fica (cortá-la abriria outra referência órfã em cadeia, como documents.published_version_id) e o
  * manifest lista os anexos citados, que entram na próxima exportação. Chame com cada página já cortada, em qualquer ordem.
+ * O estado continua de uma parte para a outra e só guarda o que está fora do plano (`planned`): `cited`, os citados, e
+ * `loose`, os que saem nos dados mesmo assim (envio pendente).
  */
-export function citations() {
-  const cited = new Set<string>()
-  const present = new Set<string>()
+export function citations(planned: Set<string>, from: { cited: string[]; loose: string[] } = { cited: [], loose: [] }) {
+  const cited = new Set(from.cited)
+  const loose = new Set(from.loose)
   return {
     add(table: string, rows: Record<string, unknown>[]) {
       for (const row of rows) {
-        if (table === 'attachments') { present.add(String(row.id)); continue }
+        if (table === 'attachments') {
+          if (!planned.has(String(row.id))) loose.add(String(row.id))
+          continue
+        }
         for (const [key, value] of Object.entries(row)) {
-          if (/(^|_)attachment_id$/.test(key) && typeof value === 'string') cited.add(value)
+          if (/(^|_)attachment_id$/.test(key) && typeof value === 'string' && !planned.has(value)) cited.add(value)
         }
       }
     },
-    missing: () => [...cited].filter((id) => !present.has(id)).sort(),
+    state: () => ({ cited: [...cited], loose: [...loose] }),
   }
 }
+
+export const citedForNext = ({ cited, loose }: { cited: string[]; loose: string[] }) =>
+  cited.filter((id) => !loose.includes(id)).sort()

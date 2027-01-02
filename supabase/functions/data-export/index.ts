@@ -3,9 +3,10 @@
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.120.1'
 import { isSchedulerCall, publicKey, schedulerHeaders, serverKey } from '../_shared/server-key.ts'
 import { readBody } from '../_shared/body.ts'
-import { filePath, planFileParts, toCsv, ZipWriter, type StoredFile } from '../_shared/archive.ts'
+import { filePath, planFileParts, ZipWriter, type StoredFile } from '../_shared/archive.ts'
 import { sha256Hex } from '../_shared/image.ts'
-import { partLimitBytes, partTooLarge, citations, cutInstant, linkTtlSeconds, LINK_TTL_S, cutPage, planCut, readPlan, uploadSizeFailure, UserFacingError } from './limits.ts'
+import { dataPart, initialState, type DataState } from './data.ts'
+import { partLimitBytes, partTooLarge, citedForNext, cutInstant, linkTtlSeconds, LINK_TTL_S, planCut, readPlan, uploadSizeFailure, UserFacingError } from './limits.ts'
 
 declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void } | undefined
 
@@ -27,17 +28,22 @@ const encoder = new TextEncoder()
 // Versão do schema gravada no manifest: a última migração que mexe na exportação.
 const SCHEMA_VERSION = '20261226000100'
 const PAGE_ROWS = 1000
-// Tabela grande sai em vários arquivos (tabela-0001.json…), para não montar tudo de uma vez na memória.
-const CHUNK_ROWS = 20_000
-// Teto de memória por invocação: uma parte de arquivos por vez (o ZIP fica no buffer até o envio).
+// Tabela grande sai em vários arquivos (tabela-0001.json…), para não montar tudo de uma vez na memória. O banco corta cada
+// página no mesmo tamanho: uma linha pode ter mais de 1 MB (árvore de um retrato de progresso).
+const CHUNK_BYTES = 4 * 1024 * 1024
+// Teto de memória por invocação: uma parte por vez, de dados ou de arquivos (o ZIP fica no buffer até o envio).
 const PART_BYTES = 20 * 1024 * 1024
 const PART_FILES = 200
 const DOWNLOADS_AT_ONCE = 4
 // O bucket aceita até 100 MB por objeto, mas o plano gratuito do Storage recusa acima de 50 MB: DATA_EXPORT_MAX_PART_MB baixa
-// o limite (padrão 90). A parte de dados que passar disso falha com mensagem clara.
+// o limite (padrão 45). Uma parte só passa de PART_BYTES se um único bloco ou arquivo passar; acima do limite, falha com
+// mensagem clara.
 const MAX_ZIP_BYTES = partLimitBytes(Deno.env.get('DATA_EXPORT_MAX_PART_MB'))
 // Passado este tempo desde o início da requisição, a invocação devolve a reserva e chama a próxima.
 const BUDGET_MS = 60_000
+// E passado este volume: o tempo de CPU por requisição também é limitado (conferir na data), e cresce com os bytes.
+// Medido no Node com retratos grandes: ~0,7 s de CPU por parte de dados de 18 MB; assim saem no máximo duas por vez.
+const BUDGET_BYTES = 20 * 1024 * 1024
 const BUCKET = 'org-exports'
 // Link assinado curto (máx. 120 s): quem o recebe pode repassá-lo só dentro dessa janela.
 
@@ -62,84 +68,55 @@ async function rpc<T>(server: SupabaseClient, name: string, args: Record<string,
   return data as T
 }
 
-function checkSize(zip: ZipWriter) {
-  if (zip.size > MAX_ZIP_BYTES) throw partTooLarge(MAX_ZIP_BYTES)
+function checkSize(size: number) {
+  if (size > MAX_ZIP_BYTES) throw partTooLarge(MAX_ZIP_BYTES)
 }
 
-// Parte 1: uma tabela por vez, JSON + CSV (em blocos de até 20 mil linhas), e o manifest.json com contagens e hashes.
-async function dataPart(server: SupabaseClient, exportId: string, lease: string, org: string, totalParts: number,
-  startedAt: number, cut: Parameters<typeof cutPage>[2], missingPdf: string[]) {
-  const zip = new ZipWriter()
-  const tables: object[] = []
-  let entries = 0
-  const late: Record<string, number> = { attachments: 0, report_snapshots: 0 }
-  const cited = citations()
-  for (const table of await rpc<string[]>(server, 'data_export_tables', {})) {
-    const files: object[] = []
-    let total = 0
-    let rows: Record<string, unknown>[] = []
-    let chunk = 0
-    const flush = async (last: boolean) => {
-      if (!rows.length && !(last && chunk === 0)) return
-      chunk++
-      const name = last && chunk === 1 ? table : `${table}-${String(chunk).padStart(4, '0')}`
-      for (const [extension, bytes] of [['json', encoder.encode(JSON.stringify(rows))],
-        ['csv', encoder.encode(toCsv(rows))]] as const) {
-        zip.add(`${name}.${extension}`, bytes)
-        files.push({ caminho: `${name}.${extension}`, bytes: bytes.length, sha256: await sha256Hex(bytes) })
-        entries++
-      }
-      checkSize(zip)
-      rows = []
-    }
+// Partes de dados: uma tabela por vez, JSON + CSV, em ZIPs de até 20 MB. A última leva o manifest.json da exportação.
+async function nextDataPart(server: SupabaseClient, exportId: string, lease: string, org: string, state: DataState,
+  cut: ReturnType<typeof planCut>, fileParts: number, startedAt: number) {
+  const built = await dataPart({
+    state, cut, partBytes: PART_BYTES, chunkBytes: CHUNK_BYTES, sha256: sha256Hex,
+    tables: await rpc<string[]>(server, 'data_export_tables', {}),
     // Paginação por chave: a próxima página começa depois da última linha lida, então linhas gravadas pela equipe no meio
     // da exportação não deslocam as páginas (com OFFSET, uma inserção antes da posição omitia uma linha e repetia outra).
-    let after: Record<string, unknown> | null = null
-    for (;;) {
+    page: async (table, after, maxBytes) => {
       const page: Record<string, unknown>[] = await rpc(server, 'data_export_page', {
-        p_export: exportId, p_lease: lease, p_table: table, p_offset: 0, p_limit: PAGE_ROWS, p_after: after,
+        p_export: exportId, p_lease: lease, p_table: table, p_offset: 0, p_limit: PAGE_ROWS, p_after: after, p_max_bytes: maxBytes,
       })
       // Toda linha precisa ser da empresa: falha a exportação inteira se o filtro deixar passar outra.
       const key = table === 'organizations' ? 'id' : 'organization_id'
       if (table !== 'profiles' && page.some((row) => row[key] !== org)) throw new Error(`Linha de outra empresa em ${table}`)
-      // Mesmo corte dos arquivos (data_export_files): anexo concluído depois do início não teria o arquivo no ZIP.
-      const { kept, late: out } = cutPage(table, page, cut)
-      if (out) late[table] = (late[table] ?? 0) + out
-      cited.add(table, kept)
-      rows.push(...kept)
-      total += kept.length
-      const more = page.length === PAGE_ROWS
-      after = page[page.length - 1] ?? null
-      if (rows.length >= CHUNK_ROWS && more) await flush(false)
-      if (!more) break
-    }
-    await flush(true)
-    tables.push({ tabela: table, linhas: total, arquivos: files })
-  }
-  const manifest = encoder.encode(JSON.stringify({
-    formato: 'exportacao-dados-empresa',
-    versao_formato: 1,
-    versao_schema: SCHEMA_VERSION,
-    organizacao_id: org,
-    exportacao_id: exportId,
-    gerado_em: new Date().toISOString(),
-    datas: 'ISO 8601 em UTC',
-    csv: 'UTF-8 com BOM, separador ";". Texto que começaria com fórmula recebe apóstrofo no CSV (o JSON guarda o original).',
-    partes: totalParts,
-    arquivos_guardados: 'Partes 2 em diante: arquivos/<obra>/<anexo>/<variante>, com manifest-parte-NN.json próprio. PDFs de relatórios emitidos: variante "report".',
-    // Fotos sincronizadas e relatórios finalizados depois do início ficam de fora (registro e arquivo) e entram na próxima exportação.
-    anexos_depois_do_inicio: late.attachments,
-    relatorios_depois_do_inicio: late.report_snapshots,
-    // Relatórios finalizados antes do início cujo PDF não está no armazenamento: o registro fica, o arquivo falta.
-    relatorios_sem_pdf: missingPdf,
-    // Linhas gravadas depois do início que citam anexos cortados: o registro fica, o anexo entra na próxima exportação.
-    anexos_citados_para_a_proxima: cited.missing(),
-    inicio_do_corte: new Date(startedAt).toISOString(),
-    tabelas: tables,
-  }, null, 2))
-  zip.add('manifest.json', manifest)
-  checkSize(zip)
-  return { zip: zip.finish(), files: entries + 1 }
+      return page
+    },
+    manifest: ({ n, tables, late, ...cited }) => ({
+      formato: 'exportacao-dados-empresa',
+      // 2: os dados podem ocupar várias partes; este arquivo fica na última delas e diz em qual parte está cada tabela.
+      versao_formato: 2,
+      versao_schema: SCHEMA_VERSION,
+      organizacao_id: org,
+      exportacao_id: exportId,
+      gerado_em: new Date().toISOString(),
+      datas: 'ISO 8601 em UTC',
+      csv: 'UTF-8 com BOM, separador ";". Texto que começaria com fórmula recebe apóstrofo no CSV (o JSON guarda o original).',
+      partes: n + fileParts,
+      lista_de_partes: Array.from({ length: n + fileParts }, (_, i) => ({ parte: i + 1, conteudo: i < n ? 'dados' : 'arquivos guardados' })),
+      arquivos_guardados: 'Nas partes de arquivos: arquivos/<obra>/<anexo>/<variante>, com manifest-parte-NN.json próprio. PDFs de relatórios emitidos: variante "report". PDFs de RDO emitidos: variante "rdo".',
+      // Fotos sincronizadas e relatórios finalizados depois do início ficam de fora (registro e arquivo) e entram na próxima exportação.
+      anexos_depois_do_inicio: late.attachments,
+      relatorios_depois_do_inicio: late.report_snapshots,
+      // Registrados antes do início, mas sem o arquivo no armazenamento: o registro fica, o arquivo falta.
+      anexos_sem_arquivo: cut.missingFiles,
+      relatorios_sem_pdf: cut.missingPdf,
+      rdos_sem_pdf: cut.missingRdo,
+      // Linhas gravadas depois do início que citam anexos cortados: o registro fica, o anexo entra na próxima exportação.
+      anexos_citados_para_a_proxima: citedForNext(cited),
+      inicio_do_corte: new Date(startedAt).toISOString(),
+      tabelas: tables,
+    }),
+  })
+  checkSize(built.zip.length)
+  return built
 }
 
 async function filesPart(server: SupabaseClient, exportId: string, lease: string, files: StoredFile[], n: number) {
@@ -160,7 +137,7 @@ async function filesPart(server: SupabaseClient, exportId: string, lease: string
       listed.push({ caminho: path, origem: file.object_key, variante: file.variant, bytes: bytes.length,
         sha256: await sha256Hex(bytes) })
     }
-    checkSize(zip)
+    checkSize(zip.size)
     // Download longo não pode deixar a reserva vencer no meio da parte.
     await rpc(server, 'renew_data_export', { p_export: exportId, p_lease: lease })
   }
@@ -202,22 +179,20 @@ async function run(server: SupabaseClient, url: string, exportId: string, starte
     const startedAtMs = cutInstant(row.started_at)
     const plan = await readPlan((after) => rpc<(StoredFile & { object_key: string | null; total: number })[]>(server,
       'data_export_files', { p_export: exportId, p_lease: lease, p_after_id: after?.id ?? null, p_after_variant: after?.variant ?? null }))
-    const { packed: files, attachmentIds, reportIds, missingPdf } = planCut(plan)
-    const fileParts = planFileParts(files, PART_BYTES, PART_FILES)
-    const total = 1 + fileParts.length
-    for (let n = 1; n <= total; n++) {
-      if (done.has(n)) continue
-      if (done.size && Date.now() - startedAt > BUDGET_MS) {
-        await rpc(server, 'release_data_export', { p_export: exportId, p_lease: lease })
-        if (await handOff(url, exportId)) return
-        // A próxima invocação não respondeu: retoma a reserva (se ninguém a pegou) e marca a falha.
-        const again = await rpc<string | null>(server, 'claim_data_export', { p_export: exportId, p_lease: lease })
-        if (again) await failExport()
-        return
-      }
-      const built = n === 1
-        ? await dataPart(server, exportId, lease, org, total, startedAtMs, { attachmentIds, reportIds }, missingPdf)
-        : await filesPart(server, exportId, lease, fileParts[n - 2]!, n)
+    const cut = planCut(plan)
+    const fileParts = planFileParts(cut.packed as StoredFile[], PART_BYTES, PART_FILES)
+    let written = 0
+    // Devolve a vez à próxima invocação quando esta já gravou algo e passou do tempo ou do volume.
+    const handedOff = async () => {
+      if (!written || (written < BUDGET_BYTES && Date.now() - startedAt <= BUDGET_MS)) return false
+      await rpc(server, 'release_data_export', { p_export: exportId, p_lease: lease })
+      if (await handOff(url, exportId)) return true
+      // A próxima invocação não respondeu: retoma a reserva (se ninguém a pegou) e marca a falha.
+      const again = await rpc<string | null>(server, 'claim_data_export', { p_export: exportId, p_lease: lease })
+      if (again) await failExport()
+      return true
+    }
+    const store = async (n: number, built: { zip: Uint8Array<ArrayBuffer>; files: number }, state: DataState | null) => {
       // A reserva entra no nome: invocação antiga (reserva vencida) nunca sobrescreve a parte de outra.
       const path = `${org}/${exportId}/parte-${String(n).padStart(2, '0')}-${lease}.zip`
       const sha256 = await sha256Hex(built.zip)
@@ -226,17 +201,33 @@ async function run(server: SupabaseClient, url: string, exportId: string, starte
         .upload(path, built.zip, { contentType: 'application/zip', upsert: true })
       if (uploadError) throw uploadSizeFailure(uploadError) ?? new Error('Falha ao gravar a parte da exportação')
       const part: Part = { n, path, bytes: built.zip.length, sha256, files: built.files }
-      await rpc(server, 'record_data_export_part', { p_export: exportId, p_lease: lease, p_part: part })
-      done.add(n)
+      await rpc(server, 'record_data_export_part', { p_export: exportId, p_lease: lease, p_part: part, p_state: state })
+      written += built.zip.length
+    }
+    // Os dados vêm primeiro: só depois deles se sabe o número das partes de arquivos.
+    let state = await rpc<DataState | null>(server, 'data_export_state', { p_export: exportId, p_lease: lease }) ?? initialState()
+    while (!state.done) {
+      if (await handedOff()) return
+      const built = await nextDataPart(server, exportId, lease, org, state, cut, fileParts.length, startedAtMs)
+      await store(built.state.n, built, built.state)
+      state = built.state
+    }
+    for (const [index, files] of fileParts.entries()) {
+      const n = state.n + 1 + index
+      if (done.has(n)) continue
+      if (await handedOff()) return
+      await store(n, await filesPart(server, exportId, lease, files, n), null)
     }
     await rpc(server, 'finish_data_export', { p_export: exportId, p_lease: lease })
+    // A exportação anterior venceu agora: apaga os ZIPs dela já, sem esperar a limpeza agendada (que cobre uma falha aqui).
+    await cleanup(server).catch(() => console.error('data-export', exportId, 'limpeza da exportação anterior adiada'))
   } catch (error) {
     console.error('data-export', exportId, error instanceof Error ? error.message : 'falha')
     await (error instanceof UserFacingError ? failExport(error.message) : failExport())
   }
 }
 
-// Remove os ZIPs de exportações vencidas ou com falha (sem pg_cron: na geração de links e na ação cleanup).
+// Remove os ZIPs de exportações vencidas, substituídas ou com falha (ação cleanup e fim de cada exportação).
 async function cleanup(server: SupabaseClient) {
   const stale = await rpc<{ id: string; organization_id: string }[]>(server, 'data_exports_to_clean', { p_limit: 20 })
   const bucket = server.storage.from(BUCKET)
@@ -304,6 +295,7 @@ Deno.serve(async (request) => {
     const { data: id, error } = await caller.rpc('request_data_export', { p_org: orgId })
     if (error || !id) {
       if (error?.code === 'P0429') return fail(error.message, 429)
+      if (error?.code === 'P0507') return fail(error.message, 409)
       // Mensagem fixa: 42501 também pode vir de falha interna de permissão e vazaria nome de objeto do banco.
       if (error?.code === '42501') {
         console.error('data-export: solicitação negada', { code: error.code })
