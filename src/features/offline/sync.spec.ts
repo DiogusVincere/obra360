@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db, OfflineDb } from './db'
 import { cachedRead } from './cache'
 import { pinnedUser, setExpectedUser } from '@/services/pinnedUser'
-import { discard, enqueue, FLUSH_LOCK, flush, enqueueAs, freezeSubmissions, registerHandler, resetSyncForTests, resetSyncState, retry, setUserProvider, submit, syncState } from './sync'
+import { discard, enqueue, FLUSH_LOCK, flush, enqueueAs, freezeSubmissions, registerHandler, resetSyncForTests, resetSyncState, retry, SESSION_WAIT, setUserProvider, submit, syncState } from './sync'
 
 const offline = { code: '', message: 'TypeError: Failed to fetch' }
 const rejected = { code: '23514', message: 'Transição de status inválida' }
@@ -255,6 +255,124 @@ describe('fila offline', () => {
   it('sem sessão não aceita novo envio', async () => {
     user = null
     await expect(submit(op('a'))).rejects.toThrow('Entre novamente')
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('token vencido e renovação sem rede: a foto fica guardada com o dono da aba e sai quando a sessão volta', async () => {
+    const handler = vi.fn(async () => undefined)
+    registerHandler('t', handler)
+    setExpectedUser('u1')
+    user = null
+    expect(await submit(op('foto'))).toBe('queued')
+    expect(handler).not.toHaveBeenCalled()
+    expect(await db.outbox.toArray()).toMatchObject([{ user_id: 'u1', status: 'pending' }])
+    expect(syncState.sessionExpired).toBe(true)
+    user = 'u1'
+    await flush({ force: true })
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('depois de Sair (aba congelada) ou sem dono da aba, nada é guardado mesmo sem sessão', async () => {
+    registerHandler('t', async () => undefined)
+    user = null
+    await expect(submit(op('sem dono'))).rejects.toThrow('Entre novamente')
+    setExpectedUser('u1')
+    freezeSubmissions()
+    await expect(submit(op('depois de sair'))).rejects.toThrow()
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('sessão de outra pessoa na aba não guarda em nome do dono antigo nem do novo', async () => {
+    registerHandler('t', async () => undefined)
+    setExpectedUser('u1')
+    user = 'u2'
+    await expect(submit(op('a'))).rejects.toThrow('Sua sessão mudou')
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('sessão lenta mas válida: a foto é guardada na hora com o dono da aba e sai uma vez só quando a sessão responde', async () => {
+    SESSION_WAIT.ms = 30
+    const handler = vi.fn(async () => undefined)
+    registerHandler('t', handler)
+    setExpectedUser('u1')
+    setUserProvider(() => new Promise((resolve) => setTimeout(() => resolve('u1'), 400)))
+    const started = Date.now()
+    expect(await submit(op('foto'))).toBe('queued')
+    // Não esperou a sessão: a foto já está no aparelho, e a sessão lenta não é "expirada".
+    expect(Date.now() - started).toBeLessThan(300)
+    expect(await db.outbox.toArray()).toMatchObject([{ user_id: 'u1', status: 'pending' }])
+    expect(syncState.sessionExpired).toBe(false)
+    await vi.waitFor(() => expect(handler).toHaveBeenCalledTimes(1), { timeout: 5000 })
+    await vi.waitFor(async () => expect(await db.outbox.count()).toBe(0))
+    expect(handler).toHaveBeenCalledTimes(1)
+  })
+
+  it('troca de conta durante a espera da sessão: guarda com o dono da aba e não envia pela conta nova', async () => {
+    SESSION_WAIT.ms = 30
+    const handler = vi.fn(async () => undefined)
+    registerHandler('t', handler)
+    setExpectedUser('u1')
+    setUserProvider(() => new Promise((resolve) => setTimeout(() => resolve('u2'), 400)))
+    expect(await submit(op('foto'))).toBe('queued')
+    await new Promise((resolve) => setTimeout(resolve, 900))
+    expect(handler).not.toHaveBeenCalled()
+    expect(await db.outbox.toArray()).toMatchObject([{ user_id: 'u1', status: 'pending' }])
+    // Resposta que chega a tempo e é de outra pessoa continua recusada, sem guardar nada.
+    SESSION_WAIT.ms = 2000
+    await db.outbox.clear()
+    setUserProvider(async () => 'u2')
+    await expect(submit(op('outra'))).rejects.toThrow('Sua sessão mudou')
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('foto sem rede não segura o progresso nem o RDO que vêm depois', async () => {
+    const sent: string[] = []
+    registerHandler('t', async (p) => { sent.push((p as { label: string }).label) })
+    registerHandler('foto', async () => { throw offline }, { ordered: false })
+    const t = Date.now()
+    const photo = await enqueue({ ...op('foto S'), type: 'foto', target_id: 'S' }, 'u1', t)
+    await enqueue({ ...op('S 80%'), target_id: 'S' }, 'u1', t + 1)
+    await enqueue({ ...op('R 10%'), target_id: 'R' }, 'u1', t + 2)
+    await flush({ force: true })
+    expect(sent).toEqual(['S 80%', 'R 10%'])
+    const waiting = await db.outbox.get(photo.op_id)
+    expect(waiting).toMatchObject({ status: 'pending', attempts: 1 })
+    expect(waiting?.last_error).toBeTruthy()
+  })
+
+  it('a primeira foto que falha por rede faz a rodada pular as outras fotos, e o RDO sai', async () => {
+    const sent: string[] = []
+    const photoCalls: string[] = []
+    registerHandler('t', async (p) => { sent.push((p as { label: string }).label) })
+    registerHandler('foto', async (p) => { photoCalls.push((p as { label: string }).label); throw offline }, { ordered: false })
+    const t = Date.now()
+    const first = await enqueue({ ...op('foto 1'), type: 'foto', target_id: 'S' }, 'u1', t)
+    const second = await enqueue({ ...op('foto 2'), type: 'foto', target_id: 'S' }, 'u1', t + 1)
+    await enqueue({ ...op('RDO'), target_id: 'R' }, 'u1', t + 2)
+    await flush({ force: true })
+    expect(photoCalls).toEqual(['foto 1'])
+    expect(sent).toEqual(['RDO'])
+    expect(await db.outbox.get(first.op_id)).toMatchObject({ status: 'pending', attempts: 1 })
+    // A segunda nem foi tentada: continua como estava e volta na próxima rodada.
+    expect(await db.outbox.get(second.op_id)).toMatchObject({ status: 'pending', attempts: 0 })
+  })
+
+  it('sem force, a foto esperando nova tentativa não segura o resto e sai quando a hora chega', async () => {
+    const sent: string[] = []
+    let photoCalls = 0
+    registerHandler('t', async (p) => { sent.push((p as { label: string }).label) })
+    registerHandler('foto', async () => { photoCalls++ }, { ordered: false })
+    const photo = await enqueueAs({ ...op('foto S'), type: 'foto', target_id: 'S' }, 'u1', Date.now())
+    await enqueueAs({ ...op('S 80%'), target_id: 'S' }, 'u1', Date.now() + 1)
+    await db.outbox.update(photo.op_id, { attempts: 1, next_attempt_at: Date.now() + 60_000 })
+    await flush()
+    expect(sent).toEqual(['S 80%'])
+    expect(photoCalls).toBe(0)
+    await db.outbox.update(photo.op_id, { next_attempt_at: Date.now() - 1 })
+    await flush()
+    expect(photoCalls).toBe(1)
+    expect(await db.outbox.count()).toBe(0)
   })
 
   it('20 itens salvos sobrevivem ao fechar o app (nova conexão com o banco local)', async () => {

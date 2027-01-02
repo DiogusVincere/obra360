@@ -10,7 +10,9 @@ export const RDO_ENTRY_OP = 'daily_report_entry.create'
 // não conhece o tipo, marca o envio como erro e o mantém na fila.
 export const RDO_SIDES_OP = 'daily_report.upsert_draft_sides'
 
-type DraftPayload = DraftInput & { confirmedBase?: true; started?: true }
+// chained: edição feita depois de o envio anterior já ter começado. A revisão não vem da tela: é a que este aparelho
+// confirmou quando o envio anterior terminou, resolvida na hora de enviar (e então fixada junto com `started`).
+type DraftPayload = DraftInput & { confirmedBase?: true; started?: true; chained?: true }
 
 export function isRdoOp(op: OutboxOp) {
   return op.type === RDO_DRAFT_OP || op.type === RDO_ENTRY_OP || op.type === RDO_SIDES_OP
@@ -96,6 +98,17 @@ export function registerRdoHandlers() {
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       throw Object.assign(new Error('Sem conexão'), { status: 0 })
     }
+    // Envio encadeado: a revisão é a que o envio anterior confirmou neste aparelho. Sem ela (cópia não gravada, outra
+    // pessoa no RDO), não se chuta uma revisão: o envio vira erro com os dados guardados e a pessoa os recupera.
+    const queued = (await db.outbox.get(op.op_id))?.payload as DraftPayload | undefined
+    let chainedRevision: number | undefined
+    if (queued?.chained && !queued.started) {
+      const mine = await confirmedDraft(op.user_id, queued.orgId, queued.projectId, queued.date)
+      if (!mine || mine.id !== queued.id) {
+        throw conflict('A edição ficou guardada, mas a revisão do envio anterior não foi confirmada. Abra o RDO para conferir e salvar de novo.')
+      }
+      chainedRevision = mine.revision
+    }
     const payload = await db.transaction('rw', db.outbox, async () => {
       const current = await db.outbox.get(op.op_id)
       if (current?.status !== 'pending') return
@@ -103,9 +116,11 @@ export function registerRdoHandlers() {
       if (!input.confirmedBase) {
         throw conflict('Este envio usa uma revisão antiga da fila. Abra o RDO para recuperar os dados locais.')
       }
-      // A partir daqui o conteúdo fica fixo para reenvio com o mesmo op_id.
-      if (!input.started) await db.outbox.update(op.op_id, { payload: { ...input, started: true } })
-      return input
+      // A partir daqui o conteúdo (e a revisão) ficam fixos para reenvio com o mesmo op_id.
+      if (input.started) return input
+      const fixed = { ...input, ...(input.chained && chainedRevision !== undefined ? { revision: chainedRevision } : {}), started: true as const }
+      await db.outbox.update(op.op_id, { payload: fixed })
+      return fixed
     })
     if (!payload) return
     if (!await isCurrent()) throw Object.assign(new Error('Sessão alterada.'), { status: 401 })
@@ -158,23 +173,56 @@ function draftOp(input: DraftInput, onlyNewEntries: boolean): NewOp {
  * `replaces`: envio recusado que a pessoa revisou; só sai da fila quando o novo entra. `base`: o que a tela considera
  * gravado; um envio pendente com outro conteúdo (outra aba) não é trocado.
  */
-export function queueDraft(input: DraftInput, onlyNewEntries: boolean, replaces?: string, base?: DraftInput) {
+export function queueDraft(input: DraftInput, onlyNewEntries: boolean, replaces?: string, base?: DraftInput, recovered?: Recovered) {
   return submit(draftOp(input, onlyNewEntries), undefined,
-    { save: (op, userId) => saveQueuedDraft(op, userId, replaces, base), keepRejected: true })
+    { save: (op, userId) => saveQueuedDraft(op, userId, replaces, base, recovered), keepRejected: true })
 }
+
+/** Envios encadeados cujo texto foi recuperado para a tela junto com o envio recusado: saem da fila quando o novo entra. */
+export type Recovered = { ids: string[]; content: DraftInput }
+
+const isChainedWaiting = (op: OutboxOp) => {
+  const payload = op.payload as DraftPayload
+  return op.status === 'pending' && !!payload.chained && !payload.started
+}
+
+/**
+ * Edições encadeadas ainda na fila depois de `failed` (o envio recusado do mesmo RDO). Elas estão bloqueadas por ele e
+ * guardam um texto mais novo que o dele.
+ */
+export function chainedAfter(ops: OutboxOp[], failed: OutboxOp) {
+  const date = (failed.payload as DraftInput).date
+  return ops.filter((op) => op.op_id > failed.op_id && isChainedWaiting(op)
+    && op.org_id === failed.org_id && op.project_id === failed.project_id && (op.payload as DraftInput).date === date)
+}
+
+/** Aviso de "Descartar" de um envio recusado do RDO: diz o que acontece com a edição mais nova, se houver. */
+export const discardQuestion = (withNewer: boolean) => withNewer
+  ? 'Descartar os dados locais deste envio recusado do RDO? A edição mais nova, feita depois dele, continua guardada neste aparelho para você revisar.'
+  : 'Descartar os dados locais deste envio do RDO?'
 
 /** Guarda a edição ainda fora da fila sob o dono da tela, sem enviar (troca de conta obrigatória). Falha de conflito não derruba o reload. */
 export async function persistDraftForOwner(ownerId: string, input: DraftInput, onlyNewEntries: boolean,
-  replaces?: string, base?: DraftInput): Promise<boolean> {
+  replaces?: string, base?: DraftInput, recovered?: Recovered): Promise<boolean> {
   try {
-    await saveQueuedDraft(draftOp(input, onlyNewEntries), ownerId, replaces, base)
+    await saveQueuedDraft(draftOp(input, onlyNewEntries), ownerId, replaces, base, recovered)
     return true
   } catch {
-    return false
+    // Não coube na fila (há erro a resolver, ou outra aba mexeu): a edição não some. Fica guardada como dado local com
+    // erro, que não é enviado sozinho e pode ser recuperado ao abrir o RDO.
+    try {
+      // Uma escrita só, já como erro: outra aba nunca vê esse item como pendente.
+      await enqueueAs(draftOp(input, onlyNewEntries), ownerId, Date.now(), undefined, { status: 'error', last_error: KEPT_LOCAL_ERROR })
+      return true
+    } catch {
+      return false
+    }
   }
 }
 
-function saveQueuedDraft(input: NewOp, userId: string, replaces?: string, base?: DraftInput) {
+const KEPT_LOCAL_ERROR = 'A edição ficou guardada neste aparelho, mas não foi unida ao envio anterior. Revise antes de enviar.'
+
+function saveQueuedDraft(input: NewOp, userId: string, replaces?: string, base?: DraftInput, recovered?: Recovered) {
   const draft = input.payload as DraftPayload
   return db.transaction('rw', db.outbox, db.files, async () => {
     let ops = await db.outbox.where('user_id').equals(userId)
@@ -185,22 +233,40 @@ function saveQueuedDraft(input: NewOp, userId: string, replaces?: string, base?:
       if (old.status !== 'error') throw conflict('Resolva o envio anterior do RDO antes de salvar novas alterações.')
       await db.outbox.delete(old.op_id)
       ops = ops.filter((entry) => entry !== old)
+      // O texto das edições encadeadas que dependiam dele foi recuperado para a tela e está neste novo envio. Só saem da fila
+      // as que ainda não começaram e cujo conteúdo é exatamente o que foi recuperado; qualquer outra coisa fica e trava o salvamento.
+      for (const id of recovered?.ids ?? []) {
+        const entry = ops.find((candidate) => candidate.op_id === id)
+        if (!entry) continue
+        // Mudou depois de recuperada (outra aba), já começou ou já saiu: o texto dela não pode ser coberto às cegas.
+        if (!isChainedWaiting(entry) || !sameContent(entry.payload as DraftInput, recovered!.content)) {
+          throw conflict('Resolva o envio anterior do RDO antes de salvar novas alterações.')
+        }
+        await db.outbox.delete(entry.op_id)
+        ops = ops.filter((candidate) => candidate !== entry)
+      }
     }
-    const [op] = ops
+    const op = ops.at(-1)
     if (!op) return enqueueAs(input, userId)
     const previous = op.payload as DraftPayload
-    if (ops.length === 1 && op.status === 'pending' && previous.started) {
-      throw conflict('O envio anterior do RDO ainda não terminou. O texto novo está só na tela: salve de novo daqui a pouco.')
+    // Só o último envio pode ser o que já começou; tudo o que vem antes já foi resolvido (ou o RDO tem erro a resolver).
+    if (ops.some((entry) => entry.status !== 'pending') || !previous.confirmedBase || draft.id !== previous.id
+      || (base && !sameContent(previous, base)) || (!previous.started && !previous.chained && ops.length !== 1)) {
+      throw conflict('Resolva o envio anterior do RDO antes de salvar novas alterações.')
     }
-    if (ops.length !== 1 || op.status !== 'pending' || previous.started || !previous.confirmedBase
-      || draft.id !== previous.id || draft.revision !== previous.revision || (base && !sameContent(previous, base))) {
+    if (previous.started) {
+      // O envio anterior já saiu (ou está saindo) com o op_id dele e não pode mudar: a edição nova vai como segundo envio,
+      // com a revisão resolvida quando o primeiro terminar. Nada fica só na tela.
+      return enqueueAs({ ...input, payload: { ...draft, chained: true } satisfies DraftPayload }, userId)
+    }
+    if (!previous.chained && draft.revision !== previous.revision) {
       throw conflict('Resolva o envio anterior do RDO antes de salvar novas alterações.')
     }
     const sides = op.type === RDO_SIDES_OP || input.type === RDO_SIDES_OP
     const updated = { ...op, type: sides ? RDO_SIDES_OP : op.type === RDO_DRAFT_OP ? op.type : input.type,
       // Listas ausentes no salvamento novo não apagam as que o envio pendente já levava.
-      payload: { ...(input.payload as DraftPayload), services: (input.payload as DraftPayload).services ?? previous.services,
-        photos: (input.payload as DraftPayload).photos ?? previous.photos } }
+      payload: { ...draft, ...(previous.chained ? { chained: true as const } : {}), services: draft.services ?? previous.services,
+        photos: draft.photos ?? previous.photos } }
     await db.outbox.put(updated)
     return updated
   })
