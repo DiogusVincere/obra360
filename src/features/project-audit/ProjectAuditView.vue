@@ -18,6 +18,8 @@ import {
 const props = defineProps<{ orgId: string; projectId: string }>()
 
 const PAGE_SIZE = 50
+// Rede que cai sem o aparelho perceber: o pedido não falha nem responde, e "Carregando" ficaria para sempre (como em Relatórios).
+const LOAD_TIMEOUT_MS = 15_000
 
 const projectName = ref('')
 // shallowRef: o tipo Json recursivo estoura o UnwrapRef do Vue; a lista é trocada inteira, nunca mutada.
@@ -72,6 +74,12 @@ async function loadInitial() {
   announcement.value = ''
   loading.value = true
   loadingMore.value = false
+  const timer = setTimeout(() => {
+    if (request !== loadRequest) return
+    loadRequest++ // a resposta atrasada é descartada
+    error.value = 'O servidor não respondeu. Confira a internet e tente de novo.'
+    loading.value = false
+  }, LOAD_TIMEOUT_MS)
   try {
     const access = await workspaceAccess(props.orgId)
     if (request !== loadRequest) return
@@ -95,6 +103,7 @@ async function loadInitial() {
   } catch (err) {
     if (request === loadRequest) error.value = friendlyError(err)
   } finally {
+    clearTimeout(timer)
     if (request === loadRequest) loading.value = false
   }
 }
@@ -167,6 +176,14 @@ watch([() => props.orgId, () => props.projectId], () => {
         {{ error }}
       </p>
     </div>
+    <button
+      v-if="error && !loading"
+      type="button"
+      class="button button-secondary"
+      @click="loadInitial"
+    >
+      Tentar de novo
+    </button>
     <p
       class="loading"
       role="status"
