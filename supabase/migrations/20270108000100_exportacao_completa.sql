@@ -11,6 +11,11 @@
 --    pedido confere o espaço antes de entrar na fila (P0507).
 -- 5. PDFs de RDO já emitidos entram nos arquivos (variante 'rdo').
 --
+-- Antes de voltar a função data-export à versão antiga (com ou sem a reversão abaixo), marcar como falha as exportações em
+-- andamento: a versão antiga não conhece as várias partes de dados e poderia concluir uma cópia incompleta.
+--   update public.data_exports set status = 'failed', finished_at = now(), lease = null, lease_until = null,
+--     error_message = 'Processamento interrompido. Solicite uma nova exportação.' where status in ('requested', 'running');
+--
 -- Reversão: recriar request_data_export de 20270107000100, data_export_files de 20261231000500, data_export_page de
 -- 20261231000200, finish_data_export e record_data_export_part (3 argumentos) de 20261217000100; drop function
 -- public.data_export_state(uuid, uuid); alter table app.data_export_plans drop column data_state; alter table
