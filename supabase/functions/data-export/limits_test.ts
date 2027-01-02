@@ -4,7 +4,7 @@ import { citations, cutInstant, cutPage, LINK_TTL_S, linkTtlSeconds, partLimitBy
 
 const MB = 1024 * 1024
 
-it.each([[undefined, 90], ['', 90], ['50', 50], [' 50 ', 50], ['0', 90], ['91', 90], ['abc', 90], ['12.5', 90]])(
+it.each([[undefined, 45], ['', 45], ['50', 50], [' 50 ', 50], ['90', 90], ['0', 45], ['91', 45], ['abc', 45], ['12.5', 45]])(
   'limite da parte de dados (%j) = %i MB', (raw, mb) => {
     expect(partLimitBytes(raw as string | undefined)).toBe(mb * MB)
   })

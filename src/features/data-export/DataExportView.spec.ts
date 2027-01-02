@@ -9,8 +9,11 @@ vi.mock('@/features/organizations/api', () => ({ myPermissions: vi.fn() }))
 vi.mock('./api', () => ({ listExports: vi.fn(), requestExport: vi.fn(), exportLinks: vi.fn() }))
 
 const future = new Date(Date.now() + 3_600_000).toISOString()
+// Linha em andamento recente: com mais de 10-15 min a tela a trata como abandonada.
+const recent = new Date().toISOString()
+
 const row = (id: string, status: DataExport['status'], extra: Partial<DataExport> = {}): DataExport => ({
-  id, status, created_at: '2026-12-10T12:00:00Z', started_at: null, finished_at: null, expires_at: null,
+  id, status, created_at: recent, updated_at: recent, started_at: null, finished_at: null, expires_at: null,
   error_message: null, parts: [], ...extra,
 })
 const limit = Object.assign(new Error('Limite de 3 exportações em 24 horas atingido. Tente mais tarde.'), { code: 'P0429' })
@@ -238,4 +241,12 @@ it('cada exportação tem o próprio "Detalhes técnicos", distinto pela data pa
   expect(names).toHaveLength(2)
   expect(new Set(names).size).toBe(2)
   expect(names.every((n) => n.startsWith('Detalhes técnicos da exportação de '))).toBe(true)
+})
+
+it('preparo abandonado (sem sinal há mais de 15 min): mostra a falha e libera "Solicitar exportação"', async () => {
+  const old = new Date(Date.now() - 16 * 60_000).toISOString()
+  vi.mocked(listExports).mockResolvedValue([row('presa', 'running', { created_at: old, updated_at: old })])
+  await open()
+  expect(view.text()).toContain('O preparo foi interrompido antes de terminar. Solicite uma nova exportação.')
+  expect(button('Solicitar exportação')!.attributes('disabled')).toBeUndefined()
 })

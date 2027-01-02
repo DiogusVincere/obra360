@@ -325,7 +325,7 @@ e cada miniatura cai no pedido normal. Mas aí o ganho de LCP some. Publicar a f
 | `project-photo` | `PROJECT_PHOTO_ALLOWED_ORIGIN` |
 | `rdo-pdf` | `APP_NAME` (nome do produto no PDF), `PROJECT_PDF_ALLOWED_ORIGIN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` |
 | `report-pdf` | `PROJECT_PDF_ALLOWED_ORIGIN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` |
-| `data-export` | `DATA_EXPORT_ALLOWED_ORIGIN`; opcional `DATA_EXPORT_MAX_PART_MB` (inteiro de 1 a 90; sem ele, 90). Com limite global de upload abaixo de 100 MB (plano gratuito: 50 MB, conferir na data), gravar `DATA_EXPORT_MAX_PART_MB` abaixo desse limite, por exemplo 45. Preenchido no `.env.deploy`, o script de deploy valida e grava; vazio, avisa que o plano precisa aceitar 100 MB |
+| `data-export` | `DATA_EXPORT_ALLOWED_ORIGIN`; opcional `DATA_EXPORT_MAX_PART_MB` (inteiro de 1 a 90; sem ele, 45, que cabe no plano gratuito). Precisa ficar abaixo do limite global de upload do projeto (plano gratuito: 50 MB, conferir na data). Preenchido no `.env.deploy`, o script de deploy valida e grava |
 | `email-dispatch` | `RESEND_API_KEY`, `EMAIL_FROM_ADDRESS`, `EMAIL_APP_URL`, `EMAIL_APP_NAME` (seção 4b). Local: `EMAIL_PROVIDER=smtp` e `EMAIL_SMTP_URL` no lugar da chave |
 
 Exemplo (valores fictícios; cada comando grava no projeto ligado):
@@ -386,8 +386,8 @@ passa pelas funções (service role), depois da checagem de permissão no banco,
 | `org-exports` | main | `application/zip` | 100 MB | Partes do ZIP da exportação; links de 120 s; arquivos removidos depois de 24 h pela limpeza agendada (seção 4). |
 
 Conferir depois das migrações, no SQL Editor: `select id, public, file_size_limit, allowed_mime_types from storage.buckets;`.
-Resultado esperado: as linhas `org-files` e `org-exports`, todas com `public = false`. O limite global de upload do projeto precisa ser de pelo menos 100 MB para o `org-exports`
-(conferir na data no painel e no plano). Se o plano não permitir, preencha `DATA_EXPORT_MAX_PART_MB` no `.env.deploy`
+Resultado esperado: as linhas `org-files` e `org-exports`, todas com `public = false`. O limite global de upload do projeto precisa ser maior que a parte da exportação (padrão 45 MB; plano gratuito: 50 MB)
+(conferir na data no painel e no plano). Se o limite for menor que isso, preencha `DATA_EXPORT_MAX_PART_MB` no `.env.deploy`
 abaixo do limite global (tabela da seção 2) e rode o deploy; sem ele, uma exportação grande falha ao enviar a parte.
 
 ## 4. Agendamentos
@@ -979,7 +979,7 @@ Antes de qualquer comando abaixo, conferir o projeto ligado (seção 0).
 - Conferir por `curl` os cabeçalhos da resposta 404 no primeiro deploy (seção 5b, item 4).
 - Conferir na data:
   - `pg_cron` e `pg_net` no plano;
-  - limite global de upload (o `org-exports` precisa de 100 MB e o plano gratuito pode ter menos);
+  - limite global de upload (maior que `DATA_EXPORT_MAX_PART_MB`, padrão 45 MB);
   - PITR e backups;
   - plano e cota do Cloudflare Browser Rendering;
   - pausa automática do projeto gratuito da Supabase por inatividade;
