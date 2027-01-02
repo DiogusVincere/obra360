@@ -1,7 +1,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import os from 'node:os'
 import { describe, expect, it } from 'vitest'
-import { autoConfirmed, confirmationCode, emailProblems, forbiddenSecretsProblem, jobOutcome, mainProblem, orderProblem,
+import { autoConfirmed, backupProblem, ciProblem, confirmationCode, emailProblems, exposedSchemasProblem, otpProblem, forbiddenSecretsProblem, jobOutcome, mainProblem, orderProblem,
   otherSupabaseOrigin, partMb, runningStackProblem, untrackedProblem, waitForSite }
   from './deploy-checks.mjs'
 
@@ -204,5 +205,70 @@ describe('waitForSite', () => {
   it('desiste quando o prazo acaba', async () => {
     const get = answers(new Error('ENOTFOUND'))
     expect(await waitForSite('https://site', origin, { get, limitMs: 20, pauseMs: 5 })).toBe(false)
+  })
+})
+
+describe('otpProblem', () => {
+  it('8 números e 600 s conferem', () => expect(otpProblem({ mailer_otp_length: 8, mailer_otp_exp: 600 })).toBeNull())
+  it.each([[6, 600], [8, 3600], [undefined, 600], [8, undefined]])('recusa %s / %s e diz onde mudar', (length, exp) => {
+    const msg = otpProblem({ mailer_otp_length: length, mailer_otp_exp: exp })
+    expect(msg).toContain('Email OTP Length')
+    expect(msg).toContain('600')
+  })
+  it('config local e modelo de e-mail dizem o mesmo que o deploy exige', () => {
+    const config = fs.readFileSync(path.join(import.meta.dirname, '..', 'supabase', 'config.jsonc'), 'utf8')
+    expect(config).toMatch(/"otp_length": 8,\s*"otp_expiry": 600,/)
+    const mail = fs.readFileSync(path.join(import.meta.dirname, '..', 'supabase', 'templates', 'acesso.html'), 'utf8')
+    expect(mail).toContain('código de 8 números')
+    expect(mail).toContain('10 minutos')
+  })
+})
+
+describe('exposedSchemasProblem', () => {
+  it('só public segue', () => { expect(exposedSchemasProblem('public')).toBeNull(); expect(exposedSchemasProblem(' public ')).toBeNull() })
+  it('graphql_public para e diz onde mudar', () => {
+    const msg = exposedSchemasProblem('public,graphql_public')
+    expect(msg).toContain('graphql_public')
+    expect(msg).toContain('Exposed schemas')
+  })
+  it('campo ausente para', () => { expect(exposedSchemasProblem(undefined)).toContain('db_schema') })
+})
+
+describe('backupProblem', () => {
+  const root = path.resolve(os.tmpdir(), 'projeto')
+  const file = path.resolve(os.tmpdir(), 'copias', 'dados.sql')
+  const now = 1_000_000_000_000
+  const stat = (over = {}) => ({ isFile: () => true, size: 10, mtimeMs: now - 5 * 60_000, ...over })
+  it('arquivo recente, não vazio e fora do projeto segue', () => expect(backupProblem({ file, root, stat: stat(), now })).toBeNull())
+  it('dentro do projeto para', () => {
+    expect(backupProblem({ file: path.join(root, 'dados.sql'), root, stat: stat(), now })).toContain('fora da pasta')
+  })
+  it('inexistente para', () => expect(backupProblem({ file, root, stat: null, now })).toContain('não achei'))
+  it('vazio para', () => expect(backupProblem({ file, root, stat: stat({ size: 0 }), now })).toContain('vazio'))
+  it('pasta no lugar do arquivo para', () => {
+    expect(backupProblem({ file, root, stat: stat({ isFile: () => false }), now })).toContain('não achei')
+  })
+  it('com mais de 60 minutos para', () => {
+    expect(backupProblem({ file, root, stat: stat({ mtimeMs: now - 61 * 60_000 }), now })).toContain('60 minutos')
+  })
+  it('com exatamente 60 minutos ainda vale', () => {
+    expect(backupProblem({ file, root, stat: stat({ mtimeMs: now - 60 * 60_000 }), now })).toBeNull()
+  })
+  it('data no futuro para', () => {
+    expect(backupProblem({ file, root, stat: stat({ mtimeMs: now + 3_600_000 }), now })).toContain('futuro')
+  })
+})
+
+describe('ciProblem', () => {
+  const run = (name, status, conclusion) => ({ name, status, conclusion })
+  it('tudo verde (ou pulado) segue', () => {
+    expect(ciProblem([run('build', 'completed', 'success'), run('opcional', 'completed', 'skipped')])).toBeNull()
+  })
+  it('sem verificação para', () => { expect(ciProblem([])).toContain('nenhuma'); expect(ciProblem(null)).toContain('nenhuma') })
+  it('falha e em andamento param, com os nomes', () => {
+    const msg = ciProblem([run('build', 'completed', 'failure'), run('e2e', 'in_progress', null), run('lint', 'completed', 'success')])
+    expect(msg).toContain('build (failure)')
+    expect(msg).toContain('e2e (in_progress)')
+    expect(msg).not.toContain('lint')
   })
 })

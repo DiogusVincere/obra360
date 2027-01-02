@@ -278,10 +278,9 @@
       // "require_current_password": true,
       // Controls the minimum amount of time that must pass before sending another signup confirmation or password reset email.
       "max_frequency": "1s",
-      // Number of characters used in the email OTP.
-      "otp_length": 6,
-      // Number of seconds before the email OTP expires (defaults to 1 hour).
-      "otp_expiry": 3600,
+      // Código do e-mail: 8 números, valem 10 minutos (600 s), também para o link. Igual ao painel (scripts/deploy-checks.mjs confere).
+      "otp_length": 8,
+      "otp_expiry": 600,
 
       // Use a production-ready SMTP server
       // "smtp": {

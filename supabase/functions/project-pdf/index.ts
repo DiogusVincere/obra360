@@ -1,6 +1,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.120.1'
 import { isSchedulerCall, publicKey, serverKey } from '../_shared/server-key.ts'
 import { readBody } from '../_shared/body.ts'
+import { friendlyMessage } from '../_shared/errors.ts'
 import { pdfLooksComplete, requestIdOf, sameUpload, uploadRequest } from './checks.ts'
 
 const configuredOrigin = Deno.env.get('PROJECT_PDF_ALLOWED_ORIGIN')?.trim()
@@ -23,8 +24,7 @@ const fail = (message: string, status: number) => response({ message }, status)
 
 function uploadFailure(error?: { code: string; message: string } | null) {
   if (error?.code === 'P0429') return fail('Limite de envios atingido. Tente mais tarde.', 429)
-  if (error?.code === '23514') return fail(error.message, 409)
-  if (error?.code === 'P0507') return fail(error.message, 409)
+  if (error?.code === '23514' || error?.code === 'P0507') return fail(friendlyMessage(error, 'Não foi possível enviar o PDF nesta obra'), 409)
   return fail('Obra indisponível para envio', error?.code === '42501' ? 403 : 502)
 }
 
@@ -156,7 +156,7 @@ Deno.serve(async (request) => {
     const { data: saved, error: savedError } = await server.rpc('project_pdf_request_version', {
       p_actor: user.id, p_org: orgId, p_project: projectId, p_request: requestId, p_hash: hash,
     })
-    if (savedError?.code === '23514') return fail(savedError.message, 409)
+    if (savedError?.code === '23514') return fail(friendlyMessage(savedError, 'Não foi possível conferir o envio'), 409)
     if (savedError) return fail('Falha ao conferir o envio', 502)
     if (saved) return response({ versionId: saved })
   }
@@ -207,8 +207,7 @@ Deno.serve(async (request) => {
       .select('id').eq('attachment_id', id).maybeSingle()
     if (existing) return response({ versionId: existing.id })
     if (!lookupError && /^[0-9A-Z]{5}$/.test(error.code)) await bucket.remove([path])
-    if (error.code === '23514') return fail(error.message, 409)
-    if (error.code === 'P0507') return fail(error.message, 409)
+    if (error.code === '23514' || error.code === 'P0507') return fail(friendlyMessage(error, 'Não foi possível registrar o PDF nesta obra'), 409)
     return fail('Falha ao registrar o PDF na obra', error.code === '42501' ? 403 : 502)
   }
   return response({ versionId })

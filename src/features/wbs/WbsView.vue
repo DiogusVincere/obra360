@@ -791,13 +791,13 @@ onScopeDispose(() => {
       v-if="loading"
       role="status"
     >
-      Carregando EAP…
+      {{ projectName ? 'Atualizando a EAP…' : 'Carregando EAP…' }}
     </p>
     <p v-else-if="!projectName && !error">
       Obra indisponível.
     </p>
 
-    <template v-if="projectName && !loading">
+    <template v-if="projectName">
       <p v-if="!nodes.length">
         A EAP desta obra ainda está vazia.
         {{ manage ? 'Aplique um modelo em "Modelos" ou inclua o primeiro item em "Incluir item", mais abaixo.' : 'Peça ao administrador ou ao engenheiro para montá-la.' }}

@@ -21,11 +21,10 @@ describe('linha do tempo do portal', () => {
     expect(canArchive({ published_at: null, archived_at: null }, now)).toBe(true)
     expect(canArchive({ published_at: null, archived_at: '2026-12-10T11:00:00Z' }, now)).toBe(false)
   })
-  it('agendada volta ao campo de data no horário do aparelho', () => {
+  it('agendada volta ao campo de data no horário de São Paulo, qualquer que seja o fuso do aparelho', () => {
     expect(toLocalInput(null)).toBe('')
-    const local = toLocalInput('2026-12-11T08:00:00Z')
-    expect(local).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/)
-    expect(Date.parse(local)).toBe(Date.parse('2026-12-11T08:00:00Z'))
+    expect(toLocalInput('2026-12-11T08:00:00Z')).toBe('2026-12-11T05:00')
+    expect(toLocalInput('2026-12-11T02:30:00Z')).toBe('2026-12-10T23:30')
   })
   it('aponta CPF, CNPJ, e-mail e telefone no título ou no texto', () => {
     expect(personalDataKinds('Pagamento ao sr. DEMONSTRATIVO', 'CPF 123.456.789-00')).toEqual(['CPF'])
@@ -43,12 +42,12 @@ describe('linha do tempo do portal', () => {
     expect(publishedAt('now', '', now + 10 * 60_000)).toEqual({ value: 'now' })
     expect(publishedAt('schedule', '', now)).toEqual({ error: 'Informe a data e a hora do agendamento.' })
     expect('error' in publishedAt('schedule', '2026-12-09T08:00', now)).toBe(true)
-    expect(publishedAt('schedule', '2026-12-11T08:00:00Z', now)).toEqual({ value: '2026-12-11T08:00:00.000Z' })
+    expect(publishedAt('schedule', '2026-12-11T05:00', now)).toEqual({ value: '2026-12-11T08:00:00.000Z' })
   })
   it('agendamento a menos de 6 min é recusado (o servidor publicaria na hora)', () => {
-    expect('error' in publishedAt('schedule', '2026-12-10T12:02:00Z', now)).toBe(true)
-    expect('error' in publishedAt('schedule', '2026-12-10T12:05:59Z', now)).toBe(true)
-    expect(publishedAt('schedule', '2026-12-10T12:06:00Z', now)).toEqual({ value: '2026-12-10T12:06:00.000Z' })
+    expect('error' in publishedAt('schedule', '2026-12-10T09:02', now)).toBe(true)
+    expect('error' in publishedAt('schedule', '2026-12-10T09:05:59', now)).toBe(true)
+    expect(publishedAt('schedule', '2026-12-10T09:06', now)).toEqual({ value: '2026-12-10T12:06:00.000Z' })
   })
   it('detecta agendamento que o servidor publicou na hora', () => {
     expect(scheduleBecameNow('2026-12-10T12:07:00.000Z', '2026-12-10T12:07:00+00:00')).toBe(false)

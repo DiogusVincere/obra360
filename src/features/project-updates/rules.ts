@@ -83,16 +83,34 @@ export function validateUpdate(f: { title: string; body: string; mode: PublishMo
   return errors
 }
 
-/** ISO (UTC) → valor de <input type="datetime-local"> no horário do aparelho. */
+// A lista mostra America/Sao_Paulo (AGENTS.md §6): o campo de agendamento usa o mesmo fuso, não o do aparelho.
+const TZ = 'America/Sao_Paulo'
+const wall = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, hourCycle: 'h23', year: 'numeric', month: '2-digit',
+  day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+
+/** Diferença (ms) entre o relógio de São Paulo e o UTC no instante `t`. */
+function saoPauloOffset(t: number): number {
+  const p = Object.fromEntries(wall.formatToParts(new Date(t)).map((x) => [x.type, Number(x.value)]))
+  return Date.UTC(p.year!, p.month! - 1, p.day, p.hour, p.minute, p.second) - Math.floor(t / 1000) * 1000
+}
+
+/** ISO (UTC) → valor de <input type="datetime-local"> no horário de São Paulo. */
 export function toLocalInput(iso: string | null): string {
   if (!iso) return ''
-  const d = new Date(iso)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+  const t = Date.parse(iso)
+  if (Number.isNaN(t)) return ''
+  return new Date(t + saoPauloOffset(t)).toISOString().slice(0, 16)
+}
+
+/** Valor de <input type="datetime-local"> (horário de São Paulo) → instante em ms; NaN se inválido. */
+function parseSaoPaulo(local: string): number {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(local)) return Number.NaN
+  const asUtc = Date.parse(`${local.length === 16 ? `${local}:00` : local}Z`)
+  return asUtc - saoPauloOffset(asUtc - saoPauloOffset(asUtc))
 }
 
 /**
- * Data de publicação a gravar. `local` vem de <input type="datetime-local"> (horário do aparelho).
+ * Data de publicação a gravar. `local` vem de <input type="datetime-local"> (horário de São Paulo).
  * Devolve a mensagem de erro quando a data agendada não é futura.
  */
 export const MIN_SCHEDULE_AHEAD_MS = 6 * 60 * 1000
@@ -100,7 +118,7 @@ export const MIN_SCHEDULE_AHEAD_MS = 6 * 60 * 1000
 export function publishedAt(mode: PublishMode, local: string, now: number = Date.now()): { value: string | null } | { error: string } {
   if (mode === 'draft') return { value: null }
   if (mode === 'now') return { value: 'now' }
-  const at = Date.parse(local)
+  const at = parseSaoPaulo(local)
   if (Number.isNaN(at)) return { error: 'Informe a data e a hora do agendamento.' }
   // Folga para o relógio do aparelho: atrasado até 6 min, o horário ainda chega ao servidor no futuro e fica agendado.
   if (at < now + MIN_SCHEDULE_AHEAD_MS) {
