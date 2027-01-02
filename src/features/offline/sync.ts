@@ -18,6 +18,8 @@ export type NewOp = Pick<OutboxOp, 'type' | 'payload' | 'org_id' | 'label'> &
   Partial<Pick<OutboxOp, 'project_id' | 'target_id' | 'op_id'>>
 
 export const STALE_MS = 24 * 60 * 60_000
+/** Quanto o submit espera a sessão responder (numa aba com dono) antes de guardar o envio com o dono da aba. */
+export const SESSION_WAIT = { ms: 2000 }
 /** Limite de um envio comum (RPC). Passou disso, a requisição é cancelada e o item fica na fila. */
 export const RPC_TIMEOUT_MS = 30_000
 const SLOW_MESSAGE = 'O envio demorou demais. Ele fica neste aparelho e será tentado de novo.'
@@ -158,18 +160,31 @@ export async function submit(input: NewOp, files?: FilesInput, options: {
   if (frozen) throw new Error('Sua sessão mudou. Entre novamente para salvar.')
   // A tela abriu sem a fila (boot.ts não baixou): a sessão está boa; quem falta é o código, que lazy.ts tenta de novo.
   if (currentUser === notStarted) throw new Error('O envio ainda não carregou. Confira a internet e tente salvar de novo.')
-  let userId = await currentUser()
-  if (!userId) {
-    // Token vencido e a renovação sem rede: a sessão não acabou, só não responde. A foto da câmera não pode se perder:
-    // fica guardada com o dono da aba e só sai (drain) quando a sessão do mesmo dono voltar. Depois de Sair, ou sem dono
-    // conhecido (aba que nunca entrou), nada é guardado.
-    const owner = expectedUser()
-    if (!owner || isTabCondemned()) throw new Error('Entre novamente para salvar.')
-    userId = owner
-    syncState.sessionExpired = true
+  // Token vencido e a renovação sem rede: a sessão não acabou, só não responde (o supabase-js repete a renovação por uns
+  // 30 s). A foto da câmera não pode ficar só na memória esse tempo: numa aba com dono, a espera pela sessão tem limite
+  // curto e, passado ele (ou com resposta nula), a foto é guardada com o dono da aba. Só sai (drain) quando a sessão do
+  // mesmo dono voltar. Resposta a tempo de outra pessoa continua recusada. Depois de Sair, sem dono conhecido (aba que
+  // nunca entrou) ou com a aba condenada, a resposta da sessão decide e nada é guardado sem ela.
+  const owner = expectedUser()
+  let userId: string | null
+  let unconfirmed = false
+  if (owner && !isTabCondemned()) {
+    let wait: ReturnType<typeof setTimeout> | undefined
+    const answer = await Promise.race([currentUser(), new Promise<'slow'>((resolve) => {
+      wait = setTimeout(() => resolve('slow'), SESSION_WAIT.ms)
+    })]).finally(() => clearTimeout(wait))
+    if (answer === 'slow') { userId = owner; unconfirmed = true }
+    else if (answer) userId = answer
+    else { userId = owner; unconfirmed = true; syncState.sessionExpired = true }
+  } else {
+    userId = await currentUser()
+    if (!userId) throw new Error('Entre novamente para salvar.')
   }
   assertTabOwner(userId)
   const op = await (options.save ?? enqueue)(input, userId, Date.now(), files)
+  // Sessão sem confirmação: não espera o envio (o flush esperaria a sessão de novo). Fica pendente, e o drain envia
+  // sozinho quando a sessão do mesmo dono responder.
+  if (unconfirmed) { void flush().catch(() => undefined); return 'queued' }
   let after: OutboxOp | undefined
   try {
     await flush({ force: true })
@@ -207,6 +222,7 @@ async function drain(force: boolean) {
     const owner = expectedUser()
     if (owner && !isTabCondemned() && await db.outbox.where('[user_id+status]').equals([owner, 'pending']).count()) {
       // Teto de 30 s: o supabase-js repete a mesma falha de renovação por 60 s; depois disso o envio não deve esperar minutos.
+      syncState.sessionExpired = true
       schedule(Math.min(backoffMs(sessionRetries++), 30_000))
     }
     return
@@ -407,6 +423,7 @@ export function resetSyncForTests() {
   running = null
   started = false
   sessionRetries = 0
+  SESSION_WAIT.ms = 2000
   frozen = false
   pinUser(null)
   setExpectedUser(null)

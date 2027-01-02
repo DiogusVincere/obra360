@@ -39,6 +39,22 @@ beforeEach(async () => {
 })
 afterEach(() => { vi.restoreAllMocks(); resetSyncForTests() })
 
+it('token vencido e sem rede, com o relógio de verdade: a foto está no aparelho em poucos segundos, sem esperar a renovação', async () => {
+  // Aqui nada é adiantado: o supabase-js fica uns 30 s repetindo a renovação, e o submit não pode esperar isso.
+  const supabase = client()
+  const sent: string[] = []
+  registerHandler('foto', async (_payload, op) => { sent.push(op.op_id) }, { ordered: false })
+  setUserProvider(async () => (await supabase.auth.getSession()).data.session?.user.id ?? null)
+  setExpectedUser('u1')
+  const started = Date.now()
+  expect(await submit({ type: 'foto', payload: {}, org_id: 'org', label: 'Foto DEMONSTRATIVA' })).toBe('queued')
+  expect(Date.now() - started).toBeLessThan(6000)
+  expect(await db.outbox.toArray()).toMatchObject([{ user_id: 'u1', status: 'pending' }])
+  expect(sent).toEqual([])
+  // Deixa a renovação em curso terminar sem ficar presa à rede fora.
+  network = true
+}, 15_000)
+
 it('token vencido e renovação sem rede: getSession() vem sem sessão, a foto fica na fila e sai sozinha quando a renovação volta', async () => {
   // Com a rede fora, o supabase-js repete a renovação por uns 30 s antes de desistir. Em vez de esperar isso, cada falha
   // do fetch adianta o relógio (Date.now) em 31 s, como se a requisição tivesse ficado pendurada até o limite.

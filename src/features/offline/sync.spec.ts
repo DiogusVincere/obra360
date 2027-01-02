@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db, OfflineDb } from './db'
 import { cachedRead } from './cache'
 import { pinnedUser, setExpectedUser } from '@/services/pinnedUser'
-import { discard, enqueue, FLUSH_LOCK, flush, enqueueAs, freezeSubmissions, registerHandler, resetSyncForTests, resetSyncState, retry, setUserProvider, submit, syncState } from './sync'
+import { discard, enqueue, FLUSH_LOCK, flush, enqueueAs, freezeSubmissions, registerHandler, resetSyncForTests, resetSyncState, retry, SESSION_WAIT, setUserProvider, submit, syncState } from './sync'
 
 const offline = { code: '', message: 'TypeError: Failed to fetch' }
 const rejected = { code: '23514', message: 'Transição de status inválida' }
@@ -288,6 +288,41 @@ describe('fila offline', () => {
     setExpectedUser('u1')
     user = 'u2'
     await expect(submit(op('a'))).rejects.toThrow('Sua sessão mudou')
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('sessão lenta mas válida: a foto é guardada na hora com o dono da aba e sai uma vez só quando a sessão responde', async () => {
+    SESSION_WAIT.ms = 30
+    const handler = vi.fn(async () => undefined)
+    registerHandler('t', handler)
+    setExpectedUser('u1')
+    setUserProvider(() => new Promise((resolve) => setTimeout(() => resolve('u1'), 400)))
+    const started = Date.now()
+    expect(await submit(op('foto'))).toBe('queued')
+    // Não esperou a sessão: a foto já está no aparelho, e a sessão lenta não é "expirada".
+    expect(Date.now() - started).toBeLessThan(300)
+    expect(await db.outbox.toArray()).toMatchObject([{ user_id: 'u1', status: 'pending' }])
+    expect(syncState.sessionExpired).toBe(false)
+    await vi.waitFor(() => expect(handler).toHaveBeenCalledTimes(1), { timeout: 5000 })
+    await vi.waitFor(async () => expect(await db.outbox.count()).toBe(0))
+    expect(handler).toHaveBeenCalledTimes(1)
+  })
+
+  it('troca de conta durante a espera da sessão: guarda com o dono da aba e não envia pela conta nova', async () => {
+    SESSION_WAIT.ms = 30
+    const handler = vi.fn(async () => undefined)
+    registerHandler('t', handler)
+    setExpectedUser('u1')
+    setUserProvider(() => new Promise((resolve) => setTimeout(() => resolve('u2'), 400)))
+    expect(await submit(op('foto'))).toBe('queued')
+    await new Promise((resolve) => setTimeout(resolve, 900))
+    expect(handler).not.toHaveBeenCalled()
+    expect(await db.outbox.toArray()).toMatchObject([{ user_id: 'u1', status: 'pending' }])
+    // Resposta que chega a tempo e é de outra pessoa continua recusada, sem guardar nada.
+    SESSION_WAIT.ms = 2000
+    await db.outbox.clear()
+    setUserProvider(async () => 'u2')
+    await expect(submit(op('outra'))).rejects.toThrow('Sua sessão mudou')
     expect(await db.outbox.count()).toBe(0)
   })
 
