@@ -7,6 +7,7 @@ import { CACHE_READ_TIMEOUT_MS, offlineDbState } from '@/features/offline/rawDb'
 import { ReadOnlyError, readOnlyOffline } from '@/features/offline/readOnlyMode'
 import { myMemberships, readableProjects } from '@/features/organizations/api'
 import { useSessionStore } from '@/features/auth/session'
+import { takeInviteMismatch } from '@/features/auth/next'
 import { errorMessage } from '@/shared/lib/errors'
 import { ROLE_LABELS } from '@/shared/lib/format'
 import PageStamp from '@/shared/ui/PageStamp.vue'
@@ -16,6 +17,8 @@ const router = useRouter()
 const session = useSessionStore()
 const orgs = ref<Awaited<ReturnType<typeof myMemberships>>>([])
 const loading = ref(true)
+// O convite aberto foi enviado para outro e-mail (o destino foi descartado ao entrar): explica, sem dizer qual e-mail.
+const inviteOtherEmail = takeInviteMismatch()
 
 const error = ref('')
 // Sem resposta do servidor (falha de rede ou demora): mostra as obras guardadas até ele responder ou recusar.
@@ -70,6 +73,14 @@ onUnmounted(() => { request++; clearTimeout(timer) })
 
 <template>
   <main class="card">
+    <p
+      v-if="inviteOtherEmail && !loading && !error"
+      class="warning"
+      role="status"
+    >
+      O convite que você abriu foi enviado para outro e-mail. Para aceitá-lo, saia do app, entre com o e-mail que recebeu o convite
+      e abra o link do convite de novo. Se o convite foi para o e-mail errado, peça um novo a quem convidou você.
+    </p>
     <template v-if="loading || error">
       <p
         v-if="loading"
@@ -85,6 +96,9 @@ onUnmounted(() => { request++; clearTimeout(timer) })
           role="alert"
         >
           {{ error }}
+        </p>
+        <p class="hint">
+          Confira a internet e toque em "Tentar novamente". Se continuar, saia e entre de novo.
         </p>
       </template>
       <SavedProjects
@@ -117,7 +131,7 @@ onUnmounted(() => { request++; clearTimeout(timer) })
         </RouterLink>
       </div>
       <p class="muted after-actions">
-        Foi convidado por alguém? Abra o link do convite que você recebeu.
+        Foi convidado por alguém? Não crie uma empresa: abra o link do convite que você recebeu.
       </p>
     </template>
     <template v-else>

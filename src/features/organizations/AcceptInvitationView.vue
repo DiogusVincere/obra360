@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import LegalAcceptance from './LegalAcceptance.vue'
 import { acceptInvitation, getInvitation, getMyProfile } from './api'
@@ -7,7 +7,7 @@ import { validateFullName } from './rules'
 import { useSessionStore } from '@/features/auth/session'
 import { errorMessage } from '@/shared/lib/errors'
 import { trackUnsavedForm } from '@/shared/lib/unsavedEdits'
-import { saveNext } from '@/features/auth/next'
+import { matchesHint, normalizeEmail, saveNext } from '@/features/auth/next'
 import { ROLE_LABELS } from '@/shared/lib/format'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 
@@ -34,10 +34,21 @@ async function fail(message: string) {
 }
 
 const STATUS: Record<string, string> = {
-  used: 'Este convite já foi utilizado.',
+  used: 'Este convite já foi utilizado. Se foi você quem o aceitou, a empresa já está na sua lista: abra o início.',
   expired: 'Este convite expirou. Peça um novo a quem convidou você.',
-  revoked: 'Este convite foi cancelado.',
+  revoked: 'Este convite foi cancelado. Peça um novo a quem convidou você.',
   unavailable: 'Este convite não está disponível no momento. Fale com quem convidou você.',
+}
+
+// Quem entrou com outro e-mail não aceita este convite (o banco recusaria só no fim): avisa antes do formulário, sem dizer nenhum
+// e-mail além da dica mascarada que a tela já mostra.
+const otherEmail = computed(() => {
+  const mine = normalizeEmail(session.user?.email)
+  return !!mine && !!info.value?.email_hint && !matchesHint(mine, info.value.email_hint)
+})
+async function signOutToSwitch() {
+  saveNext(`/convite/${props.token}`, undefined, undefined, undefined, info.value?.email_hint)
+  await session.signOut({ keepNext: true })
 }
 
 // Falha ao abrir o convite (rede, servidor) não é "convite não encontrado": a pessoa não pode descartar um convite válido.
@@ -138,6 +149,12 @@ async function accept() {
         class="error"
       >
         {{ STATUS[info.status] }}
+        <RouterLink
+          to="/"
+          class="link"
+        >
+          Ir para o início
+        </RouterLink>
       </p>
     </div>
     <template v-if="!loading && info && info.status === 'valid'">
@@ -159,6 +176,21 @@ async function accept() {
           Entrar para aceitar
         </RouterLink>
       </template>
+      <div
+        v-else-if="otherEmail"
+        role="alert"
+      >
+        <p class="error">
+          Você entrou com um e-mail diferente do que recebeu este convite (veja "Enviado para", acima). Para aceitar, saia e entre com
+          o e-mail do convite. Se o convite foi para o e-mail errado, peça um novo a quem convidou você.
+        </p>
+        <button
+          type="button"
+          @click="signOutToSwitch"
+        >
+          Sair e entrar com outro e-mail
+        </button>
+      </div>
       <div
         v-else
         :inert="submitting || undefined"

@@ -13,12 +13,15 @@ vi.mock('./api', () => ({
   acceptInvitation: accept,
 }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ replace }) }))
-vi.mock('@/features/auth/session', () => ({ useSessionStore: () => ({ user: { id: 'user' } }) }))
+const sessionUser = vi.hoisted(() => ({ email: undefined as string | undefined, signOut: vi.fn() }))
+vi.mock('@/features/auth/session', () => ({ useSessionStore: () => ({ user: { id: 'user', email: sessionUser.email }, signOut: sessionUser.signOut }) }))
 vi.mock('./LegalAcceptance.vue', () => ({
   default: { emits: ['change'], mounted(this: { $emit: (e: string, ids: string[]) => void }) { this.$emit('change', ['termo']) }, render: () => null },
 }))
 
 beforeEach(() => {
+  sessionUser.email = undefined
+  sessionUser.signOut.mockReset()
   accept.mockReset()
   accept.mockResolvedValue('org')
   invitation.mockReset()
@@ -120,14 +123,44 @@ it('nome travado vindo do perfil não passa pela validação: um nome antigo e c
 
 it.each([
   ['expired', 'Este convite expirou. Peça um novo a quem convidou você.'],
-  ['revoked', 'Este convite foi cancelado.'],
+  ['revoked', 'Este convite foi cancelado. Peça um novo a quem convidou você.'],
 ])('convite %s: a tela mostra a mensagem certa, com o foco nela e sem formulário', async (status, mensagem) => {
   invitation.mockResolvedValue({ status, organization_name: 'Construtora DEMONSTRATIVO', role: 'engineer', email_hint: 'p***@example.com' })
-  const view = mount(AcceptInvitationView, { props: { token: 'DEMONSTRATIVO' }, attachTo: document.body })
+  const view = mount(AcceptInvitationView, { props: { token: 'DEMONSTRATIVO' }, attachTo: document.body, global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } } })
   await flushPromises()
   const alert = view.get('div[role="alert"]')
-  expect(alert.text()).toBe(mensagem)
+  expect(alert.text().replace(/\s+/g, ' ')).toBe(`${mensagem} Ir para o início`)
   expect(document.activeElement).toBe(alert.get('p').element)
   expect(view.find('#accept-full-name').exists()).toBe(false)
+  view.unmount()
+})
+
+it('entrou com outro e-mail: avisa antes do formulário, sem mostrar o e-mail de quem entrou nem pedir nome e termos', async () => {
+  sessionUser.email = 'outra.pessoa@gmail.com'
+  const view = mount(AcceptInvitationView, { props: { token: 'DEMONSTRATIVO' }, global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  expect(view.get('[role="alert"] .error').text()).toContain('e-mail diferente')
+  expect(view.text()).not.toContain('outra.pessoa@gmail.com')
+  expect(view.find('#accept-full-name').exists()).toBe(false)
+  await view.findAll('button').find((b) => b.text().includes('Sair e entrar'))!.trigger('click')
+  expect(sessionUser.signOut).toHaveBeenCalledWith({ keepNext: true })
+  expect(sessionStorage.getItem('obra360.postLoginNext')).toContain('/convite/DEMONSTRATIVO')
+  view.unmount()
+})
+
+it('e-mail que bate com a dica do convite: o formulário aparece', async () => {
+  sessionUser.email = 'Pessoa@Example.com'
+  const view = mount(AcceptInvitationView, { props: { token: 'DEMONSTRATIVO' }, global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  expect(view.find('#accept-full-name').exists()).toBe(true)
+  view.unmount()
+})
+
+it('convite já usado: diz o que fazer e oferece ir para o início', async () => {
+  invitation.mockResolvedValue({ status: 'used', organization_name: 'Construtora DEMONSTRATIVO', role: 'engineer', email_hint: 'p***@example.com' })
+  const view = mount(AcceptInvitationView, { props: { token: 'DEMONSTRATIVO' }, global: { stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } } })
+  await flushPromises()
+  expect(view.get('.error').text()).toContain('a empresa já está na sua lista')
+  expect(view.get('.error a').attributes('href')).toBe('/')
   view.unmount()
 })

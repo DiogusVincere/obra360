@@ -175,11 +175,15 @@ async function submit() {
           tabindex="-1"
           class="warning"
         >
-          A empresa «{{ found.name }}» já foi criada na tentativa anterior (a resposta se perdeu).
+          A empresa «{{ found.name }}» já foi criada na primeira tentativa: a internet caiu na hora e a tela não recebeu a confirmação.
           <template v-if="found.changed.length">
-            Ela ficou com os dados do primeiro envio: o que você mudou depois ({{ found.changed.join(', ') }}) não foi gravado.
+            Ela continua com os dados que você digitou da primeira vez; o que você mudou depois ({{ found.changed.join(', ') }}) ainda não vale.
+            Abra a empresa e corrija:
+            <template v-if="found.changed.includes('CNPJ') || found.changed.includes('razão social')">
+              CNPJ e razão social em «Dados da empresa» (só o administrador);
+            </template>
             <template v-if="found.changed.includes('seu nome')">
-              Seu nome você corrige em «Meu perfil».
+              seu nome em «Meu perfil».
             </template>
           </template>
           <RouterLink

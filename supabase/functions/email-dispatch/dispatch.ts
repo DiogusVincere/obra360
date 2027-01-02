@@ -46,7 +46,8 @@ export function buildMessage(config: EmailConfig, item: Claimed): Message {
   const app = clean(config.appName)
   const project = clean(item.project_name)
   const link = `${config.appUrl}/portal/obras/${item.project_id}`
-  const lines = [`Há uma nova atualização na obra ${project}.`, `Para ver, entre no ${app}: ${link}`]
+  const why = `Você recebe este aviso porque acompanha esta obra no ${app}. Se não reconhece, pode ignorar esta mensagem.`
+  const lines = [`Há uma nova atualização na obra ${project}.`, `Para ver, entre no ${app}: ${link}`, why]
   return {
     to: item.recipient_email,
     // Entre aspas: vírgula ou ponto no nome não quebram o cabeçalho.
@@ -54,7 +55,8 @@ export function buildMessage(config: EmailConfig, item: Claimed): Message {
     subject: `${app}: nova atualização na obra ${project}`,
     text: lines.join('\n\n'),
     html: `<p>Há uma nova atualização na obra <strong>${escapeHtml(project)}</strong>.</p>`
-      + `<p>Para ver, entre no ${escapeHtml(app)}: <a href="${escapeHtml(link)}">${escapeHtml(link)}</a></p>`,
+      + `<p>Para ver, entre no ${escapeHtml(app)}: <a href="${escapeHtml(link)}">${escapeHtml(link)}</a></p>`
+      + `<p>${escapeHtml(why)}</p>`,
     // Mesmo pedido, mesma chave: o provedor não envia duas vezes se a marca "enviado" se perder.
     // A chave segue o pedido e tudo do envio menos o nome da obra (destinatário, remetente, nome e endereço do produto): se
     // algum deles mudar, o provedor recebe um pedido novo; se só o nome da obra mudar, ele reconhece o pedido repetido
