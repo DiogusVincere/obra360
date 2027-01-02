@@ -100,7 +100,7 @@ onMounted(load)
       role="alert"
       class="warning"
     >
-      O acesso a esta empresa está suspenso ou foi encerrado. Fale com o administrador da empresa ou com o suporte da plataforma.
+      Você não tem acesso a esta empresa: ela pode estar suspensa ou encerrada, ou o seu vínculo pode ter sido retirado. Fale com o administrador da empresa ou com o suporte da plataforma.
     </p>
     <ul
       v-if="org && me?.role !== 'collaborator'"

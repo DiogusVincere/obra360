@@ -37,11 +37,11 @@ it('sem rede, mostra só o erro e deixa tentar de novo, sem dados que parecem va
   expect(view.text()).toContain('Não informada')
 })
 
-it('empresa suspensa: mantém o aviso de acesso, sem razão social nem papel', async () => {
+it('sem acesso à empresa (suspensa, encerrada ou vínculo retirado): o aviso diz as três causas, sem razão social nem papel', async () => {
   vi.mocked(getOrganization).mockResolvedValue(null)
   const view = open()
   await flushPromises()
-  expect(view.get('[role="alert"]').text()).toContain('suspenso')
+  expect(view.get('[role="alert"]').text()).toMatch(/Você não tem acesso a esta empresa: ela pode estar suspensa ou encerrada, ou o seu vínculo pode ter sido retirado/)
   expect(view.text()).not.toMatch(/Razão social|Seu papel/)
 })
 

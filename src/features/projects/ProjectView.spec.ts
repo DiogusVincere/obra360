@@ -155,24 +155,74 @@ it('depois de salvar, o aviso entra numa região viva que já existia e o foco v
   view.unmount()
 })
 
-it('arquivar pergunta antes de descartar o que foi digitado, e só quando há edição', async () => {
+const dialog = () => document.body.querySelector<HTMLElement>('[role="alertdialog"]')
+async function press(label: string) {
+  ;[...dialog()!.querySelectorAll('button')].find((b) => b.textContent?.trim() === label)!.click()
+  await flushPromises()
+}
+
+it('arquivar abre o diálogo de confirmação; cancelar não arquiva, confirmar arquiva, e ele avisa do que não foi salvo', async () => {
   const server = fakeProjects()
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
-  const { view, name } = await openForm()
+  const { view, name } = await openForm(true)
   const archive = () => view.findAll('button').find((button) => button.text() === 'Arquivar obra')!.trigger('click')
+
+  await archive()
+  await flushPromises()
+  expect(dialog()?.textContent).toContain('A equipe deixa de poder lançar progresso, RDO e fotos')
+  expect(dialog()?.textContent).not.toContain('será descartado')
+  await press('Cancelar')
+  expect(dialog()).toBeNull()
+  expect(server.row.archived_at).toBeNull()
 
   await name.setValue('Nome digitado')
   await archive()
   await flushPromises()
-  expect(confirm).toHaveBeenCalledExactlyOnceWith('Arquivar a obra e descartar o que não foi salvo na ficha?')
-  expect(server.row.archived_at).toBeNull()
+  expect(dialog()?.textContent).toContain('O que foi digitado na ficha e não foi salvo será descartado.')
+  await press('Cancelar')
   expect(name.element.value).toBe('Nome digitado')
+  expect(server.row.archived_at).toBeNull()
 
   await name.setValue('Obra DEMONSTRATIVA')
   await archive()
   await flushPromises()
-  expect(confirm).toHaveBeenCalledOnce()
+  await press('Arquivar obra')
   expect(server.row.archived_at).toBeTruthy()
+  view.unmount()
+})
+
+it('quem não gerencia não vê os atalhos de relatórios e de avisos ao cliente', async () => {
+  fakeProjects()
+  const { view } = await openForm()
+  const links = () => view.findAllComponents(RouterLinkStub).map((link) => link.text())
+  expect(links()).toEqual(expect.arrayContaining(['Relatórios PDF', 'Avisos ao cliente']))
+  view.unmount()
+
+  vi.mocked(workspaceAccess).mockResolvedValue({ edit: false, staff: true, manageUsers: false })
+  const field = mount(ProjectView, { props: { orgId: 'org', projectId: 'p1' }, global: { stubs: {
+    RouterLink: RouterLinkStub, ProjectAlerts: true, ProjectPeople: true, ProjectDocuments: true, ProjectAcknowledgments: true } } })
+  await flushPromises()
+  const names = field.findAllComponents(RouterLinkStub).map((link) => link.text())
+  expect(names).toContain('EAP e progresso')
+  expect(names).not.toContain('Relatórios PDF')
+  expect(names).not.toContain('Avisos ao cliente')
+  field.unmount()
+})
+
+it('datas da obra fora de ordem: a tela diz qual e não grava', async () => {
+  const server = fakeProjects()
+  const { view } = await openForm()
+  const field = (label: string) => view.findAll('label').find((item) => item.text().startsWith(label))!.get('input')
+  await field('Início previsto').setValue('2026-12-10')
+  await field('Fim previsto').setValue('2026-12-01')
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(view.get('[role="alert"]').text()).toContain('O fim previsto não pode ser antes do início previsto.')
+  expect(server.row.planned_end ?? null).toBeNull()
+  await field('Fim previsto').setValue('2026-12-20')
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(view.find('[role="alert"]').text()).not.toContain('não pode ser antes')
+  view.unmount()
 })
 
 it('bairro, cidade e UF vão dentro do endereço, sem apagar as outras chaves, e voltam ao reabrir', async () => {

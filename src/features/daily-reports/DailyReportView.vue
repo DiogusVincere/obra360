@@ -378,6 +378,15 @@ function chooseDay(value: string) {
   void openDay(value)
 }
 
+/** Remove a linha e leva o foco à que ocupou o lugar dela (ou à anterior, ou ao botão de adicionar): o botão tocado sai da tela. */
+async function removeRow(kind: 'workforce' | 'equipment', index: number) {
+  form.value[kind].splice(index, 1)
+  await nextTick()
+  const rows = document.querySelectorAll<HTMLElement>(`[data-row="${kind}"]`)
+  const target = rows[Math.min(index, rows.length - 1)]?.querySelector<HTMLElement>('input') ?? document.getElementById(`rdo-add-${kind}`)
+  target?.focus()
+}
+
 function addWorker() {
   if (form.value.workforce.length >= 200) return
   form.value.workforce.push({ id: uuidv7(), role_name: '', own_or_third: 'own', quantity: 1 })
@@ -843,24 +852,26 @@ watch([online, () => syncState.sentCount, failedHere], () => {
             {{ rejectedDraft.photos.length }} foto(s) do dia
           </li>
         </ul>
-        <button
-          v-if="!closed && writable && !queuedHere"
-          type="button"
-          class="button-secondary"
-          :disabled="!online || busy || loading || capturing > 0"
-          @click="recoverDraft"
-        >
-          Recuperar para revisar
-        </button>
-        <button
-          type="button"
-          class="button-secondary"
-          :disabled="readOnlyOffline || busy || loading"
-          :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
-          @click="discardDraft"
-        >
-          Descartar dados locais
-        </button>
+        <div class="actions">
+          <button
+            v-if="!closed && writable && !queuedHere"
+            type="button"
+            class="button-secondary"
+            :disabled="!online || busy || loading || capturing > 0"
+            @click="recoverDraft"
+          >
+            Recuperar para revisar
+          </button>
+          <button
+            type="button"
+            class="button-secondary"
+            :disabled="readOnlyOffline || busy || loading"
+            :aria-describedby="readOnlyOffline ? 'faixa-somente-leitura' : undefined"
+            @click="discardDraft"
+          >
+            Descartar dados locais
+          </button>
+        </div>
       </section>
       <form
         v-if="cacheSource !== 'sem-copia'"
@@ -922,6 +933,9 @@ watch([online, () => syncState.sentCount, failedHere], () => {
           <div
             v-for="(entry, index) in form.workforce"
             :key="entry.id"
+            data-row="workforce"
+            role="group"
+            :aria-label="`Efetivo, linha ${index + 1}${entry.role_name.trim() ? `: ${entry.role_name.trim()}` : ''}`"
           >
             <label>Função <input
               v-model="entry.role_name"
@@ -947,7 +961,8 @@ watch([online, () => syncState.sentCount, failedHere], () => {
               v-if="!closed && writable"
               type="button"
               class="button-secondary"
-              @click="form.workforce.splice(index, 1)"
+              :aria-label="`Remover linha ${index + 1} do efetivo${entry.role_name.trim() ? `: ${entry.role_name.trim()}` : ''}`"
+              @click="removeRow('workforce', index)"
             >
               Remover linha
             </button>
@@ -962,6 +977,7 @@ watch([online, () => syncState.sentCount, failedHere], () => {
           </datalist>
           <button
             v-if="!closed && writable"
+            id="rdo-add-workforce"
             type="button"
             class="button-secondary"
             :disabled="form.workforce.length >= 200"
@@ -982,6 +998,9 @@ watch([online, () => syncState.sentCount, failedHere], () => {
           <div
             v-for="(entry, index) in form.equipment"
             :key="entry.id"
+            data-row="equipment"
+            role="group"
+            :aria-label="`Equipamento, linha ${index + 1}${entry.role_name.trim() ? `: ${entry.role_name.trim()}` : ''}`"
           >
             <label>Equipamento <input
               v-model="entry.role_name"
@@ -1007,7 +1026,8 @@ watch([online, () => syncState.sentCount, failedHere], () => {
               v-if="!closed && writable"
               type="button"
               class="button-secondary"
-              @click="form.equipment.splice(index, 1)"
+              :aria-label="`Remover equipamento ${index + 1}${entry.role_name.trim() ? `: ${entry.role_name.trim()}` : ''}`"
+              @click="removeRow('equipment', index)"
             >
               Remover equipamento
             </button>
@@ -1022,6 +1042,7 @@ watch([online, () => syncState.sentCount, failedHere], () => {
           </datalist>
           <button
             v-if="!closed && writable"
+            id="rdo-add-equipment"
             type="button"
             class="button-secondary"
             :disabled="form.equipment.length >= 200"

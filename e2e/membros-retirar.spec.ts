@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import { addAdmin, admin, fieldScenario, signIn, type FieldScenario } from './support'
 
 const collaboratorName = 'Colaborador DEMONSTRATIVO'
-const noAccess = 'O acesso a esta empresa está suspenso ou foi encerrado.'
+const noAccess = 'Você não tem acesso a esta empresa:'
 
 /** Empresa com uma administradora e um colaborador (o usuário do cenário de campo, com nome na lista). */
 async function team(): Promise<{ collaborator: FieldScenario; boss: FieldScenario }> {
