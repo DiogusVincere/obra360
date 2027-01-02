@@ -9,7 +9,11 @@ import { useOutbox } from '@/features/offline/useOutbox'
 import { errorMessage } from '@/shared/lib/errors'
 import { trackUnsavedEdits } from '@/shared/lib/unsavedEdits'
 import { formatDateTime } from '@/shared/lib/format'
-import { listServicePhotos, photoStorage, setPhotoVisibility, type PhotoVariant, type ServicePhoto } from './api'
+import { formatReportDay, reportTitle } from '@/features/reports/api'
+import {
+  getNodeHiddenWork, listPublishedReportsWithPhoto, listServicePhotos, photoStorage, setPhotoVisibility, type PhotoVariant,
+  type ServicePhoto,
+} from './api'
 import { localThumbUrl, PHOTO_OP } from './offline'
 import { useCapture, type CaptureStatus } from './useCapture'
 
@@ -97,7 +101,21 @@ async function load() {
   } finally { if (current()) loading.value = false }
 }
 
-watch(() => props.nodeId, () => { photos.value = []; shown.value = SHOWN_STEP; thumbs.value = new Map(); thumbAt.clear(); void load() }, { immediate: true })
+// Serviço oculto na EAP: a caixa começa marcada e fica travada (foto comum nele não vale como evidência na FVS).
+const nodeHidden = ref(false)
+async function loadNodeFlag() {
+  const node = props.nodeId
+  nodeHidden.value = false
+  form.value.hiddenWork = false
+  const hidden = await getNodeHiddenWork(node, { userId: session.user?.id ?? null, orgId: props.orgId, projectId: props.projectId })
+  if (node !== props.nodeId || hidden === null) return
+  nodeHidden.value = hidden
+  if (hidden) form.value.hiddenWork = true
+}
+
+watch(() => props.nodeId, () => {
+  photos.value = []; shown.value = SHOWN_STEP; thumbs.value = new Map(); thumbAt.clear(); void load(); void loadNodeFlag()
+}, { immediate: true })
 // Galeria aberta por muito tempo: renova as miniaturas antes de a URL vencer.
 const refreshTimer = setInterval(() => { if (photos.value.length && !loading.value) void load() }, THUMB_TTL)
 // Uma foto deste serviço acabou de subir: atualiza a galeria (progresso e fotos de outro serviço não recarregam).
@@ -172,17 +190,27 @@ async function open(photo: ServicePhoto, variant: PhotoVariant) {
   }
 }
 
+async function hideConfirmation(photoId: string) {
+  const generic = 'Ocultar esta foto do cliente? Ela sai da galeria do portal.'
+  // Consulta que falha não impede esconder a foto: volta o aviso de antes, sem a lista.
+  const reports = await listPublishedReportsWithPhoto(photoId).catch(() => null)
+  if (!reports) return `${generic} Se ela estiver em relatório já publicado, continua nele até você retirá-lo do portal.`
+  if (!reports.length) return generic
+  const list = reports.map((r) => `- ${reportTitle(r.kind)} (${formatReportDay(r.period_start)} a ${formatReportDay(r.period_end)})`)
+  return ['Ocultar esta foto do cliente? Ela sai da galeria do portal, mas continua nestes relatórios já publicados:',
+    ...list, 'Para tirá-la de cada um, use "Retirar do portal" nesse relatório, na tela Relatórios. O sistema não retira'
+      + ' relatório sozinho.'].join('\n')
+}
+
 // Foto com troca de visibilidade em curso: um segundo clique não manda o mesmo valor de novo.
 const toggling = ref(new Set<string>())
 async function toggleVisible(photo: ServicePhoto) {
   if (toggling.value.has(photo.id)) return
-  // O PDF de um relatório já publicado não muda: a foto continua nele até o relatório ser retirado do portal.
-  if (photo.visible_to_client && !window.confirm('Ocultar esta foto do cliente? Ela sai da galeria do portal, mas continua'
-    + ' nos relatórios já publicados. Para tirá-la de um relatório, use "Retirar do portal" nesse relatório, na tela'
-    + ' Relatórios.')) return
   toggling.value = new Set(toggling.value).add(photo.id)
   const next = !photo.visible_to_client
   try {
+    // O PDF de um relatório já publicado não muda: a foto continua nele até o relatório ser retirado do portal.
+    if (!next && !window.confirm(await hideConfirmation(photo.id))) return
     await setPhotoVisibility(photo.id, next)
     // A lista pode ter sido trocada por uma recarga durante o envio: grava no item da lista de agora.
     const current = photos.value.find((item) => item.id === photo.id)
@@ -232,8 +260,10 @@ async function toggleVisible(photo: ServicePhoto) {
           <input
             v-model="form.hiddenWork"
             type="checkbox"
+            :disabled="nodeHidden"
           >
-          Serviço oculto (o arquivo original fica guardado, com acesso só de admin e engenheiro)
+          Serviço oculto (o arquivo original fica guardado, com acesso só de admin e engenheiro){{ nodeHidden
+            ? ' — este serviço está marcado como oculto na EAP' : '' }}
         </label>
         <label
           v-if="manage"

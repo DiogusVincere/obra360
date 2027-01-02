@@ -82,6 +82,20 @@ describe('reserva recusada', () => {
   })
 })
 
+describe('registro recusado', () => {
+  it('mensagem escrita de propósito chega à pessoa; texto cru do Postgres vira o texto genérico', async () => {
+    const local = 'Em serviço oculto, informe o local (pavimento, cômodo, elemento)'
+    state.rpc.record_project_photo = { error: { code: '23514', message: local } }
+    let response = await upload(jpeg(4000, 3000))
+    expect(response.status).toBe(409)
+    expect(await response.json()).toEqual({ message: local })
+    state.rpc.record_project_photo = { error: { code: '23514', message: 'new row violates check constraint "attachments_chk"' } }
+    response = await upload(jpeg(4000, 3000))
+    expect(response.status).toBe(409)
+    expect(JSON.stringify(await response.json())).toContain('obra encerrada, serviço inativo ou arquivo incompleto')
+  })
+})
+
 describe('original da câmera', () => {
   it('aceita JPEG de celular com EXIF/GPS e dados depois do EOI', async () => {
     expect((await upload(jpeg(4000, 3000, exif, [0xff, 0xd8, 0xff, 0xd9, 7, 7]))).status).toBe(200)

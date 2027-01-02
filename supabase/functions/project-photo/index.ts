@@ -308,7 +308,7 @@ async function storePhoto(request: Request, { server, bucket, userId, orgId, pro
     if (/^[0-9A-Z]{5}$/.test(error.code)) await bucket.remove(uploads.map(([path]) => path))
     if (error.code === 'P0507') return fail(friendlyMessage(error, 'Espaço de arquivos esgotado'), 409)
     if (error.code === '23503') return fail('Serviço da EAP inexistente nesta obra', 409)
-    if (error.code === '23514') return fail('A foto não pôde ser registrada neste serviço (obra encerrada, serviço inativo ou arquivo incompleto)', 409)
+    if (error.code === '23514') return fail(friendlyMessage(error, 'A foto não pôde ser registrada neste serviço (obra encerrada, serviço inativo ou arquivo incompleto)'), 409)
     return fail('Falha ao registrar a foto na obra', error.code === '42501' ? 403 : 502)
   }
   return { status: 200, body: { attachmentId: meta.attachmentId, status: 'recorded' } }

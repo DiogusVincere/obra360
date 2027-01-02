@@ -22,6 +22,7 @@ const props = defineProps<{
   selected: string[]
   editable: boolean
   removable: boolean
+  hiddenWork?: boolean
 }>()
 const emit = defineEmits<{ add: [string]; remove: [string]; status: [CaptureStatus] }>()
 
@@ -110,6 +111,7 @@ async function togglePicker() {
         :project-id="projectId"
         :node-id="nodeId"
         :node-name="nodeName"
+        :hidden-work="hiddenWork"
         @status="emit('status', $event)"
       />
       <button

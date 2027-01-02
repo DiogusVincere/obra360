@@ -1531,6 +1531,11 @@ isOneToOne: false
 "publish_progress_snapshot":
 { Args: { "p_snapshot": string }; Returns: undefined
                            },
+"published_reports_with_photo":
+{ Args: { "p_attachment": string }; Returns: {
+              "id": string,"kind": string,"period_end": string,"period_start": string
+            }[]
+                           },
 "record_data_export_links":
 { Args: { "p_actor": string,"p_export": string }; Returns: string
                            },
