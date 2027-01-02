@@ -101,13 +101,13 @@ async function load() {
   } finally { if (current()) loading.value = false }
 }
 
-// Serviço oculto na EAP: a caixa começa marcada e fica travada (o servidor recusa foto comum nele).
+// Serviço oculto na EAP: a caixa começa marcada e fica travada (foto comum nele não vale como evidência na FVS).
 const nodeHidden = ref(false)
 async function loadNodeFlag() {
   const node = props.nodeId
   nodeHidden.value = false
   form.value.hiddenWork = false
-  const hidden = await getNodeHiddenWork(node)
+  const hidden = await getNodeHiddenWork(node, { userId: session.user?.id ?? null, orgId: props.orgId, projectId: props.projectId })
   if (node !== props.nodeId || hidden === null) return
   nodeHidden.value = hidden
   if (hidden) form.value.hiddenWork = true
@@ -191,8 +191,11 @@ async function open(photo: ServicePhoto, variant: PhotoVariant) {
 }
 
 async function hideConfirmation(photoId: string) {
-  const reports = await listPublishedReportsWithPhoto(photoId)
-  if (!reports.length) return 'Ocultar esta foto do cliente? Ela sai da galeria do portal.'
+  const generic = 'Ocultar esta foto do cliente? Ela sai da galeria do portal.'
+  // Consulta que falha não impede esconder a foto: volta o aviso de antes, sem a lista.
+  const reports = await listPublishedReportsWithPhoto(photoId).catch(() => null)
+  if (!reports) return `${generic} Se ela estiver em relatório já publicado, continua nele até você retirá-lo do portal.`
+  if (!reports.length) return generic
   const list = reports.map((r) => `- ${reportTitle(r.kind)} (${formatReportDay(r.period_start)} a ${formatReportDay(r.period_end)})`)
   return ['Ocultar esta foto do cliente? Ela sai da galeria do portal, mas continua nestes relatórios já publicados:',
     ...list, 'Para tirá-la de cada um, use "Retirar do portal" nesse relatório, na tela Relatórios. O sistema não retira'

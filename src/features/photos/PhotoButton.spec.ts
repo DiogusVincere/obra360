@@ -34,4 +34,16 @@ describe('PhotoButton', () => {
     const w = mount(PhotoButton, { props: { ...props, canChooseVisibility: false } })
     expect(w.find('input[type=checkbox]').exists()).toBe(false)
   })
+
+  it('serviço oculto (FVS e NC): pede o local e envia como foto de serviço oculto', async () => {
+    const w = mount(PhotoButton, { props: { ...props, hiddenWork: true } })
+    const button = w.get('button')
+    expect(button.attributes('disabled')).toBeDefined()
+    expect(button.attributes('aria-label')).toBe('Tirar foto de serviço oculto de Reboco')
+    await w.get('input[type=text]').setValue('2º pavimento · banheiro')
+    expect(button.attributes('disabled')).toBeUndefined()
+    await w.get('input[type=file]').trigger('change')
+    await flushPromises()
+    expect(capture).toHaveBeenLastCalledWith(undefined, expect.objectContaining({ hiddenWork: true, locationText: '2º pavimento · banheiro' }))
+  })
 })

@@ -80,6 +80,22 @@ it('"Ocultar do cliente" lista os relatórios publicados que têm a foto e não 
   view.unmount()
 })
 
+it('"Ocultar do cliente" com a consulta dos relatórios falhando mostra o aviso genérico e oculta', async () => {
+  api.listPublishedReportsWithPhoto.mockRejectedValueOnce(new Error('sem rede'))
+  api.listServicePhotos.mockResolvedValueOnce([{ id: 'foto', captured_at: null, uploaded_at: '2026-12-01T12:00:00Z',
+    author_id: 'user', description: 'Foto DEMONSTRATIVA', location_text: null, is_hidden_work: false,
+    visible_to_client: true, width: null, height: null, has_original: false }])
+  const ask = vi.spyOn(window, 'confirm').mockReturnValueOnce(true)
+  const view = mount(ServicePhotos, { props: { orgId: 'o', projectId: 'p', nodeId: 'n', nodeName: 'Reboco', canCapture: false, manage: true } })
+  await flushPromises()
+  await view.findAll('button').find((b) => b.text() === 'Ocultar do cliente')!.trigger('click')
+  await flushPromises()
+  expect(ask.mock.calls[0]![0]).toContain('Ocultar esta foto do cliente? Ela sai da galeria do portal.')
+  expect(api.setPhotoVisibility).toHaveBeenCalledWith('foto', false)
+  ask.mockRestore()
+  view.unmount()
+})
+
 it('serviço marcado como oculto na EAP: a caixa "Serviço oculto" começa marcada e travada', async () => {
   api.getNodeHiddenWork.mockResolvedValueOnce(true)
   const view = mount(ServicePhotos, { props: { orgId: 'o', projectId: 'p', nodeId: 'n', nodeName: 'Impermeabilização', canCapture: true, manage: false } })

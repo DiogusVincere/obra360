@@ -1,121 +1,25 @@
 -- Convites, ciência de relatório, fotos de serviço oculto e perfil novo.
 --
--- 1. Serviço oculto: record_project_photo recusa foto comum em serviço marcado como oculto; a FVS de serviço oculto
---    só é aprovada com ao menos uma foto de serviço oculto (com o arquivo original). Foto que já estava na fila do
---    aparelho, tirada antes de o serviço virar oculto, é recusada e fica na fila como envio com erro (não some).
--- 2. Ciência de relatório: get_report_pdf registra em app.report_pdf_opens que aquele cliente abriu o PDF, e
---    portal_acknowledge exige esse registro (errcode 55000). Quem abriu antes desta migração abre de novo e pronto.
--- 3. create_client_invitation recusa e-mail que já é de membro ativo da empresa com outro papel; convite de
+-- 1. Serviço oculto: a FVS de serviço oculto só é aprovada com ao menos uma foto de serviço oculto (com o arquivo
+--    original). Foto comum que chega da fila (tirada sem rede ou num app antigo, com o serviço já oculto) continua
+--    sendo registrada como foto comum: recusar perderia o único registro; ela só não conta como evidência.
+-- 2. Ciência de relatório: get_report_pdf registra em app.report_pdf_opens que aquele cliente pediu o PDF, e
+--    portal_acknowledge exige esse registro (errcode 55000). O registro vale como "pediu o PDF" (o servidor entregou o
+--    link), não como prova de leitura. Quem pediu antes desta migração pede de novo e pronto.
+-- 3. create_invitation (e, por ela, o convite do cadastro de clientes) recusa convite de cliente para e-mail que já é de
+--    membro ativo da empresa com outro papel; convite de
 --    administrador só é revogado (ou substituído por outro convite) por administrador.
 -- 4. app.handle_new_user não copia full_name do metadado enviado pelo cliente: o nome vem do cadastro da empresa, do
 --    convite ou do perfil.
 -- 5. public.published_reports_with_photo: relatórios publicados que contêm a foto (aviso antes de ocultá-la).
 --
--- Reversão: recriar record_project_photo (20270107000300), app.check_inspection_photos (20261213000300),
--- get_report_pdf e portal_acknowledge (20261223000100), create_client_invitation (20261204000100),
+-- Reversão: recriar app.check_inspection_photos (20261213000300),
+-- get_report_pdf e portal_acknowledge (20261223000100),
 -- create_invitation (20261221000100), revoke_invitation (20261201000300) e app.handle_new_user (20261201000200) a
 -- partir das migrações anteriores; drop function public.published_reports_with_photo(uuid); drop table
 -- app.report_pdf_opens.
 
 -- ---------------------------------------------------------------- 1. serviço oculto
-create or replace function public.record_project_photo(
-  p_actor uuid, p_org uuid, p_project uuid, p_attachment uuid, p_node uuid, p_mime text, p_size bigint,
-  p_width integer, p_height integer, p_sha256_original text, p_sha256_stored text, p_captured_at timestamptz,
-  p_description text, p_location_text text, p_hidden_work boolean, p_visible boolean, p_has_original boolean,
-  p_thumb_size bigint, p_original_size bigint, p_latitude numeric, p_longitude numeric, p_accuracy numeric
-)
-returns uuid language plpgsql security definer set search_path = '' as $$
-declare
-  base text := 'org/' || p_org || '/project/' || p_project || '/' || p_attachment;
-  node public.wbs_nodes;
-begin
-  perform set_config('request.jwt.claim.sub', p_actor::text, true);
-  perform set_config('request.jwt.claims', jsonb_build_object('sub', p_actor)::text, true);
-  -- Permissão e empresa ativa antes de tudo, inclusive da confirmação de reenvio: quem perdeu o acesso não
-  -- confirma nada.
-  if not app.can_update_project_services(p_org, p_project) then
-    raise exception 'Sem permissão para enviar fotos' using errcode = '42501';
-  end if;
-  perform 1 from public.organizations where id = p_org and suspended_at is null and archived_at is null for share;
-  if not found then raise exception 'Sem permissão para enviar fotos' using errcode = '42501'; end if;
-  -- Reenvio: a foto já registrada pelo mesmo autor confirma sem gravar de novo.
-  if exists (select 1 from public.attachments a where a.id = p_attachment and a.organization_id = p_org
-      and a.project_id = p_project and a.created_by = p_actor and a.kind::text = 'photo') then
-    return p_attachment;
-  end if;
-  if not app.project_open_for_wbs(p_org, p_project) then
-    raise exception 'Obra arquivada ou cancelada não recebe fotos' using errcode = '23514';
-  end if;
-  perform 1 from app.project_photo_uploads where id = p_attachment and organization_id = p_org
-    and project_id = p_project and created_by = p_actor
-    and cleanup_claimed_at is null and created_at >= clock_timestamp() - interval '7 days' for update;
-  if not found then raise exception 'Reserva de envio indisponível' using errcode = '42501'; end if;
-  -- Outro pedido do mesmo id pode ter registrado enquanto esperávamos a trava.
-  if exists (select 1 from public.attachments a where a.id = p_attachment) then return p_attachment; end if;
-
-  select * into node from public.wbs_nodes where id = p_node and organization_id = p_org and project_id = p_project;
-  if not found or node.kind <> 'service' then
-    raise exception 'Serviço da EAP inexistente nesta obra' using errcode = '23503';
-  end if;
-  -- Serviço marcado como oculto só recebe foto de serviço oculto (com o original). Foto comum que estava na fila do
-  -- aparelho desde antes da marcação é recusada aqui e continua no aparelho, como envio com erro.
-  if node.is_hidden_work and not coalesce(p_hidden_work, false) then
-    raise exception 'Este serviço agora é serviço oculto: a foto precisa ser tirada como foto de serviço oculto, com o arquivo original. Tire a foto de novo e descarte esta.'
-      using errcode = '23514';
-  end if;
-  -- Serviço oculto é evidência de algo que vai ser coberto: sem o local, a foto não serve para encontrar o ponto.
-  if p_hidden_work and coalesce(p_location_text, '') ~ '^\s*$' then
-    raise exception 'Em serviço oculto, informe o local (pavimento, cômodo, elemento)' using errcode = '23514';
-  end if;
-  -- Mesma regra do progresso (M03): serviço inativo, ou dentro de grupo inativo, não recebe foto nova.
-  if not node.active or not app.wbs_chain_active(p_org, p_project, node.path) then
-    raise exception 'Serviço inativo não recebe fotos' using errcode = '23514';
-  end if;
-  -- Escolher o que o cliente vê é de admin/engenheiro (US-17).
-  if p_visible and not app.can_manage_projects(p_org) then
-    raise exception 'Só admin ou engenheiro escolhe fotos visíveis ao cliente' using errcode = '42501';
-  end if;
-  if coalesce(p_hidden_work, false) <> coalesce(p_has_original, false) then
-    raise exception 'Foto de serviço oculto precisa do arquivo original' using errcode = '23514';
-  end if;
-  if (p_latitude is null) <> (p_longitude is null) then
-    raise exception 'Localização incompleta' using errcode = '23514';
-  end if;
-
-  if (select o.metadata->>'size' from storage.objects o where o.bucket_id = 'org-files' and o.name = base || '/display')
-      is distinct from p_size::text
-    or (select o.metadata->>'size' from storage.objects o where o.bucket_id = 'org-files' and o.name = base || '/thumb')
-      is distinct from p_thumb_size::text
-    or (p_has_original and (select o.metadata->>'size' from storage.objects o
-      where o.bucket_id = 'org-files' and o.name = base || '/original') is distinct from p_original_size::text) then
-    raise exception 'Arquivo pendente de envio' using errcode = '23514';
-  end if;
-
-  perform app.assert_storage_room(p_org,
-    p_size + coalesce(p_thumb_size, 0) + case when p_has_original then coalesce(p_original_size, 0) else 0 end, false);
-  insert into public.attachments (
-    id, organization_id, project_id, kind, mime, size_bytes, sha256_original, sha256_stored, upload_status, uploaded_at,
-    thumb_key, original_key, width, height, captured_at, description, location_text, is_hidden_work, visible_to_client,
-    thumb_size_bytes, original_size_bytes
-  ) values (
-    p_attachment, p_org, p_project, 'photo', p_mime, p_size, p_sha256_original, p_sha256_stored, 'complete', now(),
-    base || '/thumb', case when p_has_original then base || '/original' end, p_width, p_height,
-    -- Hora de captura informada pelo aparelho: guardada como dado do aparelho, nunca no futuro do servidor.
-    case when p_captured_at is not null then least(p_captured_at, now()) end, nullif(trim(p_description), ''), nullif(trim(p_location_text), ''),
-    p_hidden_work, p_visible, p_thumb_size, case when p_has_original then p_original_size end
-  );
-  insert into public.attachment_links (organization_id, project_id, attachment_id, target_type, target_id)
-    values (p_org, p_project, p_attachment, 'wbs_node', p_node);
-  if p_latitude is not null then
-    insert into public.attachment_locations (attachment_id, organization_id, project_id, latitude, longitude, accuracy_m)
-      values (p_attachment, p_org, p_project, p_latitude, p_longitude, p_accuracy);
-  end if;
-  -- Foto registrada: a trava do envio acaba aqui (a limpeza já pode tratar a reserva).
-  update app.project_photo_uploads set upload_lease_until = null, upload_lease_token = null where id = p_attachment;
-  return p_attachment;
-end;
-$$;
-
 create or replace function app.check_inspection_photos()
 returns trigger language plpgsql set search_path = '' as $$
 declare
@@ -233,58 +137,6 @@ end;
 $$;
 
 -- ---------------------------------------------------------------- 3. convites
-create or replace function public.create_client_invitation(p_org uuid, p_client uuid)
-returns table (invitation_id uuid, token text, expires_at timestamptz)
-language plpgsql security definer set search_path = '' as $$
-declare
-  target public.clients;
-  created record;
-  existing_profile uuid;
-begin
-  if not app.can_manage_users(p_org) then
-    raise exception 'Sem permissão para convidar' using errcode = '42501';
-  end if;
-  if exists (select 1 from public.organizations where id = p_org and archived_at is not null) then
-    raise exception 'Organização arquivada' using errcode = '23514';
-  end if;
-  select * into target from public.clients where organization_id = p_org and id = p_client
-    and archived_at is null;
-  if not found or nullif(trim(target.email), '') is null or target.profile_id is not null then
-    raise exception 'O cliente precisa estar ativo, ter e-mail e não ter conta vinculada' using errcode = '23514';
-  end if;
-  perform pg_advisory_xact_lock(hashtextextended('client-invitation:' || p_org || ':' || lower(trim(target.email)), 0));
-  -- E-mail de quem já é da equipe com outro papel: o convite de cliente não pode trocar o papel.
-  if exists (select 1 from public.organization_members m join auth.users u on u.id = m.profile_id
-      where m.organization_id = p_org and m.status = 'active' and m.role <> 'client'
-        and lower(u.email) = lower(trim(target.email))) then
-    raise exception 'Este e-mail já é de um membro ativo da equipe desta empresa. Use outro e-mail para o cliente.'
-      using errcode = '23514';
-  end if;
-  -- Contas ativas da Fundação já passaram pelo fluxo de aceite e verificação de e-mail.
-  select m.profile_id into existing_profile from public.organization_members m
-  join auth.users u on u.id = m.profile_id
-  where m.organization_id = p_org and m.role = 'client' and m.status = 'active'
-    and lower(u.email) = lower(trim(target.email)) and u.email_confirmed_at is not null and not u.is_anonymous;
-  if existing_profile is not null then
-    if exists (select 1 from public.clients where organization_id = p_org and profile_id = existing_profile and id <> p_client) then
-      raise exception 'A conta já está vinculada a outro cliente desta organização' using errcode = '23514';
-    end if;
-    begin
-      update public.clients set profile_id = existing_profile
-      where organization_id = p_org and id = p_client and profile_id is null and archived_at is null
-        and lower(trim(email)) = lower(trim(target.email));
-    exception when unique_violation then
-      raise exception 'A conta já está vinculada a outro cliente desta organização' using errcode = '23514';
-    end;
-    if not found then raise exception 'O cadastro do cliente mudou. Atualize a tela.' using errcode = '23514'; end if;
-    return;
-  end if;
-  select * into created from public.create_invitation(p_org, target.email, 'client');
-  update public.invitations i set client_id = p_client where i.id = created.invitation_id;
-  return query select created.invitation_id, created.token, created.expires_at;
-end;
-$$;
-
 create or replace function public.create_invitation(
   p_org uuid,
   p_email text,
@@ -337,6 +189,14 @@ begin
   end if;
   if exists (select 1 from public.organizations o where o.id = p_org and o.archived_at is not null) then
     raise exception 'Organização arquivada' using errcode = 'check_violation';
+  end if;
+  -- Convite de cliente para quem já é da equipe com outro papel nunca poderia ser aceito (o aceite não troca o papel).
+  -- Vale também para o cadastro de clientes, que chama esta função; a conta de cliente que já existe é vinculada antes.
+  if p_role = 'client' and exists (select 1 from public.organization_members m join auth.users u on u.id = m.profile_id
+      where m.organization_id = p_org and m.status = 'active' and m.role <> 'client'
+        and lower(u.email) = lower(trim(p_email))) then
+    raise exception 'Este e-mail já é de um membro ativo da equipe desta empresa. Use outro e-mail para o cliente.'
+      using errcode = '23514';
   end if;
   -- Substituir convite de administrador pendente é revogá-lo: só administrador.
   if exists (select 1 from public.invitations i where i.organization_id = p_org and i.email = lower(trim(p_email))

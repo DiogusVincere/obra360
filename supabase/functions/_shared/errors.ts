@@ -175,6 +175,8 @@ const KNOWN_MESSAGES = new Set([
   'A NC «%» ainda não está em correção; peça ao engenheiro para iniciar a correção antes de pedir reinspeção',
   'Preencha a ação corretiva da NC «%» antes de pedir reinspeção',
   'Confira o formato do CNPJ',
+  'Serviço oculto: anexe ao menos uma foto de serviço oculto (com o arquivo original) antes de aprovar',
+  'Este e-mail já é de um membro ativo da equipe desta empresa. Use outro e-mail para o cliente.',
   'A EAP desta obra não pode passar de % itens.',
 ])
 

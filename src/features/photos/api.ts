@@ -1,5 +1,6 @@
 // Fotos de serviço: leitura pelo banco (RLS) e arquivos só pela Edge Function project-photo (StorageProvider).
 import { supabase } from '@/services/supabase'
+import { db } from '@/features/offline/db'
 import { config } from '@/shared/config'
 
 export type PhotoVariant = 'display' | 'thumb' | 'original'
@@ -53,9 +54,15 @@ export async function listServicePhotos(nodeId: string): Promise<ServicePhoto[]>
 }
 
 /** Serviço marcado como oculto na EAP. Sem rede devolve null: a tela mantém o que a pessoa marcou. */
-export async function getNodeHiddenWork(nodeId: string): Promise<boolean | null> {
-  const { data, error } = await supabase.from('wbs_nodes').select('is_hidden_work').eq('id', nodeId).maybeSingle()
-  return error || !data ? null : data.is_hidden_work
+/** Serviço oculto na EAP. Sem rede, vale a marcação da cópia da EAP guardada no aparelho (a da tela da EAP). */
+export async function getNodeHiddenWork(nodeId: string, copy?: { userId: string | null; orgId: string; projectId: string }): Promise<boolean | null> {
+  const { data, error } = await supabase.from('wbs_nodes').select('is_hidden_work').eq('id', nodeId).retry(false).maybeSingle()
+  if (!error) return data ? data.is_hidden_work : null
+  if (!copy?.userId) return null
+  const hit = await db.cache.get(`${copy.userId}:wbs-tree:${copy.orgId}:${copy.projectId}`).catch(() => undefined)
+  if (hit?.user_id !== copy.userId) return null
+  const node = (hit.value as { list?: { id: string; is_hidden_work: boolean }[] } | null)?.list?.find((n) => n.id === nodeId)
+  return node ? node.is_hidden_work : null
 }
 
 /** Relatórios publicados ao cliente que trazem a foto: ocultá-la não a tira deles. */

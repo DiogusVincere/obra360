@@ -1,7 +1,7 @@
 -- Convites, ciência só depois de abrir o PDF, fotos de serviço oculto, perfil novo e relatórios que contêm uma foto
 -- (migração 20270108000300).
 begin;
-select plan(32);
+select plan(36);
 \ir _fixtures.inc
 
 create function tests.t42(n int) returns uuid language sql immutable as $$
@@ -27,16 +27,21 @@ insert into public.wbs_nodes (id, organization_id, project_id, kind, name, measu
 update public.organizations set settings = settings || '{"require_photo_hidden_work": true}' where id = tests.org('A');
 
 -- =============================================================================================================
--- 1. Serviço oculto: foto comum recusada; a FVS exige foto de serviço oculto
+-- 1. Serviço oculto: foto comum da fila entra como foto comum; a FVS exige foto de serviço oculto
 -- =============================================================================================================
 select is(public.reserve_project_photo(tests.uid('col_a'), tests.org('A'), tests.t42(1), tests.t42(101)), 'reserved',
   'Foto comum da fila reserva o envio');
-select throws_ok($$ select tests.t42_record(101, false) $$, '23514',
-  'Este serviço agora é serviço oculto: a foto precisa ser tirada como foto de serviço oculto, com o arquivo original. Tire a foto de novo e descarte esta.',
-  'Foto comum (tirada antes de o serviço virar oculto) é recusada com motivo claro');
-select is((select count(*)::int from public.attachments where id = tests.t42(101)), 0, 'A foto recusada não é registrada');
-select ok(exists (select 1 from app.project_photo_uploads where id = tests.t42(101)),
-  'A reserva continua: a foto recusada fica na fila do aparelho como envio com erro (4xx), sem ser apagada');
+insert into storage.objects (bucket_id, name, metadata)
+select 'org-files', 'org/' || tests.org('A') || '/project/' || tests.t42(1) || '/' || tests.t42(101) || '/' || v,
+  jsonb_build_object('size', case v when 'display' then '1000' else '100' end)
+from unnest(array['display', 'thumb']) v;
+-- Tirada sem rede ou num app antigo, com o serviço já oculto: recusar perderia o único registro.
+select is(tests.t42_record(101, false), tests.t42(101),
+  'Foto comum (tirada sem saber que o serviço é oculto) é registrada, não recusada');
+select is((select is_hidden_work from public.attachments where id = tests.t42(101)), false,
+  'Ela entra como foto comum, sem virar foto de serviço oculto');
+select is((select count(*)::int from public.attachment_links where attachment_id = tests.t42(101) and target_id = tests.t42(11)),
+  1, 'E fica no serviço');
 
 select is(public.reserve_project_photo(tests.uid('col_a'), tests.org('A'), tests.t42(1), tests.t42(102)), 'reserved',
   'Foto de serviço oculto reserva o envio');
@@ -68,11 +73,13 @@ select set_config('tests.ins', public.start_inspection(tests.t42(11), current_se
 select public.save_inspection_answers(current_setting('tests.ins')::uuid, jsonb_build_array(jsonb_build_object(
   'item_id', (select it.id from public.inspection_template_items it join public.inspection_template_versions v
     on v.id = it.version_id where v.template_id = current_setting('tests.tpl')::uuid), 'answer', 'conforming')));
+select lives_ok(format('select public.add_inspection_photo(%L, null, %L)', current_setting('tests.ins'), tests.t42(101)),
+  'A foto comum que veio da fila pode ser anexada à FVS');
 select lives_ok(format('select public.add_inspection_photo(%L, null, %L)', current_setting('tests.ins'), tests.t42(103)),
   'Foto comum antiga do serviço pode ser anexada à FVS');
 select throws_ok(format('select public.conclude_inspection(%L, %L)', current_setting('tests.ins'), 'approved'), '23514',
   'Serviço oculto: anexe ao menos uma foto de serviço oculto (com o arquivo original) antes de aprovar',
-  'FVS de serviço oculto só com foto comum não é aprovada');
+  'FVS de serviço oculto só com fotos comuns não é aprovada: a foto da fila não conta como evidência');
 select lives_ok(format('select public.add_inspection_photo(%L, null, %L)', current_setting('tests.ins'), tests.t42(102)),
   'Anexa a foto de serviço oculto');
 select lives_ok(format('select public.conclude_inspection(%L, %L)', current_setting('tests.ins'), 'approved'),
@@ -157,6 +164,17 @@ select tests.login('admin_a');
 select throws_ok($$ select public.create_client_invitation(tests.org('A'), tests.t42(5)) $$, '23514',
   'Este e-mail já é de um membro ativo da equipe desta empresa. Use outro e-mail para o cliente.',
   'Convite de cliente para e-mail de membro ativo com outro papel é recusado');
+select throws_ok($$ select * from public.create_invitation(tests.org('A'), ' Eng_A@teste.local ', 'client') $$, '23514',
+  'Este e-mail já é de um membro ativo da equipe desta empresa. Use outro e-mail para o cliente.',
+  'Convite direto com papel cliente para e-mail de membro ativo da equipe também é recusado');
+select lives_ok($$ select * from public.create_invitation(tests.org('A'), 'cliente-novo-42@teste.local', 'client') $$,
+  'Convite de cliente para e-mail de fora da equipe continua sendo criado');
+-- Conta de cliente que já existe segue o caminho de antes (vínculo), sem cair na recusa da equipe.
+insert into public.clients (id, organization_id, name, person_type, email, created_by)
+values (tests.t42(6), tests.org('A'), 'Cliente com conta já vinculada DEMONSTRATIVO', 'PF', 'cli_a@teste.local', tests.uid('admin_a'));
+select throws_ok($$ select public.create_client_invitation(tests.org('A'), tests.t42(6)) $$, '23514',
+  'A conta já está vinculada a outro cliente desta organização',
+  'Conta de cliente existente: vale a regra de vínculo de antes, não a recusa de membro da equipe');
 select set_config('tests.inv_admin', (select invitation_id::text from public.create_invitation(tests.org('A'),
   'novo-admin@teste.local', 'admin')), true);
 select set_config('tests.inv_col', (select invitation_id::text from public.create_invitation(tests.org('A'),
