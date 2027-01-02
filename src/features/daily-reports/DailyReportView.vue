@@ -107,7 +107,7 @@ const cacheSource = ref<'dia' | 'dia-ausente' | 'sem-copia' | 'obra' | null>(nul
 // Leituras da carga atual: canceladas quando outra carga começa, a conta muda ou a tela sai.
 let reads = new AbortController()
 // Aviso de rascunho no aparelho: só vale enquanto o rascunho desta data ainda estiver na fila.
-const QUEUED_NOTICE = 'Rascunho salvo neste aparelho. Ele será enviado automaticamente quando houver conexão; você pode continuar trabalhando.'
+const QUEUED_NOTICE = 'Rascunho salvo neste aparelho. Ele será enviado automaticamente, com o app aberto; você pode continuar trabalhando.'
 const queuedNotice = ref(false)
 // A resposta do servidor trouxe outra revisão do RDO enquanto havia edição aberta (o texto digitado não é trocado).
 const changedOnServer = ref(false)

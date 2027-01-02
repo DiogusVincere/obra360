@@ -207,6 +207,10 @@ const visible = computed(() => !online.value || !!status.value || syncState.sess
             </button>
           </template>
         </template>
+        <span
+          v-else-if="op.last_error"
+          class="muted"
+        > · última tentativa: {{ op.last_error }}</span>
       </li>
     </ul>
   </div>

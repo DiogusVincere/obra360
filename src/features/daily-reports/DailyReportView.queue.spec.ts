@@ -137,17 +137,17 @@ it('troca de conta depois do envio: o rascunho é guardado sobre a revisão que 
   expect(await db.outbox.toArray()).toMatchObject([{ payload: { revision: 2, visitsNote: 'Primeiro texto e mais' } }])
 })
 
-it('sinal fraco: com o envio anterior em curso, avisa que o texto novo está só na tela; depois salva sem recusa', async () => {
+it('sinal fraco: com o envio anterior em curso, o texto novo entra como segundo envio e sobe depois do primeiro', async () => {
   await open()
   loseResponse = true
   await field().setValue('Primeiro texto')
   await save()
   await field().setValue('Primeiro texto e mais')
   await save()
-  expect(alerts()).toContain('ainda não terminou. O texto novo está só na tela')
-  await send()
-  await save()
   expect(alerts()).toBe('')
+  await send()
+  expect(alerts()).toBe('')
+  expect(await db.outbox.count()).toBe(0)
   expect(server.visits).toBe('Primeiro texto e mais')
 })
 
@@ -214,7 +214,11 @@ it('troca de conta com envio pendente de outra aba: o dela fica', async () => {
   await setOnline(false)
   await otherTabQueues(2)
   await runTransitionHooks('user')
-  expect(await pendingVisits()).toEqual(['Da outra aba'])
+  // O envio da outra aba segue intacto; o que estava na tela não some: fica guardado como dado local com erro.
+  const ops = await db.outbox.orderBy('op_id').toArray()
+  expect(ops.map((op) => [op.status, (op.payload as DraftInput).visitsNote])).toEqual([
+    ['pending', 'Da outra aba'], ['error', 'Primeiro texto e mais'],
+  ])
 })
 
 /** Duas obras no servidor: a "outra" tem a própria revisão e nenhum adendo. */

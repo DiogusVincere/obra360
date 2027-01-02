@@ -1,6 +1,7 @@
 // Acesso a dados da EAP (módulo 3). Progresso, status e peso só por RPC: o banco grava os históricos.
 import { NO_ABORT } from '@/shared/lib/abort'
 import { supabase } from '@/services/supabase'
+import { withStatus } from '@/features/offline/errors'
 import type { Database } from '@/shared/types/database'
 
 type Tables = Database['public']['Tables']
@@ -116,11 +117,6 @@ export async function changeStatus(nodeId: string, to: OpStatus, reason?: string
   })
   const { error, status } = await (signal ? request.abortSignal(signal) : request)
   if (error) throw withStatus(error, status)
-}
-
-// Envios da fila: o status HTTP separa falha passageira (502, 503, 429) de recusa do banco (classifyFailure).
-function withStatus<T extends object>(error: T, status: number): T & { status: number } {
-  return Object.assign(error, { status })
 }
 
 export async function convertToGroup(nodeId: string): Promise<void> {

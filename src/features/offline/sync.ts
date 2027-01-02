@@ -7,7 +7,7 @@ import { db, type OutboxFiles, type OutboxOp } from './db'
 import { errorMessage } from '@/shared/lib/errors'
 import { backoffMs, classifyFailure } from './errors'
 import { noteSyncLoaded } from './lazy'
-import { expectedUser, pinUser, setExpectedUser } from '@/services/pinnedUser'
+import { expectedUser, isTabCondemned, pinUser, setExpectedUser } from '@/services/pinnedUser'
 import { assertWritable, writesBlocked } from './readOnlyMode'
 
 /** `signal` é cancelado quando o envio passa do limite: cada requisição do handler precisa levá-lo. */
@@ -154,8 +154,16 @@ export async function submit(input: NewOp, files?: FilesInput, options: {
   if (frozen) throw new Error('Sua sessão mudou. Entre novamente para salvar.')
   // A tela abriu sem a fila (boot.ts não baixou): a sessão está boa; quem falta é o código, que lazy.ts tenta de novo.
   if (currentUser === notStarted) throw new Error('O envio ainda não carregou. Confira a internet e tente salvar de novo.')
-  const userId = await currentUser()
-  if (!userId) throw new Error('Entre novamente para salvar.')
+  let userId = await currentUser()
+  if (!userId) {
+    // Token vencido e a renovação sem rede: a sessão não acabou, só não responde. A foto da câmera não pode se perder:
+    // fica guardada com o dono da aba e só sai (drain) quando a sessão do mesmo dono voltar. Depois de Sair, ou sem dono
+    // conhecido (aba que nunca entrou), nada é guardado.
+    const owner = expectedUser()
+    if (!owner || isTabCondemned()) throw new Error('Entre novamente para salvar.')
+    userId = owner
+    syncState.sessionExpired = true
+  }
   assertTabOwner(userId)
   const op = await (options.save ?? enqueue)(input, userId, Date.now(), files)
   let after: OutboxOp | undefined
@@ -191,10 +199,15 @@ async function drain(force: boolean) {
   const userId = await currentUser()
   if (!userId) return
   syncState.sessionExpired = false
+  // Envio independente (foto) que falhou por rede nesta rodada, ou que espera a próxima tentativa, é pulado: não segura
+  // o RDO nem o progresso que vêm depois. `wake` é quando o primeiro deles pode voltar.
+  const skipped = new Set<string>()
+  let wake = Infinity
+  const later = (at: number) => { wake = Math.min(wake, at) }
   for (;;) {
-    const op = await nextOp(userId)
-    if (!op) return
-    if (!force && op.next_attempt_at > Date.now()) { schedule(op.next_attempt_at - Date.now()); return }
+    const op = await nextOp(userId, skipped, force, later)
+    if (!op) { if (wake < Infinity) schedule(wake - Date.now()); return }
+    if (!force && op.next_attempt_at > Date.now()) { later(op.next_attempt_at); schedule(wake - Date.now()); return }
     // Troca de usuário no meio do envio: nada sai com a sessão de outra pessoa.
     const version = sessionVersion
     // O dono da aba também precisa ser o dono do envio: B entrando em outra aba não vira o dono desta.
@@ -254,7 +267,9 @@ async function drain(force: boolean) {
       const attempts = op.attempts + 1
       const wait = backoffMs(attempts)
       await db.outbox.update(op.op_id, { attempts, next_attempt_at: Date.now() + wait, last_error: slow ? SLOW_MESSAGE : messageOf(err) })
-      schedule(wait)
+      later(Date.now() + wait)
+      if (unordered.has(op.type)) { skipped.add(op.op_id); continue }
+      schedule(wake - Date.now())
       return
     } finally {
       clearTimeout(clock)
@@ -267,14 +282,18 @@ async function drain(force: boolean) {
  * Próximo envio na ordem de criação. Envio recusado segura os seguintes do mesmo item (target_id) até o usuário
  * tentar de novo ou descartar: aplicar 80% antes de 60% transformaria o 60% em redução sem justificativa.
  */
-async function nextOp(userId: string): Promise<OutboxOp | undefined> {
+async function nextOp(userId: string, skipped: Set<string>, force: boolean, later: (at: number) => void): Promise<OutboxOp | undefined> {
   const firstError = new Map<string, string>()
   for (const e of await db.outbox.where('[user_id+status]').equals([userId, 'error']).toArray()) {
     if (!e.target_id || unordered.has(e.type)) continue
     const prev = firstError.get(e.target_id)
     if (!prev || e.op_id < prev) firstError.set(e.target_id, e.op_id)
   }
+  const now = Date.now()
   return db.outbox.where('[user_id+status]').equals([userId, 'pending']).filter((o) => {
+    if (skipped.has(o.op_id)) return false
+    // Envio independente esperando a próxima tentativa: o que vem depois segue; ele volta quando chegar a hora.
+    if (unordered.has(o.type) && !force && o.next_attempt_at > now) { later(o.next_attempt_at); return false }
     const blocker = o.target_id && !unordered.has(o.type) ? firstError.get(o.target_id) : undefined
     return !blocker || o.op_id < blocker
   }).first()

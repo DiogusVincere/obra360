@@ -92,17 +92,65 @@ it('mantém válida uma operação antiga da fila sem equipamentos nem anotaçõ
   expect(await confirmed()).not.toHaveProperty('equipment')
 })
 
-it('preserva o conteúdo e a chave de uma tentativa com resposta perdida', async () => {
+it('preserva o conteúdo e a chave de uma tentativa com resposta perdida e leva a edição nova em seguida', async () => {
+  network.onLine = true
+  vi.mocked(saveDraft).mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce(2).mockResolvedValueOnce(3)
+  expect(await queueDraft(draft, false)).toBe('queued')
+  // A edição nova não é recusada: entra como segundo envio, depois do primeiro.
+  expect(await queueDraft(newer, false)).toBe('sent')
+  expect(saveDraft).toHaveBeenCalledTimes(3)
+  const [first, retry, second] = vi.mocked(saveDraft).mock.calls
+  expect(retry).toEqual([expect.objectContaining(draft), first?.[1], expect.any(AbortSignal)])
+  // A revisão do segundo envio é a que o servidor confirmou no primeiro, não a que a tela tinha.
+  expect(second?.[0]).toMatchObject({ ...newer, revision: 2 })
+  expect(second?.[1]).not.toBe(first?.[1])
+  expect(await db.outbox.count()).toBe(0)
+  expect(await confirmed()).toMatchObject({ ...newer, revision: 3 })
+})
+
+it('edição nova com envio já iniciado fica na fila como segundo envio e as seguintes se juntam a ele', async () => {
+  network.onLine = false
+  expect(await queueDraft(draft, false)).toBe('queued')
+  await db.outbox.toCollection().modify((op) => { (op.payload as { started?: true }).started = true })
+  const newest = { ...draft, workforce: draft.workforce.map((entry) => ({ ...entry, quantity: 6 })) }
+  expect(await queueDraft(newer, false)).toBe('queued')
+  expect(await queueDraft(newest, false)).toBe('queued')
+  const ops = await db.outbox.orderBy('op_id').toArray()
+  expect(ops).toHaveLength(2)
+  expect(ops[0]?.payload).toMatchObject({ ...draft, started: true })
+  expect(ops[1]?.payload).toMatchObject({ ...newest, chained: true })
+  expect(await stored()).toMatchObject(newest)
+})
+
+it('segundo envio sem revisão confirmada do primeiro vira erro com os dados guardados, sem sobrescrever o servidor', async () => {
   network.onLine = true
   vi.mocked(saveDraft).mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce(2)
   expect(await queueDraft(draft, false)).toBe('queued')
+  const put = vi.spyOn(db.cache, 'put').mockRejectedValueOnce(new DOMException('Sem espaço', 'QuotaExceededError'))
   await expect(queueDraft(newer, false)).rejects.toMatchObject({ status: 409 })
-  expect(await stored()).toMatchObject(draft)
-  await flush({ force: true })
+  put.mockRestore()
   expect(saveDraft).toHaveBeenCalledTimes(2)
-  expect(vi.mocked(saveDraft).mock.calls[1]).toEqual([
-    expect.objectContaining(draft), vi.mocked(saveDraft).mock.calls[0]?.[1], expect.any(AbortSignal),
-  ])
+  expect(await db.outbox.toArray()).toMatchObject([{ status: 'error', payload: { ...newer, chained: true } }])
+})
+
+it('troca de conta com envio em andamento: a edição nova fica guardada e o envio em andamento não muda', async () => {
+  network.onLine = false
+  expect(await queueDraft(draft, false)).toBe('queued')
+  await db.outbox.toCollection().modify((op) => { (op.payload as { started?: true }).started = true })
+  expect(await persistDraftForOwner('user', newer, false)).toBe(true)
+  expect(await db.outbox.count()).toBe(2)
+})
+
+it('edição que não cabe na fila não some em silêncio: fica como dado local com erro', async () => {
+  network.onLine = false
+  expect(await queueDraft(draft, false)).toBe('queued')
+  const [pending] = await db.outbox.toArray()
+  await db.outbox.update(pending!.op_id, { status: 'error', last_error: 'recusado' })
+  expect(await persistDraftForOwner('user', newer, false)).toBe(true)
+  const rows = await db.outbox.orderBy('op_id').toArray()
+  expect(rows).toHaveLength(2)
+  expect(rows[1]).toMatchObject({ status: 'error', payload: newer })
+  expect(rows[1]?.last_error).toMatch(/guardad/i)
 })
 
 it('mantém a edição rejeitada na fila para recuperação explícita', async () => {
