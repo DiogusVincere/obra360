@@ -9,11 +9,12 @@
 -- 4. take_progress_snapshot: trava por obra antes de contar os 20 registros por hora.
 -- 5. PDF: o navegador do plano gratuito da Cloudflare tem uma cota diária para todas as empresas. Cada tentativa de
 --    gerar PDF (relatório ou RDO, inclusive repetir o mesmo relatório depois de uma falha) conta em
---    app.pdf_render_attempts; teto por empresa e global por dia UTC (app.pdf_daily_limits()), P0429 com a hora em que a
+--    app.pdf_render_attempts; teto por empresa, pela soma das empresas do mesmo dono e global por dia UTC (app.pdf_daily_limits()), P0429 com a hora em que a
 --    cota renova (21h de Brasília = 0h UTC).
 -- 6. projects.name até 200 caracteres e code até 60 (os mesmos do formulário), NOT VALID: dado antigo não é conferido.
 -- 7. Espaço do PDF de RDO: prepare_rdo_pdf (ao gerar de novo, não ao abrir o pronto) e finalize_rdo_pdf conferem o teto;
---    app.storage_used soma as reservas de RDO em andamento e os ZIPs da exportação (bucket org-exports).
+--    app.storage_used soma as reservas de RDO em andamento; os ZIPs da exportação (bucket org-exports) contam só no total
+--    geral de app.assert_storage_room, nunca no teto da empresa nem no da pessoa.
 -- 8. Freio de escrita: save_daily_report_draft não regrava (nem audita) linha sem mudança; e um teto de gravações
 --    auditadas por pessoa e por empresa por hora (app.audit_write_limits()), num gatilho por comando em audit_logs, com
 --    contador por hora em app.write_counters. Só conta quem usa o app com o papel authenticated (service_role, cron e
@@ -124,7 +125,11 @@ begin
     end if;
   end if;
   -- Sem as reservas: envios abandonados de uma empresa não podem travar as outras. O registro confere o tamanho real.
-  v_all := app.storage_used(null, false);
+  -- Os ZIPs da exportação (bucket org-exports, 24 h) contam só aqui, no total geral: no teto da empresa ou da pessoa,
+  -- exportar os dados bloquearia as fotos. request_data_export já os soma por conta própria, fora de storage_used.
+  v_all := app.storage_used(null, false)
+    + (select coalesce(sum(case when o.metadata ->> 'size' ~ '^[0-9]{1,12}$' then (o.metadata ->> 'size')::bigint end), 0)
+       from storage.objects o where o.bucket_id = 'org-exports');
   if v_all + p_incoming > v_limit.global_bytes then
     raise exception 'O espaço de arquivos do Obra360 está no limite neste momento, e isso não é problema só da sua empresa. Fale com o suporte do Obra360. Suas obras, RDOs e relatórios continuam disponíveis para consulta.'
       using errcode = 'P0507';
@@ -218,6 +223,13 @@ begin
   if (select count(*) from app.pdf_render_attempts a where a.organization_id = p_org and a.created_at >= v_day)
       >= v_limit.org_per_day then
     raise exception 'Sua empresa chegou ao limite de % PDFs por dia (relatórios e RDOs somados) do plano gratuito. Tente de novo depois das 21h (horário de Brasília), quando a cota renova.',
+      v_limit.org_per_day using errcode = 'P0429';
+  end if;
+  -- Até 3 empresas por pessoa: somadas, elas têm o mesmo teto de uma (senão uma pessoa esgota a cota global).
+  if (select count(*) from app.pdf_render_attempts a join public.organizations o on o.id = a.organization_id
+      where o.created_by = (select x.created_by from public.organizations x where x.id = p_org) and a.created_at >= v_day)
+      >= v_limit.org_per_day then
+    raise exception 'As empresas criadas pela mesma pessoa chegaram juntas ao limite de % PDFs por dia (relatórios e RDOs somados) do plano gratuito. Tente de novo depois das 21h (horário de Brasília), quando a cota renova.',
       v_limit.org_per_day using errcode = 'P0429';
   end if;
   if (select count(*) from app.pdf_render_attempts a where a.created_at >= v_day) >= v_limit.global_per_day then
@@ -428,9 +440,6 @@ returns bigint language sql stable security definer set search_path = '' as $$
        where r.pdf_sha256 is not null and (p_org is null or r.organization_id = p_org))
     + (select coalesce(sum(f.size_bytes), 0) from app.daily_report_pdf_files f
        where p_org is null or f.organization_id = p_org)
-    -- ZIPs da exportação de dados (ficam 24 h): caminho org_id/export_id/..., tamanho gravado pelo Storage.
-    + (select coalesce(sum(coalesce(nullif(o.metadata->>'size', '')::bigint, 0)), 0) from storage.objects o
-       where o.bucket_id = 'org-exports' and (p_org is null or starts_with(o.name, p_org::text || '/')))
     + case when p_pending then
         (select count(*) from app.project_pdf_uploads u
           where (p_org is null or u.organization_id = p_org) and u.cleanup_claimed_at is null

@@ -2,7 +2,7 @@
 -- inserção, registros de progresso, cota diária de PDF, cotas por hora no limite exato e imutabilidade do ledger.
 -- Os tetos reais são trocados dentro da transação por valores pequenos.
 begin;
-select plan(72);
+select plan(84);
 \ir _fixtures.inc
 
 create function tests.t41(p_n int) returns uuid language sql immutable as $$
@@ -81,6 +81,16 @@ select throws_ok($$ update public.integrity_ledger set content_hash = content_ha
   'UPDATE no ledger é recusado');
 select throws_ok($$ delete from public.integrity_ledger $$, '42501', null, 'DELETE no ledger é recusado');
 select throws_ok($$ truncate public.integrity_ledger $$, '42501', null, 'TRUNCATE no ledger é recusado');
+select throws_ok($$ delete from public.audit_logs $$, '42501', null, 'DELETE na auditoria é recusado');
+select throws_ok($$ truncate public.audit_logs $$, '42501', null, 'TRUNCATE na auditoria é recusado');
+select ok((select count(*) from public.legal_documents) > 0 and (select count(*) from public.terms_acceptances) > 0,
+  'Há termos publicados e aceites (os testes abaixo não passam por tabela vazia)');
+select throws_ok($$ update public.legal_documents set content = content $$, '42501', null, 'UPDATE em termo publicado é recusado');
+select throws_ok($$ delete from public.legal_documents $$, '42501', null, 'DELETE de termo é recusado');
+select throws_ok($$ truncate public.legal_documents cascade $$, '42501', null, 'TRUNCATE de termos é recusado');
+select throws_ok($$ update public.terms_acceptances set accepted_at = accepted_at $$, '42501', null, 'UPDATE em aceite é recusado');
+select throws_ok($$ delete from public.terms_acceptances $$, '42501', null, 'DELETE de aceite é recusado');
+select throws_ok($$ truncate public.terms_acceptances $$, '42501', null, 'TRUNCATE de aceites é recusado');
 
 -- ---------------------------------------------------------------- espaço: teto da empresa no limite exato (2)
 create or replace function app.storage_limits()
@@ -123,9 +133,15 @@ select throws_ok(format($$ insert into public.wbs_nodes (id, organization_id, pr
     weight, measurement_method, requires_inspection, created_by)
   values (gen_random_uuid(), %L, %L, null, 'group', 101, 'Grupo 101 DEMONSTRATIVO', 1, null, null, %L) $$,
   tests.org('A'), tests.t41(4), tests.uid('admin_a')), '23514', null, 'Inserção direta além do teto é recusada');
+-- Modelo próprio do teste (a empresa do fixture não tem modelo): 3 grupos.
+insert into public.wbs_templates (id, organization_id, name, created_by)
+values (tests.t41(800), tests.org('A'), 'Modelo 41 DEMONSTRATIVO', tests.uid('admin_a'));
+insert into public.wbs_template_nodes (organization_id, template_id, kind, position, name, created_by)
+select tests.org('A'), tests.t41(800), 'group', g, 'Etapa ' || g || ' DEMONSTRATIVO', tests.uid('admin_a')
+from generate_series(1, 3) g;
 create temp table t41_tpl as
   select t.id, (select count(*)::int from public.wbs_template_nodes n where n.template_id = t.id) as nodes
-  from public.wbs_templates t where t.organization_id = tests.org('A') and t.name = 'Padrão da empresa';
+  from public.wbs_templates t where t.id = tests.t41(800);
 grant select on t41_tpl to authenticated;
 select tests.t41_wbs_max((select nodes from t41_tpl));
 select tests.t41_login('admin_a');
@@ -217,6 +233,11 @@ select throws_like($$ select public.prepare_report_pdf(tests.uid('admin_a'), tes
 update app.pdf_render_attempts set created_at = date_trunc('day', now() at time zone 'UTC') at time zone 'UTC' - interval '1 second';
 select lives_ok($$ select public.prepare_report_pdf(tests.uid('admin_a'), tests.org('A'), tests.t41(1), tests.t41(321),
     'photo', tests.t41_today(), tests.t41_today(), false) $$, 'Tentativas do dia UTC anterior não contam');
+insert into app.pdf_render_attempts (organization_id, kind, created_by)
+values (tests.org('A'), 'rdo', tests.uid('admin_a')), (tests.org('A'), 'rdo', tests.uid('admin_a'));
+select throws_like($$ select public.prepare_report_pdf(tests.uid('admin_a'), tests.t41(900), tests.t41(3), tests.t41(330),
+    'photo', tests.t41_today(), tests.t41_today(), false) $$, '%criadas pela mesma pessoa chegaram juntas ao limite de 3%',
+  'Empresas do mesmo dono somam a cota diária: a empresa C, sem PDF no dia, é recusada porque A já gastou a cota');
 
 -- ---------------------------------------------------------------- nome da obra (1)
 select throws_ok(format($$ insert into public.projects (id, organization_id, code, name, type, contract_mode, status, created_by)
@@ -230,11 +251,24 @@ select ok(pg_get_functiondef('public.finalize_rdo_pdf'::regproc) like '%assert_s
   'Finalizar PDF de RDO confere o espaço com o tamanho real');
 select ok(pg_get_functiondef('app.storage_used'::regproc) like '%daily_report_pdf_leases%',
   'Reserva de PDF de RDO em andamento entra no espaço');
+-- Exportação pronta ocupando espaço: não entra no teto da empresa; no total geral conta uma vez.
 select set_config('tests.used', app.storage_used(tests.t41(900), false)::text, true);
 insert into storage.objects (bucket_id, name, metadata)
 values ('org-exports', tests.t41(900) || '/' || tests.t41(700) || '/parte-1.zip', '{"size":"7000"}');
-select is(app.storage_used(tests.t41(900), false) - current_setting('tests.used')::bigint, 7000::bigint,
-  'ZIP da exportação de dados entra no espaço da empresa');
+select is(app.storage_used(tests.t41(900), false) - current_setting('tests.used')::bigint, 0::bigint,
+  'ZIP da exportação não entra no espaço da empresa: exportar não bloqueia as fotos');
+do $do$ begin
+  execute format('create or replace function app.storage_limits() returns table (org_bytes bigint, global_bytes bigint) '
+    || 'language sql stable set search_path = %L as $f$ select 1000000000000::bigint, %s::bigint $f$',
+    '', app.storage_used(null, false) + 7000 + 100);
+end $do$;
+select lives_ok($$ select app.assert_storage_room(tests.t41(900), 100, false) $$,
+  'Com a exportação pronta, a foto da empresa passa quando o total geral (ZIP contado uma vez) chega ao teto');
+select throws_ok($$ select app.assert_storage_room(tests.t41(900), 101, false) $$, 'P0507', null,
+  'Um byte acima do total geral, com o ZIP contado, é recusado');
+create or replace function app.storage_limits()
+returns table (org_bytes bigint, global_bytes bigint)
+language sql stable set search_path = '' as $$ select 1000000000000::bigint, 1000000000000::bigint $$;
 
 -- ---------------------------------------------------------------- RDO salvo sem mudança não regrava (3)
 select tests.t41_login('eng_a');
