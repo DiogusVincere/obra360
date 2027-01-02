@@ -284,7 +284,7 @@ async function showLinks(row: DataExport) {
               v-if="stateOf(row) === 'failed'"
               class="hint"
             >
-              {{ failureText(row.error_message) }}
+              {{ failureText(row.status === 'failed' ? row.error_message : 'interrompido') }}
             </p>
             <button
               v-if="stateOf(row) === 'ready'"

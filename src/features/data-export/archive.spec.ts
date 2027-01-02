@@ -136,11 +136,12 @@ describe('partes de arquivos', () => {
 
 describe('estado exibido', () => {
   const now = Date.parse('2026-12-10T12:00:00Z')
+  const at = { created_at: '2026-12-10T11:55:00Z', updated_at: '2026-12-10T11:55:00Z' }
   it('pronta com prazo vencido aparece como vencida', () => {
-    expect(exportState({ status: 'ready', expires_at: '2026-12-11T00:00:00Z' }, now)).toBe('ready')
-    expect(exportState({ status: 'ready', expires_at: '2026-12-10T11:00:00Z' }, now)).toBe('expired')
-    expect(exportState({ status: 'requested', expires_at: null }, now)).toBe('queued')
-    expect(exportState({ status: 'failed', expires_at: null }, now)).toBe('failed')
+    expect(exportState({ ...at, status: 'ready', expires_at: '2026-12-11T00:00:00Z' }, now)).toBe('ready')
+    expect(exportState({ ...at, status: 'ready', expires_at: '2026-12-10T11:00:00Z' }, now)).toBe('expired')
+    expect(exportState({ ...at, status: 'requested', expires_at: null }, now)).toBe('queued')
+    expect(exportState({ ...at, status: 'failed', expires_at: null }, now)).toBe('failed')
   })
   it('tamanho em KB ou MB no formato brasileiro', () => {
     expect(formatBytes(512)).toBe('1 KB')

@@ -404,9 +404,12 @@ select tests.logout();
 -- A terceira termina com falha (simulada direto no banco) para liberar a vaga de "em andamento".
 update public.data_exports set status = 'failed', finished_at = now() where status = 'requested'
   and organization_id = tests.org('A');
+-- Uma pronta e duas falhas: falha não gasta a cota de 3 (20270107000100; teto de falhas em 38_exportacao_falha_nao_gasta_cota).
 select tests.login('admin_a');
-select throws_ok($$ select public.request_data_export(tests.org('A')) $$, 'P0429',
-  'Limite de 3 exportações em 24 horas atingido. Tente mais tarde.', 'Quarta exportação em 24 horas é recusada');
+select lives_ok($$ select public.request_data_export(tests.org('A')) $$, 'Falhas não gastam a cota de 3 em 24 horas');
+select tests.logout();
+update public.data_exports set status = 'failed', finished_at = now() where status = 'requested'
+  and organization_id = tests.org('A');
 
 -- Pedido que nunca começou (10 min) libera a vaga.
 select tests.login('admin_b');

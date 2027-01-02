@@ -3,12 +3,14 @@
 /** Mensagem pensada para a pessoa: vai para a exportação marcada como falha em vez do texto genérico. */
 export class UserFacingError extends Error {}
 
-const DEFAULT_PART_MB = 90
+// Padrão abaixo dos 50 MB por arquivo do Storage gratuito (conferir na data); o bucket aceita até 100 MB.
+const DEFAULT_PART_MB = 45
+const MAX_PART_MB = 90
 
-/** Tamanho máximo da parte de dados, em bytes. `DATA_EXPORT_MAX_PART_MB` baixa o limite (ex.: 50 no plano gratuito do Storage). */
+/** Tamanho máximo da parte de dados, em bytes. `DATA_EXPORT_MAX_PART_MB` (1 a 90) troca o padrão; plano pago pode subir. */
 export function partLimitBytes(raw: string | undefined): number {
   const mb = Number(raw?.trim())
-  return (Number.isInteger(mb) && mb >= 1 && mb <= DEFAULT_PART_MB ? mb : DEFAULT_PART_MB) * 1024 * 1024
+  return (Number.isInteger(mb) && mb >= 1 && mb <= MAX_PART_MB ? mb : DEFAULT_PART_MB) * 1024 * 1024
 }
 
 export function partTooLarge(limitBytes: number) {
