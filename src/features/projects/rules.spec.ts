@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ALERT_TEXTS, PERMIT_WARNING_DAYS, projectAlerts } from './rules'
+import { ALERT_TEXTS, dateProblem, PERMIT_WARNING_DAYS, projectAlerts } from './rules'
 
 const none = { missing_execution_responsibility: false, permit_expired: false, permit_expiring: false, closure_reminder: false }
 
@@ -47,5 +47,19 @@ describe('alertas da obra (ART/RRT/TRT e alvará)', () => {
     expect(projectAlerts({ missing_execution_responsibility: true, permit_expired: false, permit_expiring: true,
       closure_reminder: true })).toEqual([ALERT_TEXTS.missingResponsibility, ALERT_TEXTS.permitExpiring,
       ALERT_TEXTS.closureReminder])
+  })
+})
+
+describe('datas da obra', () => {
+  const blank = { planned_start: '', planned_end: '', actual_start: '', actual_end: '', handover_on: '', warranty_until: '' }
+  it('na ordem, ou com uma das duas vazia, não há problema', () => {
+    expect(dateProblem(blank)).toBeNull()
+    expect(dateProblem({ ...blank, planned_start: '2026-12-01', planned_end: '2026-12-01' })).toBeNull()
+    expect(dateProblem({ ...blank, planned_end: '2026-12-01' })).toBeNull()
+  })
+  it('cada par fora de ordem diz qual campo', () => {
+    expect(dateProblem({ ...blank, planned_start: '2026-12-02', planned_end: '2026-12-01' })).toBe('O fim previsto não pode ser antes do início previsto.')
+    expect(dateProblem({ ...blank, actual_start: '2026-12-02', actual_end: '2026-12-01' })).toBe('O fim real não pode ser antes do início real.')
+    expect(dateProblem({ ...blank, handover_on: '2026-12-02', warranty_until: '2026-12-01' })).toBe('O fim da garantia não pode ser antes da entrega.')
   })
 })

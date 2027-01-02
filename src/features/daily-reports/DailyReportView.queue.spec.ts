@@ -336,3 +336,35 @@ it('troca de conta com uma linha do efetivo acima de 100.000: a linha continua n
   await runTransitionHooks('user')
   expect(await db.outbox.toArray()).toMatchObject([{ payload: { workforce: [{ role_name: 'Equipe DEMONSTRATIVA', quantity: 150000 }] } }])
 })
+
+it('linhas do efetivo e do equipamento têm nome para o leitor de tela e o foco não se perde ao remover', async () => {
+  view = mount(DailyReportView, { props: { orgId: 'org', projectId: 'obra' }, global: { stubs: { RouterLink: true } }, attachTo: document.body })
+  await settle()
+  const click = (label: string) => view.findAll('button').find((b) => b.text() === label)!.trigger('click')
+  await click('Adicionar função')
+  await click('Adicionar função')
+  const rows = () => view.findAll('[data-row="workforce"]')
+  await rows()[0]!.get('input').setValue('Pedreiro')
+  await rows()[1]!.get('input').setValue('Servente')
+  expect(rows().map((r) => r.attributes('aria-label'))).toEqual(['Efetivo, linha 1: Pedreiro', 'Efetivo, linha 2: Servente'])
+  expect(rows()[0]!.get('button').attributes('aria-label')).toBe('Remover linha 1 do efetivo: Pedreiro')
+
+  await rows()[0]!.get('button').trigger('click')
+  await settle()
+  // A linha que ocupou o lugar recebe o foco.
+  expect(rows()).toHaveLength(1)
+  expect(document.activeElement).toBe(rows()[0]!.get('input').element)
+  await rows()[0]!.get('button').trigger('click')
+  await settle()
+  // Sem linhas, o foco vai para "Adicionar função".
+  expect(rows()).toHaveLength(0)
+  expect(document.activeElement?.id).toBe('rdo-add-workforce')
+
+  await click('Adicionar equipamento')
+  const equipment = view.get('[data-row="equipment"]')
+  await equipment.get('input').setValue('Betoneira')
+  expect(equipment.attributes('aria-label')).toBe('Equipamento, linha 1: Betoneira')
+  await equipment.get('button').trigger('click')
+  await settle()
+  expect(document.activeElement?.id).toBe('rdo-add-equipment')
+})

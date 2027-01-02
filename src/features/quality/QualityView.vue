@@ -942,18 +942,20 @@ async function createNc() {
             Ao concluir, você registra o resultado com assinatura eletrônica simples (Lei 14.063/2020), com data, hora
             e hash. Não é assinatura qualificada, laudo nem substitui ART, RRT ou TRT.
           </p>
-          <button
-            type="button"
-            @click="conclude('approved')"
-          >
-            Aprovar FVS
-          </button>
-          <button
-            type="button"
-            @click="conclude('rejected')"
-          >
-            Reprovar FVS
-          </button>
+          <div class="actions">
+            <button
+              type="button"
+              @click="conclude('approved')"
+            >
+              Aprovar FVS
+            </button>
+            <button
+              type="button"
+              @click="conclude('rejected')"
+            >
+              Reprovar FVS
+            </button>
+          </div>
         </fieldset>
         <button
           v-if="active.created_by === access.userId || access.manager"

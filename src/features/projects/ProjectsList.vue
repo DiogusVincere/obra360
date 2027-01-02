@@ -20,10 +20,12 @@ const loading = ref(false)
 const staff = ref(false)
 const canEdit = ref(false)
 const error = ref('')
+// "Tentar de novo": a leitura falhou (rede fraca) e a lista vazia não pode passar por "sem obras".
+const retry = ref(0)
 let loadRequest = 0
 
 watch(() => props.orgId, () => { projects.value = []; indicators.value = []; page.value = 0 })
-watch([() => props.orgId, page, query, archived], async () => {
+watch([() => props.orgId, page, query, archived, retry], async () => {
   const request = ++loadRequest
   loading.value = true
   error.value = ''
@@ -99,7 +101,7 @@ watch([() => props.orgId, page, query, archived], async () => {
       <p v-if="loading">
         Carregando obras…
       </p>
-      <p v-else-if="!projects.length">
+      <p v-else-if="!projects.length && !error">
         Nenhuma obra encontrada.
       </p>
     </div>
@@ -158,6 +160,17 @@ watch([() => props.orgId, page, query, archived], async () => {
     >
       {{ error }}
     </p>
+  </div>
+  <div
+    v-if="error && !loading"
+    class="actions"
+  >
+    <button
+      type="button"
+      @click="retry++"
+    >
+      Tentar de novo
+    </button>
   </div>
 </template>
 
