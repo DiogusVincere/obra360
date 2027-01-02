@@ -1553,10 +1553,10 @@ isOneToOne: false
 { Args: { "p_actor": string,"p_attachment": string,"p_lease": string }; Returns: undefined
                            },
 "release_rdo_pdf":
-{ Args: { "p_actor": string,"p_export": string,"p_lease": string,"p_org": string,"p_project": string }; Returns: boolean
+{ Args: { "p_actor": string,"p_export": string,"p_lease": string,"p_org": string,"p_project": string,"p_unused"?: boolean }; Returns: boolean
                            },
 "release_report_pdf":
-{ Args: { "p_actor": string,"p_lease": string,"p_org": string,"p_project": string,"p_report": string }; Returns: boolean
+{ Args: { "p_actor": string,"p_lease": string,"p_org": string,"p_project": string,"p_report": string,"p_unused"?: boolean }; Returns: boolean
                            },
 "remove_inspection_photo":
 { Args: { "p_attachment": string,"p_inspection": string,"p_item": string }; Returns: undefined

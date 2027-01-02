@@ -271,6 +271,7 @@ watch([() => props.orgId, page, query, archived], load, { immediate: true })
         <label>Nome ou razão social <input
           v-model="form.name"
           required
+          maxlength="200"
         ></label>
         <label>Tipo de pessoa
           <select v-model="form.person_type"><option value="PF">Pessoa física</option><option value="PJ">Pessoa jurídica</option></select>
@@ -294,12 +295,17 @@ watch([() => props.orgId, page, query, archived], load, { immediate: true })
         <label>E-mail (opcional) <input
           v-model="form.email"
           type="email"
+          maxlength="254"
         ></label>
         <label>Telefone (opcional) <input
           v-model="form.phone"
           type="tel"
+          maxlength="40"
         ></label>
-        <label>Observações (opcional) <textarea v-model="form.notes" /></label>
+        <label>Observações (opcional) <textarea
+          v-model="form.notes"
+          maxlength="2000"
+        /></label>
         <div class="actions">
           <button :disabled="saving">
             Salvar cliente

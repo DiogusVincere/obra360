@@ -33,7 +33,7 @@ select ok(has_function_privilege('service_role', signature, 'EXECUTE')
 from (values
   ('public.prepare_report_pdf(uuid,uuid,uuid,uuid,text,date,date,boolean)'),
   ('public.finalize_report_pdf(uuid,uuid,uuid,uuid,uuid,bigint,text)'),
-  ('public.release_report_pdf(uuid,uuid,uuid,uuid,uuid)'),
+  ('public.release_report_pdf(uuid,uuid,uuid,uuid,uuid,boolean)'),
   ('public.get_report_pdf(uuid,uuid)'), ('public.resolve_report_link(text)')
 ) as methods(signature);
 select ok(not has_table_privilege(role_name, relation, 'INSERT,UPDATE,DELETE,TRUNCATE'),

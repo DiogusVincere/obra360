@@ -2,6 +2,9 @@
 begin;
 select plan(136);
 \ir _fixtures.inc
+-- Esta rodada gera muitos PDFs numa transação: a cota diária de PDF (20270108000200) não vale aqui.
+create or replace function app.pdf_daily_limits() returns table (org_per_day int, global_per_day int)
+language sql stable set search_path = '' as $$ select 100000, 100000 $$;
 
 create function tests.rdo_pdf_id(n integer) returns uuid language sql immutable as $$
   select ('40000000-0000-7000-8000-' || lpad(n::text, 12, '0'))::uuid;
@@ -59,7 +62,7 @@ select ok(has_function_privilege('service_role', signature, 'EXECUTE')
 from (values
   ('public.prepare_rdo_pdf(uuid,uuid,uuid,date,date)'),
   ('public.finalize_rdo_pdf(uuid,uuid,uuid,uuid,bigint,text,uuid)'),
-  ('public.release_rdo_pdf(uuid,uuid,uuid,uuid,uuid)')
+  ('public.release_rdo_pdf(uuid,uuid,uuid,uuid,uuid,boolean)')
 ) as rpc(signature);
 select ok(c.relrowsecurity and c.relforcerowsecurity, c.relname || ' exige FORCE RLS')
 from pg_class c where c.oid in ('app.daily_report_exports'::regclass, 'app.daily_report_pdf_files'::regclass,
