@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  afterFirstScreen, handleNeedReload, needRefresh, performUpdate, REGISTER_DELAY_MS, RELOAD_WAIT_MS, reloadBlocked, reloading,
-  reloadPage, resetPwaForTests, watchVersionSwitch,
+  afterFirstScreen, handleNeedReload, initPwa, needRefresh, performUpdate, REGISTER_DELAY_MS, RELOAD_WAIT_MS, reloadBlocked, reloading,
+  reloadPage, resetPwaForTests, UPDATE_CHECK_MS, watchVersionSwitch,
 } from './pwa'
 import {
   countPendingOps, NO_SESSION_PENDING_MESSAGE, pendingPrompt, UNKNOWN_PENDING_MESSAGE, UNSAVED_EDITS_MESSAGE, type CountDeps,
@@ -116,6 +116,29 @@ it('troca de versão feita por outra aba é ouvida mesmo sem o aviso "waiting"; 
   watchVersionSwitch(controlled, onSwitch)
   controlled.dispatchEvent(new Event('controllerchange'))
   expect(onSwitch).toHaveBeenCalledOnce()
+})
+
+it('tela sempre à vista: a versão nova também é procurada de hora em hora', async () => {
+  vi.useFakeTimers()
+  vi.stubEnv('PROD', true)
+  const update = vi.fn(async () => undefined)
+  vi.doMock('virtual:pwa-register', () => ({
+    registerSW: (o: { onRegisteredSW: (url: string, r: unknown) => void }) => { o.onRegisteredSW('/sw.js', { update }) },
+  }))
+  const sw = Object.assign(new EventTarget(), { controller: {} })
+  Object.defineProperty(navigator, 'serviceWorker', { value: sw, configurable: true })
+  try {
+    initPwa()
+    await vi.waitFor(() => expect(update).toHaveBeenCalledTimes(1))
+    vi.advanceTimersByTime(UPDATE_CHECK_MS)
+    expect(update).toHaveBeenCalledTimes(2)
+  } finally {
+    Reflect.deleteProperty(navigator, 'serviceWorker')
+    vi.doUnmock('virtual:pwa-register')
+    vi.unstubAllEnvs()
+    vi.useRealTimers()
+    resetPwaForTests()
+  }
 })
 
 describe('pendingPrompt', () => {
