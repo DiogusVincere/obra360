@@ -50,6 +50,8 @@ describe('e-mail nova atualização', () => {
     const message = buildMessage(config, item)
     expect(message.subject).not.toMatch(/[\r\n]/)
     expect(message.text).toContain('https://app.exemplo.test/portal/obras/p-1')
+    expect(message.text).toContain('Você recebe este aviso porque acompanha esta obra')
+    expect(message.html).toContain('Você recebe este aviso porque acompanha esta obra')
     expect(message.html).not.toContain('<b>')
     expect(message.html).toContain('&lt;b&gt;')
     expect(`${message.text}${message.html}${message.subject}`).not.toContain(item.recipient_email)

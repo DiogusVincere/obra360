@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { BIND_WINDOW_MS, bindNextEmail, clearLegacyNext, clearNext, consumeNext, NEXT_TTL_MS, releaseNextEmail, safeNext, saveNext } from './next'
+import { BIND_WINDOW_MS, bindNextEmail, clearLegacyNext, clearNext, consumeNext, NEXT_TTL_MS, releaseNextEmail, safeNext, saveNext, takeInviteMismatch } from './next'
 
 describe('safeNext', () => {
   it('aceita caminho interno', () => expect(safeNext('/convite/abc')).toBe('/convite/abc'))
@@ -176,5 +176,28 @@ describe('releaseNextEmail (Usar outro e-mail)', () => {
     releaseNextEmail('jo@x.com', sessionStorage, 2000)
     bindNextEmail('maria@x.com', sessionStorage, 3000)
     expect(consumeNext('maria@x.com', sessionStorage, 4000)).toBe('/')
+  })
+})
+
+describe('convite aberto com outro e-mail', () => {
+  beforeEach(() => sessionStorage.clear())
+  it('e-mail que não bate com a dica: descarta o destino e deixa um aviso que vale uma vez, sem guardar o e-mail', () => {
+    saveNext('/convite/abc', sessionStorage, Date.now(), undefined, 'ab***@empresa.com')
+    bindNextEmail('outra@gmail.com')
+    expect(consumeNext('outra@gmail.com')).toBe('/')
+    expect(sessionStorage.getItem('obra360.inviteOtherEmail')).toBe('1')
+    expect(takeInviteMismatch()).toBe(true)
+    expect(takeInviteMismatch()).toBe(false)
+  })
+  it('e-mail que bate com a dica segue para o convite e não deixa aviso', () => {
+    saveNext('/convite/abc', sessionStorage, Date.now(), undefined, 'ab***@empresa.com')
+    bindNextEmail('abc@empresa.com')
+    expect(consumeNext('abc@empresa.com')).toBe('/convite/abc')
+    expect(takeInviteMismatch()).toBe(false)
+  })
+  it('trocar de conta apaga o aviso', () => {
+    sessionStorage.setItem('obra360.inviteOtherEmail', '1')
+    clearNext()
+    expect(takeInviteMismatch()).toBe(false)
   })
 })

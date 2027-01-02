@@ -5,6 +5,8 @@
 // que use o aparelho depois. Custo: abrir o link do e-mail em outra aba perde o destino (a pessoa cai no início e
 // reabre o convite). Expira em 15 min, é apagado ao consumir e quando a conta muda.
 const KEY = 'obra360.postLoginNext'
+// Convite descartado porque a pessoa entrou com outro e-mail: a tela inicial explica (sem dizer o e-mail do convite).
+const MISMATCH_KEY = 'obra360.inviteOtherEmail'
 export const NEXT_TTL_MS = 15 * 60 * 1000
 /** Destino ainda sem e-mail só vale para quem pedir o link logo em seguida, na mesma aba (evita ligar rota abandonada a outra pessoa). */
 export const BIND_WINDOW_MS = 2 * 60 * 1000
@@ -59,7 +61,7 @@ export function bindNextEmail(email: string, storage: Storage = sessionStorage, 
 }
 
 /** `hint` do convite ("ab***@dominio"): o e-mail precisa começar igual e ter o mesmo domínio. */
-function matchesHint(email: string, hint: string) {
+export function matchesHint(email: string, hint: string) {
   const [prefix = '', domain = ''] = hint.split('***@')
   return !!domain && email.startsWith(prefix) && email.endsWith(`@${domain}`)
 }
@@ -69,7 +71,11 @@ function bindStored(stored: Stored, bound: string, storage: Storage, now: number
   if (typeof stored.email === 'string' && stored.email !== bound) { storage.removeItem(KEY); return }
   if (typeof stored.email !== 'string') {
     // Convite aberto por A e abandonado: outro e-mail que não bate com o do convite não herda o destino.
-    if (typeof stored.hint === 'string' && !matchesHint(bound, stored.hint)) { storage.removeItem(KEY); return }
+    if (typeof stored.hint === 'string' && !matchesHint(bound, stored.hint)) {
+      storage.removeItem(KEY)
+      storage.setItem(MISMATCH_KEY, '1')
+      return
+    }
     // Destino sem dono que ficou parado: descarta em vez de ligar a quem pediu o link agora.
     if (typeof stored.at !== 'number' || now - stored.at > BIND_WINDOW_MS) { storage.removeItem(KEY); return }
     storage.setItem(KEY, JSON.stringify({ ...stored, email: bound, via: 'request' }))
@@ -117,9 +123,18 @@ export function consumeNext(userEmail: string | null | undefined, storage: Stora
   return safeNext(stored.path)
 }
 
+/** Uma vez: houve um convite descartado por e-mail diferente? Lê e apaga o aviso. */
+export function takeInviteMismatch(storage: Storage = sessionStorage): boolean {
+  try {
+    const found = storage.getItem(MISMATCH_KEY) === '1'
+    storage.removeItem(MISMATCH_KEY)
+    return found
+  } catch { return false }
+}
+
 /** Esquece o destino guardado (troca de conta ou sessão encerrada). */
 export function clearNext(storage: Storage = sessionStorage): void {
-  try { storage.removeItem(KEY) } catch { /* armazenamento bloqueado: nada a apagar */ }
+  try { storage.removeItem(KEY); storage.removeItem(MISMATCH_KEY) } catch { /* armazenamento bloqueado: nada a apagar */ }
 }
 
 /** Chave antiga (localStorage, compartilhada entre contas): removida na inicialização do app. */

@@ -19,6 +19,8 @@ const markSaved = trackUnsavedForm(() => [fullName.value, council.value, number.
 const error = ref('')
 const saved = ref(false)
 const loading = ref(true)
+// Perfil que não carregou: sem o formulário (salvar em branco apagaria o registro profissional) e com "Tentar de novo".
+const loadFailed = ref(false)
 const saving = ref(false)
 const errorEl = ref<HTMLElement | null>(null)
 
@@ -28,7 +30,10 @@ async function fail(message: string) {
   errorEl.value?.focus()
 }
 
-onMounted(async () => {
+async function load() {
+  loading.value = true
+  loadFailed.value = false
+  error.value = ''
   try {
     const uid = session.user?.id
     const profile = uid ? await getMyProfile(uid) : null
@@ -38,11 +43,13 @@ onMounted(async () => {
     uf.value = profile?.council_uf ?? ''
     markSaved()
   } catch (e) {
+    loadFailed.value = true
     error.value = errorMessage(e)
   } finally {
     loading.value = false
   }
-})
+}
+onMounted(load)
 
 async function save() {
   if (saving.value) return
@@ -99,8 +106,18 @@ async function save() {
         Carregando…
       </p>
     </div>
+    <p v-if="loadFailed">
+      Não foi possível abrir o seu perfil agora.
+      <button
+        type="button"
+        class="link"
+        @click="load"
+      >
+        Tentar de novo
+      </button>
+    </p>
     <form
-      v-if="!loading"
+      v-if="!loading && !loadFailed"
       :inert="saving || undefined"
       @submit.prevent="save"
     >
