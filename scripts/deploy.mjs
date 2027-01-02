@@ -595,13 +595,9 @@ if (!ENSAIO) {
     const missing = Object.keys(secrets).filter((n) => !names.has(n))
     if (missing.length) fail(`segredos não aparecem na lista: ${missing.join(', ')}`)
     console.log(`      ${Object.keys(secrets).length} segredos gravados (conferidos só pelos nomes).`)
-    if (!ctx.partMb && !names.has('DATA_EXPORT_MAX_PART_MB')) {
-      console.log('      AVISO: sem DATA_EXPORT_MAX_PART_MB, a exportação manda partes de até 90 MB: o limite global de upload do'
-        + ' projeto precisa aceitar 100 MB (plano gratuito: 50 MB, conferir na data). Senão, preencha o valor no .env.deploy.')
-    }
     if (!ctx.partMb && names.has('DATA_EXPORT_MAX_PART_MB')) {
       const note = 'DATA_EXPORT_MAX_PART_MB continua gravada de uma rodada anterior, mas não foi informada agora: a exportação'
-        + ' segue com o limite antigo. Para voltar ao padrão (90 MB), apague o segredo em Edge Functions > Secrets.'
+        + ' segue com o limite antigo. Para voltar ao padrão (45 MB), apague o segredo em Edge Functions > Secrets.'
       console.log(`      AVISO: ${note}`)
       ctx.authNotes.push(note)
     }
