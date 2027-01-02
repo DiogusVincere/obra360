@@ -1,5 +1,5 @@
 // public/boot-guard.js: tela de falha na abertura do app (script clássico, fora do bundle).
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import code from '../../public/boot-guard.js?raw'
 
 beforeAll(() => {
@@ -94,5 +94,62 @@ describe('boot-guard.js', () => {
     button.click()
     expect(button.disabled).toBe(true)
     expect(button.textContent).toBe('Abrindo…')
+  })
+})
+
+describe('"Tentar de novo" com service worker: sai da versão quebrada', () => {
+  class FakeWorker extends EventTarget {
+    postMessage = vi.fn()
+    constructor(public state: string) { super() }
+    go(state: string) { this.state = state; this.dispatchEvent(new Event('statechange')) }
+  }
+  // O location do jsdom não deixa espionar reload(): o script recebe outro window, com o resto igual ao real.
+  const reload = vi.fn()
+  const clickRetry = async (registration: object | undefined) => {
+    Object.defineProperty(navigator, 'serviceWorker', { value: { getRegistration: async () => registration }, configurable: true })
+    const win = { addEventListener: () => undefined, location: { reload } } as unknown as { __obra360BootFailure: (r: unknown) => void }
+    new Function('window', code)(win)
+    win.__obra360BootFailure(new Error('x'))
+    root.querySelector('button')?.click()
+    await vi.advanceTimersByTimeAsync(0)
+  }
+  beforeEach(() => { vi.useFakeTimers(); reload.mockReset() })
+  afterEach(() => { vi.useRealTimers(); Reflect.deleteProperty(navigator, 'serviceWorker') })
+
+  it('versão nova já esperando: ativa e só então recarrega, uma vez', async () => {
+    const waiting = new FakeWorker('installed')
+    await clickRetry({ waiting })
+    expect(waiting.postMessage).toHaveBeenCalledWith({ type: 'SKIP_WAITING' })
+    expect(reload).not.toHaveBeenCalled()
+    waiting.go('activated')
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(reload).toHaveBeenCalledOnce()
+  })
+
+  it('versão nova ainda baixando: espera instalar, ativa e recarrega', async () => {
+    const installing = new FakeWorker('installing')
+    await clickRetry({ waiting: null, installing, update: async () => undefined })
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(reload).not.toHaveBeenCalled()
+    installing.go('installed')
+    expect(installing.postMessage).toHaveBeenCalledOnce()
+    installing.go('activated')
+    expect(reload).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ['sem service worker instalado', undefined],
+    ['sem versão nova', { waiting: null, installing: null, update: async (): Promise<void> => undefined }],
+    ['sem rede', { waiting: null, update: async () => { throw new Error('rede') } }],
+  ])('%s: recarrega logo', async (_name, registration) => {
+    await clickRetry(registration)
+    expect(reload).toHaveBeenCalledOnce()
+  })
+
+  it('a procura não responde: recarrega em 3 s', async () => {
+    await clickRetry({ waiting: null, update: () => new Promise(() => undefined) })
+    expect(reload).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(reload).toHaveBeenCalledOnce()
   })
 })
