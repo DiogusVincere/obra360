@@ -31,6 +31,40 @@
     return node
   }
 
+  // Recarregar sozinho reabriria a mesma versão guardada pelo service worker, e o aviso "Atualizar" vive no app, que não
+  // abriu. Por isso o botão procura e ativa a versão nova antes. Só troca o código guardado: a fila offline não é tocada.
+  function updateThenReload() {
+    var timer
+    var done = false
+    function reload() {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      window.location.reload()
+    }
+    function waitAtMost(ms) {
+      clearTimeout(timer)
+      timer = setTimeout(reload, ms)
+    }
+    function activate(worker) {
+      if (!worker) return reload()
+      // Baixar a versão nova (~1 MB) leva mais do que conferir se ela existe.
+      waitAtMost(20000)
+      function follow() {
+        if (worker.state === 'installed') worker.postMessage({ type: 'SKIP_WAITING' })
+        else if (worker.state === 'activated' || worker.state === 'redundant') reload()
+      }
+      worker.addEventListener('statechange', follow)
+      follow()
+    }
+    if (!('serviceWorker' in navigator)) return reload()
+    waitAtMost(3000)
+    navigator.serviceWorker.getRegistration().then(function (registration) {
+      if (!registration || registration.waiting) return activate(registration && registration.waiting)
+      return registration.update().then(function () { activate(registration.installing || registration.waiting) })
+    }).catch(reload)
+  }
+
   var pending = null
 
   function render(reason, force) {
@@ -62,7 +96,7 @@
     button.addEventListener('click', function () {
       button.disabled = true
       button.textContent = 'Abrindo…'
-      window.location.reload()
+      updateThenReload()
     })
     box.append(
       title,
