@@ -112,6 +112,7 @@ async function nextDataPart(server: SupabaseClient, exportId: string, lease: str
       // Linhas gravadas depois do início que citam anexos cortados: o registro fica, o anexo entra na próxima exportação.
       anexos_citados_para_a_proxima: citedForNext(cited),
       inicio_do_corte: new Date(startedAt).toISOString(),
+      corte: 'O início do corte vale para anexos, relatórios emitidos e PDFs de RDO. As demais tabelas são lidas durante a exportação e podem incluir registros gravados depois dele.',
       tabelas: tables,
     }),
   })
