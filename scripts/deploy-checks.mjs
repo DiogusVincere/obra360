@@ -1,3 +1,5 @@
+import path from 'node:path'
+
 // Conferências puras do deploy (scripts/deploy.mjs), testáveis sem rede: deploy-checks.spec.mjs.
 
 /** O deploy publica o que está nesta pasta: só a main, igual à origin/main e sem mudança local. null = pode seguir. */
@@ -69,7 +71,7 @@ export function emailProblems(auth, repoTemplate) {
     // Comentário HTML não chega ao e-mail: um {{ .Token }} só dentro dele não conta. Sem '-->', o resto é comentário.
     const [head, ...rest] = String(auth[field] ?? '').split('<!--')
     const content = head + rest.map((part) => (part.includes('-->') ? part.slice(part.indexOf('-->') + 3) : '')).join('')
-    if (!TOKEN.test(content)) errors.push(`o modelo "${name}" não tem o código de 6 dígitos ({{ .Token }}): cole supabase/templates/acesso.html nele.`)
+    if (!TOKEN.test(content)) errors.push(`o modelo "${name}" não tem o código de 8 dígitos ({{ .Token }}): cole supabase/templates/acesso.html nele.`)
     else if (String(auth[field]).trim() !== repoTemplate.trim()) warnings.push(`o modelo "${name}" difere de supabase/templates/acesso.html.`)
   }
   return { errors, warnings }
@@ -135,4 +137,53 @@ export async function waitForSite(url, supabaseOrigin, { get = fetch, limitMs = 
     if (Date.now() + pauseMs >= end) return false
     await new Promise((resolve) => setTimeout(resolve, pauseMs))
   }
+}
+
+/** Código de acesso por e-mail: 8 números, 10 minutos (vale também para o link). Igual a supabase/config.jsonc. */
+export const OTP_LENGTH = 8
+export const OTP_EXPIRY_SECONDS = 600
+
+/** Autenticação hospedada (GET /config/auth) contra o que o app e os textos prometem. null = confere. */
+export function otpProblem(auth) {
+  if (Number(auth.mailer_otp_length) === OTP_LENGTH && Number(auth.mailer_otp_exp) === OTP_EXPIRY_SECONDS) return null
+  return `o código de acesso por e-mail está com ${auth.mailer_otp_length ?? '(não informado)'} números e validade de`
+    + ` ${auth.mailer_otp_exp ?? '(não informada)'} segundos; o app e os textos dizem ${OTP_LENGTH} números e`
+    + ` ${OTP_EXPIRY_SECONDS} segundos (10 minutos, valem também para o link). Ajuste no painel da Supabase, em Authentication >`
+    + ' Sign In / Providers > Email: "Email OTP Length" = 8 e "Email OTP Expiration" = 600. Depois rode de novo.'
+}
+
+/** Schemas expostos pela API de dados (GET /postgrest, campo db_schema, lista separada por vírgula). Só `public` é aceito. */
+export function exposedSchemasProblem(dbSchema) {
+  if (typeof dbSchema !== 'string') return 'a API da Supabase não informou db_schema: confira em Settings > API > Exposed schemas (só "public").'
+  const extra = dbSchema.split(',').map((s) => s.trim()).filter((s) => s && s !== 'public')
+  if (!extra.length) return null
+  return `a API de dados expõe também: ${extra.join(', ')}. Tire no painel da Supabase, em Settings > API > Data API Settings >`
+    + ' Exposed schemas (deixe só "public"), salve e rode de novo.'
+}
+
+/**
+ * Arquivo de cópia do banco: existe, não vazio, modificado há menos de 60 minutos e fora do repositório.
+ * file e root já resolvidos (path.resolve/realpath); stat = fs.statSync do arquivo, ou null se não existe.
+ */
+export const BACKUP_MAX_AGE_MS = 60 * 60 * 1000
+export function backupProblem({ file, root, stat, now = Date.now() }) {
+  const rel = path.relative(root, file)
+  if (!rel || (!rel.startsWith('..') && !path.isAbsolute(rel))) return 'o arquivo de backup precisa ficar fora da pasta do projeto (o repositório é público).'
+  if (!stat?.isFile()) return `não achei o arquivo de backup "${file}".`
+  if (stat.size <= 0) return 'o arquivo de backup está vazio.'
+  if (now - stat.mtimeMs > BACKUP_MAX_AGE_MS) return 'o arquivo de backup tem mais de 60 minutos: faça uma cópia nova e rode de novo.'
+  if (stat.mtimeMs - now > 5 * 60 * 1000) return 'a data do arquivo de backup está no futuro: confira o relógio e o arquivo.'
+  return null
+}
+
+/**
+ * check-runs do commit (GitHub): precisa haver ao menos um, todos concluídos e sem falha. Só nomes nas mensagens.
+ * runs = [{ name, status, conclusion }].
+ */
+export function ciProblem(runs) {
+  if (!Array.isArray(runs) || !runs.length) return 'o GitHub não mostra verificação nenhuma neste commit.'
+  const bad = runs.filter((r) => r.status !== 'completed' || !['success', 'skipped', 'neutral'].includes(r.conclusion))
+  if (!bad.length) return null
+  return `verificações do commit sem sucesso: ${bad.slice(0, 8).map((r) => `${r.name} (${r.status === 'completed' ? r.conclusion : r.status})`).join(', ')}.`
+    + ' Espere ficarem verdes no GitHub (aba Actions) e rode de novo.'
 }

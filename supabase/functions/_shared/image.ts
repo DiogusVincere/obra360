@@ -114,6 +114,48 @@ export function imageSize(b: Uint8Array): { width: number; height: number } | nu
   return null
 }
 
+/**
+ * Dimensões do arquivo original da câmera, lendo só o que vem antes dos dados da imagem. Ao contrário de imageSize,
+ * aceita o que celulares reais gravam: EXIF, MPF, XMP e imagens extras (HDR, ganho) depois do EOI. Confere que a
+ * estrutura do cabeçalho fecha (marcadores com tamanho coerente, SOF, SOS) e que a imagem principal termina (EOI).
+ * shortcut: não decodifica os dados comprimidos; só o cabeçalho e o fim da imagem principal são conferidos.
+ */
+export function cameraImageSize(b: Uint8Array): { width: number; height: number } | null {
+  const mime = detectImage(b)
+  if (mime === 'image/webp') {
+    const id = ascii(b, 12, 4)
+    const need = ({ VP8X: 10, VP8L: 5, 'VP8 ': 10 } as Record<string, number>)[id]
+    if (!need || 20 + need > b.length || u32le(b, 16) < need) return null
+    if (id === 'VP8X') return { width: u24le(b, 24) + 1, height: u24le(b, 27) + 1 }
+    if (id === 'VP8L') return { width: (u32le(b, 21) & 0x3fff) + 1, height: ((u32le(b, 21) >> 14) & 0x3fff) + 1 }
+    return { width: u16le(b, 26) & 0x3fff, height: u16le(b, 28) & 0x3fff }
+  }
+  if (mime !== 'image/jpeg') return null
+  let i = 2
+  let size: { width: number; height: number } | null = null
+  while (i + 4 <= b.length) {
+    if (b[i] !== 0xff) return null
+    const marker = b[i + 1] ?? 0
+    if (marker === 0xff) { i++; continue }
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) { i += 2; continue }
+    if (marker === 0xd9) return null
+    const length = u16be(b, i + 2)
+    if (length < 2 || i + 2 + length > b.length) return null
+    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
+      if (length < 8 || size) return null
+      size = { height: u16be(b, i + 5), width: u16be(b, i + 7) }
+    }
+    i += 2 + length
+    if (marker === 0xda) {
+      if (!size) return null
+      // Dados comprimidos: 0xFF00 é byte escapado e RSTn faz parte do scan; o primeiro FFD9 real fecha a imagem principal.
+      for (; i + 1 < b.length; i++) if (b[i] === 0xff && b[i + 1] === 0xd9) return size
+      return null
+    }
+  }
+  return null
+}
+
 export async function sha256Hex(b: Uint8Array<ArrayBuffer>): Promise<string> {
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', b))
   return Array.from(digest, (x) => x.toString(16).padStart(2, '0')).join('')

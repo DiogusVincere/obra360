@@ -116,6 +116,24 @@ it('rede lenta: a árvore que chega depois da cópia aparece sozinha e tira o av
   expect(view.text()).not.toContain('ainda não respondeu')
 }, 15_000)
 
+it('releitura em andamento: a árvore e o item aberto continuam montados, com o que foi digitado', async () => {
+  answers.edit = true
+  await open(ALLOWED)
+  await vi.waitFor(async () => expect(await db.cache.count()).toBe(2))
+  // Permissão vinda da cópia do aparelho (sem rede no vínculo): ao voltar a rede a tela relê tudo.
+  await open({ data: null, error: { message: 'TypeError: Failed to fetch', code: '' } })
+  await vi.waitFor(() => expect(view.find('#wbs-item-servico').exists()).toBe(true))
+  await view.get('#wbs-item-servico').trigger('click')
+  const weight = () => view.findAll('label').filter((l) => l.text().startsWith('Peso')).map((l) => l.find('input')).find((i) => i.exists())!
+  await weight().setValue('7')
+  answers.wait = new Promise(() => undefined)
+  window.dispatchEvent(new Event('online'))
+  await vi.waitFor(() => expect(view.text()).toContain('Atualizando a EAP'))
+  // Releitura ainda em andamento: a árvore e o item aberto seguem montados, com o que foi digitado.
+  expect(view.find('#wbs-item-servico').exists()).toBe(true)
+  expect((weight().element as HTMLInputElement).value).toBe('7')
+}, 15_000)
+
 it('rede lenta: EAP recusada (403) não volta à tela quando as permissões chegam depois', async () => {
   await open(ALLOWED)
   await vi.waitFor(async () => expect(await db.cache.count()).toBe(2))
