@@ -6,7 +6,7 @@ import { errorMessage } from '@/shared/lib/errors'
 import { formatDateTime } from '@/shared/lib/format'
 import PageStamp from '@/shared/ui/PageStamp.vue'
 import { exportLinks, listExports, requestExport, type DataExport, type ExportLink } from './api'
-import { exportState, failureText, formatBytes, formatClock, LINK_TTL_MS, stateLabels } from './rules'
+import { exportState, failureText, formatBytes, formatClock, LINK_TTL_MS, missingFilesText, stateLabels } from './rules'
 
 const props = defineProps<{ orgId: string }>()
 const session = useSessionStore()
@@ -209,9 +209,9 @@ async function showLinks(row: DataExport) {
           Solicitar exportação
         </h2>
         <p>
-          Você recebe um arquivo ZIP (uma pasta compactada que abre no computador e no celular) com os dados da empresa,
-          o registro de alterações e os arquivos guardados, como PDFs e fotos. Fotos e documentos vêm em várias partes
-          de até 40 MB cada.
+          Você recebe um ou mais arquivos ZIP (pastas compactadas que abrem no computador e no celular) com os dados da
+          empresa, o registro de alterações e os arquivos guardados, como fotos, documentos e os PDFs já emitidos de
+          RDO e de relatórios. Empresa com muitos dados recebe várias partes: baixe todas para ter a cópia completa.
         </p>
         <p class="warning">
           <strong>Atenção:</strong> O arquivo contém dados pessoais de clientes e equipe. Guarde em local seguro e não compartilhe.
@@ -219,7 +219,7 @@ async function showLinks(row: DataExport) {
         <p class="hint">
           O arquivo fica disponível por 24 horas. Cada link de download vale só 2 minutos; se vencer, gere novos links
           nesta tela (até 10 vezes por hora para cada exportação). Não enviamos e-mail: baixe por esta tela. Você pode
-          pedir até 3 exportações a cada 24 horas, uma por vez.
+          pedir até 3 exportações a cada 24 horas, uma por vez. Quando a nova fica pronta, ela substitui a anterior.
         </p>
         <p class="hint">
           O arquivo inclui as fotos originais de serviço oculto, que podem mostrar onde foram tiradas: é material de uso
@@ -229,8 +229,9 @@ async function showLinks(row: DataExport) {
         <details>
           <summary>Detalhes técnicos</summary>
           <p class="hint">
-            Os dados vêm em JSON e CSV (separador ";", datas em UTC). O arquivo manifest.json lista as contagens e o
-            código SHA-256 de cada arquivo, usado para conferir se o download chegou inteiro.
+            Os dados vêm em JSON e CSV (separador ";", datas em UTC). O arquivo manifest.json, na última parte
+            de dados, lista as partes, as contagens, os arquivos que faltaram e o código SHA-256 de cada arquivo de
+            dados, usado para conferir se o download chegou inteiro. As fotos e os documentos têm a lista na própria parte.
           </p>
         </details>
         <button
@@ -280,6 +281,12 @@ async function showLinks(row: DataExport) {
             <template v-if="stateOf(row) === 'ready'">
               <span aria-hidden="true"> · </span>arquivo disponível até {{ formatDateTime(row.expires_at) }}
             </template>
+            <p
+              v-if="stateOf(row) === 'ready' && row.missing_files > 0"
+              class="warning"
+            >
+              <strong>Atenção:</strong> {{ missingFilesText(row.missing_files) }}
+            </p>
             <p
               v-if="stateOf(row) === 'failed'"
               class="hint"

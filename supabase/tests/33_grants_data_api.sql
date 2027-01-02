@@ -75,7 +75,7 @@ select set_eq(
     ('authenticated daily_report_photos SELECT'),
     ('authenticated daily_report_services SELECT'),
     ('authenticated daily_reports SELECT'),
-    ('authenticated data_exports SELECT(created_at,created_by,error_message,expires_at,files_removed_at,finished_at,id,last_links_at,last_links_by,organization_id,parts,started_at,status,updated_at)'),
+    ('authenticated data_exports SELECT(created_at,created_by,error_message,expires_at,files_removed_at,finished_at,id,last_links_at,last_links_by,missing_files,organization_id,parts,started_at,status,updated_at)'),
     ('authenticated document_versions SELECT'),
     ('authenticated documents INSERT(archived_at,category,organization_id,project_id,title)'),
     ('authenticated documents SELECT'),

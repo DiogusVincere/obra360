@@ -48,3 +48,9 @@ export function failureText(message: string | null): string {
   }
   return 'Não conseguimos preparar o arquivo. Solicite uma nova exportação em alguns minutos; se o problema continuar, fale com o suporte.'
 }
+
+/** Aviso da exportação pronta em que o registro existe, mas o arquivo não estava guardado (o manifest lista cada um). */
+export function missingFilesText(count: number): string {
+  const what = count === 1 ? '1 arquivo registrado não foi encontrado' : `${count.toLocaleString('pt-BR')} arquivos registrados não foram encontrados`
+  return `${what} no armazenamento e não ${count === 1 ? 'está' : 'estão'} nesta cópia. A lista está no manifest.json. Fale com o suporte.`
+}

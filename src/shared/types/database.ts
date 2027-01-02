@@ -299,14 +299,14 @@ isOneToOne: false
                   ]
                 },"data_exports": {
                   Row: {
-                    "cleanup_claimed_at": string | null,"created_at": string,"created_by": string,"error_message": string | null,"expires_at": string | null,"files_removed_at": string | null,"finished_at": string | null,"id": string,"last_links_at": string | null,"last_links_by": string | null,"lease": string | null,"lease_until": string | null,"links_in_window": number,"links_window_start": string | null,"organization_id": string,"parts": NonNullable<Json>,"started_at": string | null,"status": Database["public"]['Enums']["data_export_status"],"updated_at": string
+                    "cleanup_claimed_at": string | null,"created_at": string,"created_by": string,"error_message": string | null,"expires_at": string | null,"files_removed_at": string | null,"finished_at": string | null,"id": string,"last_links_at": string | null,"last_links_by": string | null,"lease": string | null,"lease_until": string | null,"links_in_window": number,"links_window_start": string | null,"missing_files": number,"organization_id": string,"parts": NonNullable<Json>,"started_at": string | null,"status": Database["public"]['Enums']["data_export_status"],"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "cleanup_claimed_at"?: string | null,"created_at"?: string,"created_by"?: string,"error_message"?: string | null,"expires_at"?: string | null,"files_removed_at"?: string | null,"finished_at"?: string | null,"id"?: string,"last_links_at"?: string | null,"last_links_by"?: string | null,"lease"?: string | null,"lease_until"?: string | null,"links_in_window"?: number,"links_window_start"?: string | null,"organization_id": string,"parts"?: NonNullable<Json>,"started_at"?: string | null,"status"?: Database["public"]['Enums']["data_export_status"],"updated_at"?: string
+                    "cleanup_claimed_at"?: string | null,"created_at"?: string,"created_by"?: string,"error_message"?: string | null,"expires_at"?: string | null,"files_removed_at"?: string | null,"finished_at"?: string | null,"id"?: string,"last_links_at"?: string | null,"last_links_by"?: string | null,"lease"?: string | null,"lease_until"?: string | null,"links_in_window"?: number,"links_window_start"?: string | null,"missing_files"?: number,"organization_id": string,"parts"?: NonNullable<Json>,"started_at"?: string | null,"status"?: Database["public"]['Enums']["data_export_status"],"updated_at"?: string
                   }
                   Update: {
-                    "cleanup_claimed_at"?: string | null,"created_at"?: string,"created_by"?: string,"error_message"?: string | null,"expires_at"?: string | null,"files_removed_at"?: string | null,"finished_at"?: string | null,"id"?: string,"last_links_at"?: string | null,"last_links_by"?: string | null,"lease"?: string | null,"lease_until"?: string | null,"links_in_window"?: number,"links_window_start"?: string | null,"organization_id"?: string,"parts"?: NonNullable<Json>,"started_at"?: string | null,"status"?: Database["public"]['Enums']["data_export_status"],"updated_at"?: string
+                    "cleanup_claimed_at"?: string | null,"created_at"?: string,"created_by"?: string,"error_message"?: string | null,"expires_at"?: string | null,"files_removed_at"?: string | null,"finished_at"?: string | null,"id"?: string,"last_links_at"?: string | null,"last_links_by"?: string | null,"lease"?: string | null,"lease_until"?: string | null,"links_in_window"?: number,"links_window_start"?: string | null,"missing_files"?: number,"organization_id"?: string,"parts"?: NonNullable<Json>,"started_at"?: string | null,"status"?: Database["public"]['Enums']["data_export_status"],"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -1350,7 +1350,10 @@ isOneToOne: false
             }[]
                            },
 "data_export_page":
-{ Args: { "p_after"?: Json,"p_export": string,"p_lease": string,"p_limit": number,"p_offset": number,"p_table": string }; Returns: Json
+{ Args: { "p_after"?: Json,"p_export": string,"p_lease": string,"p_limit": number,"p_max_bytes"?: number,"p_offset": number,"p_table": string }; Returns: Json
+                           },
+"data_export_state":
+{ Args: { "p_export": string,"p_lease": string }; Returns: Json
                            },
 "data_export_tables":
 { Args: Record<PropertyKey, never>; Returns: string[]
@@ -1532,7 +1535,7 @@ isOneToOne: false
 { Args: { "p_actor": string,"p_export": string }; Returns: string
                            },
 "record_data_export_part":
-{ Args: { "p_export": string,"p_lease": string,"p_part": Json }; Returns: undefined
+{ Args: { "p_export": string,"p_lease": string,"p_part": Json,"p_state"?: Json }; Returns: undefined
                            },
 "record_project_pdf":
 { Args: { "p_actor": string,"p_attachment": string,"p_category": Database["public"]['Enums']["document_category"],"p_document": string,"p_hash": string,"p_notes": string,"p_org": string,"p_project": string,"p_require_internal"?: boolean,"p_size": number,"p_title": string,"p_visible": boolean }; Returns: string
