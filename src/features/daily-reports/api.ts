@@ -1,5 +1,6 @@
 import { supabase } from '@/services/supabase'
 import { NO_ABORT } from '@/shared/lib/abort'
+import { withStatus } from '@/features/offline/errors'
 import { readAllPages } from '@/shared/lib/pages'
 import type { Tables, Database } from '@/shared/types/database'
 
@@ -136,8 +137,8 @@ export async function saveDraft(input: DraftInput, operationId?: string, signal?
     p_services: input.services?.map(({ id, wbs_node_id, note }) => ({ id, wbs_node_id, note })),
     p_photos: input.photos,
   })
-  const { data, error } = await (signal ? request.abortSignal(signal) : request)
-  if (error) throw error
+  const { data, error, status } = await (signal ? request.abortSignal(signal) : request)
+  if (error) throw withStatus(error, status)
   return data
 }
 

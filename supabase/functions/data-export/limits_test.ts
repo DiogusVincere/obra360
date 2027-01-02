@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, it } from 'vitest'
-import { citations, cutInstant, cutPage, LINK_TTL_S, linkTtlSeconds, partLimitBytes, planCut, readPlan, uploadSizeFailure, UserFacingError } from './limits.ts'
+import { citations, citedForNext, cutInstant, cutPage, LINK_TTL_S, linkTtlSeconds, partLimitBytes, planCut, readPlan, uploadSizeFailure, UserFacingError } from './limits.ts'
 
 const MB = 1024 * 1024
 
@@ -17,9 +17,9 @@ it('recusa por tamanho do armazenamento vira mensagem clara; outras falhas não'
   expect(uploadSizeFailure(null)).toBeNull()
 })
 
-type Row = { attachment_id: string; variant: string; object_key: string | null; total: number }
+type Row = { attachment_id: string; project_id: string; variant: string; object_key: string | null; total: number }
 const linha = (attachment_id: string, variant: string, object_key: string | null = `k/${attachment_id}/${variant}`, total = 0): Row =>
-  ({ attachment_id, variant, object_key, total })
+  ({ attachment_id, project_id: 'obra', variant, object_key, total })
 const plano = [linha('foto', 'display'), linha('foto', 'record', null), linha('sem-arquivo', 'record', null),
   linha('r1', 'report'), linha('r-sem-pdf', 'report_missing', null)]
 const keptIds = (table: string, page: Record<string, unknown>[]) => cutPage(table, page, planCut(plano)).kept.map((row) => row.id)
@@ -30,6 +30,17 @@ it('plano → arquivos a empacotar e o que fica nos dados', () => {
   expect([...cut.attachmentIds]).toEqual(['foto', 'sem-arquivo'])
   expect([...cut.reportIds]).toEqual(['r1', 'r-sem-pdf'])
   expect(cut.missingPdf).toEqual(['r-sem-pdf'])
+  expect(cut.missingFiles).toEqual([])
+})
+
+it('arquivo registrado sem objeto no armazenamento não é empacotado e entra nas listas do manifest', () => {
+  const cut = planCut([linha('foto', 'display_missing', null), linha('foto', 'record', null), linha('foto', 'thumb'),
+    linha('rdo1', 'rdo'), linha('rdo2', 'rdo_missing', null)])
+  expect(cut.packed.map((r) => `${r.attachment_id}/${r.variant}`)).toEqual(['foto/thumb', 'rdo1/rdo'])
+  expect(cut.missingFiles).toEqual([{ anexo: 'foto', obra: 'obra', variante: 'display' }])
+  expect(cut.missingRdo).toEqual(['rdo2'])
+  // O registro do anexo continua nos dados.
+  expect([...cut.attachmentIds]).toEqual(['foto'])
 })
 
 it('anexo concluído fora do plano sai da parte de dados; no plano (com ou sem arquivo) ou pendente, fica', () => {
@@ -69,13 +80,18 @@ it('início nulo ou inválido para a exportação em vez de deixar passar tudo',
 })
 
 it('referência a anexo cortado fica na linha e o anexo citado vai para a lista da próxima exportação', () => {
-  const c = citations()
+  const { attachmentIds } = planCut(plano)
+  const c = citations(attachmentIds)
   // Versão de PDF e vínculo de foto lidos antes da tabela de anexos; ordem não importa.
   c.add('document_versions', [{ id: 'v1', attachment_id: 'no-zip' }, { id: 'v2', attachment_id: 'foto' }])
   c.add('technical_responsibilities', [{ id: 't1', pdf_attachment_id: 'pendente' }, { id: 't2', pdf_attachment_id: null }])
   c.add('attachments', cutPage('attachments', [{ id: 'foto', upload_status: 'complete' }, { id: 'no-zip', upload_status: 'complete' },
     { id: 'pendente', upload_status: 'pending' }], planCut(plano)).kept)
-  expect(c.missing()).toEqual(['no-zip'])
+  expect(citedForNext(c.state())).toEqual(['no-zip'])
+  // O estado segue de uma parte para a outra.
+  const next = citations(attachmentIds, c.state())
+  next.add('inspection_photos', [{ id: 'i1', attachment_id: 'outro' }])
+  expect(citedForNext(next.state())).toEqual(['no-zip', 'outro'])
 })
 
 it('link assinado da parte vale no máximo 120 s e nunca passa do vencimento do ZIP', () => {

@@ -14,7 +14,7 @@ const recent = new Date().toISOString()
 
 const row = (id: string, status: DataExport['status'], extra: Partial<DataExport> = {}): DataExport => ({
   id, status, created_at: recent, updated_at: recent, started_at: null, finished_at: null, expires_at: null,
-  error_message: null, parts: [], ...extra,
+  error_message: null, missing_files: 0, parts: [], ...extra,
 })
 const limit = Object.assign(new Error('Limite de 3 exportações em 24 horas atingido. Tente mais tarde.'), { code: 'P0429' })
 let view: VueWrapper
@@ -106,6 +106,15 @@ it('exportação pronta gera links das partes com tamanho e SHA-256', async () =
   expect(view.text()).toMatch(/Válido até \d{2}:\d{2}/)
   expect(view.text()).toContain('Atenção: O arquivo contém dados pessoais de clientes e equipe')
   expect(button('Gerar links de novo')).toBeDefined()
+})
+
+it('avisa quando a exportação pronta ficou sem algum arquivo, e só nela', async () => {
+  vi.mocked(listExports).mockResolvedValue([row('completa', 'ready', { expires_at: future }),
+    row('faltando', 'ready', { expires_at: future, missing_files: 2 }), row('antiga', 'expired', { missing_files: 1 })])
+  await open()
+  const warnings = view.findAll('.exports > li').map((li) => li.find('p.warning').exists())
+  expect(warnings).toEqual([false, true, false])
+  expect(view.get('.exports p.warning').text()).toContain('2 arquivos registrados não foram encontrados')
 })
 
 it('trocar de empresa descarta linhas e links da anterior', async () => {

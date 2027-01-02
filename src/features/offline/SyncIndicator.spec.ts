@@ -48,6 +48,15 @@ it('"Tentar de novo": o botão some com o item e o foco vai para o botão da fil
   await vi.waitFor(() => expect(document.activeElement).toBe(toggle.element))
 })
 
+it('item pendente que já falhou por rede mostra o motivo da última tentativa na lista', async () => {
+  const op = await enqueueAs({ type: 't', payload: {}, org_id: 'o', label: 'Foto DEMONSTRATIVA' }, 'u1')
+  await db.outbox.update(op.op_id, { attempts: 2, last_error: 'O envio demorou demais. Ele fica neste aparelho e será tentado de novo.' })
+  view = mount(SyncIndicator, { global: { stubs: { RouterLink: true } } })
+  await vi.waitFor(() => expect(view.text()).toContain('1 item salvo no aparelho'))
+  await view.get('button').trigger('click')
+  await vi.waitFor(() => expect(view.text()).toContain('última tentativa: O envio demorou demais'))
+})
+
 it('"Tentar de novo" que falha no aparelho mostra a mensagem em vez de sumir', async () => {
   const op = await enqueueAs({ type: 't', payload: {}, org_id: 'o', label: 'Progresso DEMONSTRATIVO' }, 'u1')
   await db.outbox.update(op.op_id, { status: 'error', last_error: 'Recusado.' })
