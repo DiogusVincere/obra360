@@ -23,7 +23,7 @@ import net from 'node:net'
 import path from 'node:path'
 import readline from 'node:readline/promises'
 import { autoConfirmed, confirmationCode, emailProblems, forbiddenSecretsProblem, jobOutcome, mainProblem, orderProblem,
-  otherSupabaseOrigin, partMb, PUBLISHED_PATHS, runningStackProblem, untrackedProblem }
+  otherSupabaseOrigin, partMb, PUBLISHED_PATHS, runningStackProblem, untrackedProblem, waitForSite }
   from './deploy-checks.mjs'
 
 const OPTIONS = ['--ensaio', '--sem-navegador', '--usar-supabase-no-ar']
@@ -250,18 +250,20 @@ function workerName() {
   return name ?? fail('wrangler.jsonc sem "name".')
 }
 
+function installDependencies() {
+  console.log('      instalando as dependências do projeto (npm ci; pode levar alguns minutos)')
+  // Comando fixo, sem valor vindo de fora: o shell só serve para achar o npm no Windows.
+  const r = spawnSync('npm ci', { cwd: ROOT, env: childEnv(), shell: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+  if (r.status !== 0 || !fs.existsSync(SUPABASE_CLI)) fail(`npm ci terminou com código ${r.status}\n${tail(r)}`)
+}
+
 step('confere', 'Conferir ferramentas e variáveis', async () => {
   const [major, minor] = process.versions.node.split('.').map(Number)
   if (major < 22 || (major === 22 && minor < 19)) {
     fail(`Node ${process.versions.node} é antigo: instale a versão LTS (22.19 ou mais nova) em https://nodejs.org, feche e abra o terminal e rode de novo.`)
   }
-  if (!fs.existsSync(SUPABASE_CLI)) {
-    console.log('      instalando as dependências do projeto (npm ci; na primeira vez leva alguns minutos)')
-    // Comando fixo, sem valor vindo de fora: o shell só serve para achar o npm no Windows.
-    const r = spawnSync('npm ci', { cwd: ROOT, env: childEnv(), shell: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
-    if (r.status !== 0 || !fs.existsSync(SUPABASE_CLI)) fail(`npm ci terminou com código ${r.status}\n${tail(r)}`)
-  }
   if (ENSAIO) {
+    if (!fs.existsSync(SUPABASE_CLI)) installDependencies()
     const docker = spawnSync('docker', ['info', '--format', '{{.ServerVersion}}'], { stdio: 'ignore' })
     if (docker.error || docker.status !== 0) {
       fail(docker.error?.code === 'ENOENT'
@@ -313,6 +315,8 @@ step('confere', 'Conferir ferramentas e variáveis', async () => {
   if (!keyCheck.ok) fail(`não consegui conferir a chave pública no projeto ${E.SUPABASE_PROJECT_REF} (HTTP ${keyCheck.status}).`)
   ctx.email = !!E.RESEND_API_KEY
   if (ctx.email) need('EMAIL_FROM_ADDRESS')
+  // Sempre, e só depois de conferir a main: node_modules de antes de um `git pull` publicaria dependências antigas.
+  installDependencies()
 })
 
 step('confere', ENSAIO ? 'Subir o Supabase local' : 'Confirmar o projeto de destino', async () => {
@@ -754,6 +758,11 @@ step('depois', 'Checar a saúde', async () => {
   const restartHint = ENSAIO ? '\n      Se for CORS e a pilha for deste ensaio: rode `npx supabase stop` nesta pasta e o ensaio de novo (as funções leem as origens ao subir).' : ''
   try {
     const problems = []
+    if (!ENSAIO) {
+      console.log('      esperando o site responder (até 3 min; endereço novo demora a entrar no ar)')
+      // Não decide nada: se o prazo acabar, as conferências abaixo dizem o que falta.
+      await waitForSite(`${base}/`, new URL(ctx.supabaseUrl).origin)
+    }
     const home = await http(`${base}/`)
     const h = (name) => home.headers.get(name) ?? ''
     if (home.status !== 200) problems.push(`site: HTTP ${home.status}`)

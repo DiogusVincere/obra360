@@ -122,3 +122,17 @@ export function orderProblem(steps) {
   const unknown = steps.filter((s) => !['confere', 'grava', 'depois'].includes(s.kind)).map((s) => s.name)
   return unknown.length ? `passo sem tipo: ${unknown.join(', ')}.` : null
 }
+
+/**
+ * Espera a página inicial responder 200 com a CSP do Supabase de destino: logo depois de publicar, o DNS e o certificado de
+ * um endereço novo ainda podem não valer. true = respondeu; false = o prazo acabou.
+ */
+export async function waitForSite(url, supabaseOrigin, { get = fetch, limitMs = 180_000, pauseMs = 5000 } = {}) {
+  const end = Date.now() + limitMs
+  for (;;) {
+    const res = await get(url, { redirect: 'manual', signal: AbortSignal.timeout(10_000) }).catch(() => null)
+    if (res?.status === 200 && (res.headers.get('content-security-policy') ?? '').includes(supabaseOrigin)) return true
+    if (Date.now() + pauseMs >= end) return false
+    await new Promise((resolve) => setTimeout(resolve, pauseMs))
+  }
+}

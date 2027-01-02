@@ -39,7 +39,7 @@ Enter na confirmação, feche com Ctrl+C e rode o mesmo comando no PowerShell.
 aberto (para o ensaio e para o backup de um banco que já tem dados). Baixe o código com `git clone https://github.com/DiogusVincere/obra360.git` e `cd obra360`: a pasta já
 fica na `main`; confira com `git log -1 --oneline` que o commit é o último com ✓ verde no GitHub (Commits da `main`).
 **Não use `git checkout` de um commit para este caminho:** o script só roda da `main` (esse `checkout` é só para o deploy
-à mão, em "Pré-requisitos"). O script roda `npm ci` sozinho na primeira vez.
+à mão, em "Pré-requisitos"). O script roda `npm ci` sozinho: no ensaio, na primeira vez; no deploy de verdade, sempre.
 
 **Ensaio no computador** (sem conta, sem domínio, nada sai da máquina; a **primeira vez precisa de internet**, para baixar os
 pacotes do `npm ci` e as imagens do Docker, e pode levar vários minutos; depois, o ensaio repete sem baixar de novo):
