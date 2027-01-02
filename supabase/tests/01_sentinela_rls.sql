@@ -80,7 +80,9 @@ select is(
    join pg_namespace n on n.oid = p.pronamespace
    where n.nspname in ('public', 'app')
      and (has_function_privilege('public', p.oid, 'execute') or has_function_privilege('anon', p.oid, 'execute'))
-     and not (n.nspname = 'public' and p.proname in ('get_invitation'))),
+     and not (n.nspname = 'public' and p.proname in ('get_invitation'))
+     -- Política de leitura de legal_documents (anon lê termos antes do cadastro); só responde se a linha é legível.
+     and not (n.nspname = 'app' and p.proname = 'legal_document_readable')),
   '',
   'Nenhuma função de public/app executável por PUBLIC ou anon fora da lista permitida'
 );

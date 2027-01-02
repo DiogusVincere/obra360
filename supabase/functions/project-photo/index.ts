@@ -7,6 +7,7 @@
 // - POST ?action=cleanup (service key): remove objetos de reservas não concluídas há mais de 7 dias.
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { isSchedulerCall, publicKey, serverKey } from '../_shared/server-key.ts'
+import { readBody } from '../_shared/body.ts'
 import { detectImage, hasMetadata, imageSize, sha256Hex } from '../_shared/image.ts'
 
 // Uma ou mais origens exatas, separadas por vírgula (ex.: app e ambiente de teste local).
@@ -132,7 +133,7 @@ Deno.serve(async (request) => {
 
   // Abrir: o banco decide a chave conforme o papel (original só admin/engenheiro; cliente só display publicada).
   if (request.headers.get('Content-Type')?.startsWith('application/json')) {
-    const input = await request.json().catch(() => null)
+    const input = await readBody(request).catch(() => null)
     // PERF-03: capas do portal pedidas em paralelo com os dados da obra. As obras vêm das RPCs do portal (só o que
     // o cliente vê) e a chave de cada miniatura vem de photo_object_key como quem chamou: a permissão fica no banco.
     if (input?.covers === true) {
@@ -194,6 +195,7 @@ Deno.serve(async (request) => {
   if (reservationError) {
     if (reservationError.code === 'P0429') return fail('Limite de envios atingido. Tente mais tarde.', 429)
     if (reservationError.code === '55P03') return fail('Envio desta foto em andamento', 503)
+    if (reservationError.code === 'P0507') return fail(reservationError.message, 507)
     if (reservationError.code === '23514' || reservationError.code === '23505') return fail(reservationError.message, 409)
     return fail('Obra indisponível para envio', reservationError.code === '42501' ? 403 : 502)
   }
@@ -279,6 +281,7 @@ async function storePhoto(request: Request, { server, bucket, userId, orgId, pro
       .eq('organization_id', orgId).eq('project_id', projectId).eq('created_by', userId).maybeSingle()
     if (existing) return { status: 200, body: { attachmentId: meta.attachmentId, status: 'done' } }
     if (/^[0-9A-Z]{5}$/.test(error.code)) await bucket.remove(uploads.map(([path]) => path))
+    if (error.code === 'P0507') return fail(error.message, 507)
     if (error.code === '23503') return fail('Serviço da EAP inexistente nesta obra', 409)
     if (error.code === '23514') return fail('A foto não pôde ser registrada neste serviço (obra encerrada, serviço inativo ou arquivo incompleto)', 409)
     return fail('Falha ao registrar a foto na obra', error.code === '42501' ? 403 : 502)

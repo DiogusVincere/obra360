@@ -3,25 +3,7 @@ export type Json = string | number | boolean | null | { [key: string]: Json | un
 
 export type Database = {
   
-  "graphql_public": {
-          Tables: {
-            [_ in never]: never
-          }
-          Views: {
-            [_ in never]: never
-          }
-          Functions: {
-            "graphql":
-{ Args: { "extensions"?: Json,"operationName"?: string,"query"?: string,"variables"?: Json }; Returns: Json
-                           }
-          }
-          Enums: {
-            [_ in never]: never
-          }
-          CompositeTypes: {
-            [_ in never]: never
-          }
-        },"public": {
+  "public": {
           Tables: {
             "attachment_links": {
                   Row: {
@@ -1769,11 +1751,7 @@ export type CompositeTypes<
   : never
 
 export const Constants = {
-  "graphql_public": {
-          Enums: {
-            
-          }
-        },"public": {
+  "public": {
           Enums: {
             "attachment_kind": ["document", "photo"],"attachment_upload_status": ["pending", "complete", "failed"],"contract_mode": ["administration", "lump_sum", "unit_price", "labor_only", "consulting"],"daily_report_status": ["draft", "closed"],"daily_report_weather": ["sun", "cloud", "rain", "storm"],"daily_report_workforce_kind": ["own", "third"],"data_export_status": ["requested", "running", "ready", "expired", "failed"],"document_category": ["design", "technical_responsibility", "legal", "contract", "memorial", "report_test", "safety", "manual", "other"],"inspection_answer": ["conforming", "non_conforming", "not_applicable"],"inspection_status": ["draft", "approved", "rejected", "discarded"],"legal_document_kind": ["terms", "privacy", "dpa"],"measurement_method": ["percent", "quantity", "milestones"],"member_role": ["admin", "engineer", "collaborator", "client"],"member_status": ["active", "suspended", "revoked"],"nc_origin": ["fvs", "inspection_visit", "client", "other"],"nc_severity": ["low", "medium", "high", "critical"],"nc_status": ["open", "analysis", "correcting", "awaiting_reinspection", "resolved", "closed", "cancelled"],"person_type": ["PF", "PJ"],"professional_council": ["CREA", "CAU", "CFT", "CRT"],"progress_snapshot_kind": ["weekly", "manual", "report"],"progress_source": ["field", "admin", "sync"],"project_status": ["planning", "awaiting_start", "in_progress", "suspended", "completed", "in_warranty", "archived", "cancelled"],"project_type": ["residential_new", "renovation", "extension", "commercial", "condominium", "other"],"project_update_type": ["milestone", "progress", "photos", "validation", "issue", "document", "schedule", "report", "delivery"],"service_op_status": ["not_started", "in_progress", "finished", "suspended", "cancelled", "not_applicable"],"service_quality_status": ["not_applicable", "awaiting_inspection", "approved", "rejected", "in_correction", "awaiting_reinspection"],"technical_activity": ["design_architecture", "design_structure", "design_installations", "execution", "supervision", "technical_direction", "report", "consulting"],"technical_responsibility_status": ["active", "closed", "replaced", "cancelled"],"technical_responsibility_type": ["ART", "RRT", "TRT"],"wbs_node_kind": ["group", "service"]
           }

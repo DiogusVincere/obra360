@@ -1,5 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { isSchedulerCall, publicKey, serverKey } from '../_shared/server-key.ts'
+import { readBody } from '../_shared/body.ts'
 import { pdfLooksComplete, requestIdOf, sameUpload, uploadRequest } from './checks.ts'
 
 const configuredOrigin = Deno.env.get('PROJECT_PDF_ALLOWED_ORIGIN')?.trim()
@@ -23,6 +24,7 @@ const fail = (message: string, status: number) => response({ message }, status)
 function uploadFailure(error?: { code: string; message: string } | null) {
   if (error?.code === 'P0429') return fail('Limite de envios atingido. Tente mais tarde.', 429)
   if (error?.code === '23514') return fail(error.message, 409)
+  if (error?.code === 'P0507') return fail(error.message, 507)
   return fail('Obra indisponível para envio', error?.code === '42501' ? 403 : 502)
 }
 
@@ -94,7 +96,7 @@ Deno.serve(async (request) => {
   if (!user || user.is_anonymous) return fail('Entre para acessar documentos', 401)
 
   if (request.headers.get('Content-Type')?.startsWith('application/json')) {
-    const input = await request.json().catch(() => null)
+    const input = await readBody(request).catch(() => null)
     if (typeof input?.attachmentId !== 'string' || !uuid.test(input.attachmentId)) return fail('Anexo inválido', 400)
     const download = input.download === true
     const { data: allowed } = await caller.rpc('can_download_project_pdf', {
@@ -206,6 +208,7 @@ Deno.serve(async (request) => {
     if (existing) return response({ versionId: existing.id })
     if (!lookupError && /^[0-9A-Z]{5}$/.test(error.code)) await bucket.remove([path])
     if (error.code === '23514') return fail(error.message, 409)
+    if (error.code === 'P0507') return fail(error.message, 507)
     return fail('Falha ao registrar o PDF na obra', error.code === '42501' ? 403 : 502)
   }
   return response({ versionId })
